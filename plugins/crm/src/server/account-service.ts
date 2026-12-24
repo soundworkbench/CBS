@@ -2,18 +2,21 @@ import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import type { NotificationInput } from '../../../workbench-shell/src/shared/server-registry';
 import {
-  ACCOUNT_GRADES, ACCOUNT_STATUSES, COLLABORATION_LEVELS, EXPORT_DAILY_LIMIT, EXPORT_ROW_LIMIT, gradeAccount,
-  isIsolatedOwnership, maskCode, OWNERSHIP_TYPES, PARTNER_KINDS, safeCell, TRANSFER_LIMIT,
+  ACCOUNT_GRADES, ACCOUNT_SEGMENTS, ACCOUNT_STATUSES, COLLABORATION_LEVELS, EXPORT_DAILY_LIMIT, EXPORT_ROW_LIMIT, gradeAccount,
+  isIsolatedOwnership, maskCode, OWNERSHIP_TYPES, PARTNER_KINDS, POOL_LOCK_DAYS, safeCell, STALE_DAYS, TRANSFER_LIMIT,
+  type AccountSegment,
 } from '../shared/account-domain';
 import { DEFAULT_CALENDAR, isPlaceholderCompany } from '../shared/lead-domain';
 import {
   CrmDenied, requireCreateScope, requireWritable, scopeKey, type ActorReader, type CrmActor,
 } from './access';
 import { createContactActions, phoneOf } from './account-contacts';
+import { createAccountDigest } from './account-digest';
 import { createMergeActions } from './account-merge';
 import {
   accountScope, createAccountStore, plainName, publicAccount, toAccount, type Account, type Collaborator, type PartnerLink,
 } from './account-store';
+import { createDealSettings } from './deal-settings';
 import {
   LeadError, oneOf, optionalFlag, optionalId, optionalNote, optionalText, requiredId, requiredText, strictInput, versionOf,
   type Input,
@@ -31,7 +34,8 @@ export interface AccountDependencies {
 const EDITABLE = ['name', 'legalEntityName', 'creditCode', 'erpBpCode', 'parentGroupId', 'bgName', 'bgRegionFocus',
   'buName', 'ownershipType', 'entityIsolated', 'status'] as const;
 type Editable = typeof EDITABLE[number];
-const FILTERS = ['view', 'keyword', 'grade', 'status', 'region', 'productLine', 'ownershipType', 'ownerId', 'parentGroupId'];
+const FILTERS = ['view', 'keyword', 'grade', 'status', 'region', 'productLine', 'ownershipType', 'ownerId', 'parentGroupId',
+  'segment'];
 const TREE_LIMIT = 1_000;
 const DAY = 86_400_000;
 
@@ -85,6 +89,7 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
   const people = createPeople(db, read);
   const clock = deps.now ?? (() => new Date());
   const { run } = store;
+  const digest = createAccountDigest(run, createDealSettings(run), people.names);
 
   const childCount = async (id: string, tx?: Tx) => Number((await run('SELECT count(*)::int AS total FROM crm_accounts ' +
     'WHERE parent_group_id = $1::bigint AND merged_into_id IS NULL', [id], tx))[0].total);
@@ -94,7 +99,15 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
 
   const present = (row: Row, now: Date) => publicAccount(toAccount(row), now, Number(row.child_count));
 
-  function whereAccounts(input: Input, scope: string, binds: Binds) {
+  // A customer nobody has followed up yet counts from the day it was filed.
+  function segmentSql(segment: AccountSegment, now: Date, binds: Binds): string {
+    const daysAgo = (days: number) => binds.add(new Date(now.getTime() - days * DAY).toISOString()) + '::timestamptz';
+    if (segment === 'key') return "grade IN ('A', 'B')";
+    if (segment === 'stale') return "(status = 'active' AND COALESCE(last_follow_at, created_at) <= " + daysAgo(STALE_DAYS) + ')';
+    return 'last_deal_at >= ' + daysAgo(POOL_LOCK_DAYS);
+  }
+
+  function whereAccounts(input: Input, scope: string, binds: Binds, now: Date) {
     const parts = [scope];
     const equal = (column: string, value: string | null, cast = '') => {
       if (value) parts.push(column + ' = ' + binds.add(value) + cast);
@@ -109,6 +122,8 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
     equal('product_line', optionalText(input, 'productLine', 80));
     equal('owner_id', optionalId(input, 'ownerId'), '::bigint');
     equal('parent_group_id', optionalId(input, 'parentGroupId'), '::bigint');
+    const segment = choice('segment', ACCOUNT_SEGMENTS);
+    if (segment) parts.push(segmentSql(segment, now, binds));
     const keyword = optionalText(input, 'keyword', 60);
     if (keyword) {
       const pattern = binds.add('%' + keyword.replace(/[\\%_]/g, '\\$&') + '%');
@@ -209,13 +224,22 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
       if (view === 'management' && !hasManagementView(actor)) throw new CrmDenied();
       const page = numberOf(input, 'page', 1, 100_000);
       const pageSize = numberOf(input, 'pageSize', 20, 100);
+      const now = clock();
       const binds = new Binds();
-      const where = whereAccounts(input, accountScope(actor, 'read', binds, view), binds);
-      const [count] = await run('SELECT count(*)::int AS total FROM crm_accounts WHERE ' + where, binds.values);
+      const where = whereAccounts(input, accountScope(actor, 'read', binds, view), binds, now);
+      // The counts of the quick filters follow every other filter, but not the chosen quick filter itself.
+      const { segment, ...others } = input;
+      const tally = new Binds();
+      const [count] = await run('SELECT count(*)::int AS "all", ' + ACCOUNT_SEGMENTS.map(name =>
+        'count(*) FILTER (WHERE ' + segmentSql(name, now, tally) + ')::int AS "' + name + '"').join(', ') +
+        ' FROM crm_accounts WHERE ' + whereAccounts(others, accountScope(actor, 'read', tally, view), tally, now), tally.values);
+      const counts = {
+        all: Number(count.all), key: Number(count.key), stale: Number(count.stale), protected: Number(count.protected),
+      };
       const rows = await run('SELECT *, ' + CHILDREN + ' FROM crm_accounts WHERE ' + where + ' ORDER BY updated_at DESC, id DESC LIMIT ' +
         binds.add(pageSize) + '::int OFFSET ' + binds.add((page - 1) * pageSize) + '::int', binds.values);
-      const now = clock();
-      return { view, page, pageSize, total: Number(count.total), items: await people.named(rows.map(row => present(row, now))) };
+      const items = await digest(actor, await people.named(rows.map(row => present(row, now))));
+      return { view, page, pageSize, total: counts[segment === undefined ? 'all' : oneOf(segment, ACCOUNT_SEGMENTS)], counts, items };
     },
 
     async getAccount(actor: CrmActor, raw: unknown) {
@@ -224,14 +248,16 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
         'ORDER BY id', [account.id]);
       const links = await run('SELECT partner_id, kind, notes FROM crm_account_links WHERE account_id = $1::bigint ORDER BY id', [account.id]);
       const { parentGroupId } = account;
-      const [names, userNames] = await Promise.all([
+      const described = publicAccount(account, clock(), await childCount(account.id));
+      const [names, userNames, [summary]] = await Promise.all([
         namesOf(actor, [...links.map(row => String(row.partner_id)), ...(parentGroupId ? [parentGroupId] : [])]),
         people.names([account.ownerId, account.createdBy, ...collaborators.map(row => String(row.user_id))]),
+        digest(actor, [described]),
       ]);
       const reference = (id: string) => ({ id, name: names.get(id) ?? null, masked: !names.has(id) });
       return {
         account: {
-          ...publicAccount(account, clock(), await childCount(account.id)),
+          ...summary,
           ownerName: userNames.get(account.ownerId) ?? null,
           createdByName: userNames.get(account.createdBy) ?? null,
         },
@@ -528,7 +554,7 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
         const used = await store.auditCount(actor, 'crm.account.export', midnight, tx);
         if (used >= EXPORT_DAILY_LIMIT) throw new LeadError(429, 'EXPORT_DAILY_LIMIT');
         const binds = new Binds();
-        const where = whereAccounts(input, accountScope(actor, 'approve', binds), binds);
+        const where = whereAccounts(input, accountScope(actor, 'approve', binds), binds, now);
         const rows = await run('SELECT * FROM crm_accounts WHERE ' + where + ' ORDER BY id LIMIT ' + (EXPORT_ROW_LIMIT + 1), binds.values, tx);
         if (rows.length > EXPORT_ROW_LIMIT) throw new LeadError(429, 'EXPORT_ROW_LIMIT');
         const columns = EXPORT_COLUMNS.map(([title]) => title);

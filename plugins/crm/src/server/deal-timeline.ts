@@ -1,11 +1,11 @@
 import type { CrmActor } from './access';
+import { TIMELINE_NOTE as NOTE } from './account-digest';
 import { accountScope, type AccountStore } from './account-store';
 import type { DealSettingsReader } from './deal-settings';
 import { dealScope, type DealStore } from './deal-store';
 import { eventKeyOf, LeadError, optionalId, optionalNote, strictInput, type Input } from './lead-input';
 import { Binds, hasManagementView, scopeFilter, type Row, type Tx } from './lead-store';
 
-const NOTE = 'crm.timeline.note';
 const LIMIT = 200;
 
 export interface TimelineEntry {

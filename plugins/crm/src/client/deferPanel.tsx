@@ -20,7 +20,10 @@ class PanelBoundary extends React.Component<{ children: ReactNode; retry: () => 
   }
 }
 
-export function deferPanel<P extends object>(load: () => Promise<ComponentType<P>>) {
+export function deferPanel<P extends object>(
+  load: () => Promise<ComponentType<P>>,
+  message = '正在加载商机工作台…',
+) {
   let ready: ComponentType<P> | undefined;
   let pending: Promise<ComponentType<P>> | undefined;
 
@@ -57,7 +60,7 @@ export function deferPanel<P extends object>(load: () => Promise<ComponentType<P
         key={revision}
         retry={() => replace({ Panel: create(), revision: revision + 1 })}
       >
-        <Suspense fallback={<WorkbenchLoading message="正在加载商机工作台…" />}>
+        <Suspense fallback={<WorkbenchLoading message={message} />}>
           <Panel input={props} />
         </Suspense>
       </PanelBoundary>

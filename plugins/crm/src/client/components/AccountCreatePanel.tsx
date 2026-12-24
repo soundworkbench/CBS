@@ -269,7 +269,7 @@ export function AccountCreatePanel({
             .map(check => {
               const label = DEDUP_FIELD_LABELS[check.field] ?? check.field;
               if (check.references.length) {
-                return `${label}命中 ${check.references.map(ref => `${ref.name}（${ref.accountCode}）`).join('、')}`;
+                return `${label}命中 ${check.references.map(ref => ref.name).join('、')}`;
               }
               return `${label}命中权限范围外已有档案（已脱敏）`;
             })

@@ -205,6 +205,37 @@ describe('files and scope', () => {
     await expect(ids(4, { grade: "A' OR 1=1" })).rejects.toMatchObject({ status: 400 });
   });
 
+  it('counts the quick filters within scope and answers the chosen one', async () => {
+    const [key, stale, locked, fresh] = [await create(4), await create(4), await create(4), await create(4)];
+    const foreign = await create(7);
+    await pg.exec("UPDATE crm_accounts SET grade = 'A' WHERE id IN (" + key.id + ', ' + foreign.id + ')');
+    await pg.exec("UPDATE crm_accounts SET last_follow_at = '2026-12-02T02:00:00Z' WHERE id = " + stale.id);
+    await pg.exec("UPDATE crm_accounts SET last_follow_at = '2026-12-02T02:00:01Z' WHERE id = " + fresh.id);
+    // Exactly 730 days before the clock.
+    await pg.exec("UPDATE crm_accounts SET last_deal_at = '2024-12-16T02:00:00Z' WHERE id = " + locked.id);
+    const list = async (input: Row = {}) => service.listAccounts(await actor(4), input);
+    const counts = { all: 4, key: 1, stale: 1, protected: 1 };
+    await expect(list()).resolves.toMatchObject({ total: 4, counts });
+    for (const [segment, account] of [['key', key], ['stale', stale], ['protected', locked]] as const) {
+      const answer = await list({ segment });
+      expect(answer).toMatchObject({ total: 1, counts });
+      expect(answer.items.map(item => item.id)).toEqual([account.id]);
+    }
+    await expect(list({ keyword: key.name })).resolves.toMatchObject({ total: 1, counts: { all: 1, key: 1, stale: 0, protected: 0 } });
+    await expect(list({ segment: 'all' })).rejects.toMatchObject({ status: 400 });
+    // A customer nobody has ever followed up counts from the day it was filed.
+    clock = new Date('2026-12-30T02:00:00.000Z');
+    await expect(list({ segment: 'stale' })).resolves.toMatchObject({ total: 4 });
+  });
+
+  it('tells the kinds of the linked partners', async () => {
+    const [account, partner] = [await create(4), await create(4)];
+    await service.linkPartner(await actor(4), { accountId: account.id, partnerId: partner.id, kind: 'integrator' });
+    const { items } = await service.listAccounts(await actor(4), {});
+    expect(items.find(item => item.id === account.id)).toMatchObject({ partnerKinds: ['integrator'], lastNote: null });
+    expect(items.find(item => item.id === partner.id)).toMatchObject({ partnerKinds: [] });
+  });
+
   it('answers a foreign ID and a missing one alike on every action', async () => {
     const own = await create(4);
     const foreign = await create(7);

@@ -7,7 +7,7 @@ import type {
   OwnershipType,
   PartnerKind,
 } from '../shared/account-domain';
-import { CONTACT_DECISIONS } from '../shared/account-domain';
+import { CONTACT_DECISIONS, STALE_DAYS } from '../shared/account-domain';
 import type {
   AccountDetailResponse,
   AccountIsolationKind,
@@ -96,9 +96,98 @@ export function formatCurrencyAmount(amount: number | null | undefined): string 
   return `¥${Math.round(num).toLocaleString('zh-CN')}`;
 }
 
-export function formatAccountOwner(account: Pick<AccountRecord, 'ownerName'>): string {
-  return account.ownerName?.trim() || '待指定';
+/** The one place that names a member. A database ID never stands in for a name. */
+export function formatMemberName(name: string | null | undefined): string {
+  return name?.trim() || '待指定';
 }
+
+export function formatAccountOwner(account: { ownerName?: string | null }): string {
+  return formatMemberName(account.ownerName);
+}
+
+const PARTNER_IDENTITY: Record<PartnerKind, string> = {
+  integrator: '挂代采集成商',
+  distributor: '挂渠道代理商',
+};
+
+/** Says in plain words what kind of customer this is, e.g. "A 级 · 集团母档 · 不可直接签约". */
+export function formatAccountIdentity(
+  account: Pick<
+    AccountRecord,
+    'grade' | 'status' | 'isGroup' | 'parentGroupId' | 'bgName' | 'buName' | 'ownershipType' | 'isolation' | 'partnerKinds'
+  >,
+): string {
+  const parts = [`${account.grade} 级`];
+  if (account.isGroup) parts.push('集团母档', '不可直接签约');
+  else if (account.parentGroupId) {
+    parts.push(account.buName ? '所属集团 BU' : account.bgName ? '所属集团 BG' : '集团子公司');
+  }
+  if (account.isolation) parts.push(ISOLATION_LABELS[account.isolation]);
+  else if (!account.isGroup && !account.parentGroupId) parts.push(OWNERSHIP_LABELS[account.ownershipType]);
+  parts.push(...(account.partnerKinds ?? []).map(kind => PARTNER_IDENTITY[kind]));
+  return parts.join(' · ');
+}
+
+const DAY = 86_400_000;
+
+export interface AccountHealth {
+  tone: 'ok' | 'warn' | 'info' | 'quiet';
+  label: string;
+}
+
+/** A customer nobody has followed up yet counts from the day it was filed, as the quick filter does. */
+export function accountHealth(
+  account: Pick<AccountRecord, 'status' | 'lastFollowAt' | 'createdAt' | 'erpSummary'>,
+  now: Date = new Date(),
+): AccountHealth {
+  if (account.status !== 'active') return { tone: 'quiet', label: ACCOUNT_STATUS_LABELS[account.status] };
+  const { poolLocks } = account.erpSummary;
+  const protection = poolLocks.includes('RECENT_DEAL')
+    ? '730 天成交保护'
+    : poolLocks.includes('OVERSEAS_DEAL')
+      ? '海外成交保护'
+      : '';
+  const days = Math.floor((now.getTime() - Date.parse(account.lastFollowAt ?? account.createdAt)) / DAY);
+  if (days >= STALE_DAYS) {
+    return { tone: 'warn', label: [`${days} 天未跟进`, protection].filter(Boolean).join(' · ') };
+  }
+  return protection ? { tone: 'info', label: protection } : { tone: 'ok', label: '正常跟进' };
+}
+
+export function formatRelativeTime(value: string, now: Date = new Date()): string {
+  const elapsed = now.getTime() - Date.parse(value);
+  if (Number.isNaN(elapsed)) return '';
+  if (elapsed < 3_600_000) return elapsed < 60_000 ? '刚刚' : `${Math.floor(elapsed / 60_000)} 分钟前`;
+  if (elapsed < DAY) return `${Math.floor(elapsed / 3_600_000)} 小时前`;
+  return elapsed < 30 * DAY ? `${Math.floor(elapsed / DAY)} 天前` : formatShortDate(value);
+}
+
+/** Null when the customer has never been followed up. */
+export function formatLatestFollow(
+  account: Pick<AccountRecord, 'lastFollowAt' | 'lastNote'>,
+  now: Date = new Date(),
+): string | null {
+  if (!account.lastFollowAt) return null;
+  return [formatRelativeTime(account.lastFollowAt, now), account.lastNote?.trim()].filter(Boolean).join(' · ');
+}
+
+export function formatClosedDeals(account: Pick<AccountRecord, 'erpSummary'>): string {
+  const { historicalDealAmount } = account.erpSummary;
+  return historicalDealAmount > 0 ? formatCurrencyAmount(historicalDealAmount) : '暂无成交';
+}
+
+/** Open deals of this workbench come first. The ledger only knows how many there are, not what they are worth. */
+export function formatOpenDeals(account: Pick<AccountRecord, 'erpSummary' | 'openDeals'>): string {
+  const { openDeals, erpSummary } = account;
+  if (openDeals?.count) {
+    const amount = openDeals.amount > 0 ? ` · ${formatCurrencyAmount(openDeals.amount)}` : '';
+    return `在途 ${openDeals.count} 笔${amount}`;
+  }
+  return erpSummary.activeDealCount > 0 ? `在途 ${erpSummary.activeDealCount} 笔` : '暂无在途商机';
+}
+
+export const hasOpenDeals = (account: Pick<AccountRecord, 'erpSummary' | 'openDeals'>) =>
+  Boolean(account.openDeals?.count) || account.erpSummary.activeDealCount > 0;
 
 export function formatPoolProtection(account: Pick<AccountRecord, 'erpSummary'>): string {
   if (!account.erpSummary.poolLocks.length) return '可回流公海';
@@ -110,10 +199,7 @@ export function buildAccountAiSummary(account: AccountRecord, contactCount?: num
     account.erpSummary.historicalDealAmount > 0
       ? `历史累计成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}`
       : '尚无历史实账成交';
-  const activeText =
-    account.erpSummary.activeDealCount > 0
-      ? `当前在途商机 ${account.erpSummary.activeDealCount} 笔`
-      : '暂无在途商机';
+  const activeText = formatOpenDeals(account);
   const followText = account.lastFollowAt
     ? `末次跟进 ${formatShortDate(account.lastFollowAt)}`
     : '近期尚未记录跟进';
@@ -200,7 +286,6 @@ export interface AccountTreeRowData {
   level: 'group' | 'bg' | 'bu' | 'legal_entity';
   levelLabel: string;
   accountId: string | null;
-  accountCode: string | null;
   name: string;
   grade: AccountGrade | null;
   status: AccountStatus | null;
@@ -228,7 +313,6 @@ function makeLeafTreeNode(leaf: AccountTreeLeaf, keyPrefix: string): HierarchyTr
       level: 'legal_entity',
       levelLabel: TREE_LEVEL_LABELS.legal_entity,
       accountId: leaf.id,
-      accountCode: leaf.accountCode,
       name: leaf.name,
       grade: leaf.grade,
       status: leaf.status,
@@ -308,7 +392,6 @@ export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): Hier
               level: 'bu',
               levelLabel: TREE_LEVEL_LABELS.bu,
               accountId: null,
-              accountCode: null,
               name: buName,
               grade: null,
               status: null,
@@ -334,7 +417,6 @@ export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): Hier
           level: 'bg',
           levelLabel: TREE_LEVEL_LABELS.bg,
           accountId: null,
-          accountCode: null,
           name: bgName,
           grade: null,
           status: null,
@@ -362,7 +444,6 @@ export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): Hier
         level: isGroup ? 'group' : 'legal_entity',
         levelLabel: isGroup ? TREE_LEVEL_LABELS.group : TREE_LEVEL_LABELS.legal_entity,
         accountId: root.masked ? null : (root.id ?? primaryLeaf?.id ?? null),
-        accountCode: primaryLeaf?.accountCode ?? null,
         name: rootTitle,
         grade: primaryLeaf?.grade ?? null,
         status: primaryLeaf?.status ?? null,
@@ -392,12 +473,13 @@ export function buildAccountTimeline(
   const entries: AccountTimelineEntry[] = [];
 
   if (account.lastFollowAt) {
-    const text = `完成客户主档周期回访与关键需求核对，当前归属${formatProductLineLabel(account.productLine)}，在途商机 ${account.erpSummary.activeDealCount} 笔；同步确认后续交付窗口、商务评审节奏以及关键决策人的关注重点，确保跟进不断档。`;
+    const text = account.lastNote?.trim() || '登记了一次客户跟进。';
     entries.push({
       id: `follow-${account.id}`,
       category: 'follow',
       status: 'comment',
-      actor: formatAccountOwner(account),
+      // Not every note comes from the owner.
+      actor: account.lastNote ? account.lastNoteBy?.trim() || '团队成员' : formatAccountOwner(account),
       role: '客户跟进',
       time: formatDateTime(account.lastFollowAt),
       dateTime: account.lastFollowAt,
@@ -408,7 +490,7 @@ export function buildAccountTimeline(
 
   if (account.erpSummary.lastDealAt || account.erpSummary.historicalDealAmount > 0) {
     const dealTime = account.erpSummary.lastDealAt ?? account.updatedAt;
-    const text = `ERP 实账同步：累计历史成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}，当前在途商机 ${account.erpSummary.activeDealCount} 笔${account.erpSummary.hasOverseasDeal ? '（含海外成交保护）' : ''}。`;
+    const text = `ERP 实账同步：累计历史成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}，${formatOpenDeals(account)}${account.erpSummary.hasOverseasDeal ? '（含海外成交保护）' : ''}。`;
     entries.push({
       id: `deal-${account.id}`,
       category: 'deal',
@@ -452,7 +534,7 @@ export function buildAccountTimeline(
     });
   }
 
-  const createdText = `建档客户主体「${account.legalEntityName}」（${OWNERSHIP_LABELS[account.ownershipType]}），分配编号 ${account.accountCode}。`;
+  const createdText = `建档客户主体「${account.legalEntityName}」（${OWNERSHIP_LABELS[account.ownershipType]}）。`;
   entries.push({
     id: `created-${account.id}`,
     category: 'relation',

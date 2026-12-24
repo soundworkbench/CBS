@@ -6,17 +6,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  FilterBar,
   HierarchyTreeTable,
   RecordCollectionView,
   SavedViewsBar,
   type HierarchyTreeColumn,
   type SavedView,
 } from '@soundworkbench/workbench-kit';
+import { loadPluginChunk } from '@soundworkbench/workbench-kit/chunk-loader';
 import {
   Alert,
   Button,
-  CellCode,
   CellEmpty,
   CellText,
   Checkbox,
@@ -36,11 +35,13 @@ import {
   WorkbenchPage,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
+import { ChevronDown, Star } from 'lucide-react';
 import {
   ACCOUNT_GRADES,
   ACCOUNT_STATUSES,
   OWNERSHIP_TYPES,
   type AccountGrade,
+  type AccountSegment,
   type AccountStatus,
   type OwnershipType,
 } from '../shared/account-domain';
@@ -54,6 +55,7 @@ import {
   fetchLeadMetadata,
   isAuthError,
   isPreviewSession,
+  type AccountListResponse,
   type AccountRecord,
   type AccountTreeRoot,
   type CrmAccess,
@@ -63,38 +65,49 @@ import {
 import {
   ACCOUNT_GRADE_TONES,
   ACCOUNT_STATUS_LABELS,
-  ACCOUNT_STATUS_TONES,
+  accountHealth,
   buildHierarchyTreeNodes,
+  formatAccountIdentity,
   formatAccountOwner,
-  formatCurrencyAmount,
-  formatPoolProtection,
+  formatClosedDeals,
+  formatLatestFollow,
+  formatOpenDeals,
   ISOLATION_LABELS,
   OWNERSHIP_LABELS,
   type AccountTreeRowData,
 } from './account-helpers';
+import { useAccountStars } from './account-stars';
+import { deferPanel } from './deferPanel';
 import {
   canEditLead,
   canLeaderReassign,
   DATE_RANGE_OPTIONS,
   formatProductLineLabel,
-  formatShortDate,
   matchesDateRange,
   type DateRangePreset,
 } from './lead-helpers';
 import { AccountCreatePanel } from './components/AccountCreatePanel';
 import { AccountDetailDrawer } from './components/AccountDetailDrawer';
-import { AccountFullDetailPanel } from './components/AccountFullDetailPanel';
+import type { AccountFullDetailPanelProps } from './components/AccountFullDetailPanel';
 
-type GradeFilter = AccountGrade | 'AB';
+// The cockpit opens on demand, so it stays out of the entry bundle.
+const DeferredFullDetailPanel = deferPanel<AccountFullDetailPanelProps>(async () => {
+  const mod = (await loadPluginChunk('deals')) as {
+    AccountFullDetailPanel?: React.ComponentType<AccountFullDetailPanelProps>;
+  };
+  if (!mod.AccountFullDetailPanel) throw new Error('Missing AccountFullDetailPanel export in chunk: deals');
+  return mod.AccountFullDetailPanel;
+}, '正在加载客户三栏全景舱…');
+
+type SegmentKey = 'all' | AccountSegment;
 
 interface AccountFilterSnapshot {
   keyword: string;
-  grade?: GradeFilter;
+  segment: SegmentKey;
+  grade?: AccountGrade;
   status?: AccountStatus;
   ownershipType?: OwnershipType;
   productLine?: string;
-  onlyProtected: boolean;
-  onlyIsolated: boolean;
   dateRange: DateRangePreset;
   dateFrom: string;
   dateTo: string;
@@ -102,19 +115,25 @@ interface AccountFilterSnapshot {
 
 const EMPTY_FILTERS: AccountFilterSnapshot = {
   keyword: '',
-  onlyProtected: false,
-  onlyIsolated: false,
+  segment: 'all',
   dateRange: '',
   dateFrom: '',
   dateTo: '',
 };
 
-const SAVED_VIEWS: readonly [SavedView<AccountFilterSnapshot>, ...SavedView<AccountFilterSnapshot>[]] = [
-  { id: 'all', label: '全部客户', value: EMPTY_FILTERS, isDefault: true, locked: true },
-  { id: 'key_ab', label: 'A·B 重点客户', value: { ...EMPTY_FILTERS, grade: 'AB' }, locked: true },
-  { id: 'protected', label: '公海保护中', value: { ...EMPTY_FILTERS, onlyProtected: true }, locked: true },
-  { id: 'isolated', label: '隔离主体', value: { ...EMPTY_FILTERS, onlyIsolated: true }, locked: true },
+const SEGMENTS: readonly [SavedView<SegmentKey>, ...SavedView<SegmentKey>[]] = [
+  { id: 'all', label: '全部客户', value: 'all' },
+  { id: 'key', label: '重点客户', value: 'key' },
+  { id: 'stale', label: '14天未跟进', value: 'stale' },
+  { id: 'protected', label: '730天保护', value: 'protected' },
 ];
+
+const DEFAULT_VIEW: readonly [SavedView<AccountFilterSnapshot>] = [
+  { id: 'default', label: '默认视图', value: EMPTY_FILTERS },
+];
+
+const LEDGER_PATH = /\/crm\/accounts\/?$/;
+const PAGE_SIZE = 50;
 
 const ACCOUNT_PATH = /(\/crm\/accounts)\/([1-9]\d{0,18})\/?$/;
 
@@ -128,6 +147,88 @@ function clearLinkedAccountId() {
   if (!readLinkedAccountId()) return;
   const { pathname, search, hash } = window.location;
   window.history.replaceState(window.history.state, '', pathname.replace(ACCOUNT_PATH, '$1') + search + hash);
+}
+
+// Gives the opened customer its own address without leaving the ledger, whose filters are kept for the way back.
+function pushLinkedAccountId(accountId: string) {
+  if (typeof window === 'undefined') return;
+  const { pathname, search, hash } = window.location;
+  if (!LEDGER_PATH.test(pathname)) return;
+  window.history.pushState(window.history.state, '', pathname.replace(/\/?$/, `/${accountId}`) + search + hash);
+}
+
+interface AccountCellsProps {
+  account: AccountRecord;
+  starred: boolean;
+  starDisabled: boolean;
+  onToggleStar(): void;
+  onOpen(): void;
+}
+
+/** The five business columns of a row, two lines each at most. */
+function AccountCells({ account, starred, starDisabled, onToggleStar, onOpen }: AccountCellsProps) {
+  const health = accountHealth(account);
+  const erpCode = account.erpSummary.bpCode ?? account.erpBpCode;
+  const latest = formatLatestFollow(account);
+  const identity = formatAccountIdentity(account);
+  return (
+    <>
+      <TableCell>
+        <div className="sw-crm-cell-stack">
+          <span className="sw-crm-ledger-name">
+            <button
+              type="button"
+              className="sw-crm-star-btn"
+              aria-label={starred ? `取消收藏 ${account.name}` : `收藏 ${account.name}`}
+              aria-pressed={starred}
+              disabled={starDisabled}
+              onClick={event => {
+                event.stopPropagation();
+                onToggleStar();
+              }}
+            >
+              <Star size={14} fill={starred ? 'currentColor' : 'none'} aria-hidden />
+            </button>
+            <button
+              type="button"
+              className="sw-crm-name-link"
+              title={account.name}
+              onClick={event => {
+                event.stopPropagation();
+                onOpen();
+              }}
+            >
+              {account.name}
+            </button>
+          </span>
+          <span className="sw-crm-cell-sub" title={identity}>{identity}</span>
+        </div>
+      </TableCell>
+      <TableCell>
+        <div className="sw-crm-cell-stack">
+          <span className="sw-crm-health" data-tone={health.tone} title={health.label}>{health.label}</span>
+          {erpCode && <span className="sw-crm-cell-sub">ERP {erpCode}</span>}
+        </div>
+      </TableCell>
+      <TableCell>
+        <div className="sw-crm-cell-stack">
+          <span className={account.erpSummary.historicalDealAmount > 0 ? undefined : 'sw-crm-weak'}>
+            {formatClosedDeals(account)}
+          </span>
+          <span className="sw-crm-cell-sub">{formatOpenDeals(account)}</span>
+        </div>
+      </TableCell>
+      <TableCell>
+        <div className="sw-crm-cell-stack">
+          {latest ? <span title={latest}>{latest}</span> : <span className="sw-crm-weak">暂无跟进记录</span>}
+          <span className="sw-crm-cell-sub">{formatProductLineLabel(account.productLine)}</span>
+        </div>
+      </TableCell>
+      <TableCell>
+        <CellText>{formatAccountOwner(account)}</CellText>
+      </TableCell>
+    </>
+  );
 }
 
 export interface AccountsPageProps {
@@ -147,11 +248,15 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
   const [createOpen, setCreateOpen] = useState(false);
 
   const [filters, setFilters] = useState<AccountFilterSnapshot>(EMPTY_FILTERS);
-  const [activeSavedViewId, setActiveSavedViewId] = useState('all');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [savedViews, setSavedViews] = useState<readonly SavedView<AccountFilterSnapshot>[]>([]);
+  const [activeSavedViewId, setActiveSavedViewId] = useState('default');
+  const stars = useAccountStars();
 
   // List state
   const [items, setItems] = useState<AccountRecord[]>([]);
   const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<AccountListResponse['counts']>();
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -183,11 +288,28 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
     setMetadata(null);
     setAccess(null);
     setItems([]);
+    setCounts(undefined);
     setTreeRoots([]);
     setDrawerAccountId(null);
     setFullDetailAccountId(null);
     setCheckedIds([]);
   }, []);
+
+  // The back and forward buttons of the browser move between the ledger and the opened customer.
+  useEffect(() => {
+    const follow = () => {
+      setDrawerAccountId(null);
+      setFullDetailAccountId(readLinkedAccountId());
+    };
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
+  }, []);
+
+  function openFullDetail(accountId: string) {
+    setDrawerAccountId(null);
+    pushLinkedAccountId(accountId);
+    setFullDetailAccountId(accountId);
+  }
 
   // Boot: load authorized metadata and access
   useEffect(() => {
@@ -229,8 +351,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
     return () => controller.abort();
   }, [bootTick, handleAuthFailure]);
 
-  const serverGradeParam: AccountGrade | undefined =
-    filters.grade && filters.grade !== 'AB' ? filters.grade : undefined;
+  const segmentParam = filters.segment === 'all' ? undefined : filters.segment;
 
   // Fetch list
   useEffect(() => {
@@ -244,12 +365,13 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
       {
         view,
         keyword: filters.keyword.trim() || undefined,
-        grade: serverGradeParam,
+        segment: segmentParam,
+        grade: filters.grade,
         status: filters.status,
         ownershipType: filters.ownershipType,
         productLine: filters.productLine,
         page: 1,
-        pageSize: 50,
+        pageSize: PAGE_SIZE,
       },
       controller.signal,
     )
@@ -257,6 +379,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
         if (seq !== listSeqRef.current || controller.signal.aborted) return;
         setItems(result.items);
         setTotal(result.total);
+        setCounts(result.counts);
         setListLoading(false);
       })
       .catch(error => {
@@ -276,7 +399,8 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
     displayMode,
     view,
     filters.keyword,
-    serverGradeParam,
+    segmentParam,
+    filters.grade,
     filters.status,
     filters.ownershipType,
     filters.productLine,
@@ -319,19 +443,10 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
   const authorizedProductLines = access?.productLines ?? metadata?.productLines ?? [];
 
   const visibleItems = useMemo(() => {
-    return items.filter(item => {
-      if (filters.grade === 'AB' && item.grade !== 'A' && item.grade !== 'B') return false;
-      if (filters.onlyProtected && !item.erpSummary.poolLocks.length) return false;
-      if (filters.onlyIsolated && !item.isolation) return false;
-      if (
-        filters.dateRange &&
-        !matchesDateRange(item.lastFollowAt ?? item.updatedAt, filters.dateRange, filters.dateFrom, filters.dateTo)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [items, filters.grade, filters.onlyProtected, filters.onlyIsolated, filters.dateRange, filters.dateFrom, filters.dateTo]);
+    return items.filter(item =>
+      matchesDateRange(item.lastFollowAt, filters.dateRange, filters.dateFrom, filters.dateTo),
+    );
+  }, [items, filters.dateRange, filters.dateFrom, filters.dateTo]);
 
   const checkedAccounts = useMemo(
     () => visibleItems.filter(item => checkedIds.includes(item.id)),
@@ -344,7 +459,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
     () =>
       items
         .filter(item => !item.parentGroupId && item.status !== 'merged')
-        .map(item => ({ value: item.id, label: `${item.name}（${item.accountCode}）` })),
+        .map(item => ({ value: item.id, label: item.name })),
     [items],
   );
 
@@ -363,11 +478,6 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
             {row.isolation && <StatusPill tone="warn">{ISOLATION_LABELS[row.isolation]}</StatusPill>}
           </div>
         ),
-      },
-      {
-        key: 'code',
-        label: '客户编号',
-        render: row => (row.accountCode ? <CellCode>{row.accountCode}</CellCode> : <CellEmpty />),
       },
       {
         key: 'grade',
@@ -391,13 +501,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
         key: 'owner',
         label: '负责人',
         render: row =>
-          row.ownerName?.trim() ? (
-            <CellText>{row.ownerName.trim()}</CellText>
-          ) : row.ownerId ? (
-            <CellText>待指定</CellText>
-          ) : (
-            <CellEmpty />
-          ),
+          row.ownerId || row.ownerName ? <CellText>{formatAccountOwner(row)}</CellText> : <CellEmpty />,
       },
     ],
     [],
@@ -428,8 +532,13 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
     setCheckedIds([]);
   }
 
+  function handleSelectSegment(segment: SegmentKey) {
+    applyFilters({ segment });
+    setCheckedIds([]);
+  }
+
   function handleClearFilters() {
-    setActiveSavedViewId('all');
+    setActiveSavedViewId('default');
     setFilters(EMPTY_FILTERS);
     setCheckedIds([]);
   }
@@ -479,7 +588,8 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
     try {
       const res = await exportAccounts({
         keyword: filters.keyword.trim() || undefined,
-        grade: serverGradeParam,
+        segment: segmentParam,
+        grade: filters.grade,
         status: filters.status,
         ownershipType: filters.ownershipType,
         productLine: filters.productLine,
@@ -506,20 +616,17 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
   }
 
   const ready = !authError && !bootLoading && !bootError && Boolean(metadata);
-  const activeFilterCount = [
-    filters.keyword.trim(),
+  const advancedCount = [
     filters.grade,
     filters.status,
     filters.ownershipType,
     filters.productLine,
     filters.dateRange,
-    filters.onlyProtected ? '1' : '',
-    filters.onlyIsolated ? '1' : '',
   ].filter(Boolean).length;
+  const filtered = advancedCount > 0 || Boolean(segmentParam || filters.keyword.trim());
 
   const gradeOptions = [
     { value: '', label: '全部等级' },
-    { value: 'AB', label: 'A·B 重点客户' },
     ...ACCOUNT_GRADES.map(grade => ({ value: grade, label: `${grade} 级` })),
   ];
 
@@ -541,7 +648,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
   return (
     <WorkbenchPage>
       {fullDetailAccountId && ready ? (
-        <AccountFullDetailPanel
+        <DeferredFullDetailPanel
           accountId={fullDetailAccountId}
           initialAccount={fullDetailInitial}
           readOnly={readOnly}
@@ -556,9 +663,9 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
         <>
           <PageHeader
             title="客户"
-            actions={
-              <div className="sw-crm-create-modes">
-                {ready && canUseManagementView && (
+            badge={
+              ready && canUseManagementView ? (
+                <div className="sw-crm-segment">
                   <WorkbenchTabs
                     label="客户视角切换"
                     value={view}
@@ -571,19 +678,25 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                       { key: 'management', label: '管理视角' },
                     ]}
                   />
-                )}
+                </div>
+              ) : undefined
+            }
+            actions={
+              <div className="sw-crm-header-actions">
                 {ready && (
-                  <WorkbenchTabs
-                    label="展示模式切换"
-                    value={displayMode}
-                    onChange={next => setDisplayMode(next as 'list' | 'tree')}
-                    items={[
-                      { key: 'list', label: '台账列表' },
-                      { key: 'tree', label: '集团树视图' },
-                    ]}
-                  />
+                  <div className="sw-crm-segment">
+                    <WorkbenchTabs
+                      label="展示模式切换"
+                      value={displayMode}
+                      onChange={next => setDisplayMode(next as 'list' | 'tree')}
+                      items={[
+                        { key: 'list', label: '极简列表' },
+                        { key: 'tree', label: '集团树视图' },
+                      ]}
+                    />
+                  </div>
                 )}
-                <Button variant="outline" size="sm" onClick={onOpenBlueprint}>
+                <Button variant="ghost" size="sm" onClick={onOpenBlueprint}>
                   系统蓝图
                 </Button>
                 {ready && (
@@ -631,7 +744,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                   onCancel={() => setCreateOpen(false)}
                   onCreated={created => {
                     setCreateOpen(false);
-                    setPageNotice(`已建档客户「${created.name}」（${created.accountCode}）。`);
+                    setPageNotice(`已建档客户「${created.name}」。`);
                     setRefreshTick(n => n + 1);
                   }}
                 />
@@ -639,33 +752,55 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
 
               {displayMode === 'list' ? (
                 <>
-                  <SavedViewsBar
-                    presets={SAVED_VIEWS}
-                    currentValue={filters}
-                    activeId={activeSavedViewId}
-                    readOnly={readOnly}
-                    onChange={handleSelectSavedView}
-                  />
+                  <div className="sw-crm-accounts-toolbar" data-slot="accounts-toolbar">
+                    <SavedViewsBar
+                      label="客户快筛"
+                      presets={SEGMENTS}
+                      currentValue={filters.segment}
+                      activeId={filters.segment}
+                      getCount={counts && (segment => counts[segment])}
+                      readOnly
+                      onChange={segment => handleSelectSegment(segment.value)}
+                    />
+                    <div className="sw-crm-accounts-search" role="search" aria-label="搜索与筛选客户">
+                      <Input
+                        type="search"
+                        aria-label="搜索客户"
+                        autoComplete="off"
+                        placeholder="搜索客户名称或法人主体…"
+                        value={filters.keyword}
+                        onChange={event => applyFilters({ keyword: event.target.value })}
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-expanded={advancedOpen}
+                        aria-controls="accounts-advanced-filters"
+                        onClick={() => setAdvancedOpen(prev => !prev)}
+                      >
+                        筛选{advancedCount > 0 ? `（${advancedCount}）` : ''}
+                        <ChevronDown size={14} aria-hidden />
+                      </Button>
+                      {filtered && (
+                        <Button variant="ghost" size="sm" onClick={handleClearFilters}>
+                          重置
+                        </Button>
+                      )}
+                    </div>
+                  </div>
 
-                  <FilterBar
-                    search={filters.keyword}
-                    onSearchChange={val => applyFilters({ keyword: val })}
-                    placeholder="搜索客户名称、法人主体或编号…"
-                    activeCount={activeFilterCount}
-                    onReset={handleClearFilters}
-                    filters={
-                      <>
+                  {advancedOpen && (
+                    <div
+                      id="accounts-advanced-filters"
+                      className="sw-crm-surface sw-crm-stack"
+                      data-slot="accounts-advanced-filters"
+                    >
+                      <div className="sw-crm-accounts-filter-grid">
                         <Select
                           label="客户等级筛选"
                           value={filters.grade ?? ''}
-                          onValueChange={val => applyFilters({ grade: (val || undefined) as GradeFilter | undefined })}
+                          onValueChange={val => applyFilters({ grade: (val || undefined) as AccountGrade | undefined })}
                           options={gradeOptions}
-                        />
-                        <Select
-                          label="客户状态筛选"
-                          value={filters.status ?? ''}
-                          onValueChange={val => applyFilters({ status: (val || undefined) as AccountStatus | undefined })}
-                          options={statusOptions}
                         />
                         <Select
                           label="股权类型筛选"
@@ -682,14 +817,46 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                           options={productLineOptions}
                         />
                         <Select
-                          label="时间段筛选"
+                          label="跟进时间段筛选"
                           value={filters.dateRange}
                           onValueChange={val => applyFilters({ dateRange: val as DateRangePreset })}
                           options={DATE_RANGE_OPTIONS.map(opt => ({ value: opt.value, label: opt.label }))}
                         />
-                      </>
-                    }
-                  />
+                        <Select
+                          label="客户状态筛选"
+                          value={filters.status ?? ''}
+                          onValueChange={val => applyFilters({ status: (val || undefined) as AccountStatus | undefined })}
+                          options={statusOptions}
+                        />
+                        {filters.dateRange === 'custom' && (
+                          <span className="sw-crm-date-custom">
+                            <Input
+                              type="date"
+                              aria-label="开始日期"
+                              value={filters.dateFrom}
+                              onChange={event => applyFilters({ dateFrom: event.target.value })}
+                            />
+                            <span>至</span>
+                            <Input
+                              type="date"
+                              aria-label="结束日期"
+                              value={filters.dateTo}
+                              onChange={event => applyFilters({ dateTo: event.target.value })}
+                            />
+                          </span>
+                        )}
+                      </div>
+                      <SavedViewsBar
+                        presets={DEFAULT_VIEW}
+                        customViews={savedViews}
+                        onCustomViewsChange={setSavedViews}
+                        currentValue={filters}
+                        activeId={activeSavedViewId}
+                        readOnly={readOnly}
+                        onChange={handleSelectSavedView}
+                      />
+                    </div>
+                  )}
 
                   {checkedAccounts.length > 0 && (
                     <BulkActionBar
@@ -725,28 +892,26 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                     items={visibleItems}
                     getItemId={item => item.id}
                     viewMode="list"
+                    showViewToggle={false}
                     loading={listLoading}
                     loadingMessage="正在加载客户台账…"
                     error={listError}
                     onRetry={() => setRefreshTick(n => n + 1)}
-                    emptyTitle={activeFilterCount > 0 ? '没有符合筛选条件的客户' : '暂无客户档案'}
+                    emptyTitle={filtered ? '没有符合筛选条件的客户' : '暂无客户档案'}
                     emptyDescription={
-                      activeFilterCount > 0
+                      filtered
                         ? '可清空筛选条件或切换视角后重试。'
                         : '点击右上角「+ 新建客户」建立首个客户档案。'
                     }
                     emptyAction={
-                      activeFilterCount > 0 ? (
+                      filtered ? (
                         <Button variant="outline" size="sm" onClick={handleClearFilters}>
                           清空筛选
                         </Button>
                       ) : undefined
                     }
                     renderList={() => (
-                      <div className="sw-crm-stack" data-slot="accounts-ledger-table">
-                        <div className="sw-crm-cell-sub">
-                          共 {activeFilterCount > 0 ? visibleItems.length : total} 家客户
-                        </div>
+                      <div className="sw-crm-stack sw-crm-ledger" data-slot="accounts-ledger-table">
                         <Table>
                           <TableHeader>
                             <TableRow>
@@ -758,9 +923,9 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                                 />
                               </TableHead>
                               <TableHead>客户主体</TableHead>
-                              <TableHead>等级与状态</TableHead>
-                              <TableHead>历史成交与在途商机</TableHead>
-                              <TableHead>末次跟进</TableHead>
+                              <TableHead>健康与保护</TableHead>
+                              <TableHead>成交与在途商机</TableHead>
+                              <TableHead>最近跟进摘要</TableHead>
                               <TableHead>负责人</TableHead>
                             </TableRow>
                           </TableHeader>
@@ -779,73 +944,22 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                                   />
                                 </TableCell>
 
-                                {/* Col 1: 客户主体 (click name -> Batch 7B 3-col cockpit) */}
-                                <TableCell>
-                                  <div className="sw-crm-cell-stack">
-                                    <button
-                                      type="button"
-                                      className="sw-crm-name-link"
-                                      onClick={event => {
-                                        event.stopPropagation();
-                                        setFullDetailAccountId(account.id);
-                                      }}
-                                    >
-                                      {account.name}
-                                    </button>
-                                    <span className="sw-crm-cell-sub">
-                                      <CellCode>{account.accountCode}</CellCode>
-                                      {' · '}
-                                      {account.isGroup ? '集团·不可签约' : account.legalEntityName}
-                                      {account.isolation ? ` · ${ISOLATION_LABELS[account.isolation]}` : ''}
-                                    </span>
-                                  </div>
-                                </TableCell>
-
-                                {/* Col 2: 等级与状态 (<= 2 badges per row) */}
-                                <TableCell>
-                                  <div className="sw-crm-inline-row">
-                                    <StatusPill tone={ACCOUNT_GRADE_TONES[account.grade]}>
-                                      {account.grade} 级
-                                    </StatusPill>
-                                    <StatusPill tone={ACCOUNT_STATUS_TONES[account.status]}>
-                                      {ACCOUNT_STATUS_LABELS[account.status]}
-                                    </StatusPill>
-                                  </div>
-                                </TableCell>
-
-                                {/* Col 3: 历史成交与在途商机 */}
-                                <TableCell>
-                                  <div className="sw-crm-cell-stack">
-                                    <strong className="sw-crm-num">
-                                      {formatCurrencyAmount(account.erpSummary.historicalDealAmount)}
-                                    </strong>
-                                    <span className="sw-crm-cell-sub">
-                                      在途商机 {account.erpSummary.activeDealCount} 笔
-                                    </span>
-                                  </div>
-                                </TableCell>
-
-                                {/* Col 4: 末次跟进 */}
-                                <TableCell>
-                                  <div className="sw-crm-cell-stack">
-                                    <CellText>{formatShortDate(account.lastFollowAt)}</CellText>
-                                    <span className="sw-crm-cell-sub">{formatPoolProtection(account)}</span>
-                                  </div>
-                                </TableCell>
-
-                                {/* Col 5: 负责人 (Chinese product line decoded via ownerLineLabels) */}
-                                <TableCell>
-                                  <div className="sw-crm-cell-stack">
-                                    <CellText>{formatAccountOwner(account)}</CellText>
-                                    <span className="sw-crm-cell-sub">
-                                      {formatProductLineLabel(account.productLine)}
-                                    </span>
-                                  </div>
-                                </TableCell>
+                                <AccountCells
+                                  account={account}
+                                  starred={stars.isStarred(account.id)}
+                                  starDisabled={isPreviewSession()}
+                                  onToggleStar={() => stars.toggle(account.id)}
+                                  onOpen={() => openFullDetail(account.id)}
+                                />
                               </TableRow>
                             ))}
                           </TableBody>
                         </Table>
+                        {total > items.length && (
+                          <span className="sw-crm-cell-sub sw-crm-num">
+                            已显示前 {items.length} 家，共 {total} 家，可搜索或筛选缩小范围。
+                          </span>
+                        )}
                       </div>
                     )}
                   />
@@ -893,10 +1007,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
             position={drawerIndex >= 0 ? { current: drawerIndex + 1, total: visibleItems.length } : undefined}
             onPrev={handlePrevAccount}
             onNext={handleNextAccount}
-            onOpenFullDetail={id => {
-              setDrawerAccountId(null);
-              setFullDetailAccountId(id);
-            }}
+            onOpenFullDetail={openFullDetail}
             onClose={() => setDrawerAccountId(null)}
             onMutated={() => setRefreshTick(n => n + 1)}
           />

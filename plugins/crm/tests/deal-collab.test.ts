@@ -241,6 +241,23 @@ describe('timeline', () => {
     const { items } = await f.actions.timeline(await f.actor(7), { accountId: deal.accountId });
     expect(items).toEqual([]);
   });
+
+  it('sums up open deals and the latest note per customer, for those who may read the deal', async () => {
+    f.state.tables.users.find(row => row.id === 4)!.nickname = '示例销售';
+    const deal = await f.deal(4, { amount: 5_000 });
+    await f.deal(4, { accountId: deal.accountId, amount: 2_500 });
+    await f.actions.addTimelineNote(await f.actor(4), { dealId: deal.id, eventKey: 'digest-0001', note: '已确认  测试方案' });
+    await f.accounts.setCollaborator(await f.actor(4), { accountId: deal.accountId, userId: 7, accessLevel: 'readonly' });
+    const seen = async (id: number) =>
+      (await f.accounts.listAccounts(await f.actor(id), {})).items.find(item => item.id === deal.accountId);
+    const digest = { openDeals: { count: 2, amount: 7_500 }, lastNote: '已确认 测试方案', lastNoteBy: '示例销售' };
+    expect(await seen(4)).toMatchObject(digest);
+    await expect(f.accounts.getAccount(await f.actor(4), { accountId: deal.accountId })).resolves.toMatchObject({ account: digest });
+    expect(await seen(7)).toMatchObject({ openDeals: { count: 0, amount: 0 }, lastNote: null, lastNoteBy: null });
+    // Without the right to read deals there is nothing to sum up, yet the list stays available.
+    await f.configure('platform', 'rbac_policies', { rules: [] });
+    expect(await seen(4)).toMatchObject({ openDeals: null, lastNote: null });
+  });
 });
 
 describe('HTTP', () => {
