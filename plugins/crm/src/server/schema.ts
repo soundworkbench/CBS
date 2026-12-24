@@ -57,7 +57,7 @@ export function buildCrmDdlStatements() {
   ]);
 }
 
-const leadSqlTypes = { ...sqlTypes, date: 'TIMESTAMPTZ', text: 'TEXT', decimal: 'NUMERIC' };
+const leadSqlTypes = { ...sqlTypes, date: 'TIMESTAMPTZ', text: 'TEXT', decimal: 'NUMERIC', money: 'NUMERIC(14,2)' };
 type LeadColumn = keyof typeof leadSqlTypes;
 
 interface LeadIndex {
@@ -67,14 +67,19 @@ interface LeadIndex {
   where?: Record<string, string | null>;
 }
 
-// A trailing question mark marks a nullable column.
+// A trailing question mark marks a nullable column. Without a list of key columns the table gets its own ID.
 function leadCollection(name: string, title: string,
-  columns: Record<string, LeadColumn | `${LeadColumn}?`>, indexes: LeadIndex[], pkName = 'pk_' + name) {
+  columns: Record<string, LeadColumn | `${LeadColumn}?`>, indexes: LeadIndex[], pkName = 'pk_' + name, pkFields?: string[]) {
   return {
     name, title, pkName, tableName: name, createdAt: false, updatedAt: false, indexes,
-    fields: Object.entries(columns).map(([name, type]) => ({
-      name, type: type.replace('?', '') as LeadColumn, allowNull: type.endsWith('?'),
-    })),
+    ...(pkFields ? { pkFields, autoGenId: false } : {}),
+    fields: Object.entries(columns).map(([name, declared]) => {
+      const type = declared.replace('?', '') as LeadColumn;
+      return {
+        name, type: type === 'money' ? 'decimal' as const : type, allowNull: declared.endsWith('?'),
+        ...(type === 'money' ? { precision: 14, scale: 2 } : {}), ...(pkFields?.includes(name) ? { primaryKey: true } : {}),
+      };
+    }),
   };
 }
 
@@ -142,15 +147,55 @@ export const ACCOUNT_COLLECTIONS = [
   ], 'pk_crm_acct_links'),
 ];
 
+export const DEAL_COLLECTIONS = [
+  leadCollection('crm_deals', '商机', {
+    deal_code: 'string', name: 'string', account_id: 'bigInt', source_lead_id: 'bigInt?', create_key: 'string?',
+    owner_id: 'bigInt', department: 'string', team: 'string', region_code: 'string', product_line: 'string',
+    amount: 'money', weighted_amount: 'money', stage: 'string', probability: 'integer', expected_end_date: 'date?',
+    stage_entered_at: 'date', next_action: 'string?', next_action_due_at: 'date?',
+    control_level: 'string', priority_grade: 'string?', is_key_deal: 'boolean', strategic_tags: 'jsonb',
+    milestones_json: 'jsonb', attachments_json: 'jsonb', ai_score: 'integer', ai_score_factors: 'jsonb',
+    requirement_summary: 'text?', win_loss_reason: 'string?', review_summary: 'text?', contract_amount: 'money?',
+    order_no: 'string?', closed_at: 'date?', health_notified_at: 'date?', version: 'integer',
+    created_by: 'bigInt', created_at: 'date', updated_at: 'date', deleted_at: 'date?',
+  }, [
+    // A deal without a lead keeps NULL here, and NULL never collides.
+    { name: 'uq_crm_deals_lead', fields: ['source_lead_id'], unique: true },
+    { name: 'idx_crm_deals_pipeline', fields: ['owner_id', 'stage', 'expected_end_date'] },
+    { name: 'idx_crm_deals_account', fields: ['account_id'] },
+  ]),
+  leadCollection('crm_deal_line_items', '商机产品明细', {
+    deal_id: 'bigInt', product_line: 'string', product: 'string', spec: 'text?', is_nonstandard: 'boolean',
+    quantity: 'integer', unit_price: 'money', subtotal: 'money', created_by: 'bigInt', created_at: 'date',
+  }, [
+    { name: 'idx_crm_deal_items_deal', fields: ['deal_id'] },
+  ], 'pk_crm_deal_items'),
+  leadCollection('crm_deal_blockers', '商机工程卡点', {
+    deal_id: 'bigInt', title: 'string', description: 'text?', target_department: 'string', assignee_id: 'bigInt',
+    due_date: 'date', priority: 'string', status: 'string', resolution: 'text?', resolved_by: 'bigInt?', resolved_at: 'date?',
+    nudged_at: 'date?', nudged_by: 'bigInt?', notice_kind: 'string?', notice_due_at: 'date?', version: 'integer',
+    created_by: 'bigInt', created_at: 'date', updated_at: 'date',
+  }, [
+    { name: 'idx_crm_blockers_due', fields: ['assignee_id', 'status', 'due_date'] },
+    { name: 'idx_crm_blockers_deal', fields: ['deal_id', 'status'] },
+  ]),
+  leadCollection('crm_deal_stars', '商机个人收藏', {
+    user_union_id: 'string', deal_id: 'bigInt', created_at: 'date',
+  }, [], 'pk_crm_deal_stars', ['user_union_id', 'deal_id']),
+  leadCollection('crm_deal_contacts', '商机联系人', {
+    deal_id: 'bigInt', contact_id: 'bigInt', created_by: 'bigInt', created_at: 'date',
+  }, [], 'pk_crm_deal_contacts', ['deal_id', 'contact_id']),
+];
+
 const ADDED_COLUMNS = ['account_id', 'invalid_reason', 'void_reason', 'deleted_at', 'deleted_by'];
 
 type CrmCollection = ReturnType<typeof leadCollection>;
 
 function buildDdlStatements(collections: CrmCollection[]) {
-  return collections.flatMap(({ name, fields, indexes, pkName }) => [
-    'CREATE TABLE IF NOT EXISTS ' + name + ' (id BIGSERIAL, ' + fields.map(field =>
-      field.name + ' ' + leadSqlTypes[field.type] + (field.allowNull ? '' : ' NOT NULL')).join(', ') +
-      ', CONSTRAINT ' + pkName + ' PRIMARY KEY (id))',
+  return collections.flatMap(({ name, fields, indexes, pkName, pkFields }) => [
+    'CREATE TABLE IF NOT EXISTS ' + name + ' (' + (pkFields ? '' : 'id BIGSERIAL, ') + fields.map(field =>
+      field.name + ' ' + leadSqlTypes[field.precision ? 'money' : field.type] + (field.allowNull ? '' : ' NOT NULL')).join(', ') +
+      ', CONSTRAINT ' + pkName + ' PRIMARY KEY (' + (pkFields ?? ['id']).join(', ') + '))',
     // Text columns and the listed ones came after the first release, so an existing table gets them here.
     ...fields.filter(field => field.allowNull && (field.type === 'text' || ADDED_COLUMNS.includes(field.name))).map(field =>
       'ALTER TABLE ' + name + ' ADD COLUMN IF NOT EXISTS ' + field.name + ' ' + leadSqlTypes[field.type]),
@@ -171,6 +216,7 @@ function buildDdlStatements(collections: CrmCollection[]) {
 
 export const buildLeadDdlStatements = () => buildDdlStatements(LEAD_COLLECTIONS);
 export const buildAccountDdlStatements = () => buildDdlStatements(ACCOUNT_COLLECTIONS);
+export const buildDealDdlStatements = () => buildDdlStatements(DEAL_COLLECTIONS);
 
 // Startup guard. IF NOT EXISTS accepts any index of the same name, so compare the actual
 // definitions before serving writes that depend on them.
@@ -187,7 +233,7 @@ async function verifySchema(db: Database, collections: CrmCollection[], code: st
     { transaction })) as [Record<string, unknown>[]];
   const actual = new Map(rows.map(row => [row.name, row]));
   for (const table of collections) {
-    const expected: LeadIndex[] = [{ name: table.pkName, fields: ['id'], unique: true }, ...table.indexes];
+    const expected: LeadIndex[] = [{ name: table.pkName, fields: table.pkFields ?? ['id'], unique: true }, ...table.indexes];
     for (const index of expected) {
       const row = actual.get(index.name);
       const predicate = String(row?.predicate ?? '');
@@ -203,10 +249,38 @@ async function verifySchema(db: Database, collections: CrmCollection[], code: st
 
 export const verifyLeadSchema = (db: Database) => verifySchema(db, LEAD_COLLECTIONS, 'CRM_LEAD_SCHEMA_INVALID');
 export const verifyAccountSchema = (db: Database) => verifySchema(db, ACCOUNT_COLLECTIONS, 'CRM_ACCOUNT_SCHEMA_INVALID');
+export const verifyDealSchema = (db: Database) => verifySchema(db, DEAL_COLLECTIONS, 'CRM_DEAL_SCHEMA_INVALID');
+
+const dealChecks = new WeakMap<object, Promise<void>>();
+
+// Runs before the first write of a process and outside of any business transaction. Every ON CONFLICT of a
+// deal relies on these keys, so a missing one is created and a different one of the same name stops the write.
+export async function ensureDealKeys(db: Database) {
+  let pending = dealChecks.get(db.sequelize);
+  if (!pending) {
+    pending = (async () => {
+      await db.sequelize.transaction(async transaction => {
+        for (const { name, indexes } of DEAL_COLLECTIONS) {
+          for (const index of indexes.filter(item => item.unique)) {
+            await db.sequelize.query('CREATE UNIQUE INDEX IF NOT EXISTS ' + index.name + ' ON ' + name +
+              ' (' + index.fields.join(', ') + ')', { transaction });
+          }
+        }
+      });
+      await verifyDealSchema(db);
+    })().catch(error => {
+      dealChecks.delete(db.sequelize);
+      throw error;
+    });
+    dealChecks.set(db.sequelize, pending);
+  }
+  await pending;
+}
 
 export async function ensureCrmSchema(db: Database) {
   await db.sequelize.transaction(async transaction => {
-    for (const sql of [...buildCrmDdlStatements(), ...buildLeadDdlStatements(), ...buildAccountDdlStatements()]) {
+    for (const sql of [...buildCrmDdlStatements(), ...buildLeadDdlStatements(), ...buildAccountDdlStatements(),
+      ...buildDealDdlStatements()]) {
       await db.sequelize.query(sql, { transaction });
     }
     const roles = db.getRepository('roles');

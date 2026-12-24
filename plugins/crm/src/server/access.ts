@@ -91,6 +91,24 @@ export function createActorReader(db: Database, identity: IdentityLookup) {
 
 export type ActorReader = ReturnType<typeof createActorReader>;
 
+// The live host roles of a member who may belong to any department. It takes the same proof of identity as above
+// but no sales scope, and it opens nothing by itself.
+export function createColleagueReader(db: Database, identity: IdentityLookup) {
+  return async function readColleague(subject: unknown): Promise<string[] | null> {
+    try {
+      const id = userId(subject);
+      const binding = await identity(id);
+      const users = await db.getRepository('users').find({ filter: { id }, fields: ['id'], raw: true });
+      if (binding?.userId !== id || !binding.externalId?.trim() || users.length !== 1 || String(users[0].id) !== id) return null;
+      return (await readGrants(db, id)).map(grant => grant.roleName);
+    } catch {
+      return null;
+    }
+  };
+}
+
+export type ColleagueReader = ReturnType<typeof createColleagueReader>;
+
 export async function previewAs(actor: CrmActor, target: unknown, read: ActorReader): Promise<CrmActor> {
   requireAccess(!actor.impersonating && actor.roles.includes('crm_admin'));
   const id = userId(target);

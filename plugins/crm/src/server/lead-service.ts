@@ -44,7 +44,10 @@ type DedupLookup = (phone: string) => Promise<DedupMatch | null>;
 export interface LeadDependencies {
   now?: () => Date;
   registryLookup?: (company: string, region: string) => Promise<RegistryRecord | null>;
-  createDeal?: (lead: Lead, context: { transaction: Tx; idempotencyKey: string }) => Promise<{ dealId: string }>;
+  createDeal?: (lead: Lead, context: { transaction: Tx; idempotencyKey: string; actor: CrmActor; eventKey: string }) =>
+    Promise<{ dealId: string }>;
+  // Checks and reads what has to happen before the conversion transaction opens, then hands out the function above.
+  prepareDeal?: (actor: CrmActor) => Promise<NonNullable<LeadDependencies['createDeal']>>;
   // Binds the customer inside the conversion transaction. Any failure rolls the conversion back.
   bindAccount?: (actor: CrmActor, lead: Lead, accountId: string | null, tx: Tx) => Promise<string>;
   customerOwner?: (company: string, territory: Territory) => Promise<string | null>;
@@ -403,7 +406,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         views: hasManagementView(actor) ? ['personal', 'management'] : ['personal'],
         stages: LEAD_STAGES, transitions: STAGE_TRANSITIONS, grades: LEAD_GRADES,
         capabilities: {
-          registryVerify: !!deps.registryLookup, convertToDeal: !!deps.createDeal,
+          registryVerify: !!deps.registryLookup, convertToDeal: !!(deps.prepareDeal ?? deps.createDeal),
           dedupSources: ['leads', ...Object.keys(deps.dedupSources ?? {})],
         },
       };
@@ -709,6 +712,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const requested = optionalId(input, 'accountId');
       const cmd = command(input, 'convert', within(STAGE_ROLES));
       requireWritable(actor);
+      const createDeal = await deps.prepareDeal?.(actor) ?? deps.createDeal;
       return store.transact(async tx => {
         const lead = await store.byId(cmd.leadId, tx);
         cmd.guard(actor, lead);
@@ -719,10 +723,12 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
           return { replayed: true, dealId: lead.dealId, lead: publicLead(lead, true) };
         }
         requireState(lead, version, ['following', 'qualified']);
-        if (!deps.createDeal) throw new LeadError(503, 'DEAL_NOT_READY');
+        if (!createDeal) throw new LeadError(503, 'DEAL_NOT_READY');
         if (requested && !deps.bindAccount) throw new LeadError(503, 'ACCOUNT_NOT_READY');
         const accountId = deps.bindAccount ? await deps.bindAccount(actor, lead, requested, tx) : lead.accountId;
-        const { dealId } = await deps.createDeal({ ...lead, accountId }, { transaction: tx, idempotencyKey: lead.leadCode });
+        const { dealId } = await createDeal({ ...lead, accountId }, {
+          transaction: tx, idempotencyKey: lead.leadCode, actor, eventKey: cmd.eventKey,
+        });
         if (typeof dealId !== 'string' || !dealId) throw new LeadError(503, 'DEAL_NOT_READY');
         const now = clock();
         await store.insertEvent({

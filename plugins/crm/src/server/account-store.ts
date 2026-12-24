@@ -115,7 +115,7 @@ export const plainName = (sql: string) => "lower(regexp_replace(" + sql + ", '\\
 
 export interface AuditEntry {
   action: string;
-  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export' | 'crm_lead';
+  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export' | 'crm_lead' | 'crm_deal';
   targetId: string;
   before?: unknown;
   after?: unknown;
@@ -220,7 +220,7 @@ export function createAccountStore(db: Database) {
 
     // The shared append-only log. It lives in the same database, so that the entry and the change it
     // describes commit together. Without the entry nothing else happens either.
-    async audit(actor: CrmActor, entry: AuditEntry, now: Date, tx: Tx) {
+    async audit(actor: Pick<CrmActor, 'id'>, entry: AuditEntry, now: Date, tx: Tx) {
       let row: Row | undefined;
       try {
         [row] = await run('INSERT INTO sw_governance_audit_logs ' +
