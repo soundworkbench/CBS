@@ -467,6 +467,19 @@
   font-size: 13px;
 }
 
+.sw-crm-score-toggle {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sw-crm-score-factors {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--sw-muted-surface, var(--muted));
+}
+
 .sw-crm-factor-list {
   list-style: none;
   margin: 0;

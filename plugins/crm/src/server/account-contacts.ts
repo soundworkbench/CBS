@@ -27,6 +27,11 @@ export function phoneOf(input: Input) {
   return phone;
 }
 
+export const emailOf = (input: Input) => contactMethod(input, 'email',
+  /^[^\s@<>,;"']+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/, 160, 'INVALID_EMAIL')?.toLowerCase() ?? null;
+export const handleOf = (input: Input, key: string) =>
+  contactMethod(input, key, /^[A-Za-z0-9_.@-]{2,64}$/, 64, 'INVALID_IM_HANDLE');
+
 function dealsOf(input: Input): string[] {
   const raw = input.linkedDealIds ?? [];
   if (!Array.isArray(raw) || raw.length > 50 ||
@@ -43,10 +48,8 @@ const parsers: Record<Field, (input: Input) => Partial<Contact>> = {
     const phone = phoneOf(input);
     return { phone, phoneMasked: maskPhone(phone) };
   },
-  email: input => ({
-    email: contactMethod(input, 'email', /^[^\s@<>,;"']+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/, 160, 'INVALID_EMAIL')?.toLowerCase() ?? null,
-  }),
-  imHandle: input => ({ imHandle: contactMethod(input, 'imHandle', /^[A-Za-z0-9_.@-]{2,64}$/, 64, 'INVALID_IM_HANDLE') }),
+  email: input => ({ email: emailOf(input) }),
+  imHandle: input => ({ imHandle: handleOf(input, 'imHandle') }),
   reportsToContactId: input => ({ reportsToContactId: optionalId(input, 'reportsToContactId') }),
   isDeparted: input => ({ isDeparted: optionalFlag(input, 'isDeparted') }),
   linkedDealIds: input => ({ linkedDealIds: dealsOf(input) }),

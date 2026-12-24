@@ -12,7 +12,8 @@ import {
   CrmDenied, requireCreateScope, requireRecordAccess, requireRoleAccess, requireWritable,
   type ActorReader, type CrmActor, type SalesRecordScope,
 } from './access';
-import { createAccountStore } from './account-store';
+import { emailOf, handleOf, phoneOf } from './account-contacts';
+import { accountScope, codeOf, createAccountStore, plainName } from './account-store';
 import { ADVICE_MAX, adviseLead, suggestChannel, type LeadAdvisor, type LeadFacts, type LeadSuggestion } from './lead-advice';
 import {
   eventKeyOf, extractLead, fragmentsOf, LeadError, oneOf, optionalDate, optionalFlag, optionalId, optionalKey,
@@ -80,6 +81,12 @@ const notesOf = (input: Input) => ({
 });
 const NOTE_KEYS = ['requirementSummary', 'recommendedSolution', 'firstCallAdvice'] as const;
 
+const CONTACT_KEYS = ['contactName', 'contactTitle', 'phone', 'wechat', 'email'] as const;
+const contactOf = (input: Input) => ({
+  contactName: optionalText(input, 'contactName', 80), contactTitle: optionalText(input, 'contactTitle', 80),
+  phone: phoneOf(input), wechat: handleOf(input, 'wechat'), email: emailOf(input),
+});
+
 const sameName = (a: string, b: string) => {
   const plain = (name: string) => name.normalize('NFKC').replace(/\s/g, '').toLowerCase();
   return plain(a) === plain(b);
@@ -91,6 +98,31 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
   const settings = createLeadSettings(db, store);
   const people = createPeople(db, read);
   const clock = deps.now ?? (() => new Date());
+
+  async function withOwner<R extends { lead: { ownerId: string } | null }>(result: R): Promise<R> {
+    return result.lead ? { ...result, lead: (await people.named([result.lead]))[0] } : result;
+  }
+
+  // The customer behind a lead, as far as this member may open it. A foreign one is not mentioned at all.
+  async function matchAccount(actor: CrmActor, lead: Lead) {
+    if (!lead.accountId && isPlaceholderCompany(lead.company)) return null;
+    const binds = new Binds();
+    const match = lead.accountId ? 'id = ' + binds.add(lead.accountId) + '::bigint'
+      : plainName('name') + ' = ' + plainName(binds.add(lead.company) + '::text');
+    const [row] = await store.run('SELECT id, name, grade, parent_group_id FROM crm_accounts WHERE merged_into_id IS NULL AND ' +
+      match + ' AND ' + accountScope(actor, 'read', binds) + ' ORDER BY (region_code = ' + binds.add(lead.region) +
+      ' AND product_line = ' + binds.add(lead.productLine) + ') DESC, id LIMIT 1', binds.values);
+    if (!row) return null;
+    let groupRootName: string | null = null;
+    if (row.parent_group_id) {
+      // A group is always a root, so its direct parent is the top of the tree.
+      const root = new Binds();
+      const [parent] = await store.run('SELECT name FROM crm_accounts WHERE id = ' + root.add(String(row.parent_group_id)) +
+        '::bigint AND ' + accountScope(actor, 'read', root), root.values);
+      groupRootName = parent ? String(parent.name) : null;
+    }
+    return { id: Number(row.id), name: String(row.name), groupRootName, accountTier: row.grade ? String(row.grade) : null };
+  }
 
   async function suggest(actor: CrmActor, facts: LeadFacts, region: string) {
     return adviseLead(facts, {
@@ -181,7 +213,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       ...(suggested ? { fallbackUsed: suggested.fallbackUsed } : {}),
     };
 
-    return store.transact(async tx => {
+    return withOwner(await store.transact(async tx => {
       const log = (lead: Lead, kind: string, detail: Row = {}) => store.insertEvent({
         leadId: lead.id, eventKey, kind, actorId: actor.id, recordingId, requestHash: hash,
         payload: { ...payload, ...detail }, createdAt: now.toISOString(),
@@ -210,7 +242,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         const scored = scoreLead({ ...draft, registryStatus: 'unverified' });
         const at = now.toISOString();
         const values: NewLead = {
-          ...draft, ...recordFor(owner, territory), leadCode: 'LD-' + randomBytes(8).toString('hex').toUpperCase(),
+          ...draft, contactTitle: null, wechat: null, email: null, ...recordFor(owner, territory), leadCode: 'LD-' + randomBytes(8).toString('hex').toUpperCase(),
           leaderId: null, createdBy: actor.id, status: 'pending_triage', registryStatus: 'unverified',
           score: scored.score, grade: scored.grade, factors: scored.factors, dealId: null, accountId: null, version: 1,
           invalidReason: null, voidReason: null, deletedAt: null, deletedBy: null,
@@ -238,7 +270,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         return reviewResult(actor, lead);
       }
       return merge(actor, lead, draft, { owner: ownerId ? owner : undefined, leaderId: teamLeader?.id ?? null }, now, tx, log);
-    });
+    }));
   }
 
   async function merge(actor: CrmActor, lead: Lead, draft: Draft, target: { owner?: CrmActor; leaderId: string | null },
@@ -293,13 +325,13 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     const lead = await store.byId(cmd.leadId);
     cmd.guard(actor, lead);
     const event = await store.event('event_key', cmd.eventKey);
-    return { lead, done: event && replayed(lead, replayOf(event, cmd.hash, lead.id)) };
+    return { lead, done: event && await withOwner(replayed(lead, replayOf(event, cmd.hash, lead.id))) };
   }
 
   async function mutate(actor: CrmActor, cmd: Command,
     apply: (lead: Lead, tx: Tx, now: Date) => Promise<{ patch: LeadPatch; detail: Row }>) {
     requireWritable(actor);
-    return store.transact(async tx => {
+    return withOwner(await store.transact(async tx => {
       const lead = await store.byId(cmd.leadId, tx);
       cmd.guard(actor, lead);
       const event = await store.event('event_key', cmd.eventKey, tx);
@@ -312,7 +344,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         requestHash: cmd.hash, payload: detail, createdAt: now.toISOString(),
       }, tx);
       return { replayed: false, lead: publicLead(updated, true), detail };
-    });
+    }));
   }
 
   const within = (roles: readonly CrmRole[]): Command['guard'] => (actor, lead) => requireRoleAccess(actor, roles, lead);
@@ -506,19 +538,40 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     },
 
     async updateLead(actor: CrmActor, raw: unknown) {
-      const input = strictInput(raw, ['leadId', 'eventKey', 'version', 'source', ...NOTE_KEYS]);
+      const input = strictInput(raw, ['leadId', 'eventKey', 'version', 'source', ...NOTE_KEYS, ...CONTACT_KEYS]);
       const version = versionOf(input);
       const source = input.source === undefined ? undefined : checkChannel(await settings.channels(), requiredText(input, 'source', 60));
       const notes = { ...notesOf(input), source };
       const keys = ([...NOTE_KEYS, 'source'] as const).filter(name => input[name] !== undefined);
-      if (!keys.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
-      return mutate(actor, command(input, 'lead_update', within(EDITORS)), async lead => {
-        requireState(lead, version, LEAD_STATUSES.filter(status => !FINISHED_STATUSES.includes(status)));
-        return {
-          patch: Object.fromEntries(keys.map(name => [name, notes[name]])),
-          detail: { changes: Object.fromEntries(keys.map(name => [name, { from: lead[name], to: notes[name] }])) },
-        };
-      });
+      const contact = contactOf(input);
+      const contactKeys = CONTACT_KEYS.filter(name => input[name] !== undefined);
+      if (!keys.length && !contactKeys.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
+      try {
+        return await mutate(actor, command(input, 'lead_update', within(EDITORS)), async (lead, tx) => {
+          requireState(lead, version, LEAD_STATUSES.filter(status => !FINISHED_STATUSES.includes(status)));
+          const patch: LeadPatch = Object.fromEntries([
+            ...keys.map(name => [name, notes[name]]), ...contactKeys.map(name => [name, contact[name]]),
+          ]);
+          if (contactKeys.includes('phone')) {
+            // The number identifies the lead for callbacks and duplicates. It can be added but not swapped.
+            if (lead.phone && contact.phone !== lead.phone) throw new LeadError(409, 'PHONE_LOCKED');
+            const holder = contact.phone ? await store.byPhone(contact.phone, tx) : undefined;
+            if (holder && holder.id !== lead.id) throw new LeadError(409, 'PHONE_DUPLICATE');
+            if (contact.phone) patch.needsConfirmation = lead.needsConfirmation.filter(name => name !== 'phone');
+          }
+          return {
+            patch,
+            detail: {
+              changes: Object.fromEntries(keys.map(name => [name, { from: lead[name], to: notes[name] }])),
+              // Names of the fields only. The timeline must not become a second copy of contact data.
+              ...(contactKeys.length ? { contactFields: contactKeys } : {}),
+            },
+          };
+        });
+      } catch (error) {
+        if (codeOf(error) === '23505') throw new LeadError(409, 'PHONE_DUPLICATE');
+        throw error;
+      }
     },
 
     async asrExtract(actor: CrmActor, raw: unknown) {
@@ -551,7 +604,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const { lead, done } = await prepare(actor, cmd);
       if (done) return { ...done, skipped: false };
       if (isPlaceholderCompany(lead.company)) {
-        return { replayed: false, skipped: true, reason: 'PLACEHOLDER_COMPANY', lead: publicLead(lead, true) };
+        return withOwner({ replayed: false, skipped: true, reason: 'PLACEHOLDER_COMPANY', lead: publicLead(lead, true) });
       }
       if (!deps.registryLookup) throw new LeadError(503, 'REGISTRY_NOT_CONFIGURED');
       let record: RegistryRecord | null;
@@ -748,7 +801,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const cmd = command(input, 'convert', within(STAGE_ROLES));
       requireWritable(actor);
       const createDeal = await deps.prepareDeal?.(actor) ?? deps.createDeal;
-      return store.transact(async tx => {
+      return withOwner(await store.transact(async tx => {
         const lead = await store.byId(cmd.leadId, tx);
         cmd.guard(actor, lead);
         const event = await store.event('event_key', cmd.eventKey, tx);
@@ -772,19 +825,55 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         }, tx);
         const updated = await store.updateLead(lead, { status: 'converted', dealId, accountId }, now, tx);
         return { replayed: false, dealId, lead: publicLead(updated, true) };
-      });
+      }));
     },
 
     async leadGet(actor: CrmActor, raw: unknown) {
       const lead = await store.byId(requiredId(strictInput(raw, ['leadId']), 'leadId'));
       requireRecordAccess(actor, lead);
       const calendar = (await settings.calendars())(lead.region);
-      const [events, contacted, { ownerHours }] = await Promise.all([
-        store.events(lead.id), store.contacted(lead.id), settings.sla(),
+      const [events, contacted, { ownerHours }, matchedAccount] = await Promise.all([
+        store.events(lead.id), store.contacted(lead.id), settings.sla(), matchAccount(actor, lead),
       ]);
+      const receiverOf = ({ kind, payload }: LeadEvent) => kind === 'leader_reassign'
+        ? String((payload.to as { ownerId?: unknown } | undefined)?.ownerId ?? '') : '';
+      const names = await people.names([lead.ownerId, ...events.flatMap(event => [event.actorId, receiverOf(event)])]);
       return {
-        lead: { ...publicLead(lead, true), overdue: isOverdue(lead, contacted, clock(), calendar, ownerHours) },
-        events: events.map(({ id, kind, actorId, payload, createdAt }) => ({ id, kind, actorId, payload, createdAt })),
+        lead: {
+          ...publicLead(lead, true), overdue: isOverdue(lead, contacted, clock(), calendar, ownerHours),
+          ownerName: names.get(lead.ownerId) ?? null, matchedAccount,
+        },
+        events: events.map(event => ({
+          id: event.id, kind: event.kind, actorId: event.actorId, payload: event.payload, createdAt: event.createdAt,
+          actorName: names.get(event.actorId) ?? null, receiverName: names.get(receiverOf(event)) ?? null,
+        })),
+      };
+    },
+
+    // Names for the assignment menus, limited to members this actor could really hand the lead to.
+    async leadAssignees(actor: CrmActor, raw: unknown) {
+      const input = strictInput(raw, ['leadId', 'purpose']);
+      const purpose = oneOf(input.purpose, ['owner', 'leader'] as const);
+      const lead = await store.byId(requiredId(input, 'leadId'));
+      if (purpose === 'owner') requireReassign(actor, lead);
+      else requireRoleAccess(actor, CONFIRMERS, lead);
+      const allowed = purpose === 'owner' ? APPROVERS : CONFIRMERS;
+      const scoped = { ...actor, roles: actor.roles.filter(role => allowed.includes(role)) };
+      const members = (await people.candidates(lead, purpose)).filter(member =>
+        canAccess(scoped, recordFor(member, lead)) && !(purpose === 'owner' && member.id === lead.ownerId));
+      const names = await people.names(members.map(member => member.id));
+      const nameOf = (member: CrmActor) => names.get(member.id) ?? '未命名成员';
+      const seen = new Map<string, number>();
+      return {
+        items: members.map(member => {
+          const name = nameOf(member);
+          // People who share a name are told apart by their team.
+          const label = names.has(member.id) && members.filter(other => nameOf(other) === name).length === 1
+            ? name : name + '（' + member.team + '）';
+          const count = (seen.get(label) ?? 0) + 1;
+          seen.set(label, count);
+          return { id: member.id, name: count > 1 ? label + ' ' + count : label };
+        }),
       };
     },
 
@@ -816,7 +905,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const present = await presenter(now);
       return {
         view, page, pageSize, total, emptyReason,
-        items: rows.map(row => ({ ...present(row), reviewCount: Number(row.review_count) })),
+        items: await people.named(rows.map(row => ({ ...present(row), reviewCount: Number(row.review_count) }))),
       };
     },
 
@@ -851,13 +940,14 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         CONTACTED + ' AS contacted FROM crm_leads WHERE ' + where +
         ') board WHERE stage_rank <= 50 ORDER BY stage_rank', binds.values);
       const present = await presenter(now);
+      const cards = await people.named(rows.map(present));
       return {
         view,
         stages: LEAD_STAGES.filter(stage => stage.status !== 'voided' || filters.status === 'voided').map(stage => {
-          const items = rows.filter(row => row.status === stage.status);
+          const first = rows.find(row => row.status === stage.status);
           return {
-            ...stage, count: Number(items[0]?.stage_count ?? 0), transitions: STAGE_TRANSITIONS[stage.status],
-            items: items.map(present),
+            ...stage, count: Number(first?.stage_count ?? 0), transitions: STAGE_TRANSITIONS[stage.status],
+            items: cards.filter(card => card.status === stage.status),
           };
         }),
       };

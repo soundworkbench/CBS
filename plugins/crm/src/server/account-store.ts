@@ -121,7 +121,7 @@ export interface AuditEntry {
   after?: unknown;
 }
 
-const codeOf = (error: unknown) => {
+export const codeOf = (error: unknown) => {
   const { code, parent, original } = (error ?? {}) as { code?: unknown; parent?: { code?: unknown }; original?: { code?: unknown } };
   return String(parent?.code ?? original?.code ?? code ?? '');
 };

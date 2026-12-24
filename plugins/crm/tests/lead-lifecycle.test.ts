@@ -462,7 +462,7 @@ describe('lead channel catalog and media prefill', () => {
     for (const patch of [{ extra: true }, { hintText: 2 }, { fileName: {} }, { dataBase64: 'YQ!=' }, { dataBase64: '' },
       { mediaKind: 'audio' }, { mimeType: 'image/gif' }, { mediaKind: 'video' },
       { dataBase64: 'A'.repeat(8 * 1024 ** 2 + 4) },
-      { mediaKind: 'audio', mimeType: 'audio/mp4', dataBase64: 'A'.repeat(20 * 1024 ** 2 + 4) }]) {
+      { mediaKind: 'audio', mimeType: 'audio/mp4', dataBase64: 'A'.repeat(8 * 1024 ** 2 + 4) }]) {
       await expect(api.prefillLeadFromMedia(member, { ...image, ...patch })).rejects.toMatchObject({ status: 400 });
     }
     await expect(api.prefillLeadFromMedia(member, image)).resolves.toMatchObject({

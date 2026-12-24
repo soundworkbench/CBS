@@ -588,6 +588,33 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     expect(parsed.decisionRole).toBe('决策人');
   });
 
+  it('opens the customer named in the path and returns to the ledger without losing the query', async () => {
+    const account = makeAccount({ id: '201', name: '示例声学研究院' });
+    const requested: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes(':access')) return jsonResponse(makeAccess());
+      if (url.includes(':listAccounts')) return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [account] });
+      if (url.includes(':getAccount')) return jsonResponse({ account, parent: null, collaborators: [], partners: [] });
+      if (url.includes(':listContacts')) return jsonResponse({ accountId: '201', total: 0, items: [] });
+      return jsonResponse({});
+    }));
+    window.history.replaceState({}, '', '/crm/accounts/201?previewUserId=5');
+    try {
+      render(<AccountsPage onOpenBlueprint={() => {}} />);
+      await screen.findByText('静态主档与原地编辑');
+      expect(requested.some(url => url.includes(':getAccount') && url.includes('accountId=201'))).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: /返回/ }));
+      expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
+      expect(window.location.pathname).toBe('/crm/accounts');
+      expect(window.location.search).toContain('previewUserId=5');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('invalidates revealed contact cache after update and does not overwrite new phone on subsequent title-only edit', async () => {
     const account = makeAccount({ id: '201', name: '华科声学研究院' });
     const oldPhone = makePhone(301);

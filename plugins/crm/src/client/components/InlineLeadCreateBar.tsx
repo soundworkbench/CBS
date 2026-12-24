@@ -267,7 +267,7 @@ export function InlineLeadCreateBar({
         const mimeType = file.type.split(';')[0].trim().toLowerCase();
         if (!mediaTypes[mediaKind].includes(mimeType) || !file.size || file.size > mediaLimits[mediaKind]) {
           notices.add(mediaKind === 'image' ? '请选择不超过 6 MiB 的 PNG、JPEG 或 WebP 图片。'
-            : '请选择不超过 15 MiB 的 MP3、MP4、M4A、WAV、WebM 或 OGG 音频。');
+            : '请选择不超过 6 MiB 的 MP3、MP4、M4A、WAV、WebM 或 OGG 音频。');
           continue;
         }
         const dataBase64 = await readMedia(file);

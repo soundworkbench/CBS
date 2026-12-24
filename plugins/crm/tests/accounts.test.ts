@@ -37,7 +37,10 @@ let tables: Record<string, Row[]>;
 let clock: Date;
 let sequence = 0;
 const statements: string[] = [];
-const matches = (row: Row, filter: Row) => Object.entries(filter).every(([name, value]) => String(row[name]) === String(value));
+const matches = (row: Row, filter: Row) => Object.entries(filter).every(([name, value]) => {
+  const listed = (value as { $in?: unknown[] } | null)?.$in;
+  return listed ? listed.map(String).includes(String(row[name])) : String(row[name]) === String(value);
+});
 
 const db = {
   getCollection: () => undefined,
@@ -606,6 +609,33 @@ describe('lead conversion', () => {
   const ready = createLeadService(db, read, { now: () => clock, createDeal, bindAccount: service.bindAccount });
   const convert = async (lead: { id: string }, n: number, extra: Row = {}) =>
     ready.convertToDeal(await actor(4), { leadId: lead.id, version: 1, eventKey: 'convert-' + n, ...extra });
+  const matched = async (by: number, lead: { id: string }) =>
+    (await ready.leadGet(await actor(by), { leadId: lead.id })).lead.matchedAccount;
+
+  beforeEach(() => { createDeal.mockClear(); });
+
+  it('names the known customer behind a lead, with its group', async () => {
+    const group = await create(1, { name: '示例集团' });
+    const account = await create(1, { name: '示例 穿透公司', ownerId: 4, parentGroupId: group.id,
+      legalEntityName: '示例穿透法人', ownershipType: 'wholly_owned' });
+    const lead = await following(4, '示例穿透公司', 11);
+    expect(await matched(1, lead)).toEqual({ id: Number(account.id), name: account.name, groupRootName: '示例集团', accountTier: 'D' });
+    expect(await matched(4, lead)).toMatchObject({ id: Number(account.id), name: account.name });
+    expect(await matched(4, await following(4, '示例全新公司', 12))).toBeNull();
+    await pg.exec('UPDATE crm_accounts SET merged_into_id = ' + group.id + ' WHERE id = ' + account.id);
+    expect(await matched(4, lead)).toBeNull();
+  });
+
+  it('prefers the converted customer and keeps a foreign one to itself', async () => {
+    const lead = await following(4, '示例转化前公司', 13);
+    expect(await matched(4, lead)).toBeNull();
+    const chosen = await create(4);
+    await convert(lead, 13, { accountId: chosen.id });
+    expect(createDeal).toHaveBeenCalledTimes(1);
+    expect(await matched(4, lead)).toMatchObject({ id: Number(chosen.id), name: chosen.name });
+    await create(7, { name: '示例他人公司' });
+    expect(await matched(4, await following(4, '示例他人公司', 14))).toBeNull();
+  });
 
   it('files or finds the customer in the conversion transaction', async () => {
     const first = await convert(await following(4, '转化示例公司', 1), 1);

@@ -3,7 +3,8 @@ export const mediaTypes = {
   audio: ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/webm', 'audio/ogg'],
 };
 export type MediaKind = keyof typeof mediaTypes;
-export const mediaLimits = { image: 6 * 1024 ** 2, audio: 15 * 1024 ** 2 };
+// Base64 adds a third, so 6 MiB of media stay below the 10 MB request body limit of the host.
+export const mediaLimits = { image: 6 * 1024 ** 2, audio: 6 * 1024 ** 2 };
 
 export interface MediaInput {
   mediaKind: MediaKind;

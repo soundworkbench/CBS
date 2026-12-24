@@ -3,6 +3,7 @@ import {
   DEFAULT_CALENDAR, maskPhone, redactLeadNote, scoreLead, workingHoursBetween,
   type LeadStatus, type ScoreFactor, type WorkCalendar,
 } from '../shared/lead-domain';
+import { maskEmail, maskHandle } from '../shared/account-domain';
 import { defaultChannels } from '../shared/lead-channels';
 import { CrmDenied, type CrmActor, type SalesRecordScope } from './access';
 import { LeadError } from './lead-input';
@@ -15,6 +16,9 @@ export interface Lead extends SalesRecordScope {
   leadCode: string;
   company: string;
   contactName: string | null;
+  contactTitle: string | null;
+  wechat: string | null;
+  email: string | null;
   phone: string | null;
   source: string;
   proxyPurchase: boolean;
@@ -56,6 +60,7 @@ const COLUMNS = {
   requirementSummary: 'requirement_summary', recommendedSolution: 'recommended_solution', firstCallAdvice: 'first_call_advice',
   accountId: 'account_id', invalidReason: 'invalid_reason', voidReason: 'void_reason',
   deletedAt: 'deleted_at', deletedBy: 'deleted_by',
+  contactTitle: 'contact_title', wechat: 'contact_im', email: 'contact_email',
 } satisfies Record<Exclude<keyof Lead, 'id'>, string>;
 const DATES = ['nextFollowAt', 'statusChangedAt', 'createdAt', 'updatedAt', 'deletedAt'];
 const IDS = ['ownerId', 'leaderId', 'createdBy', 'accountId', 'deletedBy'];
@@ -63,7 +68,7 @@ const JSONS = ['needsConfirmation', 'factors'];
 
 export type NewLead = Omit<Lead, 'id'>;
 export type LeadPatch = Partial<Omit<Lead, 'id' | 'version' | 'updatedAt' | 'createdAt' | 'createdBy' | 'leadCode' |
-  'phone' | 'region' | 'productLine'>>;
+  'region' | 'productLine'>>;
 
 const iso = (value: unknown) => value === null || value === undefined ? null
   : (value instanceof Date ? value : new Date(String(value))).toISOString();
@@ -306,7 +311,8 @@ export function isOverdue(lead: Pick<Lead, 'status' | 'statusChangedAt'>, contac
 export function publicLead(lead: Lead, full = false) {
   const note = (text: string | null) => text && redactLeadNote(text);
   return {
-    ...lead, phone: full ? lead.phone : maskPhone(lead.phone), requirementSummary: note(lead.requirementSummary),
+    ...lead, phone: full ? lead.phone : maskPhone(lead.phone), wechat: full ? lead.wechat : maskHandle(lead.wechat),
+    email: full ? lead.email : maskEmail(lead.email), requirementSummary: note(lead.requirementSummary),
     recommendedSolution: note(lead.recommendedSolution), firstCallAdvice: note(lead.firstCallAdvice),
   };
 }
