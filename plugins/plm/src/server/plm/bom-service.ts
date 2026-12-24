@@ -500,6 +500,57 @@ async function projectBomParts(db: Database, partsMap: Map<string, PlmPart>): Pr
   }
 }
 
+type PartIdentity = Pick<PlmPart, 'mpn' | 'mfrBrand'>;
+
+const isBlank = (value?: string) => !value?.trim();
+
+/** One batched read of the current approved specs; text that may carry personal data is dropped. */
+async function fetchApprovedIdentities(
+  db: Database,
+  sapCodes: string[],
+): Promise<Map<string, PartIdentity>> {
+  const unique = Array.from(new Set(sapCodes.filter(Boolean)));
+  if (unique.length === 0) return new Map();
+  try {
+    const rows = await runPgSelect(
+      db,
+      `SELECT sap_code, mpn, manufacturer
+       FROM rd_plm_part_specs
+       WHERE sap_code = ANY($1::text[]) AND superseded_at IS NULL AND cleansing_status = 'approved'`,
+      [unique],
+    );
+    return new Map(
+      rows.map((r) => [
+        String(r.sap_code),
+        {
+          mpn: sanitizeEngineeringText(r.mpn) || undefined,
+          mfrBrand: sanitizeEngineeringText(r.manufacturer) || undefined,
+        },
+      ]),
+    );
+  } catch {
+    // The spec table is optional: fall back to the part fields alone.
+    return new Map();
+  }
+}
+
+/** Part master values win; only blank ones are filled from the approved spec. */
+function resolveIdentity(part?: PartIdentity, approved?: PartIdentity): PartIdentity {
+  return {
+    mpn: isBlank(part?.mpn) ? approved?.mpn ?? part?.mpn : part?.mpn,
+    mfrBrand: isBlank(part?.mfrBrand) ? approved?.mfrBrand ?? part?.mfrBrand : part?.mfrBrand,
+  };
+}
+
+async function fillApprovedIdentities(db: Database, partsMap: Map<string, PlmPart>): Promise<void> {
+  const incomplete = Array.from(partsMap).filter(([, p]) => isBlank(p.mpn) || isBlank(p.mfrBrand));
+  const approved = await fetchApprovedIdentities(db, incomplete.map(([sap]) => sap));
+  for (const [sap, part] of incomplete) {
+    const identity = approved.get(sap);
+    if (identity) partsMap.set(sap, { ...part, ...resolveIdentity(part, identity) });
+  }
+}
+
 function isInEffectiveWindow(raw: Record<string, any>, nowMs: number): boolean {
   const from = raw.effective_from ? new Date(raw.effective_from).getTime() : Number.NaN;
   const to = raw.effective_to ? new Date(raw.effective_to).getTime() : Number.NaN;
@@ -568,7 +619,7 @@ async function attachBomSubstitutes(
     const missingSubs = raws
       .map((r) => String(r.substitute_sap_code))
       .filter((sap) => !subParts.has(sap));
-    const [bundle, loadedSubs] = await Promise.all([
+    const [bundle, loadedSubs, approvedSubs] = await Promise.all([
       prefetchExGuardBundle(db, {
         partCodes: [...primaries, ...guardedParents, ...Array.from(ancestorsBySap.values()).flat()],
         lockPartCodes: primaries,
@@ -576,6 +627,7 @@ async function attachBomSubstitutes(
         ancestorsBySap,
       }),
       loadPartsBySapCodes(db, missingSubs),
+      fetchApprovedIdentities(db, missingSubs),
     ]);
     for (const [sap, part] of loadedSubs) subParts.set(sap, part);
 
@@ -614,8 +666,7 @@ async function attachBomSubstitutes(
               priority: Number(r.priority ?? 10),
               substituteSap,
               substituteName: part?.name,
-              mpn: part?.mpn,
-              mfrBrand: part?.mfrBrand,
+              ...resolveIdentity(part, approvedSubs.get(substituteSap)),
               preferredGrade: part?.preferredGrade,
               status: blocked ? 'ex_blocked' : String(r.status ?? 'active'),
               // Returns '' when the text may carry personal data or purchase price wording.
@@ -649,6 +700,7 @@ async function buildEngineeringBomSummary(
   partsMap: Map<string, PlmPart>,
 ): Promise<PlmBomDiffSummary> {
   await projectBomParts(db, partsMap);
+  await fillApprovedIdentities(db, partsMap);
   const summary = buildBomDiffSummary(bom, partsMap);
   await attachBomSubstitutes(db, summary.rows, partsMap);
   return summary;
