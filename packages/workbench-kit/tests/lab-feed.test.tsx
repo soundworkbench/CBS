@@ -30,8 +30,9 @@ const stories = () => main().getAllByRole('article').length
 const param = (name: string) => new URLSearchParams(location.search).get(name)
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
-it('loads on through a failure to the end', async () => {
+it('loads on through a failure to the end without redundant product gallery toggle', async () => {
   openLab()
+  expect(screen.queryByRole('radio', { name: '产品图库' })).toBeNull()
   expect(stories()).toBe(5)
   press('加载更多')
   await wait(700)
@@ -69,44 +70,20 @@ it('narrows, stars and reads the feed', () => {
   expect(first!.hasAttribute('data-read')).toBe(true)
 })
 
-it('compares selected products and keeps the feed while looking at them', async () => {
+it('offers its scenes in the address and handles broken media gracefully', async () => {
   openLab()
-  press('加载更多')
-  await wait(700)
-  choose('产品图库')
-  expect(param('view')).toBe('card')
-  expect(stories()).toBe(9)
-  await wait(300)
-  fireEvent.click(main().getByRole('checkbox', { name: '对比手持一级声级计' }))
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(main().getByRole<HTMLButtonElement>('button', { name: '再选 1 款即可对比' }).disabled).toBe(true)
-  fireEvent.click(main().getByRole('checkbox', { name: '对比个体噪声剂量计' }))
-  press('对比参数')
-  const table = within(within(screen.getByRole('dialog')).getByRole('table'))
-  expect(table.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(expect.arrayContaining(['手持一级声级计', '个体噪声剂量计']))
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }))
-  choose('行业动态')
-  expect(param('view')).toBeNull()
-  expect(stories()).toBe(10)
-})
-
-it.each(['', '&view=card'])('offers its scenes in the address%s', async view => {
-  openLab(view)
   const count = stories()
   choose('图片失败兜底')
   expect(param('scene')).toBe('broken')
   await wait(300)
   for (const image of document.querySelectorAll('.sw-avatar img, .sw-feed-media img')) fireEvent.error(image)
-  // The next cover of a story fails as well.
   for (let left = 3; left && document.querySelector('.sw-feed-media img'); left--) {
     for (const image of document.querySelectorAll('.sw-feed-media img')) fireEvent.error(image)
   }
   expect(stories()).toBe(count)
   expect(document.querySelectorAll('.sw-feed-media .sw-media, .sw-avatar:not([data-status="initial"])')).toHaveLength(0)
-  expect(main().queryAllByText('暂无图片')).toHaveLength(view ? count : 0)
   choose('空态')
   expect(main().getAllByText(/^暂无/).length).toBeGreaterThan(0)
-  expect(main().queryByRole('group', { name: '快捷筛选' })).toBeNull()
   choose('加载中')
   expect(main().getByText(/^正在读取/)).toBeTruthy()
   choose('正常数据')
@@ -128,10 +105,6 @@ it('says so when a shared record is gone, and leads back', () => {
   expect(stories()).toBe(5)
   press('查看全部动态')
   expect(main().queryByText(/没有找到/)).toBeNull()
-  expect(param('record')).toBeNull()
-  cleanup()
-  openLab('&view=card&record=XX-1')
-  press('查看全部产品')
   expect(param('record')).toBeNull()
 })
 
@@ -175,7 +148,7 @@ it('opens each related report on its own, from the card and from the details', (
   expect(screen.getByRole('dialog', { name: /四种做法/ })).toBeTruthy()
 })
 
-it('filters by channel from the right rail, and keeps a measured 0 in the details and the comparison', () => {
+it('filters by channel from the right rail', () => {
   openLab()
   const channelGroup = within(screen.getByRole('group', { name: '来源渠道' }))
   const pressed = () => channelGroup.queryAllByRole('button', { pressed: true }).map(button => button.textContent)
@@ -187,14 +160,4 @@ it('filters by channel from the right rail, and keeps a measured 0 in the detail
   fireEvent.click(channelGroup.getByRole('button', { name: /^官网/ }))
   expect(pressed()).toHaveLength(1)
   expect(pressed()[0]).toContain('公众号')
-  cleanup()
-
-  openLab('&view=card&record=YS-C94')
-  expect(within(screen.getByRole('dialog')).getByText('0 dB')).toBeTruthy()
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }))
-  const card = main().getByRole('article', { name: '一级声校准器' })
-  expect(within(card).getByText('0 dB')).toBeTruthy()
-  for (const name of ['对比一级声校准器', '对比手持一级声级计']) fireEvent.click(main().getByRole('checkbox', { name }))
-  press('对比参数')
-  expect(within(within(screen.getByRole('dialog')).getByRole('table')).getByText('0 dB')).toBeTruthy()
 })

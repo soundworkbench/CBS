@@ -1,36 +1,22 @@
 import * as React from 'react'
-import { ComparisonMatrix } from '../src/comparison-matrix'
 import {
-  distinctSummary, FeedAction, FeedCard, FeedCover, FeedFilterRail, FeedLayout, FeedStream, formatSpec, MediaCacheProvider, MediaCardGrid, MediaThumbnail,
-  QuickFilterStrip, settleQuickFilters, SourceAvatar, VisualEntityCard,
-  type FeedActiveFilter, type FeedAnchor, type FeedFilterGroup, type FeedMore, type MediaCardAppearance, type MediaSource, type QuickFilterGroup,
+  distinctSummary, FeedAction, FeedCard, FeedCover, FeedFilterRail, FeedLayout, FeedStream, MediaThumbnail,
+  SourceAvatar,
+  type FeedActiveFilter, type FeedAnchor, type FeedFilterGroup, type FeedMore, type MediaSource,
 } from '../src/media'
 import { Alert, AlertDescription, Button, DetailDrawer, Input, StatusPill, WorkbenchEmpty, WorkbenchLoading } from '../src/patterns'
-import {
-  CollectionView, PropertyGrid, RelatedRecordsSection,
-  type CollectionFilterDef, type CollectionFilterValues, type CollectionSortOption,
-} from '../src/records'
-import {
-  Gavel, Globe, Link2, MessageSquare, Newspaper, Play, ShieldCheck, Star,
-} from '../src/shared-icons'
+import { PropertyGrid, RelatedRecordsSection, type CollectionFilterValues } from '../src/records'
+import { Gavel, Globe, Link2, MessageSquare, Newspaper, Play, ShieldCheck, Star } from '../src/shared-icons'
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, matchesTerms, searchTerms,
 } from '../src/shared-kit'
-import { channels, products, productStatus, shotOf, stories, type Channel, type Product, type Report, type Story } from './feed-data'
-import { brokenImage, controlledImage } from './media-art'
+import { channels, stories, type Channel, type Report, type Story } from './feed-data'
+import { brokenImage } from './media-art'
 import { pageHref } from './navigation'
-import { Choice, SampleHeader, useShowcase } from './Sample'
+import { SampleHeader, useShowcase } from './Sample'
 
 const channelIcons: Record<Channel, React.ReactNode> = {
   official: <Globe />, wechat: <MessageSquare />, media: <Newspaper />, video: <Play />, tender: <Gavel />, standard: <ShieldCheck />,
-}
-
-/** Number of records behind each choice, given the conditions of the other filters. */
-function withCounts<T extends object>(groups: readonly QuickFilterGroup[], records: readonly T[], passes: (item: T, except: string) => boolean) {
-  return groups.map((group): QuickFilterGroup => ({ ...group, options: group.options.map(option => {
-    const count = records.filter(item => passes(item, group.key) && item[group.key as keyof T] === option.value).length
-    return { ...option, count, disabled: count === 0 }
-  }) }))
 }
 
 /** Returns the focus to whatever opened a dialog that has no trigger of its own. */
@@ -146,12 +132,10 @@ function initialFeed(record: string | null): FeedState {
 
 const toggle = (list: readonly string[], id: string) => list.includes(id) ? list.filter(entry => entry !== id) : [...list, id]
 
-function IndustryFeed({ state, setState, anchor }: {
-  state: FeedState
-  setState: React.Dispatch<React.SetStateAction<FeedState>>
-  anchor: React.MutableRefObject<FeedAnchor & { query: string } | undefined>
-}) {
+export function FeedSample() {
   const { scene, getParam, setParam } = useShowcase()
+  const [state, setState] = React.useState(() => initialFeed(getParam('record')))
+  const anchor = React.useRef<FeedAnchor & { query: string }>()
   const [activeId, setActiveId] = React.useState(() => getParam('record'))
   const [image, setImage] = React.useState<MediaSource>()
   const [notice, setNotice] = React.useState('')
@@ -299,6 +283,8 @@ function IndustryFeed({ state, setState, anchor }: {
   </section> : undefined
 
   return <>
+    <SampleHeader title="信息流"
+      description="左侧图文阅读流与媒体画廊，右侧固定多维筛选栏，支持正文抽屉与图片预览。公司、资讯与数据均为虚构。" />
     {missing && <MissingRecord id={missing} noun="动态" onDismiss={() => open(null)} />}
     <FeedLayout
       className="lab-feed-layout"
@@ -376,126 +362,5 @@ function IndustryFeed({ state, setState, anchor }: {
     <RelatedReport report={report} onClose={() => setReport(undefined)} />
     <CopyByHand address={address} onClose={() => setAddress(undefined)} />
     <FullImage image={image} onClose={() => setImage(undefined)} />
-  </>
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Product gallery                                                           */
-/* -------------------------------------------------------------------------- */
-
-const productFilters: CollectionFilterDef<Product>[] = [
-  { key: 'category', label: '品类' }, { key: 'vendor', label: '厂商' }, { key: 'status', label: '状态' },
-]
-const productChoices: QuickFilterGroup[] = [
-  { key: 'category', label: '品类', selection: 'many', options: ['声级计', '传声器', '成像仪', '声源', '振动'].map(value => ({ value, label: value })) },
-  { key: 'status', label: '状态', selection: 'one', options: [{ value: '试产', label: '试产中' }] },
-]
-const productSorts: CollectionSortOption<Product>[] = [{ key: 'name', label: '名称' }, { key: 'vendor', label: '厂商' }, { key: 'id', label: '型号' }]
-const appearances = [{ key: 'outlined', label: '描边' }, { key: 'flat', label: '无框' }] as const
-const productText = (item: Product) => [item.id, item.name, item.vendor, item.category].join(' ')
-const compareLimit = 4
-
-function ProductGallery() {
-  const { scene, getParam, setParam } = useShowcase()
-  const [activeId, setActiveId] = React.useState(() => getParam('record'))
-  const [search, setSearch] = React.useState('')
-  const [filters, setFilters] = React.useState<CollectionFilterValues>({})
-  const [appearance, setAppearance] = React.useState<MediaCardAppearance>('outlined')
-  const [image, setImage] = React.useState<MediaSource>()
-  const [compared, setCompared] = React.useState<readonly Product[]>([])
-  const compareOpener = useOpener()
-  const broken = scene === 'broken'
-  const records = scene === 'normal' || broken ? products : []
-  const passes = (item: Product, except: string) => matchesTerms(productText(item), searchTerms(search))
-    && productFilters.every(({ key }) => key === except || !filters[key]?.length
-      || filters[key]!.includes(item[key as 'category' | 'vendor' | 'status']))
-
-  const mediaOf = (item: Product) => {
-    const shot = shotOf(item)
-    return shot ? controlledImage(`product:${item.id}:front:${broken ? 'broken' : 'v1'}`, `${item.name} ${item.id}`, broken ? null : shot) : undefined
-  }
-  const pictureOf = (item: Product, zoom = true) => {
-    const media = mediaOf(item)
-    return <MediaThumbnail media={media} ratio="4/3" fit="contain" fallback="placeholder"
-      onOpen={zoom ? () => setImage({ media }) : undefined} />
-  }
-  const setSettledFilters = (next: CollectionFilterValues) => setFilters(current => settleQuickFilters(productChoices, current, next))
-  const show = (id: string | null) => {
-    setActiveId(id)
-    setParam('record', id)
-  }
-  const missing = scene !== 'loading' && activeId && !records.some(item => item.id === activeId) ? activeId : undefined
-  const figures = new Map(compared.flatMap(item => item.specs.map(spec => [spec.id, spec.label])))
-
-  return <MediaCacheProvider session="lab">
-    {missing && <MissingRecord id={missing} noun="产品" onDismiss={() => show(null)} />}
-    <CollectionView<Product> label="产品" items={records} getItemId={item => item.id}
-      loading={scene === 'loading'} loadingMessage="正在读取产品…" emptyTitle="暂无产品" emptyDescription="录入机型后，图片和参数会出现在这里。"
-      searchPlaceholder="搜索名称、型号或厂商" getSearchText={productText} search={search} onSearchChange={setSearch}
-      filters={productFilters} filterValues={filters} onFilterValuesChange={setSettledFilters} sortOptions={productSorts}
-      contextBar={records.length > 0 && <QuickFilterStrip groups={withCounts(productChoices, records, passes)} value={filters}
-        onChange={setSettledFilters} />}
-      actions={<Choice label="卡片外观" items={appearances} value={appearance} onChange={next => setAppearance(next)} />}
-      modes={['cards']} activeId={activeId} onActiveIdChange={show}
-      renderers={{ cards: (items, { selectedIds, onSelectedIdsChange, onOpen, activeId: current }) =>
-        <MediaCardGrid<Product> label="产品图库" appearance={appearance} items={items} getKey={item => item.id}
-          renderItem={item => <VisualEntityCard recordId={item.id} title={item.name} code={item.id}
-            vendor={item.vendor} avatar={<SourceAvatar size={16} name={item.vendor} src={item.mark && (broken ? brokenImage : item.mark)} />}
-            media={pictureOf(item)} specs={item.specs}
-            status={item.status !== '在售' && <StatusPill tone={productStatus[item.status]}>{item.status}</StatusPill>}
-            active={current === item.id} onOpen={() => onOpen(item)}
-            selected={selectedIds.includes(item.id)} selectLabel="对比" selectDisabled={selectedIds.length >= compareLimit}
-            onSelectedChange={() => onSelectedIdsChange(toggle(selectedIds, item.id))} />} /> }}
-      bulkActions={items => <Button size="sm" variant="ghost" disabled={items.length < 2} onClick={() => setCompared(items)}>
-        {items.length < 2 ? '再选 1 款即可对比' : '对比参数'}
-      </Button>}
-      getDetailProps={item => ({ title: item.name, code: item.id,
-        status: <StatusPill tone={productStatus[item.status]}>{item.status}</StatusPill> })}
-      renderDetail={item => <div className="lab-stack lab-story">
-        {pictureOf(item, false)}
-        <PropertyGrid title="产品信息" items={[{ label: '厂商', value: item.vendor }, { label: '品类', value: item.category }]} />
-        <PropertyGrid title="核心参数" items={item.specs.map(spec => ({ label: spec.label, value: formatSpec(spec), tabular: true }))} />
-      </div>} />
-    <Dialog open={compared.length > 0} onOpenChange={next => { if (!next) setCompared([]) }}>
-      <DialogContent className="lab-compare" {...compareOpener}>
-        <DialogHeader>
-          <DialogTitle>对比参数</DialogTitle>
-          <DialogDescription>已选 {compared.length} 款产品，最多同时对比 {compareLimit} 款。</DialogDescription>
-        </DialogHeader>
-        <ComparisonMatrix title="核心参数" columns={compared.map(item => ({ id: item.id, label: item.name }))}
-          rows={[
-            { id: 'code', label: '型号', cells: Object.fromEntries(compared.map(item => [item.id, item.id])) },
-            { id: 'vendor', label: '厂商', cells: Object.fromEntries(compared.map(item => [item.id, item.vendor])) },
-            ...[...figures].map(([id, label]) => ({ id, label, cells: Object.fromEntries(compared.map(item => {
-              const spec = item.specs.find(entry => entry.id === id)
-              return [item.id, spec ? formatSpec(spec) : null]
-            })) })),
-          ]} />
-      </DialogContent>
-    </Dialog>
-    <FullImage image={image} onClose={() => setImage(undefined)} />
-  </MediaCacheProvider>
-}
-
-/* -------------------------------------------------------------------------- */
-
-const samples = [{ key: 'feed', label: '行业动态' }, { key: 'card', label: '产品图库' }] as const
-
-export function FeedSample() {
-  const { getParam, setParam } = useShowcase()
-  const [sample, setSample] = React.useState<typeof samples[number]['key']>(getParam('view') === 'card' ? 'card' : 'feed')
-  // Survives a look at the gallery, so the feed comes back at the same place.
-  const [feed, setFeed] = React.useState(() => initialFeed(sample === 'feed' ? getParam('record') : null))
-  const anchor = React.useRef<FeedAnchor & { query: string }>()
-
-  return <>
-    <SampleHeader title="信息流与卡片"
-      description="连续阅读用信息流，看图选型用卡片。两者共用筛选、详情抽屉和可信图片。公司、机型与数据均为虚构。"
-      actions={<Choice label="样例" items={samples} value={sample} onChange={next => {
-        setSample(next)
-        setParam('view', next === 'card' ? 'card' : null)
-        setParam('record', null)
-      }} />} />
-    {sample === 'card' ? <ProductGallery /> : <IndustryFeed state={feed} setState={setFeed} anchor={anchor} />}
   </>
 }

@@ -2,7 +2,7 @@ import * as React from 'react'
 import { pageHref } from './navigation'
 import { isPlainClick, SampleHeader, useShowcase } from './Sample'
 import { WorkbenchPendingCard } from '../src/cards'
-import type { AttachmentItem } from '../src/records'
+import { StageStepper, TimelineList, type AttachmentItem, type TimelineItem } from '../src/records'
 import { AttachmentEditor } from './AttachmentEditor'
 import {
   Button, ConfirmDangerDialog, DataCard, DetailDrawer, Input, Label, Select, StatusPill, WorkbenchPagination,
@@ -27,6 +27,28 @@ const tones = [
   ['ok', '已通过'], ['warn', '待复核'], ['danger', '已驳回'],
   ['info', '进行中'], ['neutral', '未开始'], ['quiet', '已归档'],
 ] as const
+
+const projectStages = [
+  { id: 'design', label: '方案设计', description: '需求与规格' },
+  { id: 'prototype', label: '样机研制', description: '装调与测试' },
+  { id: 'delivery', label: '试产交付', description: '首批 12 台' },
+  { id: 'rollout', label: '批量验收', description: '量产与归档' },
+] as const
+
+const milestoneTimeline: TimelineItem[] = [
+  {
+    id: 'tl-3', actor: '制造组', role: '试产放行', status: 'pending', time: '06-18 10:00', dateTime: '2026-06-18',
+    detail: '待核对首批良率、装配工时和校准记录，确认放行条件。',
+  },
+  {
+    id: 'tl-2', actor: '质量组', role: '样机验证', status: 'approved', time: '04-24 16:30', dateTime: '2026-04-24',
+    detail: '样机达到精度要求，批准转入小批试产。',
+  },
+  {
+    id: 'tl-1', actor: '评审组', role: '方案冻结', status: 'info', time: '02-27 14:00', dateTime: '2026-02-27',
+    detail: '锁定光路、机壳与接口规格，启动首台样机装调。',
+  },
+]
 
 function Fields() {
   const [kind, setKind] = React.useState('optics')
@@ -143,6 +165,7 @@ export function Foundation() {
   const [revision, setRevision] = React.useState(0)
   const [pressed, setPressed] = React.useState('')
   const [retried, setRetried] = React.useState(false)
+  const [stage, setStage] = React.useState<string>('delivery')
   return <>
     <SampleHeader title="基础控件" description="对照同一组控件在不同主题、密度和交互状态下的表现。" />
     <div className="lab-pair">
@@ -179,6 +202,23 @@ export function Foundation() {
       </div>
       <DataCard title="附件">
         <div className="lab-pad"><AttachmentEditor items={attachments} onChange={setAttachments} /></div>
+      </DataCard>
+    </div>
+    <div className="lab-pair" id="lab-progress" tabIndex={-1}>
+      <DataCard title="阶段步骤条">
+        <div className="lab-pad">
+          <StageStepper
+            aria-label="项目阶段"
+            steps={projectStages.map(({ id, label, description }) => ({ id, label, description }))}
+            currentStepId={stage}
+            onSelectStep={setStage}
+          />
+        </div>
+      </DataCard>
+      <DataCard title="纵向时间线">
+        <div className="lab-pad">
+          <TimelineList label="里程碑记录" items={milestoneTimeline} />
+        </div>
       </DataCard>
     </div>
     <PendingExample />

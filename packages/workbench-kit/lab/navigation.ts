@@ -20,49 +20,40 @@ interface PageDef {
 const pages = {
   foundation: {
     label: '基础控件',
-    keywords: ['按钮', '输入框', '徽标', '标签', '弹窗', '抽屉', '表单', '下拉', '提示', 'button', 'input', 'badge', 'dialog', 'drawer', 'form', 'statuspill'],
+    keywords: [
+      '按钮', '输入框', '徽标', '标签', '弹窗', '抽屉', '表单', '下拉', '提示',
+      '步骤条', '阶段', '时间线', 'button', 'input', 'badge', 'dialog', 'drawer', 'form', 'statuspill', 'stepper', 'timeline',
+    ],
   },
-  guidelines: {
-    label: '交互规范',
-    keywords: ['红线', '规范', '无障碍', '键盘', '间距', '焦点', 'a11y', 'standards', 'rules'],
-  },
-  capabilities: {
-    label: '共享能力',
-    keywords: ['能力', '导出', '复用', '权限', '共享', 'capabilities', 'shared'],
+  standards: {
+    label: '规范与能力',
+    keywords: [
+      '交互规范', '共享能力', '红线', '规范', '无障碍', '键盘', '间距', '焦点',
+      '能力', '导出', '复用', '权限', '共享', 'a11y', 'standards', 'rules', 'guidelines', 'capabilities', 'shared',
+    ],
   },
   collection: {
-    label: '数据集合',
-    keywords: ['表格', '列表', '筛选', '批量', '台账', '分页', '卡片', '目录', '分类', '树', '零件', '侧栏', 'table', 'list', 'grid', 'ledger', 'catalog', 'category', 'tree'],
+    label: '数据视图',
+    keywords: [
+      '数据集合', '列表', '卡片', '树表', '看板', '甘特', '目录',
+      '表格', '筛选', '批量', '台账', '分页', '分类', '树', '层级', '物料', 'bom',
+      '状态看板', '签核', '评审', '泳道', '拖拽', '状态', '甘特图', '排期', '时间轴', '关键路径', '里程碑', '依赖',
+      '零件', '侧栏', 'table', 'list', 'grid', 'ledger', 'catalog', 'category', 'tree', 'treegrid', 'hierarchy',
+      'kanban', 'stage', 'gantt', 'timeline', 'roadmap', 'cpm',
+    ],
     scenes: statesWithDraft,
   },
   feed: {
-    label: '信息流与卡片',
-    keywords: ['动态', '卡片', '图片', '媒体', '画廊', '信息流', 'card', 'media'],
+    label: '信息流',
+    keywords: ['动态', '图片', '媒体', '画廊', '信息流', '阅读流', '筛选栏', 'feed', 'media', 'gallery'],
     scenes: ['normal', 'empty', 'loading', 'broken'],
   },
-  tree: {
-    label: '层级树表',
-    keywords: ['树', '树表', '层级', '物料', 'bom', 'treegrid', 'hierarchy'],
-    scenes: states,
-  },
-  board: {
-    label: '状态看板',
-    keywords: ['看板', '签核', '评审', '泳道', '拖拽', '状态', 'kanban', 'stage'],
-    scenes: states,
-  },
-  gantt: {
-    label: '甘特时间轴',
-    keywords: ['甘特', '甘特图', '排期', '时间轴', '关键路径', '里程碑', '依赖', 'timeline', 'roadmap', 'cpm'],
-    scenes: states,
-  },
   metrics: {
-    label: '指标与图表',
-    keywords: ['指标', '图表', '趋势', '统计', 'kpi', '柱状图', '折线图', 'chart', 'analytics', 'stat'],
-    scenes: states,
-  },
-  compare: {
-    label: '对比矩阵',
-    keywords: ['对比', '矩阵', '差异', '参数', 'diff', 'matrix'],
+    label: '指标与对比',
+    keywords: [
+      '指标', '图表', '趋势', '统计', '热力图', '对比', '矩阵', '差异', '参数', '横评',
+      'kpi', '柱状图', '折线图', 'chart', 'analytics', 'stat', 'diff', 'matrix', 'compare',
+    ],
     scenes: states,
   },
   triage: {
@@ -75,20 +66,18 @@ const pages = {
     keywords: ['明细', '报价', '录入', '行项目', '计算', '草稿', 'quote', 'lineitems', 'editable'],
     scenes: statesWithDraft,
   },
-  graph: {
-    label: '关系图谱',
-    keywords: ['关系', '图谱', '拓扑', '连线', '节点', '模组', 'relation', 'network'],
-    scenes: states,
-  },
-  blueprint: {
-    label: '系统蓝图',
-    keywords: ['蓝图', '架构', '系统', '全景', '树表', 'architecture'],
-    scenes: states,
-  },
   record: {
     label: '记录详情',
     keywords: ['详情', '记录', '三栏', '跟进', '活动', '评论', '附件', 'detail', 'activity'],
     scenes: statesWithDraft,
+  },
+  relations: {
+    label: '关系与蓝图',
+    keywords: [
+      '关系', '图谱', '拓扑', '连线', '节点', '模组', '蓝图', '架构', '系统', '全景',
+      'relation', 'network', 'graph', 'blueprint', 'architecture',
+    ],
+    scenes: states,
   },
 } satisfies Record<string, PageDef>
 export type PageKey = keyof typeof pages
@@ -99,11 +88,9 @@ export interface GroupDef {
 }
 
 export const groups: readonly GroupDef[] = [
-  { label: '基础与规范', pages: ['foundation', 'guidelines', 'capabilities'] },
-  { label: '浏览视图', pages: ['collection', 'feed', 'tree', 'board'] },
-  { label: '计划与分析', pages: ['gantt', 'metrics', 'compare'] },
-  { label: '处理与录入', pages: ['triage', 'lines'] },
-  { label: '关系与详情', pages: ['graph', 'blueprint', 'record'] },
+  { label: '基础与规范', pages: ['foundation', 'standards'] },
+  { label: '浏览与分析', pages: ['collection', 'feed', 'metrics'] },
+  { label: '操作与详情', pages: ['triage', 'lines', 'record', 'relations'] },
 ]
 
 export const pageDef = (page: PageKey): PageDef => pages[page]
@@ -115,7 +102,7 @@ export interface SearchMatch {
   groupLabel: string
 }
 
-/** Matches components across all five groups by label, key, group name, or keywords. */
+/** Matches components across all groups by label, key, group name, or keywords. */
 export function searchPages(query: string): SearchMatch[] {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return []
@@ -133,9 +120,38 @@ export function searchPages(query: string): SearchMatch[] {
 }
 const isPage = (key: string): key is PageKey => Object.hasOwn(pages, key)
 
-// Links shared before each component had its own entry.
+// Links shared before the 3-group / 9-item consolidation.
 const formerPages: Record<string, PageKey> = {
-  'sample-a': 'collection', 'sample-b': 'board', 'sample-c': 'metrics', samples: 'collection', quote: 'lines', catalog: 'collection',
+  'sample-a': 'collection',
+  'sample-b': 'collection',
+  'sample-c': 'metrics',
+  samples: 'collection',
+  quote: 'lines',
+  catalog: 'collection',
+  tree: 'collection',
+  board: 'collection',
+  gantt: 'collection',
+  guidelines: 'standards',
+  capabilities: 'standards',
+  compare: 'metrics',
+  graph: 'relations',
+  blueprint: 'relations',
+}
+
+export type CollectionRouteView = 'list' | 'card' | 'tree' | 'board' | 'gantt' | 'catalog'
+
+/** Derives the collection mode or catalog layout implied by current or legacy URL params. */
+export function resolveCollectionView(params: URLSearchParams): CollectionRouteView {
+  const rawPage = params.get('page') ?? ''
+  const rawSection = params.get('section') ?? ''
+  const rawView = params.get('view') ?? ''
+  const rawFocus = params.get('focus') ?? ''
+  if (rawPage === 'catalog' || rawSection === 'catalog' || rawView === 'catalog') return 'catalog'
+  if (rawPage === 'tree' || rawSection === 'tree' || rawView === 'tree') return 'tree'
+  if (rawPage === 'board' || rawSection === 'board' || rawPage === 'sample-b' || rawView === 'board') return 'board'
+  if (rawPage === 'gantt' || rawSection === 'gantt' || rawFocus === 'gantt' || rawView === 'gantt') return 'gantt'
+  if (rawView === 'card') return 'card'
+  return 'list'
 }
 
 /** The component an address names, or undefined when it names none. */
@@ -143,10 +159,10 @@ export function resolvePage(params: URLSearchParams): PageKey | undefined {
   const section = params.get('section') ?? ''
   const view = params.get('view') ?? ''
   const name = params.get('page') ?? (section === 'samples' ? view || section : section)
+  if (params.get('detail') === '3col' && (!name || name === 'board' || name === 'sample-b')) return 'record'
+  if (params.get('focus') === 'gantt' && (!name || name === 'metrics' || name === 'sample-c')) return 'collection'
   const page = isPage(name) ? name : formerPages[name]
-  if (view === 'tree' && (!name || page === 'collection')) return 'tree'
-  if (params.get('detail') === '3col' && (!name || page === 'board')) return 'record'
-  if (params.get('focus') === 'gantt' && page === 'metrics') return 'gantt'
+  if (view === 'tree' && (!name || page === 'collection')) return 'collection'
   return page ?? (section === 'samples' ? 'collection' : undefined)
 }
 
@@ -227,12 +243,14 @@ export function useNavigation(fallback: PageKey) {
     if (!named) return
     const url = new URL(location.href)
     const { searchParams } = url
-    const wasCatalog = searchParams.get('page') === 'catalog' || searchParams.get('section') === 'catalog'
+    const collectionView = named === 'collection' ? resolveCollectionView(searchParams) : null
     searchParams.set('page', named)
     searchParams.delete('section')
-    if (wasCatalog && named === 'collection') searchParams.set('view', 'catalog')
-    const view = searchParams.get('view')
-    if (view !== 'card' && !(named === 'collection' && view === 'catalog')) searchParams.delete('view')
+    if (named === 'collection' && collectionView && collectionView !== 'list') {
+      searchParams.set('view', collectionView)
+    } else {
+      searchParams.delete('view')
+    }
     if (searchParams.get('detail') === '3col') searchParams.delete('detail')
     if (searchParams.get('focus') === 'gantt') searchParams.delete('focus')
     if (scene === 'normal') searchParams.delete('scene')

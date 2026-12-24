@@ -8,7 +8,8 @@ import {
   Button, CollectionView, ComparisonMatrix, HierarchyTreeTable, InlineEditableTable, Table, TableHead, TableHeader,
   TableRow, WorkbenchDataTable,
 } from '../src'
-import { HierarchySample } from '../lab/Hierarchy'
+import { CollectionSample } from '../lab/Collection'
+import { ShowcaseContext } from '../lab/Sample'
 
 beforeEach(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }))
 afterEach(() => {
@@ -47,10 +48,15 @@ it('aligns the numeric headings of the tree table with their numbers and hangs t
   expect(note.heading.hasAttribute('data-hang-end')).toBe(false)
 })
 
-it('aligns all three amount columns of the tree sample', () => {
-  render(<HierarchySample />)
+it('aligns all numeric columns of the collection tree mode', () => {
+  render(<ShowcaseContext.Provider value={{
+    page: 'collection', standalone: false, scene: 'normal', setScene() {}, retry() {}, open() {},
+    getParam: key => key === 'view' ? 'tree' : null, setParam() {},
+  }}>
+    <CollectionSample />
+  </ShowcaseContext.Provider>)
   const rows = screen.getAllByRole('row').length - 1
-  for (const name of ['单价（元）', '数量（件）', '成本小计（元）']) expectNumeric(name, rows)
+  for (const name of ['预算（万元）', '投入（人）']) expectNumeric(name, rows)
 })
 
 it('aligns collection headings with their cells', () => {
