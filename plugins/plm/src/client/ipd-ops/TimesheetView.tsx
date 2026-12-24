@@ -9,15 +9,14 @@ import { useViewer } from '../viewer';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { pages } from '../api/routeCache';
 import { errorText, canceled } from '../api/feedback';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogTitle, AlertDialogDescription } from '@soundworkbench/workbench-kit';
 import {
-  Alert, EmptyState, WorkbenchDataTable, WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter, WorkbenchTabs, type WorkbenchColumn,
+  Alert, EmptyState, WorkbenchDataTableToolbar,
+  WorkbenchFacetedFilter, WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { TimesheetHeading } from '../components/WorkbenchPage';
 import { useDraft } from '../hooks/useDraft';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Plus, Trash2 } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import {
   DEFAULT_TIMESHEET_DEPARTMENTS, IPD_TIMESHEET_CATEGORIES, IPD_TIMESHEET_CATEGORY_LABELS,
   IPD_TIMESHEET_ONSITE_LABELS, IPD_TIMESHEET_ONSITE_TYPES, IPD_TIMESHEET_WORK_TYPES,
@@ -25,21 +24,22 @@ import {
   type IpdTaskRecord, type IpdTimesheetCategory, type IpdTimesheetCreateInput,
   type IpdTimesheetDepartmentsResponse, type IpdTimesheetListFilter, type IpdTimesheetListResponse,
   type IpdTimesheetOnsiteType, type IpdTimesheetRecord, type IpdTimesheetSummaryFilter,
-  type IpdTimesheetSummaryResponse, type IpdTimesheetWorkType,
+  type IpdTimesheetSummaryResponse, type IpdTimesheetUpdateInput, type IpdTimesheetWorkType,
 } from '../../shared/ipd-ops/index';
 import {
   createIpdTimesheetApi, deleteIpdTimesheetApi, fetchIpdTasks,
   fetchIpdTimesheetDepartments, fetchIpdTimesheets, fetchIpdTimesheetSummary,
+  updateIpdTimesheetApi,
 } from './ipdOpsApi';
 import {
   buildDepartmentComboboxOptions, buildProjectComboboxOptions,
-  Button, Card, CardBody, Checkbox, Input, SearchableCombobox, Select, TableCellText,
+  Button, Card, CardBody, Checkbox, Input, SearchableCombobox, Select,
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '../ui/timesheetControls';
-import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { TimesheetSummaryStrip } from './TimesheetSummaryStrip';
+import { TimesheetInlineTable } from './TimesheetInlineTable';
 
 export interface ProjectOption {
   projectId: string;
@@ -63,6 +63,7 @@ export interface TimesheetViewProps {
   onFetchDepartments?: () => Promise<IpdTimesheetDepartmentsResponse>;
   onFetchTasks?: (filter: IpdTaskListFilter) => Promise<IpdTaskListResponse>;
   onCreateTimesheet?: (input: IpdTimesheetCreateInput) => Promise<IpdTimesheetRecord>;
+  onUpdateTimesheet?: (id: number, input: IpdTimesheetUpdateInput) => Promise<IpdTimesheetRecord>;
   onDeleteTimesheet?: (id: number) => Promise<{ deletedId: number }>;
 }
 
@@ -100,6 +101,7 @@ function UserTimesheet({
   onFetchDepartments,
   onFetchTasks,
   onCreateTimesheet = createIpdTimesheetApi,
+  onUpdateTimesheet = updateIpdTimesheetApi,
   onDeleteTimesheet = deleteIpdTimesheetApi,
 }: TimesheetViewProps) {
   useIpdWave2bStyles();
@@ -519,85 +521,25 @@ function UserTimesheet({
   };
   const { rows: pagedRows, pagination } = useListPage(filteredItems, '工时明细分页', filterKey, 10);
 
-  const columns: WorkbenchColumn<IpdTimesheetRecord>[] = [
-    {
-      key: 'date', header: '日期', sortable: true, accessor: (row) => row.entryDate,
-      cell: (row) => <span className="rd-col-nowrap" data-timesheet-row={row.id}>{row.entryDate}</span>,
-    },
-    {
-      key: 'project', header: '所属项目',
-      accessor: (row) => [row.projectName, row.projectId, row.department, row.taskCode].filter(Boolean).join(' '),
-      cell: (row) => {
-        const display = formatProjectDisplayName(row.projectId, row.projectName);
-        return <span className="rd-cell-clamp-2" title={display}>{display}</span>;
-      },
-    },
-    {
-      key: 'department', header: '部门',
-      accessor: (row) => row.department ?? '',
-      cell: (row) => <span className="rd-col-nowrap">{row.department || '—'}</span>,
-    },
-    {
-      key: 'workType', header: '工作类型',
-      accessor: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType],
-      cell: (row) => <span className="rd-col-nowrap">{IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType]}</span>,
-    },
-    {
-      key: 'category', header: '费用类别',
-      accessor: (row) => IPD_TIMESHEET_CATEGORY_LABELS[row.category],
-      cell: (row) => <span className="rd-col-nowrap">{IPD_TIMESHEET_CATEGORY_LABELS[row.category]}</span>,
-    },
-    {
-      key: 'hours', header: <span className="rd-align-right">合计工时</span>, sortable: true, accessor: (row) => row.totalHours,
-      cell: (row) => (
-        <div className="rd-align-right rd-col-nowrap">
-          <TableCellText description={`实际 ${row.hours} h · 在途 ${row.transitHours} h`}>
-            {row.totalHours} h
-          </TableCellText>
-        </div>
-      ),
-    },
-    {
-      key: 'onsite', header: '驻场补贴',
-      accessor: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] + (row.onsiteAllowanceEligible ? ' · 补贴' : ''),
-      cell: (row) => <span className="rd-col-nowrap">{IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] + (row.onsiteAllowanceEligible ? ' · 补贴' : '')}</span>,
-    },
-    {
-      key: 'summary', header: '工作摘要', accessor: (row) => row.summary,
-      cell: (row) => <TableCellText><div className="rd-cell-clamp-2" title={row.summary}>{row.summary}</div></TableCellText>,
-    },
-    ...(!readOnly ? [{
-      key: 'actions', header: '操作',
-      cell: (row: IpdTimesheetRecord) => {
-        const canDelete = isAdmin || (Boolean(currentUserId) && row.submittedByUserId === currentUserId);
-        if (!canDelete) return <span className="cs-muted">只读</span>;
-        if (row.sourceSystem === 'meegle') {
-          return row.writebackEnabled
-            ? <Button size="sm" variant="ghost" onClick={() => setEditing(row)}>编辑</Button>
-            : <span>飞书只读</span>;
-        }
-        if (confirmDeleteId === row.id) {
-          return (
-            <AlertDialog open onOpenChange={open => { if (!open && !deleting) setConfirmDeleteId(null); }}>
-              <AlertDialogContent>
-                <AlertDialogTitle>确认删除这条工时记录？</AlertDialogTitle>
-                <AlertDialogDescription>{row.entryDate} · {row.projectName} · {row.totalHours} h</AlertDialogDescription>
-                <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
-                <Button variant="danger" size="sm" data-confirm-delete-timesheet={row.id}
-                  loading={deleting} onClick={() => void handleConfirmDelete(row)}>确认删除</Button>
-              </AlertDialogContent>
-            </AlertDialog>
-          );
-        }
-        return (
-          <Button size="sm" variant="ghost" aria-label={`删除工时记录 ${row.id}`}
-            data-delete-timesheet={row.id} disabled={deleting} onClick={() => setConfirmDeleteId(row.id)}>
-            <Trash2 size={16} aria-hidden="true" />
-          </Button>
-        );
-      },
-    }] : []),
-  ];
+  const handleRowSaved = (saved: IpdTimesheetRecord) => {
+    setListData((prev) => {
+      if (!prev) return prev;
+      const items = prev.items.map((item) => (item.id === saved.id ? { ...item, ...saved } : item));
+      const workHours = round2(items.reduce((s, x) => s + x.hours, 0));
+      const transit = round2(items.reduce((s, x) => s + x.transitHours, 0));
+      return {
+        ...prev,
+        total: items.length,
+        workHours,
+        transitHours: transit,
+        totalHours: round2(workHours + transit),
+        onsiteEligibleCount: items.filter((x) => x.onsiteAllowanceEligible).length,
+        items,
+      };
+    });
+    if (!initialList) setListRevision((revision) => revision + 1);
+    refreshSummary();
+  };
 
   const totalFilteredHours = round2(filteredItems.reduce((acc, item) => acc + item.totalHours, 0));
 
@@ -778,8 +720,23 @@ function UserTimesheet({
                   hasActiveFilters={hasActiveFilters}
                   onReset={resetFilters}
                 />
-                <WorkbenchDataTable<IpdTimesheetRecord> label="近期工时填报明细" rows={pagedRows} rowKey={(row) => String(row.id)}
-                  loading={loading && !listData} pagination={null} empty="没有匹配的工时记录" columns={columns} />
+                <TimesheetInlineTable
+                  rows={pagedRows}
+                  loading={loading && !listData}
+                  readOnly={readOnly}
+                  isAdmin={isAdmin}
+                  currentUserId={currentUserId}
+                  fixedProjectId={fixedProjectId}
+                  derivedProjects={derivedProjects}
+                  deleting={deleting}
+                  confirmDeleteId={confirmDeleteId}
+                  onSetConfirmDeleteId={setConfirmDeleteId}
+                  onConfirmDelete={handleConfirmDelete}
+                  onEditDrawer={setEditing}
+                  onUpdateTimesheet={onUpdateTimesheet}
+                  onRowSaved={handleRowSaved}
+                  onError={setErrorMsg}
+                />
                 <LedgerFooter summary={`共 ${filteredItems.length} 条记录 · 合计 ${totalFilteredHours} h`} pagination={pagination} />
               </>
             )}
