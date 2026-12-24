@@ -205,7 +205,7 @@ describe('RD P0 table typography unification (item:1118)', () => {
 
     const wuWrap = container.querySelector<HTMLElement>('[data-plm-where-used="true"]')!;
     expect(wuWrap).toBeTruthy();
-    const wuTable = wuWrap.querySelector<HTMLElement>('table.plm-wu-table')!;
+    const wuTable = wuWrap.querySelector<HTMLElement>('[data-plm-where-used-sap-parents="true"] table[data-slot="table"]')!;
     expect(wuTable).toBeTruthy();
     expect(wuTable.querySelector('.plm-code')).toBeNull();
     expect(wuTable.querySelector('.plm-muted')).toBeNull();
