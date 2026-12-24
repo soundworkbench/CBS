@@ -179,8 +179,18 @@ describe('Item #1304 Batch 2B: Projects list plan columns, warning levels & shar
     expect(container.querySelector('[data-warning-level="level1"]')?.textContent).toBe('一级预警');
 
     // Default current stage (develop -> 2026-07-01) and switch to concept (2026-02-20)
+    const stageDateSelector = container.querySelector<HTMLElement>('[data-stage-date-selector="true"]')!;
+    expect(stageDateSelector.style.flexShrink).toBe('0');
+    expect(stageDateSelector.style.whiteSpace).toBe('nowrap');
+    const stageDateLabel = stageDateSelector.querySelector<HTMLElement>('span')!;
+    expect(stageDateLabel.style.flexShrink).toBe('0');
+    expect(stageDateLabel.style.whiteSpace).toBe('nowrap');
+    const stageDateTrigger = screen.getByLabelText('选择阶段日期口径') as HTMLElement;
+    expect(stageDateTrigger.style.width).toBe('auto');
+    expect(stageDateTrigger.style.flexShrink).toBe('0');
+
     expect(container.querySelector('[data-stage-planned-end="PRJ-90"]')?.textContent).toBe('2026-07-01');
-    await chooseOption(screen.getByLabelText('选择阶段日期口径'), 'concept');
+    await chooseOption(stageDateTrigger, 'concept');
     expect(container.querySelector('[data-stage-planned-end="PRJ-90"]')?.textContent).toBe('2026-02-20');
     expect(container.querySelector('[data-stage-actual-end="PRJ-90"]')?.textContent).toBe('2026-02-20');
 
@@ -190,6 +200,10 @@ describe('Item #1304 Batch 2B: Projects list plan columns, warning levels & shar
 
     const drawer = await screen.findByText('计划完成率核算明细');
     expect(drawer).toBeTruthy();
+    const auditHeader = document.querySelector<HTMLElement>('[data-plan-audit-header="true"]')!;
+    expect(auditHeader.style.justifyContent).toBe('flex-start');
+    expect(auditHeader.style.paddingRight).toBe('40px');
+    expect(auditHeader.style.flexWrap).toBe('wrap');
     expect(screen.getByText('仅作起点，不计分')).toBeTruthy();
     expect(screen.getByText('暂占位，不代表通过')).toBeTruthy();
 
@@ -434,10 +448,16 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
 
     // Filter: 研发二级计划 -> shows node_3_18 and expands level-3 child node_3_18_1
     fireEvent.click(container.querySelector('[data-plan-filter="eng_plan"]')!);
-    expect(container.querySelector('[data-plan-node-row="node_3_18"]')).toBeTruthy();
+    const parentRow = container.querySelector('[data-plan-node-row="node_3_18"]')!;
+    expect(parentRow).toBeTruthy();
+    expect(parentRow.querySelector<HTMLElement>('.rd-row-link')!.style.minWidth).toBe('0');
+    expect(parentRow.querySelectorAll('[data-slot="status-pill"].rd-pill-noshrink')).toHaveLength(2);
     expect(container.querySelector('[data-plan-child-row="node_3_18_1"]')).toBeNull();
     fireEvent.click(container.querySelector('[data-toggle-plan-parent="node_3_18"]')!);
-    expect(container.querySelector('[data-plan-child-row="node_3_18_1"]')).toBeTruthy();
+    const childRow = container.querySelector('[data-plan-child-row="node_3_18_1"]')!;
+    expect(childRow).toBeTruthy();
+    expect(childRow.querySelector<HTMLElement>('.rd-row-link')!.style.minWidth).toBe('0');
+    expect(childRow.querySelectorAll('[data-slot="status-pill"].rd-pill-noshrink')).toHaveLength(2);
 
     // Edit stage baseline for develop stage
     fireEvent.click(container.querySelector('[data-edit-stage-baseline="develop"]')!);

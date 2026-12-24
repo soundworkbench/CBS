@@ -662,9 +662,9 @@ export function ProjectDetailPlanView({
                     <TableCell style={{ color: 'var(--muted-foreground)', fontSize: 12 }}>—</TableCell>
                     <TableCell>
                       {reviewScoreItem?.passed ? (
-                        <StatusPill tone="ok">已通过</StatusPill>
+                        <StatusPill tone="ok" className="rd-pill-noshrink">已通过</StatusPill>
                       ) : reviewScoreItem?.isCurrent ? (
-                        <StatusPill tone="info">当前阶段</StatusPill>
+                        <StatusPill tone="info" className="rd-pill-noshrink">当前阶段</StatusPill>
                       ) : (
                         <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>—</span>
                       )}
@@ -710,6 +710,7 @@ export function ProjectDetailPlanView({
                                     justifyContent: 'center',
                                     width: 18,
                                     height: 18,
+                                    flexShrink: 0,
                                     border: 0,
                                     background: 'transparent',
                                     padding: 0,
@@ -729,12 +730,12 @@ export function ProjectDetailPlanView({
                               <button
                                 type="button"
                                 className="rd-row-link"
-                                style={{ textAlign: 'left', fontWeight: 500 }}
+                                style={{ textAlign: 'left', fontWeight: 500, minWidth: 0 }}
                                 onClick={() => onSelectNode?.(node.k)}
                               >
                                 {node.t ? `${node.t} ` : ''}{node.n}
                               </button>
-                              <StatusPill tone={catMeta.tone}>{catMeta.label}</StatusPill>
+                              <StatusPill tone={catMeta.tone} className="rd-pill-noshrink">{catMeta.label}</StatusPill>
                             </div>
                           </TableCell>
                           <TableCell style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
@@ -744,7 +745,7 @@ export function ProjectDetailPlanView({
                             {node.ow?.length ? node.ow.join('、') : '待分配'}
                           </TableCell>
                           <TableCell>
-                            <StatusPill tone={statusInfo.tone}>{statusInfo.label}</StatusPill>
+                            <StatusPill tone={statusInfo.tone} className="rd-pill-noshrink">{statusInfo.label}</StatusPill>
                           </TableCell>
                           <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                             {node.ef ?? '—'}
@@ -774,12 +775,12 @@ export function ProjectDetailPlanView({
                                   <button
                                     type="button"
                                     className="rd-row-link"
-                                    style={{ textAlign: 'left', fontSize: 12.5 }}
+                                    style={{ textAlign: 'left', fontSize: 12.5, minWidth: 0 }}
                                     onClick={() => onSelectNode?.(child.k)}
                                   >
                                     {child.t ? `${child.t} ` : ''}{child.n}
                                   </button>
-                                  <StatusPill tone="quiet">三级任务</StatusPill>
+                                  <StatusPill tone="quiet" className="rd-pill-noshrink">三级任务</StatusPill>
                                 </div>
                               </TableCell>
                               <TableCell style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
@@ -789,7 +790,7 @@ export function ProjectDetailPlanView({
                                 {child.ow?.length ? child.ow.join('、') : '待分配'}
                               </TableCell>
                               <TableCell>
-                                <StatusPill tone={childStatus.tone}>{childStatus.label}</StatusPill>
+                                <StatusPill tone={childStatus.tone} className="rd-pill-noshrink">{childStatus.label}</StatusPill>
                               </TableCell>
                               <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                                 {child.ef ?? '—'}

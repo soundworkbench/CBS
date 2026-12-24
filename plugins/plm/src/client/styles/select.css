@@ -89,10 +89,27 @@
   gap: 1rem;
 }
 .sw-rd-root .sw-page-actions { display: flex; flex-wrap: nowrap; gap: .5rem; align-items: center; flex-shrink: 0; }
-.sw-rd-root :is(.sw-page-actions, .rd-project-tools, .rd-seg-row) [data-slot="select-trigger"] {
+.sw-rd-root :is(.sw-page-actions, .rd-project-tools, .rd-seg-row, .sw-cv-controls, [data-stage-date-selector="true"]) [data-slot="select-trigger"] {
   width: auto;
+  flex-shrink: 0;
   white-space: nowrap;
   border-style: solid;
+}
+.sw-rd-root .sw-cv-toolbar { flex-wrap: wrap; }
+.sw-rd-root .sw-cv-controls { flex-wrap: wrap; gap: 6px; }
+.sw-rd-root [data-stage-date-selector="true"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.sw-rd-root [data-stage-date-selector="true"] > span {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.sw-rd-root [data-stage-date-selector="true"] [data-slot="select-trigger"] {
+  padding-inline: 10px;
 }
 .sw-rd-root .sw-page-actions button { white-space: nowrap; flex-shrink: 0; }
 @media (max-width: 760px) {
@@ -194,6 +211,8 @@
   margin-inline-start: -.75rem;
 }
 .sw-rd-root th > [data-slot="button"][data-variant="ghost"] {
+  width: auto;
+  gap: 4px;
   padding-inline: 0;
   justify-content: flex-start;
   text-align: left;
@@ -215,8 +234,22 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.sw-rd-root th:has([data-align="center"]) > [data-slot="button"][data-variant="ghost"] { margin-inline: auto; }
-.sw-rd-root th:has([data-align="right"]) > [data-slot="button"][data-variant="ghost"] { margin-inline-start: auto; }
+.sw-rd-root :is(th[align="center"], th[data-align="center"], th.rd-align-center, th:has([data-align="center"]), th:has(> .rd-align-center)) > [data-slot="button"][data-variant="ghost"] {
+  justify-content: center;
+  margin-inline: auto;
+  text-align: center;
+}
+.sw-rd-root :is(th[align="right"], th[data-align="right"], th.rd-align-right, th:has([data-align="right"]), th:has(> .rd-align-right)) > [data-slot="button"][data-variant="ghost"] {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  text-align: right;
+}
+.sw-rd-root .rd-pill-noshrink,
+.sw-rd-root [data-plan-node-row] .sw-status-pill,
+.sw-rd-root [data-plan-child-row] .sw-status-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .sw-rd-root .rd-col-nowrap { white-space: nowrap; }
 .sw-rd-root .rd-cell-clamp-2 {
   display: -webkit-box;
