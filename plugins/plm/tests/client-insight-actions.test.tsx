@@ -256,8 +256,15 @@ describe('InsightRecommendationsPanel — UI Guardrails & Interactive Flows', ()
     );
     expect(primaryButtons).toHaveLength(1);
     expect(primaryButtons[0]?.getAttribute('data-testid')).toBe('btn-generate-recs');
-    expect(container.querySelector('[data-slot="filter-bar"]')).not.toBeNull();
-    expect(container.querySelectorAll('button.sw-rc-chip')).toHaveLength(4);
+    expect(container.querySelector('[data-slot="collection-view"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="filter-bar"]')).toBeNull();
+    const viewButtons = Array.from(container.querySelectorAll('[data-slot="saved-views-bar"] .sw-rc-view-strip button'));
+    expect(viewButtons).toHaveLength(5);
+    for (const btn of viewButtons) {
+      const labelText = btn.querySelector('span[title]')?.getAttribute('title') ?? '';
+      expect(labelText.length).toBeGreaterThan(0);
+      expect(labelText.length).toBeLessThanOrEqual(5);
+    }
   });
 
   it('renders connection status, runs scan, filters by type/status, expands evidence, and executes adopt/snooze/dismiss', async () => {
@@ -373,6 +380,29 @@ describe('InsightRecommendationsPanel — UI Guardrails & Interactive Flows', ()
     });
     expect(api.listRecs).toHaveBeenLastCalledWith(
       expect.objectContaining({ rec_type: 'new_charter', status: 'open' }),
+    );
+
+    // Switch SavedViewsBar preset to 已采纳闭环 and 全部建议
+    const adoptedViewBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] .sw-rc-view-strip button'),
+    ).find((btn) => btn.textContent?.includes('已采纳闭环'))!;
+    expect(adoptedViewBtn).toBeTruthy();
+    await act(async () => {
+      adoptedViewBtn.click();
+    });
+    expect(api.listRecs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rec_type: 'ALL', status: 'adopted' }),
+    );
+
+    const allViewBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] .sw-rc-view-strip button'),
+    ).find((btn) => btn.textContent?.includes('全部建议'))!;
+    expect(allViewBtn).toBeTruthy();
+    await act(async () => {
+      allViewBtn.click();
+    });
+    expect(api.listRecs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rec_type: 'ALL', status: 'ALL' }),
     );
   });
 
