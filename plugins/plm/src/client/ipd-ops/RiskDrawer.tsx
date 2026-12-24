@@ -8,9 +8,11 @@ import {
   IPD_RISK_LEVEL_LABELS,
   IPD_RISK_STATUSES,
   IPD_RISK_STATUS_LABELS,
+  type IpdDeriveResult,
   type IpdRiskLevel,
   type IpdRiskRecord,
   type IpdRiskStatus,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import type { useDictionary } from '../admin-config/runtime';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
@@ -28,6 +30,7 @@ import {
   SECONDARY_BTN_STYLE,
   TEXTAREA_STYLE,
 } from './sharedStyles';
+import { WorkItemLinksSection } from './WorkItemLinksSection';
 
 const axisOptions = [
   { value: '', label: '未评估' },
@@ -73,6 +76,9 @@ export interface RiskDrawerProps {
   onSave: (e: React.FormEvent) => void;
   onDelete: () => void;
   onClose: () => void;
+  onDerived?: (result: IpdDeriveResult) => void;
+  onLinksLoaded?: (response: IpdWorkItemLinksResponse) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 export function RiskDrawer({
@@ -114,7 +120,13 @@ export function RiskDrawer({
   onSave,
   onDelete,
   onClose,
+  onDerived,
+  onLinksLoaded,
+  onNavigatePath,
 }: RiskDrawerProps) {
+  const editingProjectName = editing?.projectId
+    ? projectOptions.find((p) => p.projectId === editing.projectId)?.projectName
+    : undefined;
   return (
     <RightDrawer
       open={open}
@@ -255,6 +267,35 @@ export function RiskDrawer({
             )}
           </div>
         </div>
+        {editing ? (
+          <div style={{ marginTop: 4 }}>
+            <WorkItemLinksSection
+              source={{
+                entityType: 'risk',
+                id: editing.id,
+                lockVersion: editing.lockVersion,
+                projectId: editing.projectId ?? '',
+                projectLabel: formatProjectDisplayName(editing.projectId, editingProjectName),
+                code: editing.riskCode,
+                title: editing.title,
+                description: editing.description,
+                stageName: editing.verificationNode ?? '',
+                assignee: {
+                  name: editing.ownerName,
+                  userId: editing.ownerUserId,
+                  departmentName: editing.ownerDepartmentName,
+                },
+                riskLevel: editing.riskLevel,
+                dueDate: editing.dueDate,
+              }}
+              status={editing.status}
+              readOnly={isDrawerReadOnly}
+              onDerived={onDerived}
+              onLinksLoaded={onLinksLoaded}
+              onNavigatePath={onNavigatePath}
+            />
+          </div>
+        ) : null}
         {editing ? (
           <div
             data-drawer-sync-meta="risk"

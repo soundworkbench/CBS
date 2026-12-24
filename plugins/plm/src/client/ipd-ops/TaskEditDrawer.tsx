@@ -4,6 +4,7 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { TaskRole } from './TaskRole';
 import { assigneeFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { FormField, FormSection } from '@soundworkbench/workbench-kit';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -15,12 +16,16 @@ import {
   IPD_TASK_STATUS_LABELS,
   IPD_TASK_TYPES,
   IPD_TASK_TYPE_LABELS,
+  type IpdDeriveResult,
+  type IpdLinkEntityType,
   type IpdTaskPriority,
   type IpdTaskRecord,
   type IpdTaskStatus,
   type IpdTaskType,
   type IpdTaskUpdateInput,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
+import { isUnlinkedProjectId } from '../ui/formatFileSize';
 import { EntityCommentThread } from '../collab-ops/index';
 import {
   DeleteRecordButton,
@@ -31,6 +36,7 @@ import {
   RightDrawer,
   SECONDARY_BTN_STYLE,
 } from './sharedStyles';
+import { WorkItemLinksSection } from './WorkItemLinksSection';
 
 export interface TaskEditDrawerProps {
   task: IpdTaskRecord | null;
@@ -45,6 +51,9 @@ export interface TaskEditDrawerProps {
   onDelete?: () => void;
   onClose: () => void;
   onSave: (taskId: number, input: IpdTaskUpdateInput) => Promise<void>;
+  onDerived?: (result: IpdDeriveResult) => void;
+  onLinksLoaded?: (response: IpdWorkItemLinksResponse) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 function collectDescendantIds(allTasks: IpdTaskRecord[], rootId: number): Set<number> {
@@ -81,6 +90,9 @@ export interface TaskEditDrawerBodyProps {
   onDelete?: () => void;
   onClose?: () => void;
   onSave: (taskId: number, input: IpdTaskUpdateInput) => Promise<void>;
+  onDerived?: (result: IpdDeriveResult) => void;
+  onLinksLoaded?: (response: IpdWorkItemLinksResponse) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 function taskControlValue(el: Element): string {
@@ -167,6 +179,7 @@ function TaskDrawerBridge({
 export function TaskEditDrawerBody({
   task,
   readOnly = false,
+  projectName,
   projectOptions = [],
   allTasks,
   submitting,
@@ -178,6 +191,9 @@ export function TaskEditDrawerBody({
   onClose,
   onDelete,
   onSave,
+  onDerived,
+  onLinksLoaded,
+  onNavigatePath,
 }: TaskEditDrawerBodyProps) {
   const types = useDictionary('task_type');
   const [title, setTitle] = useState(task.title);
@@ -191,6 +207,8 @@ export function TaskEditDrawerBody({
   const [assignee, setAssignee] = useState<Person | null>(null);
   const [plannedStart, setPlannedStart] = useState(task.plannedStart ?? '');
   const [plannedEnd, setPlannedEnd] = useState(task.plannedEnd ?? '');
+  const [overdueDismissed, setOverdueDismissed] = useState(false);
+  const [externalDeriveTarget, setExternalDeriveTarget] = useState<IpdLinkEntityType | null>(null);
 
   useEffect(() => {
     setTitle(task.title);
@@ -205,6 +223,20 @@ export function TaskEditDrawerBody({
     setPlannedStart(task.plannedStart ?? '');
     setPlannedEnd(task.plannedEnd ?? '');
   }, [task]);
+
+  useEffect(() => {
+    setOverdueDismissed(false);
+    setExternalDeriveTarget(null);
+  }, [task.id]);
+
+  const showOverdueNotice =
+    !overdueDismissed &&
+    typeof task.overdueDays === 'number' &&
+    task.overdueDays > 0 &&
+    task.status !== 'done' &&
+    task.status !== 'cancelled';
+  const canDeriveFromTask = !readOnly && Boolean(task.projectId && !isUnlinkedProjectId(task.projectId));
+  const projectLabel = formatProjectDisplayName(task.projectId, projectName);
 
   // P2-11: Only allow same-project non-descendant tasks as parent options.
   const eligibleParents = useMemo(() => {
@@ -235,6 +267,51 @@ export function TaskEditDrawerBody({
   return (
     <>
       {bridgeDrawerKey ? <TaskDrawerBridge drawerKey={bridgeDrawerKey} onDirtyChange={onDirtyChange} /> : null}
+      {showOverdueNotice ? (
+        <div
+          data-task-overdue-reminder="true"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            padding: '10px 12px',
+            marginBottom: 10,
+            border: NEUTRAL_BORDER,
+            borderRadius: 8,
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            color: IPD_OPS_TOKENS.textPrimary,
+            fontSize: 12.5,
+            lineHeight: 1.5,
+          }}
+        >
+          <span>
+            该任务已超期 {task.overdueDays} 天，系统不会自动建单，请由负责人判断是否需要派生问题或风险
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {!readOnly ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-action="overdue-derive-issue"
+                disabled={!canDeriveFromTask}
+                onClick={() => setExternalDeriveTarget('issue')}
+              >
+                一键派生问题
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-action="dismiss-overdue-reminder"
+              onClick={() => setOverdueDismissed(true)}
+            >
+              暂不派生（忽略本次提醒）
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {task.sourceRiskId && <a href={`/plm/ipd/risks?riskId=${task.sourceRiskId}`}>查看来源风险</a>}
       {readOnly ? (
         <div
@@ -437,6 +514,34 @@ export function TaskEditDrawerBody({
           )}
         </div>
       </form>
+      <div style={{ marginTop: 12 }}>
+        <WorkItemLinksSection
+          source={{
+            entityType: 'task',
+            id: task.id,
+            lockVersion: task.lockVersion,
+            projectId: task.projectId,
+            projectLabel,
+            code: task.taskCode,
+            title: task.title,
+            description: task.description ?? undefined,
+            stageName: task.phase,
+            assignee: {
+              name: task.assigneeName,
+              userId: task.assigneeUserId,
+              departmentName: task.assigneeDepartmentName,
+            },
+            priority: task.priority,
+          }}
+          status={task.status}
+          readOnly={readOnly}
+          externalDeriveTarget={externalDeriveTarget}
+          onExternalDeriveHandled={() => setExternalDeriveTarget(null)}
+          onDerived={onDerived}
+          onLinksLoaded={onLinksLoaded}
+          onNavigatePath={onNavigatePath}
+        />
+      </div>
       <div style={{ marginTop: 12 }} data-drawer-comments="task">
         <EntityCommentThread
           entityType="task"
@@ -479,6 +584,9 @@ export function TaskEditDrawer({
   onReload,
   onClose, onDelete,
   onSave,
+  onDerived,
+  onLinksLoaded,
+  onNavigatePath,
 }: TaskEditDrawerProps) {
   return (
     <RightDrawer
@@ -502,6 +610,9 @@ export function TaskEditDrawer({
           onClose={onClose}
           onDelete={onDelete}
           onSave={onSave}
+          onDerived={onDerived}
+          onLinksLoaded={onLinksLoaded}
+          onNavigatePath={onNavigatePath}
         />
       ) : null}
     </RightDrawer>

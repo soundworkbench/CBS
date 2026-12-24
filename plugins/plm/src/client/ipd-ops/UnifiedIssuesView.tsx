@@ -3,7 +3,7 @@ import { ownerFields, type Person } from './ResponsiblePersonPicker';
 import { canEdit } from './writeback';
 import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
-import { pages } from '../api/routeCache';
+import { pages, invalidateSwr } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { GroupBySelect, LIST_GROUP_OPTIONS, type ListGroupBy } from '../ui/listGrouping';
 import { pageSize, useIssueList } from './useIssueList';
@@ -16,13 +16,14 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { FilterBar } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   IPD_ISSUE_SEVERITIES,
   IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_STATUSES,
   IPD_ISSUE_STATUS_LABELS,
+  type IpdDeriveResult,
   type IpdIssueCreateInput,
   type IpdIssueEscalateEcrInput,
   type IpdIssueEscalateEcrResponse,
@@ -34,12 +35,15 @@ import {
   type IpdIssueSourceType,
   type IpdIssueStatus,
   type IpdIssueUpdateInput,
+  type IpdWorkItemLink,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
 import {
   createIpdIssueApi, deleteIpdIssueApi,
   escalateIpdIssueToEcrApi,
   fetchIpdIssues,
+  fetchWorkItemCloseCheck,
   updateIpdIssueApi,
 } from './ipdOpsApi';
 import { ComplaintDrawer, ComplaintRuleDrawer } from './ComplaintDrawers';
@@ -56,6 +60,8 @@ import {
   IPD_OPS_TOKENS,
   NEUTRAL_BORDER,
 } from './sharedStyles';
+import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
+import { extractUnclosedLinksError } from './workItemLinkHelpers';
 
 
 export type { IssueProjectOption };
@@ -68,6 +74,7 @@ export interface UnifiedIssuesViewProps {
   projectOptions?: IssueProjectOption[];
   complaintAdmin?: boolean;
   complaintId?: string;
+  initialIssueId?: string;
   initialSubTab?: IssuesHubSubTab;
   initialData?: IpdIssueListResponse;
   onFetchIssues?: (filter: IpdIssueListFilter) => Promise<IpdIssueListResponse>;
@@ -77,6 +84,7 @@ export interface UnifiedIssuesViewProps {
     id: number,
     input: IpdIssueEscalateEcrInput,
   ) => Promise<IpdIssueEscalateEcrResponse>;
+  onNavigatePath?: (path: string) => void;
 }
 
 function rebuildIssueListResponse(items: IpdIssueRecord[], createOptions: IpdIssueListResponse['createOptions']): IpdIssueListResponse {
@@ -111,12 +119,14 @@ export function UnifiedIssuesView({
   projectOptions,
   complaintAdmin = false,
   complaintId,
+  initialIssueId,
   initialSubTab = 'ALL',
   initialData,
   onFetchIssues = fetchIpdIssues,
   onCreateIssue = createIpdIssueApi,
   onUpdateIssue = updateIpdIssueApi,
   onEscalateToEcr = escalateIpdIssueToEcrApi,
+  onNavigatePath,
 }: UnifiedIssuesViewProps) {
   useIpdWave2bStyles();
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
@@ -173,12 +183,28 @@ export function UnifiedIssuesView({
   const [detailSeverity, setDetailSeverity] = useState<IpdIssueSeverity>('S1');
   const [detailOwner, setDetailOwner] = useState<Person | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkRelations, setLinkRelations] = useState<Map<number, '衍生自' | '已派生'>>(new Map());
+  const [pendingClose, setPendingClose] = useState<{
+    nextStatus?: IpdIssueStatus;
+    target?: string;
+    unclosedLinks: IpdWorkItemLink[];
+  } | null>(null);
+  const openedIssueId = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (projectId) setNewProjectId(projectId);
     else if (!newProjectId && availableProjects.length === 1) {
       setNewProjectId(availableProjects[0]!.projectId);
     }
   }, [availableProjects, newProjectId, projectId]);
+
+  useEffect(() => {
+    if (!initialIssueId || initialIssueId === openedIssueId.current) return;
+    const found = data?.items.find((it) => String(it.id) === initialIssueId);
+    if (found) {
+      openedIssueId.current = initialIssueId;
+      openDetail(found);
+    }
+  }, [data, initialIssueId]);
 
   const openDetail = (issue: IpdIssueRecord) => {
     const priorityWriteback = issue.sourceSystem === 'meegle' && issue.externalItemType === '11'
@@ -272,12 +298,24 @@ export function UnifiedIssuesView({
     }
   };
 
-  const handleSaveDetail = async (nextStatus?: IpdIssueStatus, target?: string) => {
+  const handleSaveDetail = async (nextStatus?: IpdIssueStatus, target?: string, forceClose = false) => {
     if (!selectedIssue || (readOnly && !(allowSyncedMove && target && selectedIssue.sourceSystem === 'meegle'))) return;
+    const isClosing = nextStatus === 'closed' && selectedIssue.status !== 'closed' && !forceClose;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
     try {
+      if (isClosing) {
+        try {
+          const check = await fetchWorkItemCloseCheck('issue', selectedIssue.id);
+          if (check.hasUnclosedLinks && check.unclosedLinks.length > 0) {
+            setPendingClose({ nextStatus, target, unclosedLinks: check.unclosedLinks });
+            return;
+          }
+        } catch {
+          // Fall through so server-side close check enforces 409 UNCLOSED_LINKS.
+        }
+      }
       const synced = selectedIssue.sourceSystem === 'meegle';
       const updated = await onUpdateIssue(selectedIssue.id, {
         ...(target ? { projectId: target } : !synced || (selectedIssue.writebackEnabled && selectedIssue.externalItemType !== '11') ? {
@@ -289,19 +327,41 @@ export function UnifiedIssuesView({
         ...(!target && canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
         ...(detailOwner && selectedIssue.sourceType !== 'customer_complaint' && ownerFields(detailOwner)),
         ...(!synced && nextStatus ? { status: nextStatus } : {}),
+        ...(forceClose ? { forceClose: true } : {}),
         lockVersion: selectedIssue.lockVersion,
       });
+      setPendingClose(null);
       applyLocalIssueUpdate(updated);
       if (target && projectId && target !== projectId) {
         setSelectedIssue(null);
         setData(prev => prev && rebuildIssueListResponse(prev.items.filter(i => i.id !== updated.id), prev.createOptions));
       }
     } catch (err: any) {
+      const unclosed = extractUnclosedLinksError(err);
+      if (unclosed && !forceClose) {
+        setPendingClose({ nextStatus, target, unclosedLinks: unclosed });
+        return;
+      }
       setDrawerError(errorText(err, '保存问题变更失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleIssueDerived = (result: IpdDeriveResult) => {
+    const updatedSource = result.source as IpdIssueRecord;
+    applyLocalIssueUpdate(updatedSource);
+    pages.issues.invalidate(viewer);
+    pages.tasks.invalidate(viewer);
+    invalidateSwr('ipd:risks');
+  };
+
+  const handleLinksLoaded = (res: IpdWorkItemLinksResponse) => {
+    const map = new Map<number, '衍生自' | '已派生'>();
+    for (const item of res.inboundLinks) map.set(item.linkId, '衍生自');
+    for (const item of res.outboundLinks) map.set(item.linkId, '已派生');
+    setLinkRelations(map);
   };
 
   const handleEscalateEcr = async () => {
@@ -576,7 +636,26 @@ export function UnifiedIssuesView({
           setDrawerError(null);
           setDrawerConflict(false);
         }}
+        onDerived={handleIssueDerived}
+        onLinksLoaded={handleLinksLoaded}
+        onNavigatePath={onNavigatePath}
       />
+
+      {pendingClose ? (
+        <UnclosedLinksConfirmDialog
+          open
+          entityType="issue"
+          unclosedLinks={pendingClose.unclosedLinks}
+          relationByLinkId={linkRelations}
+          busy={busy}
+          onCancel={() => setPendingClose(null)}
+          onForceClose={() => {
+            const { nextStatus, target } = pendingClose;
+            void handleSaveDetail(nextStatus, target, true);
+          }}
+          onNavigatePath={onNavigatePath}
+        />
+      ) : null}
     </section>
   );
 }
