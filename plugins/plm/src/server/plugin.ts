@@ -30,6 +30,7 @@ import {
   getRequestBody,
   isAuthorizedForHubSummary,
   isAuthorizedForSync,
+  isPersonalReviewRequest,
   IPD_NODE_ACTIONS,
   requireWorkbenchWriteAccess,
   WORKBENCH_WRITE_ALLOWED_ROLES,
@@ -728,7 +729,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         }
         // Owner grants must be checked on each request, including binary responses.
         if (personalActions.has(name) || PRE_RESEARCH_ACTION_NAMES.includes(name)) return handler(ctx, next);
-        if (name.startsWith('ipd') && !ipdQueries.has(name)) {
+        if (name.startsWith('ipd') && !ipdQueries.has(name) && !isPersonalReviewRequest(name, ctx)) {
           const access = await requireWorkbenchWriteAccess(ctx, this.db, name);
           if (!access.ok) return;
           const assigned = await loadUserRolesFromDb(ctx, user.id);
@@ -785,7 +786,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     for (const [name, handler] of Object.entries(actions)) {
       if (personalActions.has(name) || STATIC_BLUEPRINT_ACTIONS.includes(name) || name === 'preResearchAccess') continue;
       actions[name] = async (ctx, next) => {
-        if (await isSignoffSession(ctx, this.db)) {
+        if (!isPersonalReviewRequest(name, ctx) && await isSignoffSession(ctx, this.db)) {
           return sendError(ctx, 403, 'SIGNOFF_ONLY', '仅可访问本人会签记录');
         }
         const user = ctx.state?.currentUser;

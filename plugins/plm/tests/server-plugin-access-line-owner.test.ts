@@ -29,6 +29,8 @@ async function fixture(roles: string[], owner: Record<string, unknown> = {}) {
   db._rolesUsers.push(...roles.map(roleName => ({ userId: '7', roleName })), { userId: '8', roleName: 'rd_member' });
   db.collection({ name: 'rolesUsers' });
   db._tables.set('rolesUsers', db._rolesUsers);
+  db.collection({ name: 'users' });
+  db._tables.set('users', [{ id: 7 }, { id: 8 }, { id: 9 }, { id: 10 }]);
   db._tables.set('rd_projects', [{
     id: 17, work_item_id: target.projectId, name: '样例项目', source: 'native', status: 'open',
     project_members: [{ userId: '7' }, { userId: '8' }], raw_json: owner,
@@ -52,7 +54,7 @@ async function fixture(roles: string[], owner: Record<string, unknown> = {}) {
     const ctx: any = {
       db, headers: { 'X-Role': active }, status: 200, body: undefined, set: vi.fn(),
       state: { currentUser: { id: '7', roles }, currentRole: active, currentRoles: roles, ...state },
-      request: { method: 'POST', query: {}, body },
+      request: actionName === 'ipdFormalReviewGet' ? { method: 'GET', query: body } : { method: 'POST', query: {}, body },
       action: { resourceName: 'plmWorkbench', actionName, params: { values: body } },
     };
     const run = (index: number): Promise<void> => index < middlewares.length
@@ -68,6 +70,47 @@ async function fixture(roles: string[], owner: Record<string, unknown> = {}) {
 const lineOwner = { line_owner_user_id: '7' };
 
 describe('研发总入口的产线负责人判权', () => {
+  it.each(['crm_sales', 'rd_viewer', 'rd_member'])('可指派 root 和项目外 %s，只有本人能投票', async role => {
+    const { invoke, rows, send } = await fixture(['rd_pmo']);
+    rows('rolesUsers').push({ userId: '9', roleName: 'root' }, { userId: '10', roleName: role });
+    const result = await invoke('ipdFormalReviewStart', {
+      ...target, expectedLockVersion: 1, roleAssessments: [
+        { roleKey: 'general_manager', reviewerIds: ['9'] },
+        { roleKey: 'sales', reviewerIds: ['10'], decision: 'yes' },
+      ],
+    });
+    expect(result).toMatchObject({ status: 201, body: { data: { status: 'pending' } } });
+    expect(send).toHaveBeenCalledTimes(2);
+    const session = { currentUser: { id: '10', roles: [role] }, currentRoles: [role] };
+    const get = () => invoke('ipdFormalReviewGet', { roundId: result.body.data.roundId }, role, session);
+    expect(await get()).toMatchObject({ status: 200, body: { data: {
+      canConclude: false, presetRoleReviewers: [],
+      roleAssessments: [{ mine: false }, { mine: true, decision: 'pending' }],
+    } } });
+    const vote = { ...target, roundNo: 1, roleKey: 'sales', decision: 'yes' };
+    const submit = (payload: Record<string, unknown>) => invoke('ipdFormalReviewSubmit', payload, role, session);
+    for (const payload of [{ ...vote, roleKey: 'general_manager' }, { ...vote, reviewerUserId: '9' }]) {
+      expect(await submit(payload)).toMatchObject({ status: 403, body: {
+        code: 'REVIEW_FORBIDDEN', message: '仅允许已授权的本人参与评审',
+      } });
+    }
+    expect(await submit({ ...target, roundNo: 1, overallDecision: 'pass' })).toMatchObject({ status: 403 });
+    expect(await submit(vote)).toMatchObject({ status: 200, body: { data: {
+      roleAssessments: [{ decision: 'pending' }, { decision: 'yes' }],
+    } } });
+    expect(await invoke('ipdFormalReviewSubmit', { ...vote, roleKey: 'general_manager', decision: 'no' },
+      'root', { currentUser: { id: '9', roles: ['root'] }, currentRoles: ['root'] })).toMatchObject({ status: 200 });
+    expect(await get()).toMatchObject({ body: { data: {
+      roleAssessments: [{ decision: 'no', mine: false }, { decision: 'yes', mine: true }],
+    } } });
+    expect(rows('rd_node_audit_logs').map(row => row.actor_user_id)).toEqual(['7', '10', '9']);
+    expect(rows('rd_projects')[0].project_members).toEqual([{ userId: '7' }, { userId: '8' }]);
+    rows('users').find(row => row.id === 10)!.disabled = true;
+    expect(await get()).toMatchObject({ status: 403 });
+    expect(await submit({ ...vote, decision: 'no' })).toMatchObject({ status: 403 });
+    expect(rows('rd_node_audit_logs')).toHaveLength(3);
+  });
+
   it('纯单角色产线负责人经总入口发卡并发起正式评审', async () => {
     const { invoke, rows, send } = await fixture(['rd_line_owner'], lineOwner);
     expect(await invoke('ipdFeishuCardSend', card)).toMatchObject({ status: 200 });

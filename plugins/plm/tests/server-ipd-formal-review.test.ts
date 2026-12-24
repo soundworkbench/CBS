@@ -35,6 +35,8 @@ async function fixture(source = 'meegle') {
   const mock = createSchemaEnforcingMockDb();
   const db = mock as unknown as Database;
   registerAiPrereviewCollections(db);
+  const users = db.collection({ name: 'users', fields: [{ name: 'disabled', type: 'boolean' }] }).model;
+  for (const id of [7, 8, 9, 10, 11, 12]) await users.create({ id, disabled: id === 12 });
   const model = (table: string) => db.getCollection(table)!.model;
   const rows = (table: string) => mock._tables.get(table)!;
   const project = await model('rd_projects').create({
@@ -253,14 +255,18 @@ describe('正式评审', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it('拒绝漏项、冒用审核角色、自审和无项目访问权的指派，审计失败回滚且不发通知', async () => {
+  it('拒绝漏项、冒用审核角色、自审和职责冲突，审计失败回滚且不发通知', async () => {
     const { db, app, send, rows, model } = await fixture('native');
+    rows('rd_prereview_checklists')[0].checked_by_user_id = '10';
+    await model('rd_node_deliverables').create({ ...scope, deliverable_name: '方案', bound_by_user_id: '11' });
     await expect(startFormalReview(db, { ...input, assignments: input.assignments.slice(1) }, owner, app))
       .rejects.toMatchObject({ status: 400 });
     await expect(startFormalReview(db, input, first, app)).rejects.toMatchObject({ status: 403 });
     for (const id of ['7', '10', '11']) {
       const assignments = input.assignments.map(a => ({ ...a, reviewerUserIds: [id] }));
-      await expect(startFormalReview(db, { ...input, assignments }, owner, app)).rejects.toMatchObject({ status: 403 });
+      await expect(startFormalReview(db, { ...input, assignments }, owner, app)).rejects.toMatchObject({
+        status: 403, code: 'REVIEW_FORBIDDEN', message: expect.stringContaining('不能担任本轮评审人'),
+      });
     }
     vi.spyOn(model('rd_node_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit'));
     await expect(startFormalReview(db, input, owner, app)).rejects.toThrow('audit');
@@ -269,6 +275,38 @@ describe('正式评审', () => {
     expect(rows(signatures)).toHaveLength(0);
     expect(rows('rd_workflow_nodes')[0].lock_version).toBe(1);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([null, '99', '12'])('未绑定、缺失或停用的评审账号 %s 返回明确提示且不创建轮次', async userId => {
+    const { db, app, rows, send } = await fixture();
+    const roleAssessments = [{ roleKey: 'sales', reviewers: [{ userId, displayName: '销售代表' }] }];
+    await expect(startFormalReview(db, { ...input, roleAssessments }, owner, app)).rejects.toMatchObject({
+      status: 400, code: 'REVIEWER_UNAVAILABLE', message: expect.stringMatching(/销售代表.*登录/),
+    });
+    const assignments = input.assignments.map(a => ({ ...a, reviewerUserIds: [userId ?? '99'] }));
+    await expect(startFormalReview(db, { ...input, assignments }, owner, app)).rejects.toMatchObject({
+      status: 400, message: expect.stringContaining('工作台账号'),
+    });
+    expect(rows(rounds)).toHaveLength(2);
+    expect(rows(signatures)).toHaveLength(0);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('非项目成员可签本人要素，不能读取未指派轮次或代签其他要素', async () => {
+    const { db, app, member, rows } = await fixture();
+    const external = { userId: '10', role: 'rd_member' };
+    const assignments = [{ itemKey: 'v', reviewerUserIds: ['10'] }, input.assignments[1]];
+    const started = await startFormalReview(db, { ...input, assignments }, owner, app);
+    const scoped = member('10');
+    expect(await getFormalReview(scoped, { roundId: started.roundId }, external)).toMatchObject({
+      canConclude: false, presetRoleReviewers: [], items: [{ mine: true }, { mine: false }],
+    });
+    await expect(getFormalReview(scoped, { roundId: String(rows(rounds)[0].id) }, external))
+      .rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+    await expect(signFormalReview(scoped, { ...reply, itemKey: 'r' }, external))
+      .rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+    expect((await signFormalReview(scoped, reply, external)).report).toBeNull();
+    expect(rows(signatures)).toMatchObject([{ reviewer_id: '10', verdict: 'pass' }, { reviewer_id: '8', verdict: 'pending' }]);
   });
 
   it.each(['native', 'meegle'])('%s 全签后否决退回，第二轮通过且不改写历史或排队外写', async source => {

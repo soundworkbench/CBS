@@ -14,7 +14,7 @@ import { resolveSafeUserDisplayName } from './mcp/key-service';
 import type { Plugin } from '@nocobase/server';
 import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { AccessControlError } from './access-control/errors';
-import { sendError } from './auth-helpers';
+import { isPersonalReviewRequest, sendError } from './auth-helpers';
 import { READONLY_REST_COLLECTION_NAMES } from './collections';
 import { complaintActions, complaintSyncActions } from './ipd-ops/complaint-actions';
 import { DRAWING_PKG_ACTION_NAMES } from './plugin-drawing-pkg-actions';
@@ -232,7 +232,8 @@ export function registerReadAccess(plugin: Plugin) {
       }
       const isQmsBridgeAction = isWorkbench && typeof action === 'string' && qmsBridgeActionSet.has(action);
       const needsAccount = table?.startsWith('rd_') || (isWorkbench &&
-        !STATIC_BLUEPRINT_ACTIONS.includes(action) && action !== 'preResearchAccess' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
+        !STATIC_BLUEPRINT_ACTIONS.includes(action) && action !== 'preResearchAccess' && LOGGED_IN_ACTIONS.includes(action) &&
+        !personalActions.has(action) && !isPersonalReviewRequest(action, ctx));
       if (ctx.state?.currentUser?.id && needsAccount) {
         const allowed = isQmsBridgeAction
           ? await hasQmsBridgeAccount(ctx, plugin.db)
