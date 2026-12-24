@@ -82,10 +82,30 @@ function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]
 
 const PART_DETAIL_TAB_IDS = ['spec-docs', 'where-used', 'avl-ecn', 'quality'] as const;
 
-function LoadedPartDetail({
-  detail, api, comparison, backLabel = '返回物料台账', onBack, onOpenPart, onStartReplacement, onEditEngineering, onOpenVault, initialTab,
-}: Omit<PartDetailPageProps, 'sapCode' | 'api'> & { detail: PartDetail; api: PartSelectorApi }) {
-  const { part } = detail;
+function PartDetailContent({
+  sapCode, api, comparison, backLabel = '返回物料台账', onBack, onOpenPart, onStartReplacement, onEditEngineering, onOpenVault, refreshRevision, initialTab,
+}: Omit<PartDetailPageProps, 'api'> & { api: PartSelectorApi }) {
+  const [state, setState] = useState<{ code: string; detail?: PartDetail; error?: string }>();
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setState((previous) => previous?.code === sapCode && previous.detail ? previous : undefined);
+    api.detail(sapCode).then((detail) => { if (active) setState({ code: sapCode, detail }); })
+      .catch((error: unknown) => {
+        if (active) setState((previous) => ({
+          code: sapCode,
+          detail: previous?.code === sapCode ? previous.detail : undefined,
+          error: errorText(error, '物料详情暂不可用'),
+        }));
+      });
+    return () => { active = false; };
+  }, [api, retry, sapCode, refreshRevision]);
+
+  const detail = state?.code === sapCode ? state.detail : undefined;
+  const error = state?.code === sapCode ? state.error : undefined;
+  const loading = !detail && !error;
+  const part = detail?.part;
+
   const resolvedInitial = resolvePartDetailTab(initialTab ?? readPartTabFromLocation());
   const [tab, setTab] = useState(resolvedInitial.tabIndex);
   const specsSectionRef = useRef<HTMLElement | null>(null);
@@ -99,11 +119,11 @@ function LoadedPartDetail({
   const [copyStatus, setCopyStatus] = useState('');
   const similarRequest = useRef(0);
   const compare = usePartComparison(comparison);
-  const datasheet = detail.files.find((file) => file.id === detail.datasheetFileId);
-  const step = detail.files.find((file) => file.media === 'step');
-  const image = detail.files.find((file) => file.media === 'image');
-  const hash = partDetailHash(part.sapCode);
-  const qualifiedAvlCount = detail.avl.filter(({ status }) => ['approved', 'qualified', '合格'].includes(status)).length;
+  const datasheet = detail?.files.find((file) => file.id === detail.datasheetFileId);
+  const step = detail?.files.find((file) => file.media === 'step');
+  const image = detail?.files.find((file) => file.media === 'image');
+  const hash = partDetailHash(part?.sapCode ?? sapCode);
+  const qualifiedAvlCount = detail ? detail.avl.filter(({ status }) => ['approved', 'qualified', '合格'].includes(status)).length : 0;
 
   useEffect(() => {
     ensureKitRecordsStyles();
@@ -112,7 +132,7 @@ function LoadedPartDetail({
   useEffect(() => {
     const resolved = resolvePartDetailTab(initialTab ?? readPartTabFromLocation());
     setTab(resolved.tabIndex);
-    if (resolved.tabIndex === 0 && resolved.section) {
+    if (detail && resolved.tabIndex === 0 && resolved.section) {
       const target = resolved.section === 'docs' ? docsSectionRef.current : specsSectionRef.current;
       if (target) {
         if (typeof target.scrollIntoView === 'function') {
@@ -121,7 +141,7 @@ function LoadedPartDetail({
         target.focus({ preventScroll: true });
       }
     }
-  }, [initialTab]);
+  }, [initialTab, detail]);
 
   function toggleParam(key: string) {
     similarRequest.current += 1;
@@ -134,6 +154,7 @@ function LoadedPartDetail({
   }
 
   async function findSimilar() {
+    if (!part) return;
     const request = ++similarRequest.current;
     setSimilarBusy(true);
     setSimilarError('');
@@ -164,6 +185,51 @@ function LoadedPartDetail({
         onOpenPart(code);
       }
     } : undefined}>{code}</a>;
+  }
+
+  const handleBack = onBack ?? (() => {
+    if (typeof window !== 'undefined') window.location.hash = '#plm/parts';
+  });
+
+  if (!detail || !part) {
+    const fallbackComposer = loading ? (
+      <div role="status" aria-label="正在加载物料详情" style={{ display: 'grid', gap: 14 }}>
+        <div style={s.heroGrid}>
+          {['物料信息', '工程决策'].map((item) => <div key={item} style={{ ...s.panel, padding: 16, display: 'grid', gap: 12 }}>
+            <Skeleton width="48%" height={16} /><Skeleton width="80%" /><Skeleton width="65%" />
+          </div>)}
+        </div>
+        <div style={{ ...s.panel, padding: 16, display: 'grid', gap: 12 }}>
+          <Skeleton width="min(100%, 360px)" height={28} /><Skeleton width="84%" /><Skeleton width="72%" />
+        </div>
+      </div>
+    ) : (
+      <div role="alert" style={s.error}>
+        {error} <button type="button" onClick={() => setRetry((value) => value + 1)} style={buttonStyle()}>重试</button>
+      </div>
+    );
+
+    const fallbackRelated = loading ? (
+      <div style={{ display: 'grid', gap: 10 }}>
+        <Skeleton width="48%" height={16} />
+        <Skeleton width="80%" />
+        <Skeleton width="65%" />
+      </div>
+    ) : <p style={s.muted}>暂无关联信息</p>;
+
+    return (
+      <div style={s.shell} aria-busy={loading}>
+        <RecordDetailLayout
+          code={sapCode}
+          title={loading ? '正在加载物料详情…' : '物料详情暂不可用'}
+          onBack={handleBack}
+          backLabel={backLabel}
+          tabs={[]}
+          composer={fallbackComposer}
+          related={fallbackRelated}
+        />
+      </div>
+    );
   }
 
   const canFindSimilar = part.parameters.some(param => !param.displayOnly);
@@ -243,10 +309,6 @@ function LoadedPartDetail({
     <DetailTable columns={['记录编号', '关联物料', '原因类别', '严重度', '状态']} empty="暂无关联 RMA"
       rows={detail.rma.map((row) => [row.ref, row.productSapCode, row.category, row.severity, row.status])} />
   </>;
-
-  const handleBack = onBack ?? (() => {
-    if (typeof window !== 'undefined') window.location.hash = '#plm/parts';
-  });
 
   const summaryProperties = [
     {
@@ -340,7 +402,7 @@ function LoadedPartDetail({
   const alertCount = (detail.exLocked ? 1 : 0) + detail.rma.filter((item) => item.status === 'open').length;
 
   return (
-    <>
+    <div style={s.shell} aria-busy={false}>
       <RecordDetailLayout
         code={part.sapCode}
         title={part.name || part.mpn || part.sapCode}
@@ -363,59 +425,10 @@ function LoadedPartDetail({
       />
       {preview && <PartFilePreview file={preview} sapCode={part.sapCode} onClose={() => setPreview(null)} />}
       {comparing && <PartCompareModal parts={compare.parts} onClose={() => setComparing(false)} />}
-    </>
+    </div>
   );
 }
 
-export function PartDetailPage({
-  sapCode, api = partSelectorApi, backLabel = '返回物料台账', onBack, refreshRevision, ...props
-}: PartDetailPageProps) {
-  const [state, setState] = useState<{ code: string; detail?: PartDetail; error?: string }>();
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setState((previous) => previous?.code === sapCode && previous.detail ? previous : undefined);
-    api.detail(sapCode).then((detail) => { if (active) setState({ code: sapCode, detail }); })
-      .catch((error: unknown) => {
-        if (active) setState((previous) => ({
-          code: sapCode,
-          detail: previous?.code === sapCode ? previous.detail : undefined,
-          error: errorText(error, '物料详情暂不可用'),
-        }));
-      });
-    return () => { active = false; };
-  }, [api, retry, sapCode, refreshRevision]);
-
-  const detail = state?.code === sapCode ? state.detail : undefined;
-  const error = state?.code === sapCode ? state.error : undefined;
-  const loading = !detail && !error;
-
-  return (
-    <div style={s.shell} aria-busy={loading}>
-      {!detail && (
-        <div>
-          <div style={s.row} aria-label="返回与料号">
-            {onBack ? <button type="button" onClick={onBack} style={buttonStyle()}>{backLabel}</button>
-              : <a href="#plm/parts" style={buttonStyle()}>{backLabel}</a>}
-            <span style={{ ...s.pill, ...s.mono }}>{sapCode}</span>
-          </div>
-          {loading && <div style={{ marginTop: 12 }}><Skeleton width="min(100%, 316px)" height={27} /></div>}
-        </div>
-      )}
-      {loading && <div role="status" aria-label="正在加载物料详情" style={{ display: 'grid', gap: 14 }}>
-        <div style={s.heroGrid}>
-          {['物料信息', '工程决策'].map((item) => <div key={item} style={{ ...s.panel, padding: 16, display: 'grid', gap: 12 }}>
-            <Skeleton width="48%" height={16} /><Skeleton width="80%" /><Skeleton width="65%" />
-          </div>)}
-        </div>
-        <div style={{ ...s.panel, padding: 16, display: 'grid', gap: 12 }}>
-          <Skeleton width="min(100%, 360px)" height={28} /><Skeleton width="84%" /><Skeleton width="72%" />
-        </div>
-      </div>}
-      {error && <div role="alert" style={s.error}>
-        {error} <button type="button" onClick={() => setRetry((value) => value + 1)} style={buttonStyle()}>重试</button>
-      </div>}
-      {detail && <LoadedPartDetail key={sapCode} detail={detail} api={api} backLabel={backLabel} onBack={onBack} {...props} />}
-    </div>
-  );
+export function PartDetailPage({ api = partSelectorApi, ...props }: PartDetailPageProps) {
+  return <PartDetailContent key={props.sapCode} api={api} {...props} />;
 }
