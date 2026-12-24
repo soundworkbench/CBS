@@ -296,57 +296,61 @@ export function PlmEcnBoard({
         </TabList>
       </div>
 
-      <section className="cs-sheet-panel cs-enter" data-plm-panel="ecn">
-        {subTab === 'impact' ? (
+      {subTab === 'impact' ? (
+        <section className="cs-sheet-panel cs-enter" data-plm-panel="ecn">
           <div style={{ padding: '12px 16px 20px' }} data-plm-ecn-impact-mount="true">
             <EcnImpactPanel />
           </div>
-        ) : subTab === 'ecr' ? (
-          <PlmEcrBoard
-            ecrs={ecrs}
-            searchQuery={searchQuery}
-            onSearchChange={onSearchChange}
-            selectedEcrNo={selectedEcrNo}
-            loading={loading}
-            autoNotifyEnabled={autoNotifyEnabled}
-            canWrite={canWrite}
-            onSelectEcr={onSelectEcr}
-            onOpenNewEcr={onOpenNewEcr}
-            onOpenNotifyPreview={onOpenEcrNotify}
-          />
-        ) : (
-          <div data-plm-ecn-filter="true" data-plm-ecn-board="true">
-            <CollectionView<PlmEcn>
-              label="变更单与 ECR"
-              items={ecns}
-              getItemId={(ecn) => ecn.id}
-              views={ECN_VIEWS}
-              savedViews={[]}
-              searchable
-              searchPlaceholder="搜索变更单号、ECR、主题或料号…"
-              getSearchText={getEcnSearchText}
-              search={onSearchChange ? searchQuery : undefined}
-              defaultSearch={onSearchChange ? undefined : searchQuery}
+        </section>
+      ) : (
+        <div className="cs-enter" data-plm-panel="ecn">
+          {subTab === 'ecr' ? (
+            <PlmEcrBoard
+              ecrs={ecrs}
+              searchQuery={searchQuery}
               onSearchChange={onSearchChange}
-              filters={ECN_FILTERS}
-              sortOptions={ECN_SORT_OPTIONS}
-              columns={ecnColumns}
-              pageSize={ECN_PAGE_SIZE}
-              density="compact"
-              activeId={selectedEcnId}
-              onActiveIdChange={(id) => {
-                if (!id) return;
-                const found = ecns.find((e) => e.id === id);
-                if (found) onSelectEcn(found);
-              }}
-              loading={loading && ecns.length === 0}
-              loadingMessage="正在加载工程变更单…"
-              emptyTitle="暂无工程变更单（ECN）"
-              emptyDescription="点击右上角「+ 发起工程变更」或由 ECR 审批转化创建"
+              selectedEcrNo={selectedEcrNo}
+              loading={loading}
+              autoNotifyEnabled={autoNotifyEnabled}
+              canWrite={canWrite}
+              onSelectEcr={onSelectEcr}
+              onOpenNewEcr={onOpenNewEcr}
+              onOpenNotifyPreview={onOpenEcrNotify}
             />
-          </div>
-        )}
-      </section>
+          ) : (
+            <div data-plm-ecn-filter="true" data-plm-ecn-board="true">
+              <CollectionView<PlmEcn>
+                label="变更单与 ECR"
+                items={ecns}
+                getItemId={(ecn) => ecn.id}
+                views={ECN_VIEWS}
+                savedViews={[]}
+                searchable
+                searchPlaceholder="搜索变更单号、ECR、主题或料号…"
+                getSearchText={getEcnSearchText}
+                search={onSearchChange ? searchQuery : undefined}
+                defaultSearch={onSearchChange ? undefined : searchQuery}
+                onSearchChange={onSearchChange}
+                filters={ECN_FILTERS}
+                sortOptions={ECN_SORT_OPTIONS}
+                columns={ecnColumns}
+                pageSize={ECN_PAGE_SIZE}
+                density="compact"
+                activeId={selectedEcnId}
+                onActiveIdChange={(id) => {
+                  if (!id) return;
+                  const found = ecns.find((e) => e.id === id);
+                  if (found) onSelectEcn(found);
+                }}
+                loading={loading && ecns.length === 0}
+                loadingMessage="正在加载工程变更单…"
+                emptyTitle="暂无工程变更单（ECN）"
+                emptyDescription="点击右上角「+ 发起工程变更」或由 ECR 审批转化创建"
+              />
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }

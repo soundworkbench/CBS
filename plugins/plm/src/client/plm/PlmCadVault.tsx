@@ -98,7 +98,7 @@ export function PlmCadVault(props: PlmCadVaultProps) {
   };
 
   return <>
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12, flexWrap: 'nowrap' }}>
       <TabList className="sw-tabs" data-variant="pill" data-plm-vault-subtab="true" aria-label="图档视图">
         {VAULT_SUBTABS.map(({ key, label }) => (
           <button key={key} type="button" role="tab" aria-label={label} aria-selected={active === key}
@@ -111,7 +111,7 @@ export function PlmCadVault(props: PlmCadVaultProps) {
           </button>
         ))}
       </TabList>
-      <Button size="sm" variant="outline" type="button" onClick={() => setSync(true)}>
+      <Button size="sm" variant="outline" type="button" style={{ flexShrink: 0 }} onClick={() => setSync(true)}>
         <Laptop size={15} aria-hidden />桌面同步
       </Button>
     </div>
@@ -120,18 +120,27 @@ export function PlmCadVault(props: PlmCadVaultProps) {
         <PlmVaultPanel {...panelProps} mode="vault" key={subTab}
           directory={directory} initialSection={subTab} onTemplates={() => setTemplates(true)} />
       </div>
+    ) : active === 'merge_review' ? (
+      <div className="cs-enter flex flex-col gap-3" data-plm-panel="cad">
+        <WorkbenchDataCard>
+          <GitVaultWorkbenchLazy key={active} mode={active} canWrite={canWrite} onToast={onToast} />
+        </WorkbenchDataCard>
+        <section aria-label="图纸包会签">
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 600 }}>图纸包会签</h3>
+          {canWrite ? <DrawingPackagesView /> : <WorkbenchDataCard>
+            <div style={{ padding: 12 }}>
+              {directory.error || directory.items.map(pkg => <p key={pkg.package_code}>
+                {pkg.package_name} · {pkg.version} · {({ draft: '草稿', in_signoff: '会签中', approved: '已批准', released: '已签发', superseded: '已替代' })[pkg.status]}
+              </p>)}
+              {!directory.error && !directory.items.length && '暂无图纸包'}
+            </div>
+          </WorkbenchDataCard>}
+        </section>
+      </div>
     ) : (
       <WorkbenchDataCard className="cs-enter" data-plm-panel="cad">
         <GitVaultWorkbenchLazy key={active} mode={active} canWrite={canWrite} onToast={onToast} />
-        {active === 'merge_review' ? <section style={{ padding: 12 }} aria-label="图纸包会签">
-          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 600 }}>图纸包会签</h3>
-          {canWrite ? <DrawingPackagesView /> : <div>
-            {directory.error || directory.items.map(pkg => <p key={pkg.package_code}>
-              {pkg.package_name} · {pkg.version} · {({ draft: '草稿', in_signoff: '会签中', approved: '已批准', released: '已签发', superseded: '已替代' })[pkg.status]}
-            </p>)}
-            {!directory.error && !directory.items.length && '暂无图纸包'}
-          </div>}
-        </section> : capabilities.canManageVault && <section style={{ padding: 12 }}>
+        {capabilities.canManageVault && <section style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <input className="plm-inline-search" type="search" placeholder="搜索外发供应商或料号"
               value={releaseSearch} onChange={e => setReleaseSearch(e.target.value)} />

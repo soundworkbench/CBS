@@ -1249,13 +1249,21 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     });
     expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
 
-    // Redline filter: changed rows and the unchanged root assembly
-    const changedBtn = container.querySelector<HTMLButtonElement>('button[data-plm-redline="changed"]')!;
+    // Redline quick filter in HierarchyTreeTable: changed rows and the unchanged root assembly
+    const changedBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-slot="tree-quick-filter"]'),
+    ).find((b) => b.textContent?.includes('红线变更'))!;
+    expect(changedBtn).toBeTruthy();
     act(() => {
       changedBtn.click();
     });
+    expect(changedBtn.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
-    expect(container.querySelectorAll('[data-plm-bom-match="true"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-plm-diff="mod"], [data-plm-diff="add"], [data-plm-diff="del"]')).toHaveLength(2);
+    // Toggle off redline quick filter before CAD tool test
+    act(() => {
+      changedBtn.click();
+    });
 
     // CAD tool filter via solid-1px SingleFacet ("设计工具" -> "OrCAD")
     const cadTrigger = container.querySelector<HTMLButtonElement>('[data-plm-cad-filter="true"] button')!;
@@ -2191,6 +2199,7 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
       });
     });
     vi.stubGlobal('fetch', raceFetch);
+    Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true, configurable: true });
 
     await act(async () => {
       root.render(

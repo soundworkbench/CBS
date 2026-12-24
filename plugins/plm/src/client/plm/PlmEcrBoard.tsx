@@ -182,6 +182,8 @@ export interface PlmEcrBoardProps {
   canWrite?: boolean;
   onSelectEcr: (ecr: PlmEcr) => void;
   onOpenNewEcr?: () => void;
+  /** True when host top bar already provides the create CTA, preventing duplicate buttons. */
+  hasExternalCreateAction?: boolean;
   onOpenNotifyPreview?: (ecr: PlmEcr) => void;
 }
 
@@ -197,6 +199,7 @@ export function PlmEcrBoard({
   canWrite = false,
   onSelectEcr,
   onOpenNewEcr,
+  hasExternalCreateAction = false,
   onOpenNotifyPreview,
 }: PlmEcrBoardProps) {
   useLayoutEffect(() => {
@@ -458,7 +461,9 @@ export function PlmEcrBoard({
                 {autoNotifyEnabled ? '自动发信：已开启' : '自动发信：已关闭'}
               </StatusPill>
             </span>
-            {onOpenNewEcr && <EcrCreateButton canWrite={canWrite} onOpen={onOpenNewEcr} />}
+            {onOpenNewEcr && !hasExternalCreateAction && (
+              <EcrCreateButton canWrite={canWrite} onOpen={onOpenNewEcr} />
+            )}
           </>
         }
       />

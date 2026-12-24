@@ -9,14 +9,17 @@ import { PlmServiceError } from './common';
 
 const groups = [
   ['9001', '整机成品'], ['9003', 'PCBA / 模块'], ['9006', '自定义 / 定制装配件'],
-  ['9004', '工装配套'], ['other', '其它正式 BOM'], ['drafts', '研发草稿 BOM'],
+  ['9004', '工装配套'], ['other', '其它正式 BOM'],
 ] as const;
 const shortcuts = [
   ['all', '全部正式 BOM', ['9001', '9003', '9006', '9004', 'other']],
-  ['finished', '整机成品', ['9001']],
-  ['pcba_semi', 'PCBA 与半成品', ['9003', '9006']],
   ['drafts', '研发草稿 BOM', ['drafts']],
 ] as const;
+const legacyAliases: Record<string, readonly string[]> = {
+  finished: ['9001'],
+  pcba_semi: ['9003', '9006'],
+  drafts: ['drafts'],
+};
 const lineAliases = Object.fromEntries(CANONICAL_PRODUCT_LINES.flatMap(line =>
   line.aliases.map(alias => [alias.toUpperCase(), line.code])));
 const positiveInt = z.union([z.string().trim().regex(/^[1-9]\d*$/).transform(Number), z.number()])
@@ -48,19 +51,28 @@ function buildTree(leaves: Leaf[]) {
   const branches = groups.map(([id, label]) => {
     const children = leaves.filter(row => row.family === id).map(row => {
       const line = CANONICAL_PRODUCT_LINES.find(line => line.code === row.label);
-      const draft = id === 'drafts';
-      const title = draft ? sanitizeEngineeringText(row.label) || '研发草稿' : line?.displayName ?? '未关联产品线';
+      const title = line?.displayName ?? '未关联产品线';
       treeCounts[row.leaf] = row.hits;
-      return { id: row.leaf, label: title, keywords: line && !draft ? [...line.aliases] : [title],
+      return { id: row.leaf, label: title, keywords: line ? [...line.aliases] : [title],
         count: row.count, hitCount: row.hits };
     });
     return { ...node(id, label, [id, label], children), children };
   });
+  const draftChildren = leaves.filter(row => row.family === 'drafts').map(row => {
+    const title = sanitizeEngineeringText(row.label) || '研发草稿';
+    treeCounts[row.leaf] = row.hits;
+    return { id: row.leaf, label: title, keywords: [title], count: row.count, hitCount: row.hits };
+  });
+  const draftBranch = node('drafts', '研发草稿 BOM', ['drafts', '研发草稿 BOM'], draftChildren);
+  const allBranches = [...branches, draftBranch];
   const pinned = shortcuts.map(([key, label, ids]) => {
     // Sidebar IDs must be unique even when the shortcut selects the drafts branch.
     const id = key === 'drafts' ? 'shortcut:drafts' : key;
-    return { key, ...node(id, label, [...ids], branches.filter(branch => ids.some(v => v === branch.id))) };
+    return { key, ...node(id, label, [...ids], allBranches.filter(branch => ids.some(v => v === branch.id))) };
   });
+  // Keep legacy alias counts for backwards-compatible deep links & API callers.
+  treeCounts.finished = treeCounts['9001'] ?? 0;
+  treeCounts.pcba_semi = (treeCounts['9003'] ?? 0) + (treeCounts['9006'] ?? 0);
   return { treeCounts, shortcuts: pinned, groups: branches };
 }
 
@@ -69,11 +81,16 @@ export async function plmBomCatalogTree(db: Database, raw: unknown = {}): Promis
   if (!parsed.success) throw new PlmServiceError('INVALID_FILTER', 400, 'BOM 查询参数无效，搜索最多支持 8 个词');
   const { q, page, pageSize, groupKey } = parsed.data;
   const key = groupKey || (q.length ? null : 'all');
-  const shortcut = shortcuts.find(([id]) => id === (key === 'shortcut:drafts' ? 'drafts' : key));
+  const normalizedKey = key === 'shortcut:drafts' ? 'drafts' : key;
+  const shortcut = shortcuts.find(([id]) => id === normalizedKey);
+  const legacyFamilies = normalizedKey && Object.hasOwn(legacyAliases, normalizedKey)
+    ? legacyAliases[normalizedKey]
+    : undefined;
   const params: unknown[] = [JSON.stringify(lineAliases), JSON.stringify(FAMILY_PREFIX_TO_CANONICAL_LINE)];
   const bind = (value: unknown) => '$' + params.push(value);
   let selection = 'TRUE';
   if (shortcut) selection = 'family = ANY(' + bind(shortcut[2]) + '::text[])';
+  else if (legacyFamilies) selection = 'family = ANY(' + bind(legacyFamilies) + '::text[])';
   else if (key && groups.some(([id]) => id === key)) selection = 'family = ' + bind(key);
   else if (key && /^(?:line:(?:900[1346]|other):(?:L[1-5]|unknown)|draft:[1-9]\d*)$/.test(key)) {
     selection = 'leaf = ' + bind(key);

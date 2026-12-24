@@ -51,47 +51,45 @@ export function PlmBomMetaRow({
 
   if (viewMode === 'tree') {
     return (
-      <div className="plm-bar" data-plm-bom-meta="true">
-        <div className="plm-bar-left">
-          {isSapLiveBom && bom ? (
-            <div className="plm-meta-line">
-              <strong className="plm-code">{bom.material || bom.id}</strong>
-              {activeBomType && (
-                <span className={activeBomType.className}>{activeBomType.label}</span>
-              )}
-              {bom.plant && (
-                <>
-                  <span>·</span>
-                  <span>
-                    工厂 <strong>{bom.plant}</strong>
-                  </span>
-                </>
-              )}
-              {bom.bomUsage && (
-                <>
-                  <span>·</span>
-                  <span>用途 {bom.bomUsage}</span>
-                </>
-              )}
-              <span>·</span>
-              <span>{bom.bomVersionStatus || bom.sapStatus}</span>
-            </div>
-          ) : (
-            <div data-plm-cad-filter="true">
-              <SingleFacet
-                title="设计工具"
-                value={cadTool}
-                onChange={(next) => onChangeCadTool(next as keyof typeof CAD_FILTER_LABELS)}
-                options={cadFilterOptions
-                  .filter((tool) => tool !== 'ALL')
-                  .map((tool) => ({ value: tool, label: CAD_FILTER_LABELS[tool] }))}
-              />
-            </div>
-          )}
-        </div>
+      <div className="rd-ebom-meta-inline" data-plm-bom-meta="true">
+        {isSapLiveBom && bom ? (
+          <>
+            <strong className="plm-code">{bom.material || bom.id}</strong>
+            {activeBomType && (
+              <span className={activeBomType.className}>{activeBomType.label}</span>
+            )}
+            {bom.plant && (
+              <>
+                <span>·</span>
+                <span>
+                  工厂 <strong>{bom.plant}</strong>
+                </span>
+              </>
+            )}
+            {bom.bomUsage && (
+              <>
+                <span>·</span>
+                <span>用途 {bom.bomUsage}</span>
+              </>
+            )}
+            <span>·</span>
+            <span>{bom.bomVersionStatus || bom.sapStatus}</span>
+          </>
+        ) : (
+          <div data-plm-cad-filter="true">
+            <SingleFacet
+              title="设计工具"
+              value={cadTool}
+              onChange={(next) => onChangeCadTool(next as keyof typeof CAD_FILTER_LABELS)}
+              options={cadFilterOptions
+                .filter((tool) => tool !== 'ALL')
+                .map((tool) => ({ value: tool, label: CAD_FILTER_LABELS[tool] }))}
+            />
+          </div>
+        )}
 
         {bom && (
-          <div className="plm-meta-line">
+          <>
             {!isSapLiveBom && bomDiff && (
               <>
                 <span>
@@ -101,9 +99,9 @@ export function PlmBomMetaRow({
                 <span className="plm-meta-accent">{bomDiff.draftRev}</span>
                 <span>·</span>
                 <span>{bomDiff.sapStatus}</span>
-                <span>·</span>
               </>
             )}
+            <span>·</span>
             <span>
               组件 <strong>{formatCount(rawBomRowCount)}</strong> 项
             </span>
@@ -116,7 +114,7 @@ export function PlmBomMetaRow({
             {bomResponse?.truncated && (
               <span className="cs-badge cs-badge--warning">已截断</span>
             )}
-          </div>
+          </>
         )}
       </div>
     );

@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   Layers,
   Lock,
-  RefreshCw,
   X,
 } from 'lucide-react';
 import { GTM_WRITE_ROLES, type GtmSubTab, type GtmSummaryResponse } from '../../shared/gtm/index';
@@ -185,7 +184,6 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
     ? getCached<GtmSummaryResponse>(swrScopeKey, 'gtm:summary')
     : undefined;
   const [summary, setSummary] = useState<GtmSummaryResponse | null>(() => cachedSummary ?? null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
 
   useEffect(() => {
     ensureGrowthHubStyles();
@@ -209,7 +207,6 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
 
   const loadSummary = useCallback(async (forceRefresh = false) => {
     if (navigationInSidebar) return;
-    if (forceRefresh) setSummaryLoading(true);
     try {
       const data = explicitApi
         ? await explicitApi.getSummary(forceRefresh ? { refresh: '1' } : undefined)
@@ -222,8 +219,6 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
       setSummary(data);
     } catch {
       // Sub-panels surface detailed API errors directly
-    } finally {
-      setSummaryLoading(false);
     }
   }, [api, explicitApi, navigationInSidebar, swrScopeKey]);
 
@@ -273,30 +268,16 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
       <WorkbenchPageHeader
         title="上市增长"
         actions={
-          <>
-            {onToggleMobileNav && (
-              <button
-                type="button"
-                className="ops-icon-btn ops-mobile-toggle"
-                aria-label="展开导航菜单"
-                onClick={onToggleMobileNav}
-              >
-                ☰
-              </button>
-            )}
-            {!navigationInSidebar && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={summaryLoading}
-                aria-busy={summaryLoading}
-                onClick={() => void loadSummary(true)}
-              >
-                <RefreshCw style={styles.icon} />
-                刷新
-              </Button>
-            )}
-          </>
+          onToggleMobileNav ? (
+            <button
+              type="button"
+              className="ops-icon-btn ops-mobile-toggle"
+              aria-label="展开导航菜单"
+              onClick={onToggleMobileNav}
+            >
+              ☰
+            </button>
+          ) : undefined
         }
       />
 

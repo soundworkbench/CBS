@@ -37,7 +37,6 @@ export function selectTreeRows<T>(
 export function EbomTreeTools({
   query,
   onChange,
-  levels,
   onCollapse,
   onExpand,
   onExpandLevel,
@@ -46,7 +45,7 @@ export function EbomTreeTools({
 }: {
   query: string;
   onChange: (query: string) => void;
-  levels: number;
+  levels?: number;
   onCollapse?: () => void;
   onExpand?: () => void;
   onExpandLevel?: (level: 1 | 2) => void;
@@ -106,7 +105,6 @@ export function EbomTreeTools({
         )}
       </div>
     )}
-    <span className="text-xs text-muted-foreground">{levels} 层</span>
   </div>;
 }
 

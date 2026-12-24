@@ -28,18 +28,15 @@ import { formatCount } from './PlmBomPicker.js';
 import type { ClientPlmBomSelection } from './plmClientTypes.js';
 
 const CATALOG_PAGE_SIZE = 20;
-const NARROW_BREAKPOINT_PX = 960;
+const NARROW_BREAKPOINT_PX = 1360;
+const EXPANDED_WIDTH_PX = 220;
 
 function readIsNarrowViewport(): boolean {
   if (typeof window === 'undefined') return false;
-  if (
-    typeof window.innerWidth === 'number' &&
-    window.innerWidth > 0 &&
-    window.innerWidth <= NARROW_BREAKPOINT_PX
-  ) {
-    return true;
+  if (typeof window.innerWidth === 'number' && window.innerWidth > 0) {
+    return window.innerWidth < NARROW_BREAKPOINT_PX;
   }
-  return Boolean(window.matchMedia?.(`(max-width: ${NARROW_BREAKPOINT_PX}px)`).matches);
+  return Boolean(window.matchMedia?.(`(max-width: ${NARROW_BREAKPOINT_PX - 1}px)`).matches);
 }
 
 function shortcutIcon(key: PlmBomCatalogTree['shortcuts'][number]['key']): React.ReactNode {
@@ -333,7 +330,7 @@ export function PlmBomCatalogPane({
   return (
     <aside
       className={`plm-bom-catalog-pane${collapsed ? ' plm-bom-catalog-pane--collapsed' : ''}`}
-      style={{ width: collapsed ? 44 : 240, flexShrink: 0 }}
+      style={{ width: collapsed ? 44 : EXPANDED_WIDTH_PX, flexShrink: 0 }}
       data-plm-bom-catalog="true"
       data-collapsed={collapsed ? 'true' : undefined}
       aria-label="工程 BOM 目录"
@@ -357,7 +354,7 @@ export function PlmBomCatalogPane({
           collapsible
           collapsed={collapsed}
           onCollapsedChange={setCollapsed}
-          width={240}
+          width={EXPANDED_WIDTH_PX}
           loading={loading && !catalog}
           error={error}
           onRetry={() => setRetryNonce((n) => n + 1)}

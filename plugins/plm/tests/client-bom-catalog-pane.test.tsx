@@ -270,7 +270,7 @@ describe('PlmBomCatalogPane', () => {
     expect(container.querySelector('[data-plm-bom-catalog-list="true"]')).toBeTruthy();
   });
 
-  it('switches to draft mode when clicking 研发草稿 BOM shortcut or group even with zero drafts', async () => {
+  it('switches to draft mode when clicking 研发草稿 BOM shortcut even with zero drafts', async () => {
     const emptyDraftCatalog = makeCatalog({
       shortcuts: [
         { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 1, hitCount: 1 },
@@ -278,7 +278,6 @@ describe('PlmBomCatalogPane', () => {
       ],
       groups: [
         { id: '9001', label: '整机成品', keywords: ['9001'], count: 1, hitCount: 1, children: [] },
-        { id: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0, children: [] },
       ],
       items: [],
       total: 0,
@@ -296,7 +295,7 @@ describe('PlmBomCatalogPane', () => {
     );
 
     const draftButtons = await screen.findAllByText('研发草稿 BOM');
-    expect(draftButtons.length).toBeGreaterThanOrEqual(2);
+    expect(draftButtons).toHaveLength(1);
 
     // Click shortcut:drafts -> switches to draft mode even when 0 drafts exist
     fireEvent.click(draftButtons[0]!);
@@ -310,10 +309,27 @@ describe('PlmBomCatalogPane', () => {
     });
     fireEvent.click(openBtn);
     expect(onSelectDraft).toHaveBeenCalledTimes(2);
+  });
 
-    // Click drafts group node -> also switches to draft mode
-    fireEvent.click(draftButtons[1]!);
-    expect(onSelectDraft).toHaveBeenCalledTimes(3);
+  it('auto-collapses BOM catalog sidebar on narrow viewports (< 1360px) and uses 220px width when expanded', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1280, writable: true, configurable: true });
+    vi.mocked(api.fetchPlmBomCatalogTree).mockResolvedValue(makeCatalog());
+
+    const { container } = render(
+      <PlmBomCatalogPane
+        bomSelection={{ productId: '5010001001' }}
+        onSelectBom={vi.fn()}
+        onSelectDraft={vi.fn()}
+      />,
+    );
+
+    const aside = container.querySelector<HTMLElement>('[data-plm-bom-catalog="true"]')!;
+    expect(aside.dataset.collapsed).toBe('true');
+    expect(aside.style.width).toBe('44px');
+
+    fireEvent.click(screen.getByRole('button', { name: '展开BOM 目录' }));
+    expect(aside.dataset.collapsed).toBeUndefined();
+    expect(aside.style.width).toBe('220px');
   });
 
   it('omits isolated v when baseRev is whitespace or dash and applies semantic .plm-bom-catalog-* classes', async () => {
