@@ -11,6 +11,7 @@ import {
   type IpdIssueStatus,
   type IpdTaskPriority,
   type IpdTaskStatus,
+  type IpdWorkItemLink,
 } from '../ipd-ops/index';
 
 // ==================== 1. Saved Views (rd_saved_views) ====================
@@ -421,6 +422,8 @@ export const BulkEditWorkItemsSchema = z
       .max(MAX_BULK_EDIT_IDS, `单次批量修改最多支持 ${MAX_BULK_EDIT_IDS} 条记录`),
     patch: BulkEditPatchSchema,
     expectedVersions: z.record(z.string(), z.number().int().positive()).optional(),
+    /** Confirms closing rows whose linked records are still open. */
+    forceClose: z.boolean().optional(),
   })
   .strict();
 
@@ -430,6 +433,7 @@ export interface BulkEditItemOutcome {
   id: number;
   code: string;
   reason: string;
+  unclosedLinks?: IpdWorkItemLink[];
 }
 
 export interface BulkEditWorkItemsResult {
@@ -438,6 +442,9 @@ export interface BulkEditWorkItemsResult {
   updatedIds: number[];
   skipped: BulkEditItemOutcome[];
   failed: BulkEditItemOutcome[];
+  /** Present only when some rows stayed open because of unclosed links. */
+  hasUnclosedLinks?: true;
+  unclosedLinks?: IpdWorkItemLink[];
 }
 
 export function isValidTaskStatus(val: string): val is IpdTaskStatus {

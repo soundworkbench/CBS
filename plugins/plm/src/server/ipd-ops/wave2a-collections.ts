@@ -1,3 +1,4 @@
+import { entityLinksDdl, rdIpdEntityLinksCollection } from './entity-link-schema';
 import { softDeleteFields, softDeleteDdl } from './soft-delete-schema';
 import { complaintDdl } from './complaint-schema';
 import { workItemTrackingFields } from '../meegle-writeback/schema';
@@ -396,6 +397,7 @@ export const rdIpdRisksCollection = defineCollection({
 export const IPD_OPS_WAVE2A_COLLECTIONS = [
   rdIpdRequirementsCollection,
   rdIpdRisksCollection,
+  rdIpdEntityLinksCollection,
 ] as const;
 
 export const IPD_OPS_WAVE2A_COLLECTION_NAMES = IPD_OPS_WAVE2A_COLLECTIONS.map((col: any) =>
@@ -407,6 +409,7 @@ export const IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES = [
   'rd_ipd_timesheets',
   'rd_ipd_requirements',
   'rd_ipd_risks',
+  'rd_ipd_entity_links',
 ] as const;
 
 /**
@@ -494,6 +497,7 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_risk_lvl_st" ON "rd_ipd_risks" ("risk_level", "status")`,
 
   ...softDeleteDdl,
+  ...entityLinksDdl,
   // Additive nullable columns on rd_ipd_tasks
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "description" TEXT`,
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "progress" TEXT`,

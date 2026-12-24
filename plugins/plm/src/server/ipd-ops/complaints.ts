@@ -11,6 +11,7 @@ import { queryCanonicalDbRoles } from '../access-control/auth-resolver';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../auth-helpers';
 import { markLinkedTestRunsRetestNeeded } from '../test-mgmt/hooks';
 import { column } from './complaint-schema';
+import { assertLinksClosed } from './entity-links';
 import { IpdOpsServiceError, toPlain } from './errors';
 import { assertValidIssueTransition, mapIssueRow, temporarilyClosed } from './issues-service';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
@@ -36,7 +37,9 @@ const payload = z.object({
   fields: fieldsSchema, customFields: custom, ownerUserId: member.optional(),
   collaborators: z.array(member).max(20).refine(ids => ids.length === new Set(ids).size),
 }).strict();
-const local = payload.extend({ id: id.optional(), lockVersion: id.optional() }).strict();
+const local = payload.extend({
+  id: id.optional(), lockVersion: id.optional(), forceClose: z.boolean().optional(),
+}).strict();
 const inbound = payload.extend({
   fields: fieldsSchema.extend({
     rootCause: text.nullish(),
@@ -227,6 +230,10 @@ export class Complaints {
     if (prev && !remote) assertValidIssueTransition(prev.status, next.status);
     if (!remote && next.status === 'closed' && ['S0', 'S1'].includes(next.severity) && !next.root_cause) {
       fail('高危投诉关闭前必须填写根因');
+    }
+    if (prev && !remote && prev.status !== 'closed' && next.status === 'closed'
+      && !('forceClose' in data && data.forceClose)) {
+      await assertLinksClosed(this.db, 'issue', Number(prev.id), this.tx);
     }
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
       .filter(k => !prev || !same(before[k], after[k]));

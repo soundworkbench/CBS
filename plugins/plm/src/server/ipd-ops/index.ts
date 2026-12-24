@@ -1,6 +1,8 @@
 export * from './actions';
 export { deleteIpdIssue, deleteIpdProject } from './soft-delete';
 export * from './collections';
+export * from './derive-service';
+export * from './entity-links';
 export * from './errors';
 export * from './issues-service';
 export * from './meegle-workitems-sync-service';

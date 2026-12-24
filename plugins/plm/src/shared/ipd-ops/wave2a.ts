@@ -296,6 +296,7 @@ export const IpdRiskUpdateSchema = z
     ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
     dueDate: PartialDateStringSchema,
     status: z.enum(IPD_RISK_STATUSES).optional(),
+    forceClose: z.boolean().optional(),
     lockVersion: z.number().int().positive(),
   })
   .strict();
