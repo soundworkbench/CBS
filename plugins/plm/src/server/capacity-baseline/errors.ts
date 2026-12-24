@@ -1,3 +1,4 @@
+import { plmConstraints, plmDefaults } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 
 export class CapacityBaselineError extends Error {
@@ -25,12 +26,7 @@ export interface CapacityBaselineActor {
   roles: string[];
 }
 
-export const CAPACITY_BASELINE_WRITE_ROLES = [
-  'rd_builder',
-  'admin',
-  'pmo',
-  'rd_pmo',
-] as const;
+export const CAPACITY_BASELINE_WRITE_ROLES = plmDefaults['capacity.write'];
 
 export const CAPACITY_ROLE_DISPLAY_TITLES: Readonly<Record<string, string>> = {
   pmo: 'PMO管理员',
@@ -87,7 +83,7 @@ export { sanitizePlainText } from '../plain-text';
  */
 export function resolveRoleDisplayTitle(roles: readonly string[] | undefined | null): string {
   const list = Array.isArray(roles) ? roles : [];
-  const priority = ['pmo', 'rd_builder', 'admin', 'rd_member'] as const;
+  const priority = plmConstraints.capacityPriority;
   for (const role of priority) {
     if (list.includes(role)) {
       return CAPACITY_ROLE_DISPLAY_TITLES[role]!;

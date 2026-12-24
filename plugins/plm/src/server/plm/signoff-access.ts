@@ -1,9 +1,10 @@
+import { plmConstraints } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
 import type { PlmEcr, PlmEcrReviewNode } from '../../shared/plm/change';
 import { queryCanonicalDbRoles } from '../access-control/auth-resolver';
-import { getActorFromContext, WORKBENCH_WRITE_ALLOWED_ROLES } from '../auth-helpers';
+import { getActorFromContext } from '../auth-helpers';
 import { isPostgresDb } from '../sap-plm-service';
 import { safeDisplayName } from '../pii-guard';
 import { PlmServiceError, toPlain } from './common';
@@ -12,7 +13,6 @@ import { isValidAssigneeName } from './ecr-review-helpers';
 import { memberKey } from './org-directory';
 
 export const personalActions = new Set(['plmEcrSignoffSummary', 'plmEcrSignoffDecision']);
-const rdRoles = new Set<string>([...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_line_owner', 'rd_viewer', 'pmo', 'mcp_readonly']);
 const oidcSession = z.object({ userId: z.union([z.string(), z.number()]), memberKey });
 export function forbidden(): never {
   throw new PlmServiceError('SIGNOFF_FORBIDDEN', 403, '无权访问该会签记录');
@@ -22,7 +22,7 @@ export async function hasRdAccount(ctx: ActionContext, db: Database) {
   const id = String(ctx.state?.currentUser?.id ?? '').trim();
   if (!id || ctx.state.currentUser?.isGuest || ctx.state.feishuOidcSignoff) return false;
   const result = await queryCanonicalDbRoles(db, id, ctx);
-  return result.verifiedFromDb && !result.dbQueryFailed && result.roles.some(role => rdRoles.has(role));
+  return result.verifiedFromDb && !result.dbQueryFailed && result.roles.some(role => plmConstraints.accounts.has(role));
 }
 
 export async function isSignoffSession(ctx: ActionContext, db: Database) {
@@ -52,7 +52,7 @@ export async function personalActor(ctx: ActionContext, db: Database) {
   if (ctx.state.feishuOidcSignoff && (!claim.success || String(claim.data.userId) !== userId)) forbidden();
   const result = await queryCanonicalDbRoles(db, userId, ctx);
   if (result.hasOnlyGuestRole || result.dbQueryFailed) forbidden();
-  const internal = !claim.success && result.verifiedFromDb && result.roles.some(role => rdRoles.has(role));
+  const internal = !claim.success && result.verifiedFromDb && result.roles.some(role => plmConstraints.accounts.has(role));
   return { userId, name, internal,
     memberKey: claim.success ? claim.data.memberKey : null };
 }

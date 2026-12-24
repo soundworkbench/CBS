@@ -1,25 +1,15 @@
+import { canPlmAction, plmDefaults, plmRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError } from '../access-control/errors';
 import type { WorkbenchActor } from '../auth-helpers';
 import { scanWorkItemsSyncPii } from '../ipd-ops/pii-check';
 import { scanZeroPiiStrict } from '../pii-guard';
 
-export const TEST_MGMT_WRITE_ALLOWED_ROLES: readonly string[] = WORKBENCH_WRITE_ALLOWED_ROLES;
+export const TEST_MGMT_WRITE_ALLOWED_ROLES = plmDefaults['test.write'];
 
-export const TEST_MGMT_READ_ALLOWED_ROLES: readonly string[] = Array.from(
-  new Set<string>([
-    ...WORKBENCH_WRITE_ALLOWED_ROLES,
-    'rd_viewer',
-    'viewer',
-    'mcp_readonly',
-    'readonly',
-    'member',
-    'planning_reader',
-  ]),
-);
+export const TEST_MGMT_READ_ALLOWED_ROLES = plmDefaults['test.read'];
 
 export class TestMgmtError extends Error {
   readonly code: string;
@@ -80,27 +70,25 @@ export async function resolveTestMgmtActor(
 }
 
 export function assertTestMgmtReadAccess(actor: TestMgmtActor, actionLabel: string): void {
-  const allowedLower = new Set(TEST_MGMT_READ_ALLOWED_ROLES.map((r) => r.toLowerCase()));
-  const hasRole = actor.effectiveRoles.some((r) => allowedLower.has(r.trim().toLowerCase()));
+  const hasRole = canPlmAction('test.read', actor.effectiveRoles.map(r => r.trim().toLowerCase()));
   if (!actor.rolesVerifiedFromDb || !hasRole) {
     throw new TestMgmtError(
       'FORBIDDEN_READ_ROLE',
       403,
       `当前账号角色无权执行「${actionLabel}」`,
-      { requiredRoles: [...TEST_MGMT_READ_ALLOWED_ROLES] },
+      { requiredRoles: plmRoles('test.read') },
     );
   }
 }
 
 export function assertTestMgmtWriteAccess(actor: TestMgmtActor, actionLabel: string): void {
-  const allowedLower = new Set(TEST_MGMT_WRITE_ALLOWED_ROLES.map((r) => r.toLowerCase()));
-  const hasRole = actor.effectiveRoles.some((r) => allowedLower.has(r.trim().toLowerCase()));
+  const hasRole = canPlmAction('test.write', actor.effectiveRoles.map(r => r.trim().toLowerCase()));
   if (!actor.rolesVerifiedFromDb || !hasRole) {
     throw new TestMgmtError(
       'FORBIDDEN_WRITE_ROLE',
       403,
       `当前账号角色无权执行「${actionLabel}」（只读或未授权角色已阻断）`,
-      { requiredRoles: [...TEST_MGMT_WRITE_ALLOWED_ROLES] },
+      { requiredRoles: plmRoles('test.write') },
     );
   }
 }

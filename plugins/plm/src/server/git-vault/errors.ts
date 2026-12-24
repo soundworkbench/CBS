@@ -1,31 +1,15 @@
+import { canPlmAction, plmDefaults, type PlmPolicyAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import {
-  MCP_KEY_ADMIN_ROLES,
-  VAULT_PRIVILEGED_ROLES,
-  WORKBENCH_WRITE_ALLOWED_ROLES,
-} from '../../shared/access-control/roles';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError, parseOptionalNumericId, type AccessControlActor } from '../access-control/errors';
 
-export const GIT_VAULT_READ_ROLES = [
-  ...WORKBENCH_WRITE_ALLOWED_ROLES,
-  'rd_viewer',
-  'pmo',
-  'mcp_readonly',
-] as const;
+export const GIT_VAULT_READ_ROLES = plmDefaults['vault.read'];
 
-export const GIT_VAULT_WRITE_ROLES = WORKBENCH_WRITE_ALLOWED_ROLES;
-export const GIT_VAULT_PUBLISH_ROLES = VAULT_PRIVILEGED_ROLES;
-export const GIT_VAULT_ADMIN_ROLES = MCP_KEY_ADMIN_ROLES;
-export const GIT_VAULT_QUALITY_SIGNOFF_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'qa_lead',
-  'quality_admin',
-] as const;
+export const GIT_VAULT_WRITE_ROLES = plmDefaults['vault.write'];
+export const GIT_VAULT_PUBLISH_ROLES = plmDefaults['vault.publish'];
+export const GIT_VAULT_ADMIN_ROLES = plmDefaults['vault.admin'];
+export const GIT_VAULT_QUALITY_SIGNOFF_ROLES = plmDefaults['vault.quality'];
 
 export const GIT_VAULT_SIGNOFF_PARTIES = ['design', 'review', 'quality', 'doc_control'] as const;
 export type GitVaultSignoffParty = (typeof GIT_VAULT_SIGNOFF_PARTIES)[number];
@@ -87,25 +71,24 @@ export async function resolveGitVaultActor(
   }
 }
 
-function hasAnyAllowedRole(roles: readonly string[], allowed: readonly string[]): boolean {
-  const lowerAllowed = new Set(allowed.map((r) => r.toLowerCase()));
-  return roles.some((r) => lowerAllowed.has(r.trim().toLowerCase()));
+function hasVaultRole(roles: readonly string[], action: PlmPolicyAction): boolean {
+  return canPlmAction(action, roles.map(role => role.trim().toLowerCase()));
 }
 
 export function assertGitVaultReadAccess(actor: GitVaultActor, label: string): void {
-  if (!actor.rolesVerifiedFromDb || !hasAnyAllowedRole(actor.effectiveRoles, GIT_VAULT_READ_ROLES)) {
+  if (!actor.rolesVerifiedFromDb || !hasVaultRole(actor.effectiveRoles, 'vault.read')) {
     throw new GitVaultError('FORBIDDEN', 403, `当前角色无权执行「${label}」`);
   }
 }
 
 export function assertGitVaultWriteAccess(actor: GitVaultActor, label: string): void {
-  if (!actor.rolesVerifiedFromDb || !hasAnyAllowedRole(actor.effectiveRoles, GIT_VAULT_WRITE_ROLES)) {
+  if (!actor.rolesVerifiedFromDb || !hasVaultRole(actor.effectiveRoles, 'vault.write')) {
     throw new GitVaultError('FORBIDDEN_WRITE_ROLE', 403, `当前角色无权执行「${label}」`);
   }
 }
 
 export function assertGitVaultPublishAccess(actor: GitVaultActor, label: string): void {
-  if (!actor.rolesVerifiedFromDb || !hasAnyAllowedRole(actor.effectiveRoles, GIT_VAULT_PUBLISH_ROLES)) {
+  if (!actor.rolesVerifiedFromDb || !hasVaultRole(actor.effectiveRoles, 'vault.publish')) {
     throw new GitVaultError(
       'FORBIDDEN_PUBLISH_ROLE',
       403,
@@ -118,8 +101,9 @@ export function hasGitVaultSignoffPartyRole(
   roles: readonly string[] | undefined | null,
   party: GitVaultSignoffParty,
 ): boolean {
-  if (!Array.isArray(roles) || roles.length === 0) return false;
-  return hasAnyAllowedRole(roles, GIT_VAULT_SIGNOFF_PARTY_ROLES[party]);
+  if (!Array.isArray(roles) || roles.length === 0 || !GIT_VAULT_SIGNOFF_PARTIES.includes(party)) return false;
+  return hasVaultRole(roles, party === 'quality' ? 'vault.quality' :
+    party === 'doc_control' ? 'vault.publish' : 'vault.write');
 }
 
 export function assertGitVaultSignoffPartyAccess(
@@ -137,7 +121,7 @@ export function assertGitVaultSignoffPartyAccess(
 }
 
 export function assertGitVaultAdminAccess(actor: GitVaultActor, label: string): void {
-  if (!actor.rolesVerifiedFromDb || !hasAnyAllowedRole(actor.effectiveRoles, GIT_VAULT_ADMIN_ROLES)) {
+  if (!actor.rolesVerifiedFromDb || !hasVaultRole(actor.effectiveRoles, 'vault.admin')) {
     throw new GitVaultError(
       'ADMIN_REQUIRED',
       403,
@@ -147,11 +131,11 @@ export function assertGitVaultAdminAccess(actor: GitVaultActor, label: string): 
 }
 
 export function isGitVaultAdmin(actor: GitVaultActor): boolean {
-  return actor.rolesVerifiedFromDb && hasAnyAllowedRole(actor.effectiveRoles, GIT_VAULT_ADMIN_ROLES);
+  return actor.rolesVerifiedFromDb && hasVaultRole(actor.effectiveRoles, 'vault.admin');
 }
 
 export function isGitVaultPrivileged(actor: GitVaultActor): boolean {
-  return actor.rolesVerifiedFromDb && hasAnyAllowedRole(actor.effectiveRoles, GIT_VAULT_PUBLISH_ROLES);
+  return actor.rolesVerifiedFromDb && hasVaultRole(actor.effectiveRoles, 'vault.publish');
 }
 
 export function isUniqueConstraintError(err: unknown): boolean {

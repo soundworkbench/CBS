@@ -1,6 +1,6 @@
+import { plmDefaults } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
-import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import type { ExGuardEvaluationResult } from '../../shared/bom-substitute/index';
 import type { PlmEcr, PlmVaultFile } from '../../shared/plm/index';
 import { parseOptionalNumericId } from '../access-control/errors';
@@ -32,26 +32,9 @@ export const QMS_BRIDGE_ACTION_NAMES = [
   'qmsSupplierRisks',
 ] as const;
 
-export const QMS_CAPA_ECR_ALLOWED_ROLES = [
-  ...WORKBENCH_WRITE_ALLOWED_ROLES,
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_qe',
-  'qms_sqe',
-] as const;
+export const QMS_CAPA_ECR_ALLOWED_ROLES = plmDefaults['qms.capa.ecr'];
 
-export const QMS_BRIDGE_READ_ROLES = [
-  ...WORKBENCH_WRITE_ALLOWED_ROLES,
-  'rd_viewer',
-  'pmo',
-  'mcp_readonly',
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_qe',
-  'qms_sqe',
-  'qms_doc_ctrl',
-  'qms_viewer',
-] as const;
+export const QMS_BRIDGE_READ_ROLES = plmDefaults['qms.read'];
 
 export const QMS_CAPA_EXTERNAL_TABLE_KEY = 'qms_capa' as const;
 

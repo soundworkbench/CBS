@@ -1,3 +1,4 @@
+import { canPlmAction, plmConstraints, plmDefaults, plmRoles } from './rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../shared/access-control/roles';
@@ -13,16 +14,9 @@ export const IPD_NODE_ACTIONS: ReadonlySet<string> = new Set([
   'ipdTrDecide', 'ipdFeishuCardSend',
 ]);
 const IPD_ACCOUNT_ROLE_ACTIONS: ReadonlySet<string> = new Set(['ipdFeishuCardSend', 'ipdFormalReviewStart']);
-export const IPD_NODE_WRITE_ROLES: readonly string[] = [...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_line_owner'];
-const rolePriority = ['root', 'admin', 'rd_admin', 'rd_pmo', 'rd_line_owner', ...WORKBENCH_WRITE_ALLOWED_ROLES];
+export const IPD_NODE_WRITE_ROLES = plmDefaults['ipd.node.write'];
 
-export const READONLY_ROLE_NAMES: ReadonlySet<string> = new Set([
-  'mcp_readonly',
-  'readonly',
-  'rd_viewer',
-  'viewer',
-  'anonymous',
-]);
+export const READONLY_ROLE_NAMES = plmConstraints.readonly;
 
 export interface WorkbenchActor {
   sourceChannel?: 'workbench' | 'mcp';
@@ -410,7 +404,7 @@ export async function requireWorkbenchWriteAccess(
   ctx: ActionContext,
   db: Database,
   actionLabel: string,
-  allowedRoles: readonly string[] = IPD_NODE_ACTIONS.has(actionLabel) ? IPD_NODE_WRITE_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES,
+  allowedRoles: readonly string[] = IPD_NODE_ACTIONS.has(actionLabel) ? plmRoles('ipd.node.write') : WORKBENCH_WRITE_ALLOWED_ROLES,
 ): Promise<{ ok: true; actor: WorkbenchActor; roles: string[] } | { ok: false }> {
   await hydrateNocoBaseAuthIfNeeded(ctx);
   const user = ctx.state?.currentUser;
@@ -475,13 +469,8 @@ export async function isAuthorizedForSync(
     return true;
   }
   await hydrateNocoBaseAuthIfNeeded(ctx);
-  return hasAnyRole(ctx, ['rd_meegle_sync', 'root']);
+  return canPlmAction('sync.run', extractRoleNames(ctx));
 }
-
-const HUB_SUMMARY_ROLES = new Set<string>([
-  ...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_viewer', 'pmo',
-  'hub_admin', 'hub_viewer', 'biz_exec', 'executive', 'planning_admin', 'planning_approver',
-]);
 
 export async function isAuthorizedForHubSummary(
   ctx: ActionContext,
@@ -493,7 +482,7 @@ export async function isAuthorizedForHubSummary(
     return true;
   }
   const roles = await resolveLiveRoleNames(ctx, ctx.db);
-  if (!roles.some(role => HUB_SUMMARY_ROLES.has(role))) {
+  if (!canPlmAction('hub.summary', roles)) {
     throw new RdServiceError('FORBIDDEN', 403, '无权访问研发工作台摘要');
   }
   return true;
@@ -516,7 +505,7 @@ export function getActorFromContext(
     (typeof user.username === 'string' && user.username.trim()) ||
     (typeof user.email === 'string' && user.email.trim()) ||
     (userId ? `用户#${userId}` : '研发工程师');
-  const role = rolePriority.find(candidate => roles.includes(candidate)) ?? roles[0];
+  const role = plmConstraints.rolePriority.find(candidate => roles.includes(candidate)) ?? roles[0];
   return { userId, name, role, roles, ...(ctx.state.sourceChannel === 'mcp' && { sourceChannel: 'mcp' as const }) };
 }
 

@@ -1,3 +1,4 @@
+import { plmConstraints } from './rbac-policy';
 import { COMPLAINT_ALL_VIEW_ROLES, WORKBENCH_WRITE_ALLOWED_ROLES } from '../shared/access-control/roles';
 import type { Database } from '@nocobase/database';
 import { openNodes, unarchivedNodes } from './workflow-node-query';
@@ -14,9 +15,8 @@ export interface ProjectViewer {
   tenantId?: string;
 }
 
-const fullRoles = new Set(['root', 'admin', 'rd_builder', 'rd_pmo']);
 export const allProjects = (viewer: ProjectViewer) =>
-  !!viewer.userId && viewer.roles.some(role => fullRoles.has(role));
+  !!viewer.userId && viewer.roles.some(role => plmConstraints.fullProjectAccess.has(role));
 
 const projectKeys = new Map<string, string>([
   ['rd_projects', 'work_item_id'], ['rd_refresh_requests', 'work_item_id'],
