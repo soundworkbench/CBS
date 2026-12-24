@@ -108,7 +108,7 @@ export function LegacyNavigation({
     const currentItem = nav?.querySelector<HTMLElement>('.rd-nav-item[aria-current="page"]');
     const currentGroup = nav?.querySelector<HTMLElement>('.rd-nav-toggle[data-active="true"]');
     const target = currentItem?.getClientRects().length ? currentItem : currentGroup;
-    if (target?.getClientRects().length) scrollIntoNearestView(target);
+    if (target?.getClientRects().length) scrollIntoNearestView(target, nav);
   }, [activeNavId, collapsed, activeGroupOpen, slot]);
 
   useEffect(() => {
