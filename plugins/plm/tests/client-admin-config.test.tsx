@@ -12,6 +12,7 @@ import { defaults } from '../src/server/admin-config/runtime';
 afterEach(() => {
   cleanup();
   localStorage.removeItem('rd:ledger:7:tasks');
+  localStorage.removeItem('rd:ledger:7:projects');
   setAccessControlApiClient(null);
 });
 
@@ -108,8 +109,16 @@ it('keeps system dictionary options read-only and rolls back by module and versi
   })));
 });
 
-it('keeps sortable ledger column headers free of inline minWidth spans so sort icons stay tight', () => {
+it('attaches data-col-width markers without inline minWidth spans and applies tanstack size only to string headers', () => {
   type Row = { id: string; project: string; owner: string; planCompletionRate: number };
+  const layout = defaults().projects;
+  for (const col of layout.columns) {
+    if (col.key === 'project') col.width = 'wide';
+    else if (col.key === 'owner') col.width = 'standard';
+    else if (col.key === 'planCompletionRate') col.width = 'compact';
+  }
+  localStorage.setItem('rd:ledger:7:projects', JSON.stringify(layout));
+
   let orderedWorkbench: WorkbenchColumn<Row>[] = [];
   let orderedTanstack: Array<{ id: string; header: unknown; size?: number }> = [];
 
@@ -124,8 +133,9 @@ it('keeps sortable ledger column headers free of inline minWidth spans so sort i
     orderedTanstack = ledger.order(
       [
         { id: 'project', header: '项目' },
-        { id: 'owner', header: '负责人' },
+        { id: 'owner', header: '负责人', size: 150 },
         { id: 'planCompletionRate', header: '计划完成率' },
+        { id: 'stage', header: <span>阶段</span>, size: 64 },
       ],
       true,
     );
@@ -140,12 +150,24 @@ it('keeps sortable ledger column headers free of inline minWidth spans so sort i
   }
 
   const { container } = render(<WithWorkbenchRole><OrderedLedgerSample /></WithWorkbenchRole>);
-  expect(orderedWorkbench.map((c) => c.header)).toEqual(['项目', '负责人', '计划完成率']);
-  expect(orderedTanstack.map((c) => c.header)).toEqual(['项目', '负责人', '计划完成率']);
-  expect(orderedTanstack.find((c) => c.id === 'project')?.size).toBe(columnWidth('standard'));
+  expect(orderedTanstack.find((c) => c.id === 'project')?.size).toBe(columnWidth('wide'));
+  expect(orderedTanstack.find((c) => c.id === 'owner')?.size).toBe(150);
+  expect(orderedTanstack.find((c) => c.id === 'planCompletionRate')?.size).toBe(columnWidth('compact'));
+  expect(orderedTanstack.find((c) => c.id === 'stage')?.size).toBe(64);
 
   const sortButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('thead th button'));
   expect(sortButtons.map((btn) => btn.textContent?.trim())).toEqual(['项目', '负责人', '计划完成率']);
+
+  const widthMarkers = Array.from(container.querySelectorAll<HTMLElement>('thead th [data-col-width]'));
+  expect(widthMarkers.map((el) => [el.textContent, el.getAttribute('data-col-width')])).toEqual([
+    ['项目', 'wide'],
+    ['负责人', 'standard'],
+    ['计划完成率', 'compact'],
+  ]);
+  for (const span of widthMarkers) {
+    expect(span.style.minWidth).toBe('');
+    expect(span.style.display).toBe('');
+  }
   for (const btn of sortButtons) {
     const spans = Array.from(btn.querySelectorAll<HTMLElement>('span'));
     for (const span of spans) {

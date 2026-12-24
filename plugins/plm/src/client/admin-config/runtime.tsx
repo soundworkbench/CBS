@@ -125,12 +125,20 @@ export function useLedger(key: Ledger, external?: Record<string, boolean>, clear
     toggle, controls, change, visibility, filters: layout.filters,
     visible: (id: string) => visibility[id] !== false,
     columns: columns.filter(c => c.visible),
-    order<T extends { key?: string; id?: string; header?: unknown }>(source: T[], tanstack = false): T[] {
+    order<T extends { key?: string; id?: string; header?: unknown; size?: number }>(source: T[], tanstack = false): T[] {
       const values: T[] = source.filter(c => c.key === 'select');
       for (const c of columns) {
         const col = source.find(item => (item.key ?? item.id) === c.key);
         if (!col || !c.visible) continue;
-        values.push(tanstack ? { ...col, size: columnWidth(c.width) } : col);
+        if (typeof col.header === 'string') {
+          values.push(
+            tanstack
+              ? { ...col, size: col.size ?? columnWidth(c.width) }
+              : { ...col, header: <span data-col-width={c.width}>{col.header}</span> },
+          );
+        } else {
+          values.push(col);
+        }
       }
       return values;
     },
