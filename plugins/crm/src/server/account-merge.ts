@@ -34,10 +34,12 @@ export function createMergeActions(store: AccountStore, clock: () => Date) {
     const links = await run('SELECT account_id, partner_id, kind, notes FROM crm_account_links ' +
       'WHERE account_id = $1::bigint OR partner_id = $1::bigint ORDER BY id', [source.id], tx);
     const leads = await run('SELECT id FROM crm_leads WHERE account_id = $1::bigint ORDER BY id', [source.id], tx);
+    const deals = await run('SELECT id FROM crm_deals WHERE account_id = $1::bigint ORDER BY id', [source.id], tx);
     const children = await run('SELECT id FROM crm_accounts WHERE parent_group_id = $1::bigint AND merged_into_id IS NULL', [source.id], tx);
     const text = (rows: Row[], key: string) => rows.map(row => String(row[key]));
     return {
       contactIds: text(contacts, 'id'), conflictingContactIds: text(conflicts, 'id'), leadIds: text(leads, 'id'),
+      dealIds: text(deals, 'id'),
       childIds: text(children, 'id'),
       collaborators: collaborators.map(row => ({ userId: String(row.user_id), accessLevel: String(row.access_level) })),
       partnerLinks: links.map(row => ({
@@ -95,7 +97,7 @@ export function createMergeActions(store: AccountStore, clock: () => Date) {
           result: mergedFields(source, target),
           migration: {
             contacts: refs.contactIds.length, collaborators: refs.collaborators.length,
-            partnerLinks: refs.partnerLinks.length, leads: refs.leadIds.length,
+            partnerLinks: refs.partnerLinks.length, leads: refs.leadIds.length, deals: refs.dealIds.length,
           },
         };
       });
@@ -127,6 +129,7 @@ export function createMergeActions(store: AccountStore, clock: () => Date) {
           'AND t.account_id = s.account_id AND t.kind = s.kind)', both, tx);
         await run('DELETE FROM crm_account_links WHERE account_id = $1::bigint OR partner_id = $1::bigint', [source.id], tx);
         await run('UPDATE crm_leads SET account_id = $2::bigint WHERE account_id = $1::bigint', both, tx);
+        await run('UPDATE crm_deals SET account_id = $2::bigint WHERE account_id = $1::bigint', both, tx);
         await run('UPDATE crm_accounts SET merged_into_id = $2::bigint WHERE merged_into_id = $1::bigint', both, tx);
 
         // The source gives up its unique codes before the target takes them over.

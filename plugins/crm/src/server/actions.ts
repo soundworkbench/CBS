@@ -1,15 +1,19 @@
 import type { ActionContext, Handler } from '@nocobase/server';
 import type { McpToolProvider } from '../../../workbench-shell/src/shared/server-registry';
-import { activeRoleScope } from '../../../workbench-shell/src/server/roles';
+import { activeRoleScope, resolveGrantedRoles } from '../../../workbench-shell/src/server/roles';
 import { isCrmRole } from '../shared/roles';
-import { CrmDenied, previewAs, type ActorReader, type CrmActor } from './access';
+import { CrmDenied, previewAs, userId, type ActorReader, type ColleagueReader, type CrmActor } from './access';
+import type { Colleague } from './deal-blockers';
+import { dealTools } from './deal-mcp';
+import type { DealService } from './deal-service';
 import { LeadError } from './lead-input';
 import type { AccountService } from './account-service';
 import type { LeadService } from './lead-service';
-import { ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, LEAD_COLLECTIONS } from './schema';
+import { ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, LEAD_COLLECTIONS } from './schema';
 
 export const RESOURCE = 'crmWorkbench';
-const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS].map(table => table.name));
+const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS]
+  .map(table => table.name));
 
 export const guardResources: Handler = async (ctx, next) => {
   const resource = ctx.action?.resourceName ?? '';
@@ -37,6 +41,17 @@ async function currentActor(ctx: ActionContext, read: ActorReader): Promise<CrmA
   actor.impersonating = ctx.state.impersonating === true;
   const query = ctx.query ?? {};
   return Object.hasOwn(query, 'previewUserId') ? previewAs(actor, query.previewUserId, read) : actor;
+}
+
+// A task may belong to somebody without any sales role. The session decides which of the live roles count.
+async function currentColleague(ctx: ActionContext, read: ColleagueReader): Promise<Colleague> {
+  requireLogin(ctx);
+  const { activeRole, activeRoles, isApiKey } = activeRoleScope(ctx.state);
+  if (isApiKey || Object.hasOwn(ctx.query ?? {}, 'previewUserId')) throw new CrmDenied();
+  const id = userId(ctx.state.currentUser?.id);
+  const roles = resolveGrantedRoles(activeRole, activeRoles, await read(id) ?? []);
+  if (!roles.length) throw new CrmDenied();
+  return { id, roles, impersonating: ctx.state.impersonating === true };
 }
 
 function action(method: 'GET' | 'POST', run: (ctx: ActionContext) => Promise<unknown>): Handler {
@@ -75,6 +90,10 @@ const ACCOUNT_WRITES = ['checkAccountDedup', 'createAccount', 'updateAccount', '
   'revealContact', 'setCollaborator', 'removeCollaborator', 'linkPartner', 'previewMergeAccounts', 'mergeAccounts',
   'batchTransferAccounts', 'exportAccounts'] as const;
 
+const DEAL_READS = ['dealMetadata', 'listDeals', 'dealBoard', 'getDeal', 'searchDeals', 'timeline'] as const;
+const DEAL_WRITES = ['createDeal', 'updateDeal', 'markDeal', 'setDealItems', 'setDealContacts', 'updateMilestone', 'advanceDeal',
+  'reopenDeal', 'starDeal', 'addTimelineNote', 'createBlocker', 'nudgeBlocker'] as const;
+
 const queryOf = (ctx: ActionContext) => {
   const { previewUserId: _preview, ...input } = ctx.query ?? {};
   return input;
@@ -84,11 +103,16 @@ const bodyOf = (ctx: ActionContext) => {
   return params?.values ?? (ctx.request as { body?: unknown }).body;
 };
 
-export function leadActions(read: ActorReader, service: LeadService): Record<string, Handler> {
+export function leadActions(read: ActorReader, service: LeadService,
+  canConvert?: (actor: CrmActor) => Promise<boolean>): Record<string, Handler> {
   return {
     leadMetadata: action('GET', async ctx => {
       if (Object.keys(queryOf(ctx)).length) throw new LeadError(400, 'INVALID_QUERY');
-      return service.metadata(await currentActor(ctx, read));
+      const actor = await currentActor(ctx, read);
+      const metadata = service.metadata(actor);
+      const { capabilities } = metadata;
+      const convertToDeal = capabilities.convertToDeal && (!canConvert || await canConvert(actor));
+      return { ...metadata, capabilities: { ...capabilities, convertToDeal } };
     }),
     ...Object.fromEntries(READS.map(name => [name, action('GET', async ctx =>
       service[name](await currentActor(ctx, read), queryOf(ctx)))])),
@@ -106,7 +130,19 @@ export function accountActions(read: ActorReader, service: AccountService): Reco
   };
 }
 
-export function crmMcpProvider(read: ActorReader): McpToolProvider {
+export function dealActions(read: ActorReader, colleague: ColleagueReader,
+  { actions }: Pick<DealService, 'actions'>): Record<string, Handler> {
+  return {
+    ...Object.fromEntries(DEAL_READS.map(name => [name, action('GET', async ctx =>
+      actions[name](await currentActor(ctx, read), queryOf(ctx)))])),
+    ...Object.fromEntries(DEAL_WRITES.map(name => [name, action('POST', async ctx =>
+      actions[name](await currentActor(ctx, read), bodyOf(ctx)))])),
+    myBlockers: action('GET', async ctx => actions.myBlockers(await currentColleague(ctx, colleague), queryOf(ctx))),
+    resolveBlocker: action('POST', async ctx => actions.resolveBlocker(await currentColleague(ctx, colleague), bodyOf(ctx))),
+  };
+}
+
+export function crmMcpProvider(read: ActorReader, deals?: Pick<DealService, 'actions' | 'settings'>): McpToolProvider {
   return {
     domainId: 'crm', namespacePrefixes: ['crm_'],
     canAccess: actor => actor.roles.some(isCrmRole),
@@ -118,6 +154,6 @@ export function crmMcpProvider(read: ActorReader): McpToolProvider {
         const { roles } = await read(actor.userId, actor.roles);
         return { roles };
       },
-    }],
+    }, ...(deals ? dealTools(read, deals) : [])],
   };
 }
