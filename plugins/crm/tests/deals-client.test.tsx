@@ -1,0 +1,591 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  CONTROL_LEVELS,
+  DEAL_COLUMNS,
+  DEAL_STAGES,
+  DEAL_TRANSITIONS,
+  DEFAULT_DEAL_SETTINGS,
+  PRIORITY_GRADES,
+} from '../src/shared/deal-domain';
+import { DealsPage } from '../src/client/DealsPage';
+import {
+  computeIndustrialKpis,
+  recalculateBoardOnMove,
+} from '../src/client/deal-helpers';
+import type {
+  ContactRecord,
+  CrmAccess,
+  DealBlocker,
+  DealBoardResponse,
+  DealDetailResponse,
+  DealListResponse,
+  DealMetadata,
+  DealRecord,
+  DealTimelineResponse,
+} from '../src/client/api';
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function makeMetadata(overrides: Partial<DealMetadata> = {}): DealMetadata {
+  return {
+    stages: DEAL_STAGES,
+    transitions: DEAL_TRANSITIONS,
+    controlLevels: CONTROL_LEVELS,
+    priorityGrades: PRIORITY_GRADES,
+    columns: DEAL_COLUMNS,
+    settings: DEFAULT_DEAL_SETTINGS,
+    productLines: ['line_alpha', 'line_beta'],
+    views: ['personal', 'management'],
+    actions: [
+      'deal.read',
+      'deal.write',
+      'deal.stage',
+      'deal.mark',
+      'deal.reopen',
+      'deal.blocker',
+      'deal.blocker_resolve',
+      'deal.nudge',
+    ],
+    ...overrides,
+  };
+}
+
+function makeAccess(overrides: Partial<CrmAccess> = {}): CrmAccess {
+  return {
+    roles: ['crm_admin', 'crm_sales'],
+    productLines: ['line_alpha', 'line_beta'],
+    readOnly: false,
+    ...overrides,
+  };
+}
+
+function makeDeal(overrides: Partial<DealRecord> = {}): DealRecord {
+  return {
+    id: '501',
+    dealCode: 'OP-20261201A',
+    name: '华科声学二期检测线项目',
+    accountId: '201',
+    account: { id: '201', name: '华科声学研究院', masked: false },
+    sourceLeadId: null,
+    ownerId: '10',
+    ownerName: '陈明',
+    department: '华东大区',
+    team: '工业一组',
+    region: 'cn-east',
+    productLine: 'line_alpha',
+    amount: 500_000,
+    weightedAmount: 150_000,
+    stage: 'solution',
+    probability: 30,
+    expectedEndDate: '2026-12-28T00:00:00.000Z',
+    stageEnteredAt: '2026-12-10T00:00:00.000Z',
+    nextAction: '安排客户技术总监现场评审',
+    nextActionDueAt: '2026-12-25T00:00:00.000Z',
+    controlLevel: 'department',
+    priorityGrade: 'A',
+    isKeyDeal: true,
+    strategicTags: ['工业标杆'],
+    milestones: DEFAULT_DEAL_SETTINGS.playbook.steps.map((step, idx) => ({
+      key: step.key,
+      label: step.label,
+      done: idx < 2,
+      doneAt: idx < 2 ? '2026-12-12T00:00:00.000Z' : null,
+      note: idx === 0 ? '资料已齐' : null,
+    })),
+    attachments: [],
+    aiScore: 76,
+    aiScoreFactors: [
+      { key: 'stage', label: '阶段进展', weight: 30, points: 9, reason: '当前阶段成交概率 30%' },
+      { key: 'amount', label: '金额规模', weight: 15, points: 10, reason: '部门级金额' },
+      { key: 'milestones', label: '推进步骤', weight: 20, points: 7, reason: '已完成 2/6 步' },
+      { key: 'next', label: '下一步计划', weight: 15, points: 15, reason: '已约定下一步及时间' },
+      { key: 'items', label: '产品明细', weight: 10, points: 10, reason: '已补充意向产品' },
+      { key: 'contacts', label: '关键联系人', weight: 10, points: 10, reason: '已关联客户联系人' },
+    ],
+    requirementSummary: '多通道工业声学在线检测系统',
+    winLossReason: null,
+    reviewSummary: null,
+    contractAmount: null,
+    orderNo: null,
+    closedAt: null,
+    version: 3,
+    createdBy: '10',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+    starred: false,
+    health: { stageWorkdays: 8, stagnant: false, closing: true },
+    openBlockerCount: 1,
+    ...overrides,
+  };
+}
+
+function makeContact(overrides: Partial<ContactRecord> = {}): ContactRecord {
+  return {
+    id: '301',
+    accountId: '201',
+    name: '赵工',
+    title: '研发总监',
+    department: '技术部',
+    decisionRole: '技术评估',
+    phoneMasked: '138****0301',
+    emailMasked: 'z***@example.com',
+    imHandleMasked: 'z***',
+    reportsToContactId: null,
+    isDeparted: false,
+    linkedDealIds: ['501'],
+    version: 1,
+    createdBy: '10',
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeBlocker(overrides: Partial<DealBlocker> = {}): DealBlocker {
+  return {
+    id: '801',
+    dealId: '501',
+    title: '非标探头防爆认证确认',
+    description: '需研发部确认防爆等级',
+    targetDepartment: '研发部',
+    assigneeId: '42',
+    dueDate: '2026-12-18T00:00:00.000Z',
+    priority: 'high',
+    status: 'open',
+    resolution: null,
+    resolvedBy: null,
+    resolvedAt: null,
+    nudgedAt: null,
+    nudgedBy: null,
+    version: 1,
+    createdBy: '10',
+    createdAt: '2026-12-10T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+    pastDue: true,
+    ...overrides,
+  };
+}
+
+function makeBoard(deals: DealRecord[]): DealBoardResponse {
+  return {
+    view: 'personal',
+    stages: DEAL_STAGES.map(({ key, label }) => {
+      const colDeals = deals.filter(d => d.stage === key);
+      return {
+        key,
+        label,
+        probability: DEFAULT_DEAL_SETTINGS.stageProbabilities[key],
+        transitions: DEAL_TRANSITIONS[key],
+        count: colDeals.length,
+        amount: colDeals.reduce((s, d) => s + d.amount, 0),
+        weightedAmount: colDeals.reduce((s, d) => s + d.weightedAmount, 0),
+        items: colDeals,
+      };
+    }),
+  };
+}
+
+describe('DealsPage client workbench', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView ??= vi.fn();
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => {};
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders minimal 5-column table, toggles personal star, shows AI factors, and rolls back on 409 version conflict', async () => {
+    const deal1 = makeDeal();
+    const deal2 = makeDeal({
+      id: '502',
+      dealCode: 'OP-20261202B',
+      name: '星辰精密产线改造',
+      amount: 200_000,
+      weightedAmount: 20_000,
+      stage: 'discovery',
+      probability: 10,
+      milestones: [],
+      aiScore: 52,
+      starred: true,
+      openBlockerCount: 0,
+    });
+
+    const starPayloads: unknown[] = [];
+    let advanceAttempts = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        const res: DealListResponse = { view: 'personal', page: 1, pageSize: 50, total: 2, items: [deal1, deal2] };
+        return jsonResponse(res);
+      }
+      if (url.includes('crmWorkbench:starDeal')) {
+        starPayloads.push(JSON.parse(String(init?.body ?? '{}')));
+        return jsonResponse({ dealId: '501', starred: true });
+      }
+      if (url.includes('crmWorkbench:advanceDeal')) {
+        advanceAttempts += 1;
+        return jsonResponse({ errors: [{ message: 'VERSION_CONFLICT' }] }, 409);
+      }
+      return jsonResponse({});
+    });
+
+    const onOpenBlueprint = vi.fn();
+    render(<DealsPage onOpenBlueprint={onOpenBlueprint} />);
+
+    // Wait for 5-column table to render
+    await waitFor(() => {
+      expect(screen.getByText('华科声学二期检测线项目')).toBeTruthy();
+    });
+
+    const headers = screen.getAllByRole('columnheader');
+    expect(headers).toHaveLength(5);
+
+    // Blueprint button works
+    fireEvent.click(screen.getByRole('button', { name: '系统蓝图' }));
+    expect(onOpenBlueprint).toHaveBeenCalledTimes(1);
+
+    // Personal star toggle calls starDeal
+    const starBtn = screen.getByRole('button', { name: '收藏 华科声学二期检测线项目' });
+    fireEvent.click(starBtn);
+    await waitFor(() => {
+      expect(starPayloads).toEqual([{ dealId: '501', starred: true }]);
+    });
+
+    // AI score trigger shows explainable factors on focus
+    const aiTrigger = screen.getByRole('button', { name: '华科声学二期检测线项目 AI 分 76' });
+    fireEvent.focus(aiTrigger);
+    await waitFor(() => {
+      expect(screen.getByText(/AI 赢单评估：76 分/)).toBeTruthy();
+      expect(screen.getByText(/阶段进展/)).toBeTruthy();
+    });
+
+    // InlineStatusSelect stage change hitting 409 VERSION_CONFLICT rolls back automatically
+    const stageTrigger = screen.getByRole('button', { name: '切换 华科声学二期检测线项目 阶段' });
+    fireEvent.keyDown(stageTrigger, { key: 'Enter' });
+    const quoteOption = await screen.findByRole('menuitemradio', { name: '报价' });
+    fireEvent.click(quoteOption);
+
+    await waitFor(() => {
+      expect(advanceAttempts).toBe(1);
+      expect(screen.getByText(/已自动回滚/)).toBeTruthy();
+    });
+    // Rolled back to original stage '方案技术'
+    expect(stageTrigger.textContent).toContain('方案技术');
+  });
+
+  it('recalculates Kanban board column totals immediately on move and toggles Won column collapse', async () => {
+    const deal1 = makeDeal({ id: '501', stage: 'solution', amount: 500_000, weightedAmount: 150_000 });
+    const wonDeal = makeDeal({
+      id: '503',
+      dealCode: 'OP-20261203W',
+      name: '已签年度框架项目',
+      stage: 'won',
+      probability: 100,
+      amount: 800_000,
+      weightedAmount: 800_000,
+    });
+
+    const boardData = makeBoard([deal1, wonDeal]);
+    // Pure helper check: instant recalculation
+    const moved = recalculateBoardOnMove(boardData.stages, deal1, 'quote', DEFAULT_DEAL_SETTINGS);
+    expect(moved.find(c => c.key === 'solution')?.count).toBe(0);
+    expect(moved.find(c => c.key === 'solution')?.amount).toBe(0);
+    expect(moved.find(c => c.key === 'quote')?.count).toBe(1);
+    expect(moved.find(c => c.key === 'quote')?.amount).toBe(500_000);
+    expect(moved.find(c => c.key === 'quote')?.weightedAmount).toBe(250_000);
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 2, items: [deal1, wonDeal] });
+      }
+      if (url.includes('crmWorkbench:dealBoard')) return jsonResponse(boardData);
+      if (url.includes('crmWorkbench:advanceDeal')) {
+        return jsonResponse({
+          deal: { ...deal1, stage: 'quote', probability: 50, weightedAmount: 250_000, version: 4 },
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('华科声学二期检测线项目')).toBeTruthy());
+
+    // Switch to board view
+    fireEvent.click(screen.getByRole('tab', { name: '分阶段看板' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('deal-board-view')).toBeTruthy();
+      expect(screen.getByText('已赢单 · 100%')).toBeTruthy();
+    });
+
+    // Collapse Won column
+    fireEvent.click(screen.getByRole('button', { name: '收起已赢单 · 100%' }));
+    expect(screen.queryByText('已签年度框架项目')).toBeNull();
+    expect(screen.getByRole('button', { name: /展开已赢单 · 100%/ })).toBeTruthy();
+
+    // Advance deal via card button
+    fireEvent.click(screen.getByRole('button', { name: '推进至下一阶段' }));
+    await waitFor(() => {
+      expect(screen.getByText(/推进至「报价」/)).toBeTruthy();
+    });
+  });
+
+  it('renders Industrial 6-step view with >30w milestones, missing-node backfill, and inline milestone update', async () => {
+    const largeWithNodes = makeDeal({ id: '501', amount: 600_000 });
+    const largeMissingNodes = makeDeal({
+      id: '504',
+      dealCode: 'OP-20261204M',
+      name: '东海能源大单漏建节点',
+      amount: 450_000,
+      milestones: [],
+      stage: 'solution',
+    });
+
+    const kpis = computeIndustrialKpis([largeWithNodes, largeMissingNodes], DEFAULT_DEAL_SETTINGS);
+    expect(kpis.openLargeTotalAmount).toBe(1_050_000);
+    expect(kpis.missingNodeCount).toBe(1);
+
+    let backfilled = false;
+    let milestoneUpdated = false;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({
+          view: 'personal',
+          page: 1,
+          pageSize: 50,
+          total: 2,
+          items: [largeWithNodes, largeMissingNodes],
+        });
+      }
+      if (url.includes('crmWorkbench:updateDeal')) {
+        backfilled = true;
+        return jsonResponse({
+          deal: {
+            ...largeMissingNodes,
+            version: 4,
+            milestones: DEFAULT_DEAL_SETTINGS.playbook.steps.map(s => ({
+              key: s.key,
+              label: s.label,
+              done: false,
+              doneAt: null,
+              note: null,
+            })),
+          },
+        });
+      }
+      if (url.includes('crmWorkbench:updateMilestone')) {
+        milestoneUpdated = true;
+        return jsonResponse({
+          deal: {
+            ...largeWithNodes,
+            version: 4,
+            milestones: largeWithNodes.milestones.map(m =>
+              m.key === 'market' ? { ...m, done: true, doneAt: '2026-12-23T00:00:00.000Z' } : m,
+            ),
+          },
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('华科声学二期检测线项目')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('tab', { name: '工业六步' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('deal-industrial-view')).toBeTruthy();
+      expect(screen.getByText('在途工业大单总额')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '补建节点' })).toBeTruthy();
+    });
+
+    // Backfill missing nodes
+    fireEvent.click(screen.getByRole('button', { name: '补建节点' }));
+    await waitFor(() => {
+      expect(backfilled).toBe(true);
+    });
+
+    // Click milestone node #3 (市场) and mark complete
+    const marketBtn = screen.getByRole('button', {
+      name: /华科声学二期检测线项目 节点 3 市场/,
+    });
+    fireEvent.click(marketBtn);
+    const markDoneBtn = await screen.findByRole('button', { name: '标记已完成' });
+    fireEvent.click(markDoneBtn);
+    await waitFor(() => {
+      expect(milestoneUpdated).toBe(true);
+    });
+  });
+
+  it('supports 720px DetailDrawer ↑/↓ switching, dirty-form guard, blocker creation, and 429 nudge warning', async () => {
+    const deal1 = makeDeal({ id: '501', dealCode: 'OP-20261201A', name: '华科声学二期检测线项目' });
+    const deal2 = makeDeal({ id: '502', dealCode: 'OP-20261202B', name: '星辰精密产线改造' });
+    const blocker = makeBlocker({ id: '801', dealId: '501', pastDue: true });
+    let blockerCreated = false;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 2, items: [deal1, deal2] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        const isSecond = url.includes('dealId=502');
+        const detail: DealDetailResponse = {
+          deal: isSecond ? deal2 : deal1,
+          transitions: DEAL_TRANSITIONS[(isSecond ? deal2 : deal1).stage],
+          items: [],
+          itemsTotal: 0,
+          contacts: [makeContact()],
+          blockers: isSecond ? [] : [blocker],
+        };
+        return jsonResponse(detail);
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        const tl: DealTimelineResponse = { accountId: '201', dealId: '501', items: [] };
+        return jsonResponse(tl);
+      }
+      if (url.includes('crmWorkbench:listContacts')) {
+        return jsonResponse({ accountId: '201', total: 1, items: [makeContact()] });
+      }
+      if (url.includes('crmWorkbench:createBlocker')) {
+        blockerCreated = true;
+        return jsonResponse({ blocker: makeBlocker({ id: '802', title: '新卡点' }), replayed: false, notice: { status: 'sent' } });
+      }
+      if (url.includes('crmWorkbench:nudgeBlocker')) {
+        return jsonResponse({ errors: [{ message: 'NUDGE_LIMIT' }] }, 429);
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('华科声学二期检测线项目')).toBeTruthy());
+
+    // Open drawer by clicking row
+    fireEvent.click(screen.getAllByText('华科声学研究院 · 陈明')[0]);
+    await waitFor(() => {
+      expect(screen.getByText('OP-20261201A')).toBeTruthy();
+      expect(screen.getByText('非标探头防爆认证确认')).toBeTruthy();
+    });
+
+    // Nudge blocker hitting 429 shows clear 24h warning
+    fireEvent.click(screen.getByRole('button', { name: '催办' }));
+    await waitFor(() => {
+      expect(screen.getByText('24 小时内已催办过该卡点，请稍后再试')).toBeTruthy();
+    });
+
+    // Create a new blocker
+    fireEvent.click(screen.getByRole('button', { name: '+ 发起卡点' }));
+    fireEvent.change(screen.getByLabelText('卡点标题'), { target: { value: '交付周期评审' } });
+    fireEvent.change(screen.getByLabelText('处理人编号'), { target: { value: '55' } });
+    fireEvent.change(screen.getByLabelText('约定解决日期'), { target: { value: '2026-12-30' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交卡点' }));
+    await waitFor(() => {
+      expect(blockerCreated).toBe(true);
+    });
+
+    // Keyboard ArrowDown switches to second deal
+    const drawer = screen.getByRole('dialog');
+    drawer.focus();
+    fireEvent.keyDown(drawer, { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(screen.getByText('OP-20261202B')).toBeTruthy();
+    });
+
+    // Make form dirty, then attempt to close -> dirty confirm dialog intercepts
+    const nextActionInput = screen.getByLabelText('编辑下一步行动');
+    fireEvent.change(nextActionInput, { target: { value: '已修改未保存的行动' } });
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => {
+      expect(screen.getByText('放弃未保存的更改？')).toBeTruthy();
+    });
+  });
+
+  it('locks closed deals and supports special reopen via reopenDeal', async () => {
+    const closedDeal = makeDeal({
+      id: '509',
+      dealCode: 'OP-20261209W',
+      name: '已赢单锁定项目',
+      stage: 'won',
+      probability: 100,
+      amount: 900_000,
+      weightedAmount: 900_000,
+      winLossReason: '技术领先',
+      contractAmount: 880_000,
+      orderNo: 'SO-2026-099',
+    });
+
+    let reopenPayload: unknown = null;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [closedDeal] });
+      }
+      if (url.includes('crmWorkbench:reopenDeal')) {
+        reopenPayload = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse({
+          deal: { ...closedDeal, stage: 'negotiation', probability: 70, version: 4 },
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('已赢单锁定项目')).toBeTruthy());
+
+    // Terminal stage does not render InlineStatusSelect trigger, instead shows 特批重启
+    expect(screen.queryByRole('button', { name: '切换 已赢单锁定项目 阶段' })).toBeNull();
+    const reopenBtn = screen.getByRole('button', { name: '特批重启' });
+    fireEvent.click(reopenBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: '特批重启商机' });
+    fireEvent.change(within(dialog).getByLabelText('特批重启原因'), {
+      target: { value: '客户变更二期增购条款' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认特批重启' }));
+
+    await waitFor(() => {
+      expect(reopenPayload).toEqual({
+        dealId: '509',
+        version: 3,
+        toStage: 'negotiation',
+        reason: '客户变更二期增购条款',
+      });
+    });
+  });
+});

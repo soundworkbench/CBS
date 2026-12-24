@@ -1,13 +1,25 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, type ComponentType } from 'react';
 import { Plugin } from '@nocobase/client';
+import { loadPluginChunk } from '@soundworkbench/workbench-kit/chunk-loader';
 import { Button, EmptyState, PageHeader, WorkbenchPage } from '@soundworkbench/workbench-kit/patterns';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
 import { CRM_BLUEPRINT_ALIAS, CRM_BLUEPRINT_PATH, CRM_PAGES, CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
 import styles from '@crm/style';
 import { AccountsPage } from './AccountsPage';
+import { deferPanel } from './deferPanel';
 import { LeadsPage } from './LeadsPage';
+import type { DealsPageProps } from './DealsPage';
 
 export { CRM_WORKBENCH_REGISTRATION };
+
+type ChunkModule<P> = { default?: ComponentType<P> } & Record<string, unknown>;
+
+const DeferredDealsPage = deferPanel<DealsPageProps>(async () => {
+  const mod = (await loadPluginChunk('deals')) as ChunkModule<DealsPageProps>;
+  const Comp = (mod.default ?? mod.DealsPage) as ComponentType<DealsPageProps> | undefined;
+  if (!Comp) throw new Error('Missing DealsPage export in chunk: deals');
+  return Comp;
+});
 
 function BlueprintRedirect({ redirect }: { redirect: () => void }) {
   useEffect(redirect, [redirect]);
@@ -40,6 +52,8 @@ export default class CrmClient extends Plugin {
               <LeadsPage onOpenBlueprint={() => openBlueprint(false)} />
             ) : page.key === 'accounts' ? (
               <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
+            ) : page.key === 'deals' ? (
+              <DeferredDealsPage onOpenBlueprint={() => openBlueprint(false)} />
             ) : (
               <WorkbenchPage>
                 <PageHeader
