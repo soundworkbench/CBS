@@ -305,18 +305,19 @@ export function PlmVaultPanel({
     setPage(1);
   };
 
-  const handlePrevPage = () => {
+  const handlePageChange = (nextPage: number) => {
     requestSeqRef.current += 1;
     hasInteractedRef.current = true;
     setPageError(null);
-    setPage((prev) => Math.max(1, prev - 1));
+    setPage(Math.max(1, Math.min(effectiveTotalPages, nextPage)));
+  };
+
+  const handlePrevPage = () => {
+    handlePageChange(page - 1);
   };
 
   const handleNextPage = () => {
-    requestSeqRef.current += 1;
-    hasInteractedRef.current = true;
-    setPageError(null);
-    setPage((prev) => Math.min(effectiveTotalPages, prev + 1));
+    handlePageChange(page + 1);
   };
 
   const handleRetryPage = () => {
@@ -443,71 +444,80 @@ export function PlmVaultPanel({
   };
 
   if (mode === 'vault') {
-    return (
-      <div className="plm-library">
-        <style>{libraryStyle}</style>
-        <nav aria-label="图档目录" className="plm-catalog">
-          <div className="plm-seg-inline">
-            {['产品树', '图纸包'].map((name, i) =>
-              <button key={name} type="button" className="plm-seg-btn" aria-pressed={byPackage === Boolean(i)}
-                onClick={() => { setByPackage(Boolean(i)); selectNode(); }}>{name}</button>)}
-          </div>
-          <button type="button" aria-pressed={!node && !branchOnly} disabled={branchOnly && !snapshot}
-            onClick={() => selectNode()}><Folder size={14} /><span className="plm-node-label">全部图档</span><span className="plm-node-count">{(vaultTotal ?? vaultFiles.length).toLocaleString('zh-CN')}</span></button>
-          {branch && (branch.rows.length > 0 || branchOnly) && <button type="button" aria-pressed={branchOnly}
-            onClick={() => selectNode(undefined, branch.name === 'main')}>
-            <Folder size={14} /><span className="plm-node-label">{branch.name === 'main' ? '主线快照' : '分支文件'}</span><span className="plm-node-count">{branch.rows.length}</span>
-          </button>}
-          {directory?.error && <small>{directory.error}</small>}
-          {[...nodes].map(([key, item]) => <button type="button" key={key} disabled={branchOnly && !snapshot}
-            aria-pressed={!branchOnly && nodeKey === key} onClick={() => selectNode(key)} title={item.label}>
-            <Folder size={14} /><span className="plm-node-label">{item.label}</span><span className="plm-node-count">{item.count}</span>
-          </button>)}
-        </nav>
-        <div style={{ minWidth: 0 }}>
-          <VaultFilesTable
-            library={{
-              canWrite, branch, setBranch, onToast, onTemplates, domain, directory,
-              product: node?.product, packageCode: byPackage ? nodeKey : undefined, members: scopeFiles?.members,
-              paths: branchOnly ? paths.slice(start, start + VAULT_PAGE_SIZE) : undefined,
-              onDomainChange: value => { setDomain(value); setPage(1); },
-            }}
-            searchQuery={searchQuery}
-            onSearchChange={onSearchChange}
-            actions={fileActions}
-            loading={branchOnly ? !!branch.busy : scoped ? !scopeFiles && !scopeError : loading || pageLoading}
-            errorMsg={branchOnly ? branch.error : scoped ? scopeError : pageError}
-            onRetry={handleRetryPage}
-            filteredFiles={filteredFiles}
-            totalCount={effectiveTotal}
-            currentPage={effectiveCurrentPage}
-            pageSize={effectivePageSize}
-            totalPages={effectiveTotalPages}
-            catFilter={catFilter}
-            lcFilter={lcFilter}
-            busyFileId={busyFileId}
-            expandedHistoryFileId={expandedHistoryFileId}
-            historyMap={historyMap}
-            historyLoadingMaster={historyLoadingMaster}
-            sodReleaseTarget={sodReleaseTarget}
-            sodOverrideReason={sodOverrideReason}
-            onCatFilterChange={handleCatFilterChange}
-            onLcFilterChange={handleLcFilterChange}
-            onPrevPage={handlePrevPage}
-            onNextPage={handleNextPage}
-            onSodOverrideReasonChange={setSodOverrideReason}
-            onCancelSodPrompt={() => {
-              setSodReleaseTarget(null);
-              setSodOverrideReason('');
-            }}
-            onOpenUploadDrawer={onOpenUploadDrawer}
-            onOpenPreviewDrawer={onOpenPreviewDrawer}
-            onOpen3dViewer={onOpen3dViewer}
-            onToggleHistory={(fileId, docMasterId) => void handleToggleHistory(fileId, docMasterId)}
-            onDownloadFile={(file) => void handleDownloadFile(file)}
-            onReleaseAction={(file, action, reason) => void handleReleaseAction(file, action, reason)}
-          />
+    const sidebarActiveLabel = branchOnly
+      ? (branch.name === 'main' ? '主线快照' : '分支文件')
+      : node?.label ?? '全部图档';
+    const sidebar = (
+      <nav aria-label="图档目录" className="plm-catalog">
+        <div className="plm-seg-inline">
+          {['产品树', '图纸包'].map((name, i) =>
+            <button key={name} type="button" className="plm-seg-btn" aria-pressed={byPackage === Boolean(i)}
+              onClick={() => { setByPackage(Boolean(i)); selectNode(); }}>{name}</button>)}
         </div>
+        <button type="button" aria-pressed={!node && !branchOnly} disabled={branchOnly && !snapshot}
+          onClick={() => selectNode()}><Folder size={14} /><span className="plm-node-label">全部图档</span><span className="plm-node-count">{(vaultTotal ?? vaultFiles.length).toLocaleString('zh-CN')}</span></button>
+        {branch && (branch.rows.length > 0 || branchOnly) && <button type="button" aria-pressed={branchOnly}
+          onClick={() => selectNode(undefined, branch.name === 'main')}>
+          <Folder size={14} /><span className="plm-node-label">{branch.name === 'main' ? '主线快照' : '分支文件'}</span><span className="plm-node-count">{branch.rows.length}</span>
+        </button>}
+        {directory?.error && <small>{directory.error}</small>}
+        {[...nodes].map(([key, item]) => <button type="button" key={key} disabled={branchOnly && !snapshot}
+          aria-pressed={!branchOnly && nodeKey === key} onClick={() => selectNode(key)} title={item.label}>
+          <Folder size={14} /><span className="plm-node-label">{item.label}</span><span className="plm-node-count">{item.count}</span>
+        </button>)}
+      </nav>
+    );
+
+    return (
+      <div className="plm-library-host">
+        <style>{libraryStyle}</style>
+        <VaultFilesTable
+          library={{
+            canWrite, branch, setBranch, onToast, onTemplates, domain, directory,
+            product: node?.product, packageCode: byPackage ? nodeKey : undefined, members: scopeFiles?.members,
+            paths: branchOnly ? paths.slice(start, start + VAULT_PAGE_SIZE) : undefined,
+            onDomainChange: value => { setDomain(value); setPage(1); },
+          }}
+          sidebar={sidebar}
+          sidebarTitle="图档目录"
+          sidebarActiveLabel={sidebarActiveLabel}
+          sidebarActive={Boolean(node || branchOnly)}
+          searchQuery={searchQuery}
+          onSearchChange={onSearchChange}
+          actions={fileActions}
+          loading={branchOnly ? !!branch.busy : scoped ? !scopeFiles && !scopeError : loading || pageLoading}
+          errorMsg={branchOnly ? branch.error : scoped ? scopeError : pageError}
+          onRetry={handleRetryPage}
+          filteredFiles={filteredFiles}
+          totalCount={effectiveTotal}
+          currentPage={effectiveCurrentPage}
+          pageSize={effectivePageSize}
+          totalPages={effectiveTotalPages}
+          catFilter={catFilter}
+          lcFilter={lcFilter}
+          busyFileId={busyFileId}
+          expandedHistoryFileId={expandedHistoryFileId}
+          historyMap={historyMap}
+          historyLoadingMaster={historyLoadingMaster}
+          sodReleaseTarget={sodReleaseTarget}
+          sodOverrideReason={sodOverrideReason}
+          onCatFilterChange={handleCatFilterChange}
+          onLcFilterChange={handleLcFilterChange}
+          onPageChange={handlePageChange}
+          onPrevPage={handlePrevPage}
+          onNextPage={handleNextPage}
+          onSodOverrideReasonChange={setSodOverrideReason}
+          onCancelSodPrompt={() => {
+            setSodReleaseTarget(null);
+            setSodOverrideReason('');
+          }}
+          onOpenUploadDrawer={onOpenUploadDrawer}
+          onOpenPreviewDrawer={onOpenPreviewDrawer}
+          onOpen3dViewer={onOpen3dViewer}
+          onToggleHistory={(fileId, docMasterId) => void handleToggleHistory(fileId, docMasterId)}
+          onDownloadFile={(file) => void handleDownloadFile(file)}
+          onReleaseAction={(file, action, reason) => void handleReleaseAction(file, action, reason)}
+        />
       </div>
     );
   }
@@ -529,19 +539,15 @@ export function PlmVaultPanel({
 }
 
 const libraryStyle = `
-.plm-library {display:grid;grid-template-columns:clamp(168px,16%,240px) minmax(0,1fr);align-items:start}
-.plm-catalog {padding:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:74vh;overflow:auto}
+.plm-catalog {padding:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:74vh;overflow:auto}
 .plm-catalog>button {display:flex;align-items:center;gap:6px;width:100%;min-width:0;text-align:left;padding:8px;border:0;border-radius:6px;color:inherit;background:transparent;cursor:pointer;font-size:13px}
 .plm-catalog>button>.plm-node-label {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plm-catalog>button>span:last-child,.plm-catalog>button>.plm-node-count {margin-left:auto;white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}
-.plm-catalog>button:hover,.plm-library button[aria-pressed=true] {background:var(--muted);color:var(--primary)}
+.plm-catalog>button:hover,.plm-catalog button[aria-pressed=true] {background:var(--muted);color:var(--primary)}
 .plm-catalog svg {flex-shrink:0}
 .plm-node-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.plm-library-tools {display:flex;align-items:center;gap:8px;overflow-x:auto;white-space:nowrap;padding:12px}
-.plm-library-tools>* {flex-shrink:0}
-.plm-library-tools input {min-width:120px;flex:1 0 120px}
 .plm-file-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(204px,calc(25% - 10px))),1fr));gap:12px;padding:12px}
 .plm-file-grid>button {min-width:0;border:1px solid var(--border);border-radius:10px;padding:0;overflow:hidden;background:var(--card);color:inherit;text-align:left;cursor:pointer}
 .plm-file-grid>button:hover {border-color:var(--primary)}
-@media(max-width:760px){.plm-library{grid-template-columns:minmax(0,1fr)}.plm-catalog{max-height:156px}}
+.plm-vault-sheet-wide {max-width:min(1280px, 96vw) !important;width:min(1280px, 96vw) !important}
 `;

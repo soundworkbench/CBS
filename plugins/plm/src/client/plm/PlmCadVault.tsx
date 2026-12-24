@@ -1,9 +1,9 @@
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
-import { WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
+import { Button, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { TabList } from '../ui/TabList';
-import React from 'react';
-import { useEffect, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import type {
   PlmCadFile,
   PlmPart,
@@ -69,6 +69,9 @@ export interface PlmCadVaultProps {
 }
 
 export function PlmCadVault(props: PlmCadVaultProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
   const { subTab, onChangeSubTab, onToast, vaultFiles, vaultTotal, vaultRefreshVersion } = props;
   const { capabilities, isAdmin, roles } = useWorkbenchCapabilities();
   const canWrite = Boolean(isAdmin || capabilities.canManageAccess || capabilities.canWriteWorkbench ||
@@ -108,36 +111,42 @@ export function PlmCadVault(props: PlmCadVaultProps) {
           </button>
         ))}
       </TabList>
-      <button className="cs-btn cs-btn--secondary" type="button" onClick={() => setSync(true)}>
+      <Button size="sm" variant="outline" type="button" onClick={() => setSync(true)}>
         <Laptop size={15} aria-hidden />桌面同步
-      </button>
+      </Button>
     </div>
-    <WorkbenchDataCard className="cs-enter" data-plm-panel="cad">
-      {active === 'vault' ? <PlmVaultPanel {...panelProps} mode="vault" key={subTab}
-        directory={directory} initialSection={subTab} onTemplates={() => setTemplates(true)} /> : <>
+    {active === 'vault' ? (
+      <div className="cs-enter" data-plm-panel="cad">
+        <PlmVaultPanel {...panelProps} mode="vault" key={subTab}
+          directory={directory} initialSection={subTab} onTemplates={() => setTemplates(true)} />
+      </div>
+    ) : (
+      <WorkbenchDataCard className="cs-enter" data-plm-panel="cad">
         <GitVaultWorkbenchLazy key={active} mode={active} canWrite={canWrite} onToast={onToast} />
-        {active === 'merge_review' ? <section style={{ padding: 16 }} aria-label="图纸包会签">
-          <h3>图纸包会签</h3>
+        {active === 'merge_review' ? <section style={{ padding: 12 }} aria-label="图纸包会签">
+          <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 600 }}>图纸包会签</h3>
           {canWrite ? <DrawingPackagesView /> : <div>
             {directory.error || directory.items.map(pkg => <p key={pkg.package_code}>
               {pkg.package_name} · {pkg.version} · {({ draft: '草稿', in_signoff: '会签中', approved: '已批准', released: '已签发', superseded: '已替代' })[pkg.status]}
             </p>)}
             {!directory.error && !directory.items.length && '暂无图纸包'}
           </div>}
-        </section> : capabilities.canManageVault && <section style={{ padding: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        </section> : capabilities.canManageVault && <section style={{ padding: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <input className="plm-inline-search" type="search" placeholder="搜索外发供应商或料号"
               value={releaseSearch} onChange={e => setReleaseSearch(e.target.value)} />
-            <button type="button" className="cs-btn cs-btn--secondary" style={{ border: '1px solid var(--border)' }}
-              data-plm-pkg-create-btn="true" onClick={props.onOpenCreatePkgDrawer}>生成外发受控包</button>
+            <Button size="sm" variant="outline" type="button"
+              data-plm-pkg-create-btn="true" onClick={props.onOpenCreatePkgDrawer}>生成外发受控包</Button>
           </div>
           <PlmVaultPanel {...panelProps} mode="packages" searchQuery={releaseSearch} />
         </section>}
-      </>}
-    </WorkbenchDataCard>
+      </WorkbenchDataCard>
+    )}
     {sync && <VaultSheet title="桌面同步" onClose={() => setSync(false)}>
-      {canWrite && <button type="button" className="cs-btn cs-btn--secondary"
-        onClick={() => { setSync(false); props.onOpenCadImport(); }}>导入 CAD BOM 校对</button>}
+      {canWrite && <div style={{ marginBottom: 12 }}>
+        <Button size="sm" variant="outline" type="button"
+          onClick={() => { setSync(false); props.onOpenCadImport(); }}>导入 CAD BOM 校对</Button>
+      </div>}
       <CadBridgePanel onOpenCadImport={props.onOpenCadImport} onToast={onToast} />
     </VaultSheet>}
     {templates && canWrite && <VaultSheet title="受控文档模板编号" onClose={() => setTemplates(false)} wide>
