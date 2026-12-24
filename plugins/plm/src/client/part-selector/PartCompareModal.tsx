@@ -1,6 +1,6 @@
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { ScrollableTable } from '../ui/WorkbenchDensity';
-import React, { useState } from 'react';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import React, { useMemo, useState } from 'react';
 import { MAX_COMPARED_PARTS, operatingTemperature, partKey, PROVIDER_LABELS, type PublicTierPrice, type SelectablePart } from '../../shared/part-selector';
 import { PartSelectorDialog } from './PartSelectorDialog';
 import { partSelectorColors as c, partStyles as s } from './partSelectorStyles';
@@ -22,7 +22,7 @@ export { operatingTemperature };
 
 export function PartCompareModal({ parts, onClose }: { parts: SelectablePart[]; onClose: () => void }) {
   const [differencesOnly, setDifferencesOnly] = useState(false);
-  const selected = parts.slice(0, MAX_COMPARED_PARTS);
+  const selected = useMemo(() => parts.slice(0, MAX_COMPARED_PARTS), [parts]);
   const parameters = new Map(selected.flatMap((part) => part.parameters.map(({ key, label }) => [key, label])));
   const rows: Array<[string, string, string[]]> = [
     ['source', '来源', selected.map((part) => part.source === 'company' ? `公司库 · ${part.sapCode}` : PROVIDER_LABELS[part.provider])],
@@ -35,32 +35,61 @@ export function PartCompareModal({ parts, onClose }: { parts: SelectablePart[]; 
       `param:${key}`, label, selected.map((part) => part.parameters.find((param) => param.key === key)?.value ?? ''),
     ]),
   ];
-  const visible = rows.filter(([, , values]) => !differencesOnly || new Set(values).size > 1);
+  const visible = rows
+    .filter(([, , values]) => !differencesOnly || new Set(values).size > 1)
+    .map(([key, label, values]) => ({ key, label, values, differs: new Set(values).size > 1 }));
+  type CompareRow = (typeof visible)[number];
+  const columns = useMemo<WorkbenchColumn<CompareRow>[]>(() => [
+    {
+      key: 'parameter',
+      header: '参数',
+      cell: (row) => (
+        <span
+          role="rowheader"
+          className="rd-col-nowrap"
+          style={{ fontWeight: 500 }}
+          ref={(el) => {
+            const tr = el?.closest('tr');
+            if (tr) tr.dataset.different = String(row.differs);
+          }}
+        >
+          {row.label}
+        </span>
+      ),
+    },
+    ...selected.map((part, index): WorkbenchColumn<CompareRow> => ({
+      key: partKey(part),
+      header: part.mpn || (part.source === 'company' ? part.sapCode : part.externalPartNo),
+      cell: (row) => (
+        <div
+          style={{
+            whiteSpace: 'pre-line',
+            background: row.differs ? c.soft : undefined,
+            borderRadius: row.differs ? 4 : undefined,
+            padding: row.differs ? '2px 6px' : undefined,
+          }}
+        >
+          {row.values[index] || '—'}
+        </div>
+      ),
+    })),
+  ], [selected]);
   return (
     <PartSelectorDialog title="器件对比" wide onClose={onClose}>
       <label style={s.row}>
         <Checkbox style={s.checkbox} checked={differencesOnly}
           onCheckedChange={(next) => setDifferencesOnly(next === true)} />仅看差异项
       </label>
-      <ScrollableTable label="器件对比表" style={{ ...s.tableWrap, marginTop: 10 }}>
-        <table style={s.table}>
-          <thead><tr><th scope="col" style={s.th}>参数</th>{selected.map((part) => (
-            <th key={partKey(part)} scope="col" style={s.th}>{part.mpn || (part.source === 'company' ? part.sapCode : part.externalPartNo)}</th>
-          ))}</tr></thead>
-          <tbody>{visible.map(([key, label, values]) => {
-            const differs = new Set(values).size > 1;
-            return (
-              <tr key={key} data-different={differs}>
-                <td role="rowheader" className="rd-col-nowrap" style={{ ...s.td, fontWeight: 500 }}>{label}</td>
-                {values.map((value, index) => (
-                  <td key={partKey(selected[index])} style={{ ...s.td, whiteSpace: 'pre-line', background: differs ? c.soft : undefined }}>{value || '—'}</td>
-                ))}
-              </tr>
-            );
-          })}</tbody>
-        </table>
-        {!visible.length && <p style={s.empty}>所选器件无可显示的差异</p>}
-      </ScrollableTable>
+      <div style={{ ...s.tableWrap, marginTop: 10 }}>
+        <WorkbenchDataTable<CompareRow>
+          label="器件对比表"
+          rows={visible}
+          columns={columns}
+          rowKey={(row) => row.key}
+          pagination={null}
+          empty="所选器件无可显示的差异"
+        />
+      </div>
     </PartSelectorDialog>
   );
 }
