@@ -4,7 +4,7 @@ import type { ActionContext } from '@nocobase/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrmRole } from '../src/shared/roles';
 import { channelCatalog, defaultChannels } from '../src/shared/lead-channels';
-import { addWorkdays, hasContactData, normalizePhone, scoreLead, workingHoursBetween } from '../src/shared/lead-domain';
+import { addWorkdays, hasContactData, isReferralSource, normalizePhone, scoreLead, workingHoursBetween } from '../src/shared/lead-domain';
 import { createActorReader, type CrmActor } from '../src/server/access';
 import { guardResources, leadActions } from '../src/server/actions';
 import { suggestChannel } from '../src/server/lead-advice';
@@ -388,6 +388,44 @@ describe('verification, dedup and scoring', () => {
     expect(factors.reduce((sum, item) => sum + item.points, 0)).toBe(score);
     expect(factors.reduce((sum, item) => sum + item.weight, 0)).toBe(100);
     expect(factors.every(item => item.reason)).toBe(true);
+  });
+
+  it('awards 10 source points for legacy and configured referral channels and 0 for non-referral channels', () => {
+    const base = { company: '示例公司', phone: phone(2), intent: 'high', nextFollowAt: 'x', registryStatus: 'verified' };
+    const configured = channelCatalog([
+      {
+        groupCode: 'referral', groupLabel: '老客转介', enabled: true, sortOrder: 1,
+        items: [
+          { code: 'customer_referral', label: '客户介绍', enabled: true, sortOrder: 1 },
+          { code: 'partner_referral', label: '生态推荐', enabled: true, sortOrder: 2 },
+          { code: 'vip_intro', label: '老客直推', enabled: true, sortOrder: 3 },
+        ],
+      },
+      {
+        groupCode: 'search_engine', groupLabel: '搜索引擎', enabled: true, sortOrder: 2,
+        items: [
+          { code: 'baidu', label: '搜索投放', enabled: true, sortOrder: 1 },
+          { code: 'doubao', label: '智能问答', enabled: true, sortOrder: 2 },
+          { code: 'website_direct', label: '官网直连', enabled: true, sortOrder: 3 },
+        ],
+      },
+    ]);
+    const sourcePoints = (source: string, channels = configured) =>
+      scoreLead({ ...base, source }, channels).factors.find(item => item.key === 'source')?.points;
+
+    for (const referral of ['客户介绍', '老客转介', 'customer_referral', 'partner_referral', 'employee_referral', 'referral', 'vip_intro']) {
+      expect(isReferralSource(referral, configured)).toBe(true);
+      expect(sourcePoints(referral, configured)).toBe(10);
+    }
+    expect(scoreLead({ ...base, source: 'customer_referral' }).score).toBe(100);
+    expect(scoreLead({ ...base, source: 'partner_referral' }).score).toBe(100);
+    expect(isReferralSource('vip_intro')).toBe(false);
+
+    for (const regular of ['baidu', 'doubao', 'website_direct', 'outbound_general', '展会']) {
+      expect(isReferralSource(regular, configured)).toBe(false);
+      expect(sourcePoints(regular, configured)).toBe(0);
+      expect(scoreLead({ ...base, source: regular }, configured).score).toBe(90);
+    }
   });
 });
 

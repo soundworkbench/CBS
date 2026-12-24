@@ -1,3 +1,5 @@
+import type { LeadChannels } from './lead-channels';
+
 export const LEAD_STAGES = [
   { status: 'pending_triage', label: '待分拣' },
   { status: 'pending_dispatch', label: '待分派' },
@@ -118,13 +120,25 @@ export interface ScoreFactor {
   reason: string;
 }
 
-export function scoreLead(input: ScoreInput) {
+const LEGACY_REFERRAL_SOURCES = new Set<string>([REFERRAL_SOURCE, '老客转介']);
+const REFERRAL_CODE_RE = /(?:^|_)referral(?:_|$)/i;
+
+export function isReferralSource(source: string | null | undefined, channels?: LeadChannels): boolean {
+  const value = typeof source === 'string' ? source.trim() : '';
+  if (!value) return false;
+  if (LEGACY_REFERRAL_SOURCES.has(value) || REFERRAL_CODE_RE.test(value)) return true;
+  return channels?.groups.some(
+    group => group.groupCode === 'referral' && group.items.some(item => item.code === value),
+  ) ?? false;
+}
+
+export function scoreLead(input: ScoreInput, channels?: LeadChannels) {
   const factor = (key: string, label: string, weight: number, points: number, reason: string): ScoreFactor =>
     ({ key, label, weight, points, reason });
   const intent = input.intent === 'high' ? 30 : input.intent === 'medium' ? 18 : 0;
   const verified = input.registryStatus === 'verified';
   const named = !isPlaceholderCompany(input.company);
-  const referred = input.source === REFERRAL_SOURCE;
+  const referred = isReferralSource(input.source, channels);
   const factors = [
     factor('intent', '采购意向', 30, intent, intent === 30 ? '意向明确' : intent ? '处于了解阶段' : '意向尚不明确'),
     factor('phone', '联系方式', 20, input.phone ? 20 : 0, input.phone ? '手机号有效' : '缺少有效手机号'),

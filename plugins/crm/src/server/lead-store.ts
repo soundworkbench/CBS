@@ -4,7 +4,7 @@ import {
   type LeadStatus, type ScoreFactor, type WorkCalendar,
 } from '../shared/lead-domain';
 import { maskEmail, maskHandle } from '../shared/account-domain';
-import { defaultChannels } from '../shared/lead-channels';
+import { defaultChannels, type LeadChannels } from '../shared/lead-channels';
 import { CrmDenied, type CrmActor, type SalesRecordScope } from './access';
 import { LeadError } from './lead-input';
 
@@ -242,9 +242,9 @@ export function createLeadStore(db: Database) {
     },
 
     // Every business change bumps the version and refreshes the score in the same statement.
-    async updateLead(lead: Lead, patch: LeadPatch, now: Date, tx: Tx) {
+    async updateLead(lead: Lead, patch: LeadPatch, now: Date, tx: Tx, channels?: LeadChannels) {
       const merged = { ...lead, ...patch };
-      const { score, grade, factors } = scoreLead(merged);
+      const { score, grade, factors } = scoreLead(merged, channels);
       const changes: Row = { ...patch, score, grade, factors, updatedAt: now.toISOString() };
       if (patch.status && patch.status !== lead.status) changes.statusChangedAt = now.toISOString();
       const binds = new Binds();

@@ -239,7 +239,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
 
       let existing = draft.phone ? await store.byPhone(draft.phone, tx) : undefined;
       if (!existing) {
-        const scored = scoreLead({ ...draft, registryStatus: 'unverified' });
+        const scored = scoreLead({ ...draft, registryStatus: 'unverified' }, channels);
         const at = now.toISOString();
         const values: NewLead = {
           ...draft, contactTitle: null, wechat: null, email: null, ...recordFor(owner, territory), leadCode: 'LD-' + randomBytes(8).toString('hex').toUpperCase(),
@@ -269,12 +269,12 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         await log(lead, entry === 'callback' ? 'callback_review_required' : 'duplicate_review_required');
         return reviewResult(actor, lead);
       }
-      return merge(actor, lead, draft, { owner: ownerId ? owner : undefined, leaderId: teamLeader?.id ?? null }, now, tx, log);
+      return merge(actor, lead, draft, { owner: ownerId ? owner : undefined, leaderId: teamLeader?.id ?? null }, now, tx, log, channels);
     }));
   }
 
   async function merge(actor: CrmActor, lead: Lead, draft: Draft, target: { owner?: CrmActor; leaderId: string | null },
-    now: Date, tx: Tx, log: (lead: Lead, kind: string, detail?: Row) => Promise<void>) {
+    now: Date, tx: Tx, log: (lead: Lead, kind: string, detail?: Row) => Promise<void>, channels?: LeadChannels) {
     const patch: LeadPatch = {
       intent: draft.intent ?? lead.intent, nextFollowAt: draft.nextFollowAt ?? lead.nextFollowAt,
       contactName: lead.contactName ?? draft.contactName,
@@ -296,7 +296,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       });
       Object.assign(detail, { fromOwnerId: lead.ownerId, toOwnerId: target.owner.id });
     }
-    const updated = await store.updateLead(lead, patch, now, tx);
+    const updated = await store.updateLead(lead, patch, now, tx, channels);
     await log(updated, 'callback', detail);
     return {
       created: false, merged: true, reviewRequired: false, eventPersisted: true, replayed: false,
@@ -329,16 +329,17 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
   }
 
   async function mutate(actor: CrmActor, cmd: Command,
-    apply: (lead: Lead, tx: Tx, now: Date) => Promise<{ patch: LeadPatch; detail: Row }>) {
+    apply: (lead: Lead, tx: Tx, now: Date, channels: LeadChannels) => Promise<{ patch: LeadPatch; detail: Row }>) {
     requireWritable(actor);
+    const channels = await settings.channels();
     return withOwner(await store.transact(async tx => {
       const lead = await store.byId(cmd.leadId, tx);
       cmd.guard(actor, lead);
       const event = await store.event('event_key', cmd.eventKey, tx);
       if (event) return replayed(lead, replayOf(event, cmd.hash, lead.id));
       const now = clock();
-      const { patch, detail } = await apply(lead, tx, now);
-      const updated = await store.updateLead(lead, patch, now, tx);
+      const { patch, detail } = await apply(lead, tx, now, channels);
+      const updated = await store.updateLead(lead, patch, now, tx, channels);
       await store.insertEvent({
         leadId: lead.id, eventKey: cmd.eventKey, kind: cmd.kind, actorId: actor.id, recordingId: null,
         requestHash: cmd.hash, payload: detail, createdAt: now.toISOString(),
@@ -365,6 +366,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     const version = versionOf(input);
     const reason = optionalText(input, 'reason', 200);
     const cmd = command(input, 'soft_delete', within(['crm_admin']));
+    const channels = await settings.channels();
     return store.transact(async tx => {
       const lead = await store.byId(cmd.leadId, tx, true);
       cmd.guard(actor, lead);
@@ -382,7 +384,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         before: { leadCode: lead.leadCode, status: lead.status, ownerId: lead.ownerId, version: lead.version, deletedAt: null },
         after: { version: lead.version + 1, deletedAt, deletedBy: actor.id, reason },
       }, now, tx);
-      await store.updateLead(lead, { deletedAt, deletedBy: actor.id }, now, tx);
+      await store.updateLead(lead, { deletedAt, deletedBy: actor.id }, now, tx, channels);
       await store.insertEvent({
         leadId: lead.id, eventKey: cmd.eventKey, kind: 'soft_delete', actorId: actor.id, recordingId: null,
         requestHash: cmd.hash, payload: { reason }, createdAt: deletedAt,
@@ -648,8 +650,8 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
 
     async scoreLead(actor: CrmActor, raw: unknown) {
       const input = strictInput(raw, ['leadId', 'eventKey']);
-      return mutate(actor, command(input, 'score', within(EDITORS)), async lead => {
-        const { score, grade, factors } = scoreLead(lead);
+      return mutate(actor, command(input, 'score', within(EDITORS)), async (lead, _tx, _now, channels) => {
+        const { score, grade, factors } = scoreLead(lead, channels);
         return { patch: {}, detail: { score, grade, factors } };
       });
     },
@@ -801,6 +803,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const cmd = command(input, 'convert', within(STAGE_ROLES));
       requireWritable(actor);
       const createDeal = await deps.prepareDeal?.(actor) ?? deps.createDeal;
+      const channels = await settings.channels();
       return withOwner(await store.transact(async tx => {
         const lead = await store.byId(cmd.leadId, tx);
         cmd.guard(actor, lead);
@@ -823,7 +826,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
           leadId: lead.id, eventKey: cmd.eventKey, kind: 'convert', actorId: actor.id, recordingId: null,
           requestHash: cmd.hash, payload: { dealId, accountId, from: lead.status }, createdAt: now.toISOString(),
         }, tx);
-        const updated = await store.updateLead(lead, { status: 'converted', dealId, accountId }, now, tx);
+        const updated = await store.updateLead(lead, { status: 'converted', dealId, accountId }, now, tx, channels);
         return { replayed: false, dealId, lead: publicLead(updated, true) };
       }));
     },
