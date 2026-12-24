@@ -30,9 +30,9 @@ import type { RdProject, WorkflowNode } from '../../shared/types';
 import {
   fetchIpdStageBaseline,
   updateIpdStageBaseline,
-  type IpdProjectDetailResponse,
-  type StageBaselineResponse,
-} from '../ipd/index';
+} from '../ipd/ipdEngineApi';
+import type { StageBaselineResponse } from '../ipd/ipdApiTypes';
+import type { IpdProjectDetailResponse } from '../ipd/index';
 import { errorText } from '../api/feedback';
 import { buildNodeHierarchy, mapNodeToDetailStageKey } from './projectDetailModel';
 import {
@@ -41,7 +41,7 @@ import {
   resolveProjectGradeLabel,
   resolveWarningLevel,
   warningLevelMeta,
-} from './planFormatters';
+} from '../../shared/projectStages';
 
 const LazyPlanCompletionAuditDrawer = React.lazy(async () => ({
   default: (await import('./PlanCompletionAuditDrawer')).PlanCompletionAuditDrawer,

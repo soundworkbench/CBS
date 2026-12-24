@@ -14,16 +14,13 @@ import {
   TableHeader,
   TableRow,
 } from '@soundworkbench/workbench-kit/table';
-import {
-  PLAN_REVIEWS,
-  type PlanCompletionSummary,
-} from '../../shared/ipd/planCompletionRate';
+import type { PlanCompletionSummary } from '../../shared/ipd/planCompletionRate';
 import type { RdProject } from '../../shared/types';
-import {
-  fetchIpdStageBaseline,
-  type StageBaselineChangeRecord,
-  type StageBaselineResponse,
-} from '../ipd/index';
+import { fetchIpdStageBaseline } from '../ipd/ipdEngineApi';
+import type {
+  StageBaselineChangeRecord,
+  StageBaselineResponse,
+} from '../ipd/ipdApiTypes';
 import { errorText } from '../api/feedback';
 import {
   formatPlanRate,
@@ -31,7 +28,7 @@ import {
   resolveProjectGradeLabel,
   resolveWarningLevel,
   warningLevelMeta,
-} from './planFormatters';
+} from '../../shared/projectStages';
 
 function formatScore(score: number | null | undefined): string {
   if (score == null || !Number.isFinite(score)) return '—';
@@ -350,7 +347,7 @@ export function PlanCompletionAuditDrawer({
                     {/* Charter review row: fixed non-scored origin */}
                     <TableRow data-audit-review-row="charter">
                       <TableCell>
-                        <div style={{ fontWeight: 500 }}>{PLAN_REVIEWS[0].label}</div>
+                        <div style={{ fontWeight: 500 }}>任务书评审</div>
                         <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>立项</div>
                       </TableCell>
                       <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
