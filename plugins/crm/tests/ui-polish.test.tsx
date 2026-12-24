@@ -83,6 +83,8 @@ describe('CRM four main tables dual-line spacing and typography classes', () => 
     expect(css).toMatch(/\.sw-crm-cell-primary\s*\{[^}]*font-size:\s*13px;[^}]*font-weight:\s*500;[^}]*color:\s*var\(--foreground/s);
     expect(css).toMatch(/\.sw-crm-cell-sub\s*\{[^}]*font-size:\s*12px;[^}]*color:\s*var\(--muted-foreground/s);
     expect(css).toMatch(/\.sw-crm-contact-meta\s+dd\.sw-crm-contact-phone\s*\{[^}]*white-space:\s*nowrap;/s);
+    expect(css).toMatch(/\.sw-crm-deal-mini-title\s*\{[^}]*min-width:\s*0;[^}]*flex:\s*1\s+1\s+auto;/s);
+    expect(css).toMatch(/\.sw-crm-deal-mini-amount\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;[^}]*font-variant-numeric:\s*tabular-nums;/s);
   });
 
   it('applies sw-crm-main-table and dual-line cell classes on /crm/accounts', async () => {
