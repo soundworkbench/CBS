@@ -944,3 +944,139 @@
   font-weight: 400;
   color: var(--muted-foreground, var(--sw-muted-text));
 }
+
+.sw-crm-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A compact switch instead of the underlined tabs of the kit. */
+.sw-crm-segment > .sw-tabs {
+  display: inline-flex;
+  width: auto;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sw-muted-surface, var(--muted));
+}
+
+.sw-crm-segment > .sw-tabs > button[role="tab"] {
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+
+.sw-crm-segment > .sw-tabs > button[role="tab"][aria-selected="true"] {
+  background: var(--sw-surface, var(--background));
+}
+
+.sw-crm-segment > .sw-tabs > button[role="tab"][aria-selected="true"]::after {
+  content: none;
+}
+
+.sw-crm-accounts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.sw-crm-accounts-toolbar > .sw-rc-views {
+  flex: 1 1 380px;
+  border-block-end: 0;
+}
+
+.sw-crm-accounts-search {
+  display: flex;
+  flex: 0 1 400px;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-crm-accounts-search > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sw-crm-accounts-search > button {
+  flex: none;
+}
+
+.sw-crm-accounts-filter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-crm-ledger table {
+  min-width: 880px;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-crm-ledger th:nth-child(1) { width: 44px; }
+.sw-crm-ledger th:nth-child(2) { width: 30%; }
+.sw-crm-ledger th:nth-child(3) { width: 19%; }
+.sw-crm-ledger th:nth-child(4) { width: 17%; }
+.sw-crm-ledger th:nth-child(6) { width: 11%; }
+
+.sw-crm-ledger tbody tr {
+  cursor: pointer;
+}
+
+/* Every cell stays within two lines, the full text is in its title. */
+.sw-crm-ledger .sw-crm-cell-stack {
+  min-width: 0;
+}
+
+.sw-crm-ledger .sw-crm-cell-stack > span,
+.sw-crm-ledger .sw-crm-name-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw-crm-ledger .sw-crm-cell-stack > .sw-crm-ledger-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sw-crm-ledger .sw-crm-star-btn {
+  flex: none;
+  margin-top: 0;
+}
+
+.sw-crm-weak {
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-crm-health::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: var(--sw-muted-text, var(--muted-foreground));
+}
+
+.sw-crm-health[data-tone="ok"]::before { background: var(--sw-success); }
+.sw-crm-health[data-tone="warn"]::before { background: var(--sw-warning); }
+.sw-crm-health[data-tone="info"]::before { background: var(--sw-info); }
+
+.sw-crm-contact-supplement {
+  align-self: flex-start;
+  height: auto;
+  padding: 0;
+}
+
+/* Customers without a linked ERP code have nothing to show next to their name. */
+.sw-rc-identity code:empty {
+  display: none;
+}

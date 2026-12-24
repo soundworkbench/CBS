@@ -319,7 +319,7 @@ export function AccountContactsSection({
               <Textarea
                 id={`contact-paste-${accountId}`}
                 rows={2}
-                placeholder="粘贴微信名片或文本，如：周明 技术总监 手机 邮箱 微信"
+                placeholder="粘贴微信名片或文本，如：姓名 职位 手机 邮箱 微信"
                 value={pasteText}
                 onChange={e => setPasteText(e.target.value)}
               />
@@ -395,7 +395,7 @@ export function AccountContactsSection({
               <Input
                 id={`contact-email-${accountId}`}
                 type="email"
-                placeholder="name@example.com"
+                placeholder="输入邮箱"
                 value={draft.email}
                 onChange={e => setDraft(prev => ({ ...prev, email: e.target.value }))}
               />
@@ -422,9 +422,12 @@ export function AccountContactsSection({
           {contacts.map(contact => {
             const revealed = getValidRevealed(contact);
             const isEditing = editingId === contact.id;
-            const phoneText = revealed ? (revealed.phone || '未填写') : (contact.phoneMasked || '未填写');
-            const imText = revealed ? (revealed.imHandle || '未填写') : (contact.imHandleMasked || '未填写');
-            const emailText = revealed ? (revealed.email || '未填写') : (contact.emailMasked || '未填写');
+            const channels = [
+              { label: '手机', value: revealed ? revealed.phone : contact.phoneMasked },
+              { label: '微信', value: revealed ? revealed.imHandle : contact.imHandleMasked },
+              { label: '邮箱', value: revealed ? revealed.email : contact.emailMasked },
+            ];
+            const known = channels.filter(channel => channel.value);
 
             return (
               <div
@@ -442,7 +445,7 @@ export function AccountContactsSection({
                     </StatusPill>
                   </div>
                   <div className="sw-crm-inline-row">
-                    {!readOnly && !revealed && (
+                    {!readOnly && !revealed && known.length > 0 && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -480,20 +483,27 @@ export function AccountContactsSection({
                   </div>
                 </div>
 
-                <dl className="sw-crm-contact-meta">
-                  <div>
-                    <dt>手机</dt>
-                    <dd className="sw-crm-num">{phoneText}</dd>
-                  </div>
-                  <div>
-                    <dt>微信</dt>
-                    <dd>{imText}</dd>
-                  </div>
-                  <div>
-                    <dt>邮箱</dt>
-                    <dd>{emailText}</dd>
-                  </div>
-                </dl>
+                {known.length > 0 && (
+                  <dl className="sw-crm-contact-meta">
+                    {known.map(channel => (
+                      <div key={channel.label}>
+                        <dt>{channel.label}</dt>
+                        <dd className="sw-crm-num">{channel.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {known.length < channels.length && !isEditing && !writeDisabled && !contact.isDeparted && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="sw-crm-contact-supplement"
+                    onClick={() => startEdit(contact)}
+                  >
+                    + 补充联系方式
+                  </Button>
+                )}
 
                 {isEditing && !writeDisabled && (
                   <div className="sw-crm-contact-edit" data-slot="contact-edit-form">

@@ -12,6 +12,11 @@ export type CollaborationLevel = typeof COLLABORATION_LEVELS[number];
 export const PARTNER_KINDS = ['integrator', 'distributor'] as const;
 export type PartnerKind = typeof PARTNER_KINDS[number];
 
+// The quick filters of the customer list.
+export const ACCOUNT_SEGMENTS = ['key', 'stale', 'protected'] as const;
+export type AccountSegment = typeof ACCOUNT_SEGMENTS[number];
+
+export const STALE_DAYS = 14;
 export const POOL_LOCK_DAYS = 730;
 export const EXPORT_ROW_LIMIT = 500;
 export const EXPORT_DAILY_LIMIT = 10;

@@ -1,5 +1,6 @@
 import type {
   AccountGrade,
+  AccountSegment,
   AccountStatus,
   CollaborationLevel,
   ContactDecision,
@@ -783,11 +784,17 @@ export interface AccountRecord {
   signable: boolean;
   isolation: AccountIsolationKind;
   erpSummary: AccountErpSummary;
+  /** Open deals the member may read. Null without access to deals. */
+  openDeals?: { count: number; amount: number } | null;
+  lastNote?: string | null;
+  lastNoteBy?: string | null;
+  partnerKinds?: PartnerKind[];
 }
 
 export interface AccountListQuery {
   view?: LeadView;
   keyword?: string;
+  segment?: AccountSegment;
   grade?: AccountGrade;
   status?: AccountStatus;
   region?: string;
@@ -804,6 +811,7 @@ export interface AccountListResponse {
   page: number;
   pageSize: number;
   total: number;
+  counts?: Record<'all' | AccountSegment, number>;
   items: AccountRecord[];
 }
 
@@ -1014,6 +1022,7 @@ export function fetchAccountList(query: AccountListQuery, signal?: AbortSignal):
     `/api/crmWorkbench:listAccounts${buildQuery({
       view: query.view,
       keyword: query.keyword,
+      segment: query.segment,
       grade: query.grade,
       status: query.status,
       region: query.region,

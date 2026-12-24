@@ -32,9 +32,13 @@ import {
   ACCOUNT_STATUS_TONES,
   buildAccountAiSummary,
   buildAccountTimeline,
+  formatAccountIdentity,
   formatAccountOwner,
+  formatClosedDeals,
   formatCurrencyAmount,
+  formatOpenDeals,
   formatPoolProtection,
+  hasOpenDeals,
   ISOLATION_LABELS,
   OWNERSHIP_LABELS,
   PARTNER_KIND_LABELS,
@@ -270,35 +274,52 @@ export function AccountFullDetailPanel({
 
   const partnerItems: RelatedRecordItem[] = (detail?.partners ?? []).map(link => ({
     id: `${link.partnerId}-${link.kind}`,
-    title: link.partner.masked ? '受限合作方（已脱敏）' : (link.partner.name ?? `客户 #${link.partnerId}`),
+    title: link.partner.masked ? '受限合作方（已脱敏）' : (link.partner.name?.trim() || '未命名合作方'),
     meta: `${PARTNER_KIND_LABELS[link.kind]}${link.notes ? ` · ${link.notes}` : ''}`,
     status: { label: PARTNER_KIND_LABELS[link.kind], tone: 'info' },
   }));
 
+  const { bpCode, historicalDealAmount, lastDealAt, receivable180d } = account.erpSummary;
+  const openDeals = hasOpenDeals(account);
   const erpItems: RelatedRecordItem[] = [
     {
       id: `erp-history-${account.id}`,
-      code: account.erpSummary.bpCode ?? '未绑定 ERP',
-      title: `历史累计成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}`,
-      meta: `最近成交：${formatShortDate(account.erpSummary.lastDealAt)} · 只读实账穿透`,
+      ...(bpCode ? { code: bpCode } : {}),
+      title: historicalDealAmount > 0 ? `历史累计成交 ${formatClosedDeals(account)}` : formatClosedDeals(account),
+      ...(lastDealAt ? { meta: `最近成交：${formatShortDate(lastDealAt)}` } : {}),
       status: { label: '只读', tone: 'neutral' },
     },
     {
       id: `erp-active-${account.id}`,
-      title: `在途关联商机 ${account.erpSummary.activeDealCount} 笔`,
+      title: openDeals ? `${formatOpenDeals(account)}商机` : formatOpenDeals(account),
       meta: `公海状态：${formatPoolProtection(account)}`,
-      status: {
-        label: account.erpSummary.activeDealCount > 0 ? '推进中' : '暂无在途',
-        tone: account.erpSummary.activeDealCount > 0 ? 'ok' : 'quiet',
-      },
+      status: { label: openDeals ? '推进中' : '暂无在途', tone: openDeals ? 'ok' : 'quiet' },
     },
-    {
-      id: `erp-receivable-${account.id}`,
-      title: `近 180 天应收 ${formatCurrencyAmount(account.erpSummary.receivable180d ?? 0)}`,
-      meta: '来源于 ERP 实账只读同步，禁止前台直接改写',
-      status: { label: 'ERP 只读', tone: 'info' },
-    },
+    ...(receivable180d === undefined
+      ? []
+      : [
+          {
+            id: `erp-receivable-${account.id}`,
+            title: `近 180 天应收 ${formatCurrencyAmount(receivable180d)}`,
+            status: { label: 'ERP 只读', tone: 'info' as const },
+          },
+        ]),
   ];
+
+  // Only what is known. Empty facts stay out of the reading view and are filled in through the edit form.
+  const facts: Array<{ label: string; value: string; numeric?: boolean }> = [
+    { label: '签约法人', value: account.legalEntityName },
+    { label: '股权类型', value: OWNERSHIP_LABELS[account.ownershipType] },
+    { label: '所属产线', value: formatProductLineLabel(account.productLine) },
+    { label: '负责人', value: formatAccountOwner(account) },
+    { label: 'BG / BU', value: [account.bgName, account.buName].filter(Boolean).join(' / ') },
+    { label: 'ERP 编码', value: account.erpBpCode ?? '', numeric: true },
+    {
+      label: '上级集团',
+      value: detail?.parent ? (detail.parent.masked ? '跨区集团（已脱敏）' : (detail.parent.name?.trim() ?? '')) : '',
+    },
+    { label: '末次跟进', value: account.lastFollowAt ? formatShortDate(account.lastFollowAt) : '', numeric: true },
+  ].filter(fact => fact.value);
 
   const leftProperties = [
     {
@@ -407,48 +428,12 @@ export function AccountFullDetailPanel({
             </form>
           ) : (
             <dl className="sw-crm-kv-grid">
-              <div className="sw-crm-kv-item">
-                <dt>签约法人</dt>
-                <dd>{account.legalEntityName}</dd>
-              </div>
-              <div className="sw-crm-kv-item">
-                <dt>股权类型</dt>
-                <dd>{OWNERSHIP_LABELS[account.ownershipType]}</dd>
-              </div>
-              <div className="sw-crm-kv-item">
-                <dt>所属产线</dt>
-                <dd>{formatProductLineLabel(account.productLine)}</dd>
-              </div>
-              <div className="sw-crm-kv-item">
-                <dt>负责人</dt>
-                <dd>{formatAccountOwner(account)}</dd>
-              </div>
-              <div className="sw-crm-kv-item">
-                <dt>BG / BU</dt>
-                <dd>
-                  {[account.bgName, account.buName].filter(Boolean).join(' / ') || '未分组'}
-                </dd>
-              </div>
-              <div className="sw-crm-kv-item">
-                <dt>ERP 编码</dt>
-                <dd className="sw-crm-num">{account.erpBpCode ?? '未绑定'}</dd>
-              </div>
-              <div className="sw-crm-kv-item">
-                <dt>上级集团</dt>
-                <dd>
-                  {detail?.parent
-                    ? detail.parent.masked
-                      ? '跨区集团（已脱敏）'
-                      : (detail.parent.name ?? detail.parent.id)
-                    : account.isGroup
-                      ? '集团根节点'
-                      : '独立主体'}
-                </dd>
-              </div>
-              <div className="sw-crm-kv-item">
-                <dt>末次跟进</dt>
-                <dd>{formatShortDate(account.lastFollowAt)}</dd>
-              </div>
+              {facts.map(fact => (
+                <div key={fact.label} className="sw-crm-kv-item">
+                  <dt>{fact.label}</dt>
+                  <dd className={fact.numeric ? 'sw-crm-num' : undefined}>{fact.value}</dd>
+                </div>
+              ))}
             </dl>
           )}
         </div>
@@ -459,15 +444,18 @@ export function AccountFullDetailPanel({
   return (
     <div className="sw-crm-full-detail-shell" data-slot="account-full-detail-panel">
       <RecordDetailLayout
-        code={account.accountCode}
+        code={account.erpBpCode ? `ERP ${account.erpBpCode}` : ''}
         title={account.name}
-        subtitle={`${account.legalEntityName} · ${formatProductLineLabel(account.productLine)}`}
+        subtitle={formatAccountIdentity({
+          ...account,
+          partnerKinds: account.partnerKinds ?? [...new Set((detail?.partners ?? []).map(link => link.kind))],
+        })}
         status={
           <StatusPill tone={ACCOUNT_GRADE_TONES[account.grade]}>
             {account.grade} 级 · {ACCOUNT_STATUS_LABELS[account.status]}
           </StatusPill>
         }
-        metric={formatCurrencyAmount(account.erpSummary.historicalDealAmount)}
+        metric={historicalDealAmount > 0 ? formatClosedDeals(account) : undefined}
         onBack={onBack}
         backLabel="返回客户列表"
         actions={
@@ -507,9 +495,9 @@ export function AccountFullDetailPanel({
             />
 
             <RelatedRecordsSection
-              title="关联商机与合作生态"
-              count={account.erpSummary.activeDealCount + partnerItems.length}
-              emptyText="暂无关联合作伙伴，在途商机与 ERP 实账见下方只读穿透"
+              title="合作生态"
+              count={partnerItems.length}
+              emptyText="暂无关联合作伙伴"
               items={partnerItems}
             />
 

@@ -31,8 +31,13 @@ import {
   ACCOUNT_STATUS_TONES,
   buildAccountAiSummary,
   COLLABORATION_LABELS,
+  formatAccountOwner,
+  formatClosedDeals,
   formatCurrencyAmount,
+  formatMemberName,
+  formatOpenDeals,
   formatPoolProtection,
+  hasOpenDeals,
   ISOLATION_LABELS,
   MERGE_BLOCKER_LABELS,
   OWNERSHIP_LABELS,
@@ -141,7 +146,7 @@ export function AccountDetailDrawer({
 
   const mergeCandidates = allAccounts
     .filter(item => item.id !== activeAccount?.id && item.status !== 'merged')
-    .map(item => ({ value: item.id, label: `${item.name}（${item.accountCode}）` }));
+    .map(item => ({ value: item.id, label: item.name }));
 
   async function handleAddCollaborator() {
     if (!activeAccount || writeDisabled || collabBusy) return;
@@ -232,7 +237,7 @@ export function AccountDetailDrawer({
     }
   }
 
-  const receivable180d = activeAccount?.erpSummary.receivable180d ?? 0;
+  const receivable180d = activeAccount?.erpSummary.receivable180d;
 
   return (
     <>
@@ -242,7 +247,7 @@ export function AccountDetailDrawer({
           if (!next) onClose();
         }}
         title={activeAccount?.name ?? '客户详情'}
-        code={activeAccount ? <CellCode>{activeAccount.accountCode}</CellCode> : undefined}
+        code={activeAccount?.erpBpCode ? <CellCode>ERP {activeAccount.erpBpCode}</CellCode> : undefined}
         status={
           activeAccount ? (
             <StatusPill tone={ACCOUNT_GRADE_TONES[activeAccount.grade]}>
@@ -288,8 +293,14 @@ export function AccountDetailDrawer({
               </div>
               <p className="sw-crm-summary-text">{buildAccountAiSummary(activeAccount, contacts.length)}</p>
               <div className="sw-crm-cell-sub">
-                法人主体：{activeAccount.legalEntityName} · 产线：{formatProductLineLabel(activeAccount.productLine)} ·{' '}
-                {OWNERSHIP_LABELS[activeAccount.ownershipType]}
+                {[
+                  `负责人：${formatAccountOwner(activeAccount)}`,
+                  activeAccount.legalEntityName !== activeAccount.name && `法人主体：${activeAccount.legalEntityName}`,
+                  `产线：${formatProductLineLabel(activeAccount.productLine)}`,
+                  OWNERSHIP_LABELS[activeAccount.ownershipType],
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </div>
             </section>
 
@@ -298,18 +309,26 @@ export function AccountDetailDrawer({
               <div className="sw-crm-kpi-strip">
                 <div className="sw-crm-metric-tile">
                   <span className="sw-crm-kpi-label">历史成交</span>
-                  <strong className="sw-crm-kpi-value">
-                    {formatCurrencyAmount(activeAccount.erpSummary.historicalDealAmount)}
-                  </strong>
+                  {activeAccount.erpSummary.historicalDealAmount > 0 ? (
+                    <strong className="sw-crm-kpi-value">{formatClosedDeals(activeAccount)}</strong>
+                  ) : (
+                    <span className="sw-crm-cell-sub">{formatClosedDeals(activeAccount)}</span>
+                  )}
                 </div>
                 <div className="sw-crm-metric-tile">
                   <span className="sw-crm-kpi-label">在途商机</span>
-                  <strong className="sw-crm-kpi-value">{activeAccount.erpSummary.activeDealCount} 笔</strong>
+                  {hasOpenDeals(activeAccount) ? (
+                    <strong className="sw-crm-metric-text sw-crm-num">{formatOpenDeals(activeAccount)}</strong>
+                  ) : (
+                    <span className="sw-crm-cell-sub">{formatOpenDeals(activeAccount)}</span>
+                  )}
                 </div>
-                <div className="sw-crm-metric-tile">
-                  <span className="sw-crm-kpi-label">近 180 天应收</span>
-                  <strong className="sw-crm-kpi-value">{formatCurrencyAmount(receivable180d)}</strong>
-                </div>
+                {receivable180d !== undefined && (
+                  <div className="sw-crm-metric-tile">
+                    <span className="sw-crm-kpi-label">近 180 天应收</span>
+                    <strong className="sw-crm-kpi-value">{formatCurrencyAmount(receivable180d)}</strong>
+                  </div>
+                )}
                 <div className="sw-crm-metric-tile">
                   <span className="sw-crm-kpi-label">公海保护标识</span>
                   <strong className="sw-crm-metric-text">{formatPoolProtection(activeAccount)}</strong>
@@ -338,7 +357,7 @@ export function AccountDetailDrawer({
                   detail.collaborators.map(item => (
                     <div key={item.userId} className="sw-crm-collab-row">
                       <span>
-                        {item.userName?.trim() || '待指定'} · {COLLABORATION_LABELS[item.accessLevel]}
+                        {formatMemberName(item.userName)} · {COLLABORATION_LABELS[item.accessLevel]}
                       </span>
                       {!writeDisabled && (
                         <Button

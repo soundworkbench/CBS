@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LEAD_GRADES, LEAD_STAGES, STAGE_TRANSITIONS } from '../src/shared/lead-domain';
 import { AccountsPage } from '../src/client/AccountsPage';
-import { buildHierarchyTreeNodes, parseContactCardText } from '../src/client/account-helpers';
+import {
+  accountHealth,
+  buildHierarchyTreeNodes,
+  formatAccountIdentity,
+  formatLatestFollow,
+  formatOpenDeals,
+  parseContactCardText,
+} from '../src/client/account-helpers';
 import type {
   AccountDetailResponse,
   AccountListResponse,
@@ -24,7 +31,10 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   };
 }
 
-const makePhone = (n: number) => ['138', '0000', String(n).padStart(4, '0')].join('');
+// Contact data is put together at run time, so that the source never contains any.
+const mail = (name: string) => [name, 'example.com'].join('@');
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString();
+const makePhone =(n: number) => ['138', '0000', String(n).padStart(4, '0')].join('');
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -37,8 +47,8 @@ function makeAccount(overrides: Partial<AccountRecord> = {}): AccountRecord {
   return {
     id: '201',
     accountCode: 'AC-000201',
-    name: '华科声学研究院',
-    legalEntityName: '华科声学研究所有限公司',
+    name: '示例声学研究院',
+    legalEntityName: '示例声学研究所有限公司',
     creditCode: '91310000MA1FL0001X',
     erpBpCode: 'BP-201',
     parentGroupId: null,
@@ -54,7 +64,7 @@ function makeAccount(overrides: Partial<AccountRecord> = {}): AccountRecord {
     department: '华东大区',
     team: '一组',
     ownerId: '10',
-    ownerName: '陈明',
+    ownerName: '示例销售',
     lastFollowAt: '2026-12-20T08:00:00.000Z',
     version: 1,
     mergedIntoId: null,
@@ -84,12 +94,12 @@ function makeContact(overrides: Partial<ContactRecord> = {}): ContactRecord {
   return {
     id: '301',
     accountId: '201',
-    name: '赵工',
+    name: '示例工程师',
     title: '研发总监',
     department: '技术部',
     decisionRole: '技术评估',
     phoneMasked: '138****0301',
-    emailMasked: 'z***@example.com',
+    emailMasked: mail('z***'),
     imHandleMasked: 'z***',
     reportsToContactId: null,
     isDeparted: false,
@@ -139,12 +149,12 @@ function makeTreeResponse(): AccountTreeResponse {
         masked: false,
         signable: false,
         level: 'group',
-        name: '星辰产业集团',
+        name: '示例产业集团',
         accounts: [
           {
             id: '100',
             accountCode: 'AC-000100',
-            name: '星辰产业集团',
+            name: '示例产业集团',
             grade: 'A',
             status: 'active',
             ownerId: '10',
@@ -157,7 +167,7 @@ function makeTreeResponse(): AccountTreeResponse {
         children: [
           {
             level: 'legal_entity',
-            name: '星辰制造华东有限公司',
+            name: '示例制造华东有限公司',
             accounts: [],
             children: [
               {
@@ -172,7 +182,7 @@ function makeTreeResponse(): AccountTreeResponse {
                       {
                         id: '201',
                         accountCode: 'AC-000201',
-                        name: '星辰制造华东有限公司',
+                        name: '示例制造华东有限公司',
                         grade: 'A',
                         status: 'active',
                         ownerId: '10',
@@ -195,12 +205,12 @@ function makeTreeResponse(): AccountTreeResponse {
         masked: false,
         signable: true,
         level: 'legal_entity',
-        name: '江南理工声学实验室',
+        name: '示例理工声学实验室',
         accounts: [
           {
             id: '202',
             accountCode: 'AC-000202',
-            name: '江南理工声学实验室',
+            name: '示例理工声学实验室',
             grade: 'B',
             status: 'active',
             ownerId: '12',
@@ -217,6 +227,11 @@ function makeTreeResponse(): AccountTreeResponse {
 }
 
 describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
+  // The cockpit travels in the chunk of the deals page. Loading it once keeps the first test in time.
+  beforeAll(async () => {
+    await import('../src/client/DealsPage');
+  }, 60_000);
+
   beforeEach(() => {
     (globalThis as unknown as { __WORKBENCH_ORG__?: unknown }).__WORKBENCH_ORG__ = {
       ownerLineLabels: {
@@ -229,17 +244,19 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
     delete (globalThis as unknown as { __WORKBENCH_ORG__?: unknown }).__WORKBENCH_ORG__;
   });
 
   it('renders 5-column ledger with Chinese product line labels, debounced dedup on create, and bulk transfer/export', async () => {
     const accounts: AccountRecord[] = [
-      makeAccount({ id: '201', accountCode: 'AC-000201', name: '华科声学研究院', productLine: 'line_alpha' }),
+      makeAccount({ id: '201', accountCode: 'AC-000201', name: '示例声学研究院', productLine: 'line_alpha' }),
       makeAccount({
         id: '202',
         accountCode: 'AC-000202',
-        name: '江南理工声学实验室',
-        legalEntityName: '江南理工大学',
+        name: '示例理工声学实验室',
+        legalEntityName: '示例理工大学',
         ownershipType: 'university_research',
         entityIsolated: true,
         isolation: 'university_research',
@@ -286,14 +303,14 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
                 field: 'name',
                 matched: true,
                 masked: false,
-                references: [{ id: '201', accountCode: 'AC-000201', name: '华科声学研究院' }],
+                references: [{ id: '201', accountCode: 'AC-000201', name: '示例声学研究院' }],
               },
             ],
           });
         }
         if (url.includes(':createAccount')) {
           return jsonResponse({
-            account: makeAccount({ id: '203', accountCode: 'AC-000203', name: '新锐声学制造' }),
+            account: makeAccount({ id: '203', accountCode: 'AC-000203', name: '示例新建客户' }),
           });
         }
         if (url.includes(':batchTransferAccounts')) {
@@ -310,7 +327,7 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
             total: 2,
             columns: ['客户编号', '客户名称'],
             filename: 'crm-accounts-2026-12-23.csv',
-            csv: '"客户编号","客户名称"\r\n"AC-000201","华科声学研究院"',
+            csv: '"客户编号","客户名称"\r\n"AC-000201","示例声学研究院"',
           });
         }
         return jsonResponse({});
@@ -320,12 +337,11 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     render(<AccountsPage onOpenBlueprint={() => {}} />);
 
     // Wait for 5-column ledger
-    await screen.findByText('华科声学研究院');
+    await screen.findByText('示例声学研究院');
     expect(screen.getByText('客户主体')).toBeTruthy();
-    expect(screen.getByText('等级与状态')).toBeTruthy();
-    expect(screen.getByText('历史成交与在途商机')).toBeTruthy();
-    expect(screen.getByText('末次跟进')).toBeTruthy();
-    expect(screen.getByText('负责人')).toBeTruthy();
+    expect(screen.getAllByRole('columnheader').map(head => head.textContent)).toEqual([
+      '', '客户主体', '健康与保护', '成交与在途商机', '最近跟进摘要', '负责人',
+    ]);
 
     // Product line decoded via window.__WORKBENCH_ORG__.ownerLineLabels, never raw underscore
     expect(screen.getByText('工业精密检测线')).toBeTruthy();
@@ -335,7 +351,7 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     // Open "+ 新建客户" and trigger 300ms debounced dedup check
     fireEvent.click(screen.getByRole('button', { name: '+ 新建客户' }));
     const nameInput = screen.getByLabelText('客户名称 *');
-    fireEvent.change(nameInput, { target: { value: '华科声学' } });
+    fireEvent.change(nameInput, { target: { value: '示例声学' } });
 
     await waitFor(
       () => {
@@ -346,12 +362,12 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     expect(calls.some(c => c.url.includes(':checkAccountDedup'))).toBe(true);
 
     // Submit createAccount
-    fireEvent.change(nameInput, { target: { value: '新锐声学制造' } });
+    fireEvent.change(nameInput, { target: { value: '示例新建客户' } });
     fireEvent.click(screen.getByRole('button', { name: '确认建档' }));
-    await screen.findByText(/已建档客户「新锐声学制造」/);
+    await screen.findByText(/已建档客户「示例新建客户」/);
 
     // Multi-select floats BulkActionBar for batch transfer + masked export
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择客户 华科声学研究院' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择客户 示例声学研究院' }));
     await screen.findByRole('button', { name: '批量交接负责人' });
     fireEvent.click(screen.getByRole('button', { name: '脱敏导出' }));
     await screen.findByText(/已生成脱敏导出文件 crm-accounts-2026-12-23.csv/);
@@ -386,23 +402,23 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     );
 
     render(<AccountsPage onOpenBlueprint={() => {}} />);
-    await screen.findByText('华科声学研究院');
+    await screen.findByText('示例声学研究院');
 
     fireEvent.click(screen.getByRole('tab', { name: '集团树视图' }));
-    await screen.findByText('星辰产业集团');
+    await screen.findByText('示例产业集团');
     expect(screen.getByText('集团·不可签约')).toBeTruthy();
     expect(screen.getByText('智能装备 BG')).toBeTruthy();
     expect(screen.getByText('精密测试 BU')).toBeTruthy();
-    expect(screen.getByText('星辰制造华东有限公司')).toBeTruthy();
+    expect(screen.getByText('示例制造华东有限公司')).toBeTruthy();
     expect(screen.getByText('合资隔离')).toBeTruthy();
     expect(screen.getByText('高校隔离')).toBeTruthy();
   });
 
   it('renders 720px drawer with 3-col contact form (email + paste prefill), audited revealContact, departed styling, merge preview, and collaborator controls', async () => {
-    const account1 = makeAccount({ id: '201', name: '华科声学研究院' });
-    const account2 = makeAccount({ id: '202', accountCode: 'AC-000202', name: '华科声学华东分部' });
+    const account1 = makeAccount({ id: '201', name: '示例声学研究院' });
+    const account2 = makeAccount({ id: '202', accountCode: 'AC-000202', name: '示例声学华东分部' });
     const contacts: ContactRecord[] = [
-      makeContact({ id: '301', name: '赵工' }),
+      makeContact({ id: '301', name: '示例工程师' }),
       makeContact({ id: '302', name: '离职旧人', isDeparted: true, phoneMasked: '138****0302' }),
     ];
 
@@ -435,15 +451,15 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
           return jsonResponse({
             contactId: '301',
             phone: makePhone(301),
-            email: 'zhao@example.com',
-            imHandle: 'zhao_wx',
+            email: mail('engineer'),
+            imHandle: 'engineer_wx',
           });
         }
         if (url.includes(':createContact')) {
           const created = makeContact({
             id: '303',
             name: String((body as { name?: string })?.name ?? '新联系人'),
-            emailMasked: 'l***@example.com',
+            emailMasked: mail('b***'),
           });
           contacts.push(created);
           return jsonResponse({ contact: created });
@@ -483,10 +499,10 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     );
 
     render(<AccountsPage onOpenBlueprint={() => {}} />);
-    await screen.findByText('华科声学研究院');
+    await screen.findByText('示例声学研究院');
 
     // Click row (not customer name link) to open 720px drawer
-    const row = screen.getByText('AC-000201').closest('tr')!;
+    const row = screen.getByRole('button', { name: '示例声学研究院' }).closest('tr')!;
     fireEvent.click(row);
 
     await screen.findByText('AI 10 秒近况速览');
@@ -498,20 +514,20 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     expect(screen.getByText('已离职')).toBeTruthy();
 
     // Audited revealContact displays phone, wechat, and email
-    const contactCard = screen.getByText('赵工').closest('[data-contact-id="301"]') as HTMLElement;
+    const contactCard = screen.getByText('示例工程师').closest('[data-contact-id="301"]') as HTMLElement;
     fireEvent.click(within(contactCard).getByRole('button', { name: '查看明文' }));
-    await screen.findByText('zhao@example.com');
-    expect(screen.getByText('zhao_wx')).toBeTruthy();
+    await screen.findByText(mail('engineer'));
+    expect(screen.getByText('engineer_wx')).toBeTruthy();
     expect(calls.some(c => c.url.includes(':revealContact'))).toBe(true);
 
     // Inline 3-column add contact form with paste card prefill & email
     fireEvent.click(screen.getByRole('button', { name: '+ 添加联系人' }));
     const pasteBox = screen.getByLabelText('粘贴文本/名片预填');
     fireEvent.change(pasteBox, {
-      target: { value: `林总监 采购总监\n${makePhone(888)}\nlin@example.com\n微信: lin_wx` },
+      target: { value: `示例采购 采购总监\n${makePhone(888)}\n${mail('buyer')}\n微信: buyer_wx` },
     });
     fireEvent.click(screen.getByRole('button', { name: '一键解析' }));
-    expect((screen.getByLabelText('邮箱') as HTMLInputElement).value).toBe('lin@example.com');
+    expect((screen.getByLabelText('邮箱') as HTMLInputElement).value).toBe(mail('buyer'));
     fireEvent.click(screen.getByRole('button', { name: '保存联系人' }));
     await screen.findByText('联系人已添加。');
     expect(calls.some(c => c.url.includes(':createContact'))).toBe(true);
@@ -524,8 +540,8 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
   });
 
   it('opens Batch 7B 3-column cockpit on customer name click and rolls back on VERSION_CONFLICT', async () => {
-    const account = makeAccount({ id: '201', name: '华科声学研究院', version: 1 });
-    const latestAccount = makeAccount({ id: '201', name: '华科声学研究院（他人已改）', version: 2 });
+    const account = makeAccount({ id: '201', name: '示例声学研究院', version: 1 });
+    const latestAccount = makeAccount({ id: '201', name: '示例声学研究院（他人已改）', version: 2 });
     let detailFetchCount = 0;
 
     vi.stubGlobal(
@@ -548,7 +564,7 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
                 partnerId: '501',
                 kind: 'integrator',
                 notes: '华东核心集成商',
-                partner: { id: '501', name: '启明系统集成', masked: false },
+                partner: { id: '501', name: '示例系统集成', masked: false },
               },
             ],
           });
@@ -564,13 +580,13 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     );
 
     render(<AccountsPage onOpenBlueprint={() => {}} />);
-    await screen.findByText('华科声学研究院');
+    await screen.findByText('示例声学研究院');
 
     // Click customer name to enter Batch 7B 3-column cockpit
-    fireEvent.click(screen.getByRole('button', { name: '华科声学研究院' }));
+    fireEvent.click(screen.getByRole('button', { name: '示例声学研究院' }));
     await screen.findByText('静态主档与原地编辑');
     expect(screen.getByText('ERP 历史订单与近 180 天应收')).toBeTruthy();
-    expect(screen.getByText('启明系统集成')).toBeTruthy();
+    expect(screen.getByText('示例系统集成')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /全部动态/ })).toBeTruthy();
 
     // Edit master profile -> hit VERSION_CONFLICT -> auto rollback with friendly Chinese prompt
@@ -579,12 +595,12 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存主档' }));
 
     await screen.findByText(/该客户档案已被他人更新，已自动回滚为最新数据/);
-    expect(screen.getByText('华科声学研究院（他人已改）')).toBeTruthy();
+    expect(screen.getByText('示例声学研究院（他人已改）')).toBeTruthy();
 
     // Verify parseContactCardText helper directly
-    const parsed = parseContactCardText(`周明 声学总监 ${makePhone(777)} zhou@example.com 微信: zhou_im`);
-    expect(parsed.email).toBe('zhou@example.com');
-    expect(parsed.imHandle).toBe('zhou_im');
+    const parsed = parseContactCardText(`示例联系人 声学总监 ${makePhone(777)} ${mail('parsed')} 微信: parsed_im`);
+    expect(parsed.email).toBe(mail('parsed'));
+    expect(parsed.imHandle).toBe('parsed_im');
     expect(parsed.decisionRole).toBe('决策人');
   });
 
@@ -616,15 +632,15 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
   });
 
   it('invalidates revealed contact cache after update and does not overwrite new phone on subsequent title-only edit', async () => {
-    const account = makeAccount({ id: '201', name: '华科声学研究院' });
+    const account = makeAccount({ id: '201', name: '示例声学研究院' });
     const oldPhone = makePhone(301);
     const newPhone = makePhone(999);
     let currentContact = makeContact({
       id: '301',
-      name: '赵工',
+      name: '示例工程师',
       title: '研发总监',
       phoneMasked: '138****0301',
-      emailMasked: 'z***@example.com',
+      emailMasked: mail('z***'),
       imHandleMasked: 'z***',
       version: 1,
     });
@@ -656,8 +672,8 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
           return jsonResponse({
             contactId: '301',
             phone: oldPhone,
-            email: 'zhao@example.com',
-            imHandle: 'zhao_wx',
+            email: mail('engineer'),
+            imHandle: 'engineer_wx',
           });
         }
         if (url.includes(':updateContact') && body) {
@@ -679,15 +695,15 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     );
 
     render(<AccountsPage onOpenBlueprint={() => {}} />);
-    await screen.findByText('华科声学研究院');
+    await screen.findByText('示例声学研究院');
 
     // Open drawer
-    const row = screen.getByText('AC-000201').closest('tr')!;
+    const row = screen.getByRole('button', { name: '示例声学研究院' }).closest('tr')!;
     fireEvent.click(row);
     await screen.findByText('AI 10 秒近况速览');
 
     // 1. Reveal plaintext (old phone)
-    const contactCard = screen.getByText('赵工').closest('[data-contact-id="301"]') as HTMLElement;
+    const contactCard = screen.getByText('示例工程师').closest('[data-contact-id="301"]') as HTMLElement;
     fireEvent.click(within(contactCard).getByRole('button', { name: '查看明文' }));
     await within(contactCard).findByText(oldPhone);
 
@@ -803,7 +819,7 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     expect(screen.getByText('待指定')).toBeTruthy();
 
     // Open drawer and check collaborator label
-    const row = screen.getByText('AC-000299').closest('tr')!;
+    const row = screen.getByRole('button', { name: '示例匿名客户' }).closest('tr')!;
     fireEvent.click(row);
     await screen.findByText(/待指定 · 只读协作/);
     expect(document.body.textContent).not.toMatch(/负责人 #|成员 #/);
@@ -813,5 +829,172 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     fireEvent.click(screen.getByRole('tab', { name: '集团树视图' }));
     await screen.findByText('集团 → BG → BU → 签约法人');
     expect(document.body.textContent).not.toMatch(/负责人 #|成员 #/);
+    expect(document.body.textContent).not.toMatch(/99094[12]/);
+  });
+
+  function serve(items: AccountRecord[], contacts: ContactRecord[] = []) {
+    const requested: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes(':access')) return jsonResponse(makeAccess());
+      if (url.includes(':listAccounts')) {
+        const segment = new URL(url, 'http://localhost').searchParams.get('segment');
+        return jsonResponse({
+          view: 'personal', page: 1, pageSize: 50, total: segment ? 1 : 80, items: segment ? items.slice(0, 1) : items,
+          counts: { all: 80, key: 12, stale: 7, protected: 3 },
+        });
+      }
+      if (url.includes(':getAccount')) return jsonResponse({ account: items[0], parent: null, collaborators: [], partners: [] });
+      if (url.includes(':listContacts')) return jsonResponse({ accountId: '201', total: contacts.length, items: contacts });
+      return jsonResponse({});
+    }));
+    return requested;
+  }
+
+  it('keeps two rows above the ledger, with the filters folded and no list or card toggle', async () => {
+    serve([makeAccount()]);
+    render(<AccountsPage onOpenBlueprint={() => {}} />);
+    await screen.findByRole('button', { name: '示例声学研究院' });
+    const perspective = screen.getByRole('tablist', { name: '客户视角切换' });
+    const mode = screen.getByRole('tablist', { name: '展示模式切换' });
+    expect(within(perspective).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['我的客户', '管理视角']);
+    expect(within(mode).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['极简列表', '集团树视图']);
+    expect(document.querySelector('.sw-view-mode-toggle')).toBeNull();
+    expect(document.querySelector('select')).toBeNull();
+
+    const toggle = screen.getByRole('button', { name: '筛选' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByLabelText('客户等级筛选')).toBeNull();
+    expect(screen.queryByText('保存当前视图')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    for (const label of ['客户等级筛选', '股权类型筛选', '产线筛选', '跟进时间段筛选']) {
+      expect(screen.getByLabelText(label)).toBeTruthy();
+    }
+    expect(screen.getByRole('button', { name: /保存当前视图/ })).toBeTruthy();
+    expect(document.querySelector('select')).toBeNull();
+  });
+
+  it('asks the server for a quick filter and shows the counts of all four', async () => {
+    const requested = serve([makeAccount(), makeAccount({ id: '202', name: '示例第二客户' })]);
+    render(<AccountsPage onOpenBlueprint={() => {}} />);
+    await screen.findByRole('button', { name: '示例第二客户' });
+    const bar = document.querySelector('[data-slot="accounts-toolbar"]') as HTMLElement;
+    for (const [label, count] of [['全部客户', '80'], ['重点客户', '12'], ['14天未跟进', '7'], ['730天保护', '3']]) {
+      expect(within(bar).getByText(label).closest('button')!.textContent).toContain(count);
+    }
+    expect(screen.getByText('已显示前 2 家，共 80 家，可搜索或筛选缩小范围。')).toBeTruthy();
+    fireEvent.click(within(bar).getByText('14天未跟进'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '示例第二客户' })).toBeNull());
+    expect(requested.some(url => url.includes(':listAccounts') && url.includes('segment=stale'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '重置' }));
+    expect(await screen.findByRole('button', { name: '示例第二客户' })).toBeTruthy();
+  });
+
+  it('fills five columns with two lines of plain words and no internal code', async () => {
+    serve([
+      makeAccount({
+        accountCode: 'AC-EF55D6982FAD0BC2', parentGroupId: '100', partnerKinds: ['integrator'], lastFollowAt: daysAgo(3),
+        lastNote: '已确认测试方案', openDeals: { count: 2, amount: 560_000 },
+      }),
+      makeAccount({
+        id: '202', accountCode: 'AC-0123456789ABCDEF', name: '示例沉默客户', erpBpCode: null, lastFollowAt: null, createdAt: daysAgo(20),
+        erpSummary: { ...makeAccount().erpSummary, bpCode: null, historicalDealAmount: 0, activeDealCount: 0, poolLocks: [] },
+      }),
+    ]);
+    render(<AccountsPage onOpenBlueprint={() => {}} />);
+    const cells = async (name: string) => {
+      const row = (await screen.findByRole('button', { name })).closest('tr')!;
+      return within(row).getAllByRole('cell').slice(1);
+    };
+    const lines = (cell: HTMLElement) => [...(cell.querySelector('.sw-crm-cell-stack')?.children ?? [cell])].map(line => line.textContent);
+    expect((await cells('示例声学研究院')).map(lines)).toEqual([
+      ['示例声学研究院', 'A 级 · 所属集团 BU · 挂代采集成商'],
+      ['730 天成交保护', 'ERP BP-201'],
+      ['¥150 万', '在途 2 笔 · ¥56 万'],
+      ['3 天前 · 已确认测试方案', '工业精密检测线'],
+      ['示例销售'],
+    ]);
+    expect((await cells('示例沉默客户')).map(lines)).toEqual([
+      ['示例沉默客户', 'A 级 · 全资子公司'],
+      ['20 天未跟进'],
+      ['暂无成交', '暂无在途商机'],
+      ['暂无跟进记录', '工业精密检测线'],
+      ['示例销售'],
+    ]);
+    expect(document.body.textContent).not.toMatch(/AC-[0-9A-F]{6}|¥0/);
+  });
+
+  it('names identity, health and open deals the same way everywhere', () => {
+    const base = makeAccount({ lastFollowAt: daysAgo(1) });
+    const erp = { ...base.erpSummary, poolLocks: [] };
+    expect(formatAccountIdentity({ ...base, isGroup: true })).toBe('A 级 · 集团母档 · 不可直接签约');
+    expect(formatAccountIdentity({ ...base, ownershipType: 'joint_venture', isolation: 'joint_venture' })).toBe('A 级 · 合资隔离');
+    expect(accountHealth({ ...base, erpSummary: erp })).toEqual({ tone: 'ok', label: '正常跟进' });
+    expect(accountHealth(base)).toEqual({ tone: 'info', label: '730 天成交保护' });
+    expect(accountHealth({ ...base, erpSummary: erp, lastFollowAt: daysAgo(14) })).toEqual({ tone: 'warn', label: '14 天未跟进' });
+    expect(accountHealth({ ...base, lastFollowAt: daysAgo(15) }).label).toBe('15 天未跟进 · 730 天成交保护');
+    expect(formatLatestFollow({ lastFollowAt: null })).toBeNull();
+    expect(formatOpenDeals(base)).toBe('在途 4 笔');
+  });
+
+  it('stars a customer for the confirmed member of this browser only', async () => {
+    const holder = window as unknown as { __SW_WORKBENCH_SHELL__?: Record<string, unknown> };
+    const shell = holder.__SW_WORKBENCH_SHELL__ as Record<string, unknown>;
+    let viewer = { viewerKey: 'member-a' };
+    const former = Object.getOwnPropertyDescriptor(shell, 'viewerV1');
+    Object.defineProperty(shell, 'viewerV1', {
+      configurable: true, writable: true, value: { getSnapshot: () => viewer, subscribe: () => () => {} },
+    });
+    try {
+      serve([makeAccount()]);
+      const first = render(<AccountsPage onOpenBlueprint={() => {}} />);
+      fireEvent.click(await screen.findByRole('button', { name: '收藏 示例声学研究院' }));
+      expect(screen.getByRole('button', { name: '取消收藏 示例声学研究院' }).getAttribute('aria-pressed')).toBe('true');
+      // The star is not a click on the row.
+      expect(screen.queryByText('AI 10 秒近况速览')).toBeNull();
+      first.unmount();
+      const second = render(<AccountsPage onOpenBlueprint={() => {}} />);
+      expect(await screen.findByRole('button', { name: '取消收藏 示例声学研究院' })).toBeTruthy();
+      second.unmount();
+      viewer = { viewerKey: 'member-b' };
+      render(<AccountsPage onOpenBlueprint={() => {}} />);
+      expect(await screen.findByRole('button', { name: '收藏 示例声学研究院' })).toBeTruthy();
+    } finally {
+      if (former) Object.defineProperty(shell, 'viewerV1', former);
+      else delete shell.viewerV1;
+    }
+  });
+
+  it('shows known contact data only and offers to add the rest', async () => {
+    serve([makeAccount()], [makeContact({ imHandleMasked: null, emailMasked: null }),
+      makeContact({ id: '302', name: '示例空白联系人', phoneMasked: null, imHandleMasked: null, emailMasked: null })]);
+    render(<AccountsPage onOpenBlueprint={() => {}} />);
+    fireEvent.click((await screen.findByRole('button', { name: '示例声学研究院' })).closest('tr')!);
+    const card = (await screen.findByText('示例工程师')).closest('[data-contact-id="301"]') as HTMLElement;
+    expect([...card.querySelectorAll('dt')].map(term => term.textContent)).toEqual(['手机']);
+    const blank = document.querySelector('[data-contact-id="302"]') as HTMLElement;
+    expect(blank.querySelector('dl')).toBeNull();
+    expect(within(blank).queryByRole('button', { name: '查看明文' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/未填写|AC-000201/);
+    fireEvent.click(within(blank).getByRole('button', { name: '+ 补充联系方式' }));
+    expect(within(blank).getByLabelText('新手机号（留空不改）')).toBeTruthy();
+  });
+
+  it('gives the cockpit its own address and follows the back button', async () => {
+    serve([makeAccount()]);
+    window.history.replaceState({}, '', '/crm/accounts?previewUserId=5');
+    render(<AccountsPage onOpenBlueprint={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: '示例声学研究院' }));
+    await screen.findByText('静态主档与原地编辑');
+    expect(window.location.pathname).toBe('/crm/accounts/201');
+    expect(window.location.search).toContain('previewUserId=5');
+    expect(document.body.textContent).not.toMatch(/未填写|AC-000201/);
+    window.history.back();
+    expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/crm/accounts');
+    expect(screen.queryByText('静态主档与原地编辑')).toBeNull();
   });
 });
