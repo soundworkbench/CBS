@@ -526,6 +526,7 @@ export function TaskEditDrawerBody({
         ) : null}
 
         <WorkItemResourcesSection
+          key={task.id}
           entityType="task"
           entityId={task.id}
           title="进展文档链接与图片附件"

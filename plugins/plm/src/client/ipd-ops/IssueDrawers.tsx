@@ -585,6 +585,7 @@ export function IssueDetailDrawer({
           </FormSection>
 
           <WorkItemResourcesSection
+            key={issue.id}
             entityType="issue"
             entityId={issue.id}
             docLinks={docLinks}

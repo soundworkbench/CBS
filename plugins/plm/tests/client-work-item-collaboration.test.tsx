@@ -403,4 +403,143 @@ describe('Work item collaboration frontend wiring (Batch 2)', () => {
     );
     expect(await screen.findByText('暂无流转与变更记录')).toBeTruthy();
   });
+
+  it('does not overwrite issue B attachments when issue A upload completes after switching drawers', async () => {
+    let resolveUpload!: (value: { data: { data: { id: string } } }) => void;
+    const uploadDeferred = new Promise<{ data: { data: { id: string } } }>((resolve) => {
+      resolveUpload = resolve;
+    });
+    const deletedIds: string[] = [];
+    const collabReq = vi.fn(async (cfg: any) => {
+      if (cfg.url === 'workbenchShell:attachmentsRegister') {
+        return uploadDeferred;
+      }
+      if (cfg.url === 'workbenchShell:attachmentsDelete') {
+        deletedIds.push(cfg.data?.id);
+        return { data: { data: { ok: true } } };
+      }
+      if (cfg.url === 'plmWorkbench:ipdWorkItemHistory') {
+        return { data: { data: makeHistoryResponse('issue', Number(cfg.params?.entityId ?? 41)) } };
+      }
+      if (cfg.url === 'workbenchShell:attachmentsGet') {
+        return { data: new Blob(['img'], { type: 'image/png' }) };
+      }
+      return { data: { data: { entityType: 'issue', entityId: 41, inboundLinks: [], outboundLinks: [], derivedTaskTotal: 0, derivedTaskDone: 0 } } };
+    });
+    setIpdOpsApiClient({ request: collabReq } as any);
+    setWorkItemCollabApiClient({ request: collabReq } as any);
+
+    const twoIssuesData: IpdIssueListResponse = {
+      ...baseIssueData,
+      total: 2,
+      openCount: 2,
+      criticalOpenCount: 2,
+      countsBySource: { hardware_dvt: 2, software_bug: 0, customer_complaint: 0, risk: 0 },
+      countsBySeverity: { S0: 0, S1: 2, S2: 0, S3: 0 },
+      items: [
+        baseIssueData.items[0]!,
+        {
+          ...baseIssueData.items[0]!,
+          id: 42,
+          issueCode: 'ISS-2026-042',
+          title: '问题 B 无附件',
+          attachmentIds: [],
+          docLinks: [],
+          lockVersion: 1,
+        },
+      ],
+    };
+    const updateIssue = vi.fn(async (id, patch) => ({
+      ...(twoIssuesData.items.find((i) => i.id === id) ?? twoIssuesData.items[1]!),
+      ...patch,
+      lockVersion: 2,
+    }));
+
+    const { container } = render(
+      <UnifiedIssuesView
+        projectId="PRJ-01"
+        initialData={twoIssuesData}
+        onUpdateIssue={updateIssue}
+      />,
+    );
+
+    // Open Issue A and start uploading an image
+    fireEvent.click(container.querySelector('[data-issue-row="ISS-2026-041"]')!);
+    const dialogA = await screen.findByRole('dialog', { name: 'ISS-2026-041 · 低温启动偶发异常' });
+    const fileInputA = within(dialogA).getByLabelText('上传图片附件') as HTMLInputElement;
+    const png = new File(['fake'], 'issue-a.png', { type: 'image/png' });
+    fireEvent.change(fileInputA, { target: { files: [png] } });
+    await waitFor(() =>
+      expect(collabReq).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'workbenchShell:attachmentsRegister' }),
+      ),
+    );
+
+    // Close Issue A drawer and open Issue B drawer while A's upload is still in flight
+    fireEvent.click(within(dialogA).getByRole('button', { name: '关闭抽屉' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'ISS-2026-041 · 低温启动偶发异常' })).toBeNull());
+    fireEvent.click(container.querySelector('[data-issue-row="ISS-2026-042"]')!);
+    const dialogB = await screen.findByRole('dialog', { name: 'ISS-2026-042 · 问题 B 无附件' });
+    expect(within(dialogB).getByText('暂无图片附件')).toBeTruthy();
+
+    // Now resolve Issue A's in-flight upload
+    resolveUpload({ data: { data: { id: ATT_ID_2 } } });
+    await waitFor(() => expect(deletedIds).toContain(ATT_ID_2));
+
+    // Issue B must NOT show Issue A's attachments or newly uploaded image
+    expect(within(dialogB).getByText('暂无图片附件')).toBeTruthy();
+    expect(dialogB.querySelector(`[data-work-item-attachment="${ATT_ID_1}"]`)).toBeNull();
+    expect(dialogB.querySelector(`[data-work-item-attachment="${ATT_ID_2}"]`)).toBeNull();
+
+    // Saving Issue B must NOT submit Issue A's attachmentIds
+    fireEvent.change(within(dialogB).getByLabelText('详情根因分析'), { target: { value: '确认 B 根因' } });
+    fireEvent.click(within(dialogB).getByRole('button', { name: '保存根因与信息' }));
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledWith(42, expect.objectContaining({ rootCause: '确认 B 根因' })));
+    const submittedPatch = updateIssue.mock.calls[0]?.[1];
+    expect(submittedPatch?.attachmentIds).toBeUndefined();
+  });
+
+  it('ignores stale upload result when WorkItemResourcesSection switches entityId in place', async () => {
+    let resolveUpload!: (value: { id: string; previewUrl: string }) => void;
+    const onUploadImage = vi.fn(
+      () => new Promise<{ id: string; previewUrl: string }>((resolve) => { resolveUpload = resolve; }),
+    );
+    const onAttachmentIdsChange = vi.fn();
+    const deleteSpy = vi.fn(async () => ({ data: { data: { ok: true } } }));
+    setWorkItemCollabApiClient({ request: deleteSpy } as any);
+
+    const { rerender } = render(
+      <WorkItemResourcesSection
+        entityType="issue"
+        entityId={41}
+        docLinks={[]}
+        attachmentIds={[ATT_ID_1]}
+        onAttachmentIdsChange={onAttachmentIdsChange}
+        onUploadImage={onUploadImage}
+      />,
+    );
+
+    const fileInput = screen.getByLabelText('上传图片附件') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [new File(['fake'], 'a.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(onUploadImage).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <WorkItemResourcesSection
+        entityType="issue"
+        entityId={42}
+        docLinks={[]}
+        attachmentIds={[]}
+        onAttachmentIdsChange={onAttachmentIdsChange}
+        onUploadImage={onUploadImage}
+      />,
+    );
+
+    resolveUpload({ id: ATT_ID_2, previewUrl: 'data:image/png;base64,iVBORw0KGgo=' });
+    await waitFor(() =>
+      expect(deleteSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'workbenchShell:attachmentsDelete', data: { id: ATT_ID_2 } }),
+      ),
+    );
+    expect(onAttachmentIdsChange).not.toHaveBeenCalled();
+  });
 });

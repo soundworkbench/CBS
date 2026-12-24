@@ -84,17 +84,9 @@ function WorkItemImageThumb({
     <div
       data-work-item-attachment={id}
       style={{
-        position: 'relative',
-        width: 72,
-        height: 72,
-        borderRadius: 6,
-        border: NEUTRAL_BORDER,
-        background: IPD_OPS_TOKENS.surfaceMuted,
-        overflow: 'hidden',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0,
+        position: 'relative', width: 72, height: 72, borderRadius: 6,
+        border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted,
+        overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
       }}
     >
       {src ? (
@@ -102,22 +94,9 @@ function WorkItemImageThumb({
           type="button"
           aria-label={`预览${label}`}
           onClick={() => onPreview(src, label)}
-          style={{
-            border: 0,
-            padding: 0,
-            margin: 0,
-            width: '100%',
-            height: '100%',
-            background: 'transparent',
-            cursor: 'pointer',
-            display: 'block',
-          }}
+          style={{ border: 0, padding: 0, margin: 0, width: '100%', height: '100%', background: 'transparent', cursor: 'pointer', display: 'block' }}
         >
-          <img
-            src={src}
-            alt={label}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-          />
+          <img src={src} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
         </button>
       ) : (
         <span style={{ fontSize: 11, color: IPD_OPS_TOKENS.textSecondary, padding: 4, textAlign: 'center' }}>
@@ -128,18 +107,9 @@ function WorkItemImageThumb({
         <span
           aria-hidden
           style={{
-            position: 'absolute',
-            left: 4,
-            bottom: 4,
-            width: 18,
-            height: 18,
-            borderRadius: 4,
-            background: 'rgba(15, 23, 42, 0.65)',
-            color: 'var(--primary-foreground)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            pointerEvents: 'none',
+            position: 'absolute', left: 4, bottom: 4, width: 18, height: 18, borderRadius: 4,
+            background: 'rgba(15, 23, 42, 0.65)', color: 'var(--primary-foreground)',
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
           }}
         >
           <Eye size={11} />
@@ -151,20 +121,9 @@ function WorkItemImageThumb({
           aria-label={`移除${label}`}
           onClick={() => onRemove(id)}
           style={{
-            position: 'absolute',
-            top: 3,
-            right: 3,
-            width: 18,
-            height: 18,
-            borderRadius: 4,
-            border: 0,
-            background: 'rgba(15, 23, 42, 0.7)',
-            color: 'var(--primary-foreground)',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 0,
+            position: 'absolute', top: 3, right: 3, width: 18, height: 18, borderRadius: 4, border: 0,
+            background: 'rgba(15, 23, 42, 0.7)', color: 'var(--primary-foreground)',
+            cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0,
           }}
         >
           <X size={11} aria-hidden />
@@ -275,6 +234,40 @@ export function WorkItemResourcesSection({
   const [previewMap, setPreviewMap] = useState<Record<string, string>>({});
   const unsavedUploadsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const attachmentIdsRef = useRef<string[]>(attachmentIds);
+  attachmentIdsRef.current = attachmentIds;
+  const activeTargetRef = useRef<{
+    mounted: boolean;
+    entityType: 'task' | 'issue';
+    entityId?: number;
+    session: number;
+  }>({
+    mounted: true,
+    entityType,
+    entityId,
+    session: 0,
+  });
+
+  useEffect(() => {
+    activeTargetRef.current.mounted = true;
+    return () => {
+      activeTargetRef.current.mounted = false;
+      activeTargetRef.current.session += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeTargetRef.current.session += 1;
+    activeTargetRef.current.entityType = entityType;
+    activeTargetRef.current.entityId = entityId;
+    setLinkTitle('');
+    setLinkUrl('');
+    setLinkError(null);
+    setUploading(false);
+    setUploadError(null);
+    setPreviewMap({});
+    unsavedUploadsRef.current.clear();
+  }, [entityType, entityId]);
 
   const canEditLinks = !readOnly && Boolean(onDocLinksChange);
   const canEditImages = !readOnly && Boolean(onAttachmentIdsChange) && typeof entityId === 'number' && entityId > 0;
@@ -315,32 +308,66 @@ export function WorkItemResourcesSection({
     event.target.value = '';
     if (!files.length || !canEditImages || !onAttachmentIdsChange || !entityId) return;
 
-    if (attachmentIds.length + files.length > MAX_WORK_ITEM_ATTACHMENTS) {
+    if (attachmentIdsRef.current.length + files.length > MAX_WORK_ITEM_ATTACHMENTS) {
       setUploadError(`最多上传 ${MAX_WORK_ITEM_ATTACHMENTS} 张图片附件`);
       return;
     }
 
+    const targetType = entityType;
+    const targetId = entityId;
+    const session = activeTargetRef.current.session;
+    const isStale = () =>
+      !activeTargetRef.current.mounted ||
+      activeTargetRef.current.session !== session ||
+      activeTargetRef.current.entityType !== targetType ||
+      activeTargetRef.current.entityId !== targetId;
+
     setUploading(true);
     setUploadError(null);
-    const nextIds = [...attachmentIds];
+    const uploadedIds: string[] = [];
     const nextPreviews: Record<string, string> = {};
+    const discardUploaded = () => {
+      for (const id of uploadedIds) {
+        unsavedUploadsRef.current.delete(id);
+        void deleteWorkItemAttachmentBestEffort(id);
+      }
+    };
+    const commitUploaded = () => {
+      if (!uploadedIds.length) return;
+      if (isStale()) {
+        discardUploaded();
+        return;
+      }
+      const merged = [...attachmentIdsRef.current];
+      for (const id of uploadedIds) {
+        if (!merged.includes(id)) merged.push(id);
+      }
+      setPreviewMap((prev) => ({ ...prev, ...nextPreviews }));
+      onAttachmentIdsChange(merged);
+    };
+
     try {
       for (const file of files) {
-        const res = await onUploadImage(entityType, entityId, file);
-        if (!nextIds.includes(res.id)) nextIds.push(res.id);
+        if (isStale()) break;
+        const res = await onUploadImage(targetType, targetId, file);
+        if (isStale()) {
+          void deleteWorkItemAttachmentBestEffort(res.id);
+          break;
+        }
+        if (!uploadedIds.includes(res.id)) uploadedIds.push(res.id);
         nextPreviews[res.id] = res.previewUrl;
         unsavedUploadsRef.current.add(res.id);
       }
-      setPreviewMap((prev) => ({ ...prev, ...nextPreviews }));
-      onAttachmentIdsChange(nextIds);
+      commitUploaded();
     } catch (err: any) {
-      setUploadError(err?.message || '图片上传失败，请重试');
-      if (nextIds.length > attachmentIds.length) {
-        setPreviewMap((prev) => ({ ...prev, ...nextPreviews }));
-        onAttachmentIdsChange(nextIds);
+      if (isStale()) {
+        discardUploaded();
+        return;
       }
+      setUploadError(err?.message || '图片上传失败，请重试');
+      commitUploaded();
     } finally {
-      setUploading(false);
+      if (!isStale()) setUploading(false);
     }
   };
 

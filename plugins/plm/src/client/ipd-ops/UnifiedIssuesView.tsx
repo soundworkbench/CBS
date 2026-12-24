@@ -205,6 +205,8 @@ export function UnifiedIssuesView({
     unclosedLinks: IpdWorkItemLink[];
   } | null>(null);
   const openedIssueId = useRef<string | undefined>(undefined);
+  const selectedIssueIdRef = useRef<number | null>(null);
+  selectedIssueIdRef.current = selectedIssue?.id ?? null;
   useEffect(() => {
     if (projectId) setNewProjectId(projectId);
     else if (!newProjectId && availableProjects.length === 1) {
@@ -228,6 +230,7 @@ export function UnifiedIssuesView({
       setComplaint(issue.id);
       return;
     }
+    selectedIssueIdRef.current = issue.id;
     setSelectedIssue(issue);
     setDetailRootCause(issue.rootCause);
     setDetailReproSteps(issue.reproSteps);
@@ -742,8 +745,12 @@ export function UnifiedIssuesView({
         onRootCauseChange={setDetailRootCause}
         onReproStepsChange={setDetailReproSteps}
         onDueDateChange={setDetailDueDate}
-        onDocLinksChange={setDetailDocLinks}
-        onAttachmentIdsChange={setDetailAttachmentIds}
+        onDocLinksChange={selectedIssue ? (next) => {
+          if (selectedIssueIdRef.current === selectedIssue.id) setDetailDocLinks(next);
+        } : undefined}
+        onAttachmentIdsChange={selectedIssue ? (next) => {
+          if (selectedIssueIdRef.current === selectedIssue.id) setDetailAttachmentIds(next);
+        } : undefined}
         onSeverityChange={setDetailSeverity}
         onOwnerChange={setDetailOwner}
         onSave={(nextStatus, target) => void handleSaveDetail(nextStatus, target)}
@@ -752,6 +759,7 @@ export function UnifiedIssuesView({
         onEscalateEcr={() => void handleEscalateEcr()}
         onReload={() => void handleReloadAfterConflict()}
         onClose={() => {
+          selectedIssueIdRef.current = null;
           setSelectedIssue(null);
           setDrawerError(null);
           setDrawerConflict(false);
