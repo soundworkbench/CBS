@@ -23,6 +23,47 @@ import {
 export { CRM_BLUEPRINT_SPEC };
 export { requireApproval, requireRecordAccess, requireWritable } from './access';
 
+interface Monitor { start(): void; stop(): void }
+interface HostEvents {
+  name?: string;
+  on?(event: string, listener: () => void): unknown;
+  off?(event: string, listener: () => void): unknown;
+}
+
+// The host hands every plugin instance its own proxy of the application and may replace the resource manager on a reload,
+// so neither identifies the application. Its name does, and globalThis also covers a second copy of this module.
+const monitorKey = Symbol.for('soundworkbench.crm.monitors');
+const runtime = globalThis as typeof globalThis & { [monitorKey]?: Map<string, () => void> };
+const activeMonitors = runtime[monitorKey] ??= new Map<string, () => void>();
+const appName = (app: HostEvents) => app.name ?? 'main';
+
+const releaseMonitors = (app: HostEvents) => activeMonitors.get(appName(app))?.();
+
+function runMonitors(app: HostEvents, monitors: Monitor[]) {
+  releaseMonitors(app);
+  const name = appName(app);
+  const start = () => {
+    // Another instance may have taken over since this one was stopped.
+    if (activeMonitors.has(name)) return;
+    activeMonitors.set(name, release);
+    for (const monitor of monitors) monitor.start();
+  };
+  const stop = () => {
+    for (const monitor of monitors) monitor.stop();
+    if (activeMonitors.get(name) === release) activeMonitors.delete(name);
+  };
+  const release = () => {
+    stop();
+    app.off?.('beforeStop', stop);
+    app.off?.('afterStart', start);
+  };
+  // An application that is stopped and started again without a reload keeps its plugin instances.
+  app.on?.('beforeStop', stop);
+  app.on?.('afterStart', start);
+  start();
+  return release;
+}
+
 export default class CrmServer extends Plugin {
   private readonly cleanup: Array<() => void> = [];
 
@@ -33,6 +74,8 @@ export default class CrmServer extends Plugin {
   }
 
   async load() {
+    // Timers of an earlier load would keep working on a database that is closed by now.
+    releaseMonitors(this.app as HostEvents);
     await ensureCrmSchema(this.db);
     await verifyLeadSchema(this.db);
     await verifyAccountSchema(this.db);
@@ -68,10 +111,9 @@ export default class CrmServer extends Plugin {
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
     this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read, deals)));
     this.cleanup.push(registerLeadSla(this.db), registerLeadChannels(this.db), registerDealSettings(this.db));
-    for (const monitor of [createLeadSlaMonitor(this.db, read, { notify }), createDealMonitor(this.db, read, deals, { notify })]) {
-      this.cleanup.push(() => monitor.stop());
-      monitor.start();
-    }
+    this.cleanup.push(runMonitors(this.app as HostEvents, [
+      createLeadSlaMonitor(this.db, read, { notify }), createDealMonitor(this.db, read, deals, { notify }),
+    ]));
   }
 
   private unregister() {
@@ -79,6 +121,8 @@ export default class CrmServer extends Plugin {
   }
 
   async afterDisable() {
+    // The host may call this on a fresh instance that never loaded.
+    releaseMonitors(this.app as HostEvents);
     this.unregister();
   }
 }

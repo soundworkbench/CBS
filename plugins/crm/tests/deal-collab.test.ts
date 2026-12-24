@@ -189,8 +189,18 @@ describe('health', () => {
     await f.deal(8);
     f.at('2027-01-05T02:00:00Z');
     f.state.tables.crm_user_scope_ext.find(row => row.user_id === 8)!.enabled = false;
-    f.notify.mockRejectedValueOnce(new Error('offline'));
-    await expect(monitor.sweep()).resolves.toMatchObject({ health: { sent: 10, failed: 1 } });
+    const mobile = ['138', '0013', '8000'].join('');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    f.notify.mockRejectedValueOnce(Object.assign(new Error('offline ' + mobile), { code: 'ECONNRESET' }));
+    try {
+      await expect(monitor.sweep()).resolves.toMatchObject({ health: { sent: 10, failed: 1 } });
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = warn.mock.calls[0].join(' ');
+      expect(line).toContain('Error [ECONNRESET] offline');
+      expect(line).not.toContain(mobile);
+    } finally {
+      warn.mockRestore();
+    }
     expect(new Set(messages().map(message => message.recipientUserId))).toEqual(new Set(['4']));
     await monitor.sweep();
     expect(messages()).toHaveLength(11);

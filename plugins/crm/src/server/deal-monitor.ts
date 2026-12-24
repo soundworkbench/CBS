@@ -9,6 +9,7 @@ import { dealHealth, deliveryTime } from './deal-settings';
 import { toDeal } from './deal-store';
 import { canAccess, createPeople } from './lead-people';
 import { createLeadStore } from './lead-store';
+import { safeErrorSummary } from './monitor-errors';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -79,9 +80,10 @@ export function createDealMonitor(db: Database, read: ActorReader, { settings, b
         await run('UPDATE crm_deals SET health_notified_at = $2::timestamptz WHERE id = $1::bigint', [deal.id, now.toISOString()]);
         load.set(deal.ownerId, count + 1);
         sent.sent++;
-      } catch {
+      } catch (error) {
         // Not recorded, so the next round tries this one again.
         sent.failed++;
+        console.warn('[crm] deal reminder failed (deal ' + deal.id + '):', safeErrorSummary(error));
       }
     }
     return sent;
@@ -106,7 +108,7 @@ export function createDealMonitor(db: Database, read: ActorReader, { settings, b
         void sweep().then(({ notices, health: checked }) => {
           const failed = notices.failed + checked.failed;
           if (failed) console.warn('[crm] deal messages not delivered: ' + failed);
-        }, () => console.warn('[crm] deal message round failed'));
+        }, error => console.warn('[crm] deal message round failed:', safeErrorSummary(error)));
       }, SWEEP_INTERVAL_MS);
       timer.unref?.();
     },
