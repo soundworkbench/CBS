@@ -6,6 +6,16 @@ import type {
   OwnershipType,
   PartnerKind,
 } from '../shared/account-domain';
+import type {
+  BlockerPriority,
+  BlockerStatus,
+  ControlLevel,
+  DealFactor,
+  DealSettings,
+  DealStage,
+  Milestone,
+  PriorityGrade,
+} from '../shared/deal-domain';
 import type { LeadGrade, LeadIntent, LeadStatus, ScoreFactor } from '../shared/lead-domain';
 import type { CrmRole } from '../shared/roles';
 
@@ -242,6 +252,28 @@ const ERROR_MESSAGES: Record<string, string> = {
   SCOPE_MISMATCH: '源客户与目标客户的区域或产线不一致，禁止合并',
   SOURCE_IS_GROUP: '源客户为集团节点，禁止直接被合并',
   CONTACT_PHONE_CONFLICT: '源客户与目标客户存在重复手机号联系人，请先处理冲突',
+  CRM_ACTION_DENIED: '当前账号无权执行该商机操作',
+  DEAL_CLOSED: '已结单商机锁定阶段与金额，如需调整请走特批重启',
+  DEAL_ITEMS_REQUIRED: '进入报价及后续阶段前，请先补充至少一项意向产品明细',
+  DEAL_AMOUNT_REQUIRED: '进入报价及后续阶段前，请先填写有效商机金额',
+  ACCOUNT_NOT_SIGNABLE: '所选客户当前不可签约（非合作中或为集团节点），请改选具体签约主体',
+  REASON_INVALID: '所选赢/输单原因不在配置字典内，请重新选择',
+  REVIEW_REQUIRED: '结单前必须填写复盘总结并勾选确认',
+  CONTRACT_REQUIRED: '赢单结单必须填写签约金额与订单号',
+  INVALID_ORDER_NO: '订单号格式不正确（支持字母、数字及 . _ / -，不超过 60 位）',
+  SELF_APPROVAL: '不能由商机负责人本人审批重启，请联系管理员或主管处理',
+  NUDGE_LIMIT: '24 小时内已催办过该卡点，请稍后再试',
+  BLOCKER_NOT_OVERDUE: '该卡点尚未超过约定日期，暂无需超期催办',
+  ASSIGNEE_NOT_ELIGIBLE: '所选处理人不具备卡点处理权限',
+  DUE_DATE_REQUIRED: '请填写卡点约定解决日期',
+  DUE_DATE_PAST: '卡点约定解决日期不能早于今天',
+  SPEC_REQUIRED: '非标产品必须填写规格说明',
+  INVALID_ITEM: '产品明细数量或单价格式不正确',
+  INVALID_AMOUNT: '金额格式不正确，请填写有效的正数金额',
+  MILESTONE_NOT_FOUND: '未找到对应的工业六步节点，请刷新后重试',
+  PRODUCT_LINE_LOCKED: '存在当前产线授权范围外的产品明细，无法覆盖保存',
+  CONTACT_ACCOUNT_MISMATCH: '仅支持关联当前商机归属客户下的联系人',
+  NOTE_REQUIRED: '请先输入跟进或评论内容',
 };
 
 export class CrmApiError extends Error {
@@ -1070,6 +1102,451 @@ export function exportAccounts(
   payload: Omit<AccountListQuery, 'view' | 'page' | 'pageSize'>,
 ): Promise<ExportAccountsResponse> {
   return requestJson<ExportAccountsResponse>(`/api/crmWorkbench:exportAccounts${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+// ============================================================================
+// 3A Deals API
+// ============================================================================
+
+export type DealActionKey =
+  | 'deal.read'
+  | 'deal.write'
+  | 'deal.stage'
+  | 'deal.mark'
+  | 'deal.reopen'
+  | 'deal.blocker'
+  | 'deal.blocker_resolve'
+  | 'deal.nudge'
+  | 'deal.mcp_read'
+  | 'deal.mcp_write';
+
+export interface DealMetadata {
+  stages: ReadonlyArray<{ key: DealStage; label: string }>;
+  transitions: Record<DealStage, DealStage[]>;
+  controlLevels: readonly ControlLevel[];
+  priorityGrades: readonly PriorityGrade[];
+  columns: readonly string[];
+  settings: DealSettings;
+  productLines: string[];
+  views: LeadView[];
+  actions: DealActionKey[];
+}
+
+export interface DealAccountSummary {
+  id: string;
+  name: string | null;
+  masked: boolean;
+}
+
+export interface DealHealth {
+  stageWorkdays: number;
+  stagnant: boolean;
+  closing: boolean;
+}
+
+export interface DealAttachmentRef {
+  reference: string;
+  type: string;
+  leadId: string;
+}
+
+export interface DealRecord {
+  id: string;
+  dealCode: string;
+  name: string;
+  accountId: string;
+  account?: DealAccountSummary;
+  sourceLeadId: string | null;
+  ownerId: string;
+  ownerName?: string | null;
+  department: string;
+  team: string;
+  region: string;
+  productLine: string;
+  amount: number;
+  weightedAmount: number;
+  stage: DealStage;
+  probability: number;
+  expectedEndDate: string | null;
+  stageEnteredAt: string;
+  nextAction: string | null;
+  nextActionDueAt: string | null;
+  controlLevel: ControlLevel;
+  priorityGrade: PriorityGrade | null;
+  isKeyDeal: boolean;
+  strategicTags: string[];
+  milestones: Milestone[];
+  attachments: DealAttachmentRef[];
+  aiScore: number;
+  aiScoreFactors: DealFactor[];
+  requirementSummary: string | null;
+  winLossReason: string | null;
+  reviewSummary: string | null;
+  contractAmount: number | null;
+  orderNo: string | null;
+  closedAt: string | null;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  starred?: boolean;
+  health?: DealHealth;
+  openBlockerCount?: number;
+  primaryContactName?: string | null;
+}
+
+export interface DealLineItem {
+  id: string;
+  productLine: string;
+  product: string;
+  spec: string | null;
+  isNonstandard: boolean;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+}
+
+export interface DealBlocker {
+  id: string;
+  dealId: string;
+  title: string;
+  description: string | null;
+  targetDepartment: string;
+  assigneeId: string;
+  dueDate: string;
+  priority: BlockerPriority;
+  status: BlockerStatus;
+  resolution: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  nudgedAt: string | null;
+  nudgedBy: string | null;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  pastDue: boolean;
+}
+
+export interface DealTimelineEntry {
+  eventKey: string;
+  source: 'lead' | 'deal' | 'note';
+  kind: string;
+  dealId: string | null;
+  actorId: string;
+  at: string;
+  note: string | null;
+}
+
+export interface DealDetailResponse {
+  deal: DealRecord;
+  transitions: DealStage[];
+  items: DealLineItem[];
+  itemsTotal: number;
+  contacts: ContactRecord[];
+  blockers: DealBlocker[];
+}
+
+export interface DealListQuery {
+  view?: LeadView;
+  stage?: DealStage;
+  controlLevel?: ControlLevel;
+  priorityGrade?: PriorityGrade;
+  keyDeal?: boolean;
+  starred?: boolean;
+  health?: 'stagnant' | 'closing';
+  accountId?: string;
+  ownerId?: string;
+  productLine?: string;
+  region?: string;
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface DealListResponse {
+  view: LeadView;
+  page: number;
+  pageSize: number;
+  total: number;
+  items: DealRecord[];
+}
+
+export interface DealBoardStage {
+  key: DealStage;
+  label: string;
+  probability: number;
+  transitions: DealStage[];
+  count: number;
+  amount: number;
+  weightedAmount: number;
+  items: DealRecord[];
+}
+
+export interface DealBoardResponse {
+  view: LeadView;
+  stages: DealBoardStage[];
+}
+
+export interface DealSearchResponse {
+  items: Array<{
+    id: string;
+    dealCode: string;
+    name: string;
+    stage: DealStage;
+    controlLevel: ControlLevel;
+    priorityGrade: PriorityGrade | null;
+    isKeyDeal: boolean;
+    expectedEndDate: string | null;
+    version: number;
+  }>;
+}
+
+export interface DealTimelineResponse {
+  accountId: string;
+  dealId?: string | null;
+  items: DealTimelineEntry[];
+}
+
+export interface CreateDealPayload {
+  eventKey: string;
+  accountId: string;
+  name: string;
+  productLine?: string;
+  ownerId?: string;
+  amount?: number | string;
+  expectedEndDate?: string | null;
+  nextAction?: string | null;
+  nextActionDueAt?: string | null;
+  requirementSummary?: string | null;
+}
+
+export interface UpdateDealPayload {
+  dealId: string;
+  version: number;
+  name?: string;
+  amount?: number | string;
+  expectedEndDate?: string | null;
+  nextAction?: string | null;
+  nextActionDueAt?: string | null;
+  requirementSummary?: string | null;
+  reviewSummary?: string | null;
+}
+
+export interface MarkDealPayload {
+  dealId: string;
+  version: number;
+  priorityGrade?: PriorityGrade | null;
+  isKeyDeal?: boolean;
+  strategicTags?: string[];
+}
+
+export interface DealLineItemInput {
+  productLine: string;
+  product: string;
+  spec?: string | null;
+  isNonstandard?: boolean;
+  quantity: number;
+  unitPrice: number | string;
+}
+
+export interface AdvanceDealPayload {
+  dealId: string;
+  version: number;
+  toStage: DealStage;
+  reason?: string;
+  reviewSummary?: string;
+  reviewConfirmed?: boolean;
+  contractAmount?: number | string;
+  orderNo?: string;
+}
+
+export interface ReopenDealPayload {
+  dealId: string;
+  version: number;
+  toStage: DealStage;
+  reason: string;
+}
+
+export interface CreateBlockerPayload {
+  dealId: string;
+  title: string;
+  description?: string | null;
+  targetDepartment: string;
+  assigneeId: string;
+  dueDate: string;
+  priority?: BlockerPriority;
+}
+
+export function fetchDealMetadata(signal?: AbortSignal): Promise<DealMetadata> {
+  return requestJson<DealMetadata>(`/api/crmWorkbench:dealMetadata${buildQuery()}`, { signal });
+}
+
+export function fetchDealList(query: DealListQuery, signal?: AbortSignal): Promise<DealListResponse> {
+  return requestJson<DealListResponse>(
+    `/api/crmWorkbench:listDeals${buildQuery({
+      view: query.view,
+      stage: query.stage,
+      controlLevel: query.controlLevel,
+      priorityGrade: query.priorityGrade,
+      keyDeal: query.keyDeal,
+      starred: query.starred,
+      health: query.health,
+      accountId: query.accountId,
+      ownerId: query.ownerId,
+      productLine: query.productLine,
+      region: query.region,
+      keyword: query.keyword,
+      page: query.page,
+      pageSize: query.pageSize,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchDealBoard(
+  query: Omit<DealListQuery, 'page' | 'pageSize'>,
+  signal?: AbortSignal,
+): Promise<DealBoardResponse> {
+  return requestJson<DealBoardResponse>(
+    `/api/crmWorkbench:dealBoard${buildQuery({
+      view: query.view,
+      stage: query.stage,
+      controlLevel: query.controlLevel,
+      priorityGrade: query.priorityGrade,
+      keyDeal: query.keyDeal,
+      starred: query.starred,
+      health: query.health,
+      accountId: query.accountId,
+      ownerId: query.ownerId,
+      productLine: query.productLine,
+      region: query.region,
+      keyword: query.keyword,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchDealDetail(dealId: string, signal?: AbortSignal): Promise<DealDetailResponse> {
+  return requestJson<DealDetailResponse>(`/api/crmWorkbench:getDeal${buildQuery({ dealId })}`, { signal });
+}
+
+export function searchDeals(keyword: string, limit = 10, signal?: AbortSignal): Promise<DealSearchResponse> {
+  return requestJson<DealSearchResponse>(`/api/crmWorkbench:searchDeals${buildQuery({ keyword, limit })}`, { signal });
+}
+
+export function fetchDealTimeline(
+  params: { dealId?: string; accountId?: string },
+  signal?: AbortSignal,
+): Promise<DealTimelineResponse> {
+  return requestJson<DealTimelineResponse>(`/api/crmWorkbench:timeline${buildQuery(params)}`, { signal });
+}
+
+export function createDeal(payload: CreateDealPayload): Promise<{ deal: DealRecord; replayed: boolean }> {
+  return requestJson(`/api/crmWorkbench:createDeal${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateDeal(payload: UpdateDealPayload): Promise<{ deal: DealRecord }> {
+  return requestJson(`/api/crmWorkbench:updateDeal${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function markDeal(payload: MarkDealPayload): Promise<{ deal: DealRecord }> {
+  return requestJson(`/api/crmWorkbench:markDeal${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function setDealItems(payload: {
+  dealId: string;
+  version: number;
+  items: DealLineItemInput[];
+}): Promise<{ deal: DealRecord }> {
+  return requestJson(`/api/crmWorkbench:setDealItems${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function setDealContacts(payload: {
+  dealId: string;
+  version: number;
+  contactIds: string[];
+}): Promise<{ deal: DealRecord }> {
+  return requestJson(`/api/crmWorkbench:setDealContacts${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateMilestone(payload: {
+  dealId: string;
+  version: number;
+  key: string;
+  done: boolean;
+  note?: string | null;
+}): Promise<{ deal: DealRecord }> {
+  return requestJson(`/api/crmWorkbench:updateMilestone${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function advanceDeal(payload: AdvanceDealPayload): Promise<{ deal: DealRecord }> {
+  return requestJson(`/api/crmWorkbench:advanceDeal${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function reopenDeal(payload: ReopenDealPayload): Promise<{ deal: DealRecord }> {
+  return requestJson(`/api/crmWorkbench:reopenDeal${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function starDeal(payload: { dealId: string; starred: boolean }): Promise<{ dealId: string; starred: boolean }> {
+  return requestJson(`/api/crmWorkbench:starDeal${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function addTimelineNote(payload: {
+  dealId?: string;
+  accountId?: string;
+  eventKey: string;
+  note: string;
+}): Promise<{ accountId: string; eventKey: string; replayed: boolean }> {
+  return requestJson(`/api/crmWorkbench:addTimelineNote${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function createBlocker(
+  payload: CreateBlockerPayload,
+): Promise<{ blocker: DealBlocker; replayed: boolean; notice: { status: string; deliverAt?: string } }> {
+  return requestJson(`/api/crmWorkbench:createBlocker${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function nudgeBlocker(payload: {
+  blockerId: string;
+}): Promise<{ blocker: DealBlocker; notice: { status: string; deliverAt?: string } }> {
+  return requestJson(`/api/crmWorkbench:nudgeBlocker${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });

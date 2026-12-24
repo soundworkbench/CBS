@@ -45,6 +45,9 @@
     "LICENSE",
     "README.md"
   ],
+  "clientChunks": {
+    "deals": "src/client/DealsPage.tsx"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
