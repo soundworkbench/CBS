@@ -1,13 +1,16 @@
 import { PromoteCase } from './IdeaPool';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
-import { FilterBar } from '@soundworkbench/workbench-kit';
+import {
+  CollectionView,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type CollectionViewPreset,
+} from '@soundworkbench/workbench-kit';
 import {
   Alert,
   Button,
   StatusPill,
-  WorkbenchDataCard,
-  WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -31,13 +34,12 @@ import {
   useInsightActionsApi,
   type InsightActionsApiClient,
 } from './insightActionsApi';
-import {
-  TEXT_MUTED,
-  TEXT_SECONDARY,
-} from './insightActionsStyles';
+import { TEXT_MUTED } from './insightActionsStyles';
 import { ConvertedDocumentAction, RecommendationCard, type ProjectOption } from './RecommendationCard';
 import { createIpdRequirementApi } from '../ipd-ops/ipdOpsApi';
 import type { IpdRequirementCreateInput, IpdRequirementRecord } from '../../shared/ipd-ops/index';
+
+type InsightRecViewScope = InsightRecStatus | 'all';
 
 export interface InsightRecommendationsPanelProps {
   canWrite?: boolean;
@@ -63,19 +65,24 @@ export function InsightRecommendationsPanel({
   const swrScopeKey = useSwrScopeKey(apiClient);
   const useSwr = !explicitApi;
 
+  const [viewScope, setViewScope] = useState<InsightRecViewScope>('open');
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
   const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>(['open']);
+  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
   const [searchQ, setSearchQ] = useState('');
 
   useEffect(() => {
     ensureKitRecordsStyles();
   }, []);
 
+  const effectiveStatuses = useMemo(
+    () => (selectedStatuses.length > 0 ? selectedStatuses : viewScope === 'all' ? [] : [viewScope]),
+    [selectedStatuses, viewScope],
+  );
   const queryRecType: InsightRecType | 'ALL' =
     selectedTypes.length === 1 ? (selectedTypes[0] as InsightRecType) : 'ALL';
   const queryStatus: InsightRecStatus | 'ALL' =
-    selectedStatuses.length === 1 ? (selectedStatuses[0] as InsightRecStatus) : 'ALL';
+    effectiveStatuses.length === 1 ? (effectiveStatuses[0] as InsightRecStatus) : 'ALL';
 
   const listCacheKey = `insights:recs:${queryRecType}:${queryStatus}:${searchQ.trim()}`;
   const syncCacheKey = 'insights:sync-status';
@@ -207,15 +214,15 @@ export function InsightRecommendationsPanel({
 
   const visibleRecs = useMemo(
     () => {
-      if (selectedTypes.length <= 1 && selectedStatuses.length <= 1 && selectedPriorities.length === 0) return recs;
+      if (selectedTypes.length <= 1 && effectiveStatuses.length <= 1 && selectedPriorities.length === 0) return recs;
       return recs.filter((r) => {
         if (selectedTypes.length > 1 && !selectedTypes.includes(r.rec_type)) return false;
-        if (selectedStatuses.length > 1 && !selectedStatuses.includes(r.status)) return false;
+        if (effectiveStatuses.length > 1 && !effectiveStatuses.includes(r.status)) return false;
         if (selectedPriorities.length > 0 && !selectedPriorities.includes(r.priority)) return false;
         return true;
       });
     },
-    [recs, selectedTypes, selectedStatuses, selectedPriorities],
+    [recs, selectedTypes, effectiveStatuses, selectedPriorities],
   );
 
   useEffect(() => {
@@ -394,163 +401,179 @@ export function InsightRecommendationsPanel({
   };
 
   const isLive = syncStatus?.mode === 'live_api';
-  const activeFilterCount =
-    (searchQ.trim() ? 1 : 0) +
-    (selectedTypes.length > 0 ? 1 : 0) +
-    (selectedPriorities.length > 0 ? 1 : 0) +
-    (!(selectedStatuses.length === 1 && selectedStatuses[0] === 'open') ? 1 : 0);
+  const totalStatusCount =
+    countsByStatus.open + countsByStatus.adopted + countsByStatus.snoozed + countsByStatus.dismissed;
+
+  const collectionViews = useMemo<readonly CollectionViewPreset<InsightRecommendationRecord>[]>(
+    () => [
+      ...INSIGHT_REC_STATUSES.map((st) => ({
+        id: st,
+        label: INSIGHT_REC_STATUS_LABELS[st],
+        count: countsByStatus[st],
+      })),
+      { id: 'all', label: '全部建议', count: totalStatusCount },
+    ],
+    [countsByStatus, totalStatusCount],
+  );
+
+  const collectionFilters = useMemo<readonly CollectionFilterDef<InsightRecommendationRecord>[]>(
+    () => [
+      {
+        key: 'rec_type',
+        label: '建议类型',
+        pinned: true,
+        options: INSIGHT_REC_TYPES.map((t) => ({
+          value: t,
+          label: INSIGHT_REC_TYPE_SHORT_LABELS[t],
+          count: countsByType[t],
+        })),
+      },
+      {
+        key: 'priority',
+        label: '优先级',
+        pinned: true,
+        options: INSIGHT_REC_PRIORITIES.map((p) => ({
+          value: p,
+          label: p,
+          count: countsByPriority[p],
+        })),
+      },
+      {
+        key: 'status',
+        label: '处理状态',
+        pinned: true,
+        options: INSIGHT_REC_STATUSES.map((st) => ({
+          value: st,
+          label: INSIGHT_REC_STATUS_LABELS[st],
+          count: countsByStatus[st],
+        })),
+      },
+    ],
+    [countsByType, countsByPriority, countsByStatus],
+  );
+
+  const collectionFilterValues: CollectionFilterValues = {
+    ...(selectedTypes.length ? { rec_type: selectedTypes } : {}),
+    ...(selectedPriorities.length ? { priority: selectedPriorities } : {}),
+    ...(selectedStatuses.length ? { status: selectedStatuses } : {}),
+  };
+
+  const handleCollectionFiltersChange = (next: CollectionFilterValues) => {
+    setSelectedTypes([...(next.rec_type ?? [])]);
+    setSelectedPriorities([...(next.priority ?? [])]);
+    setSelectedStatuses([...(next.status ?? [])]);
+  };
+
+  const handleClearAllFilters = () => {
+    setSearchQ('');
+    setSelectedTypes([]);
+    setSelectedPriorities([]);
+    setSelectedStatuses([]);
+  };
+
+  const handleViewChange = (view: { id: string; value: { scope?: string } }) => {
+    const scope = view.value.scope ?? view.id;
+    if (
+      scope === 'open' ||
+      scope === 'adopted' ||
+      scope === 'snoozed' ||
+      scope === 'dismissed' ||
+      scope === 'all'
+    ) {
+      setViewScope(scope);
+    }
+  };
 
   return (
-    <WorkbenchDataCard
-      data-testid="insight-recommendations-panel"
-      style={{ minWidth: 0 }}
-      toolbar={
-        <div
-          data-insight-recs-toolbar="true"
-          style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 8,
-              minWidth: 0,
-            }}
-          >
-            <FilterBar
-              search={searchQ}
-              onSearchChange={setSearchQ}
-              searchLabel="搜索建议"
-              placeholder="搜索单号、标题或型号..."
-              filters={
-                <>
-                  <WorkbenchFacetedFilter
-                    title="建议类型"
-                    value={selectedTypes}
-                    onChange={setSelectedTypes}
-                    options={INSIGHT_REC_TYPES.map((t) => ({
-                      value: t,
-                      label: INSIGHT_REC_TYPE_SHORT_LABELS[t],
-                      count: countsByType[t],
-                    }))}
-                  />
-                  <WorkbenchFacetedFilter
-                    title="优先级"
-                    value={selectedPriorities}
-                    onChange={setSelectedPriorities}
-                    options={INSIGHT_REC_PRIORITIES.map((p) => ({
-                      value: p,
-                      label: p,
-                      count: countsByPriority[p],
-                    }))}
-                  />
-                  <WorkbenchFacetedFilter
-                    title="处理状态"
-                    value={selectedStatuses}
-                    onChange={setSelectedStatuses}
-                    options={INSIGHT_REC_STATUSES.map((st) => ({
-                      value: st,
-                      label: INSIGHT_REC_STATUS_LABELS[st],
-                      count: countsByStatus[st],
-                    }))}
-                  />
-                </>
-              }
-              quickFilters={INSIGHT_REC_STATUSES.map((st) => ({
-                id: st,
-                label: INSIGHT_REC_STATUS_LABELS[st],
-                count: countsByStatus[st],
-                selected: selectedStatuses.length === 1 && selectedStatuses[0] === st,
-                onClick: () => setSelectedStatuses([st]),
-              }))}
-              activeCount={activeFilterCount}
-              onReset={() => {
-                setSearchQ('');
-                setSelectedTypes([]);
-                setSelectedPriorities([]);
-                setSelectedStatuses(['open']);
-              }}
-            />
-            {canWrite && (
-              <Button
-                variant="default"
-                size="sm"
-                data-testid="btn-generate-recs"
-                disabled={scanning}
-                onClick={handleScan}
-                style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-              >
-                <RefreshCw size={13} />
-                {scanning ? '正在扫描...' : '刷新扫描建议'}
-              </Button>
-            )}
-          </div>
-          <div
-            data-testid="sync-connection-status"
-            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: TEXT_MUTED }}
-          >
-            {isLive && !syncUnavailable ? (
-              <StatusPill tone="ok">
-                <Wifi size={12} aria-hidden />
-                <span>
-                  已连实时洞察 API（{syncStatus?.endpoint_host ?? 'insights'}）· 零幻觉确定性规则
-                </span>
-              </StatusPill>
-            ) : (
-              <StatusPill tone="neutral">
-                <WifiOff size={12} aria-hidden />
-                <span>
-                  {syncUnavailable
-                    ? '同步状态暂不可用'
-                    : syncStatus
-                      ? '仅本地情报模式（基于本地情报/RMA/认证/TRL 实数生成）'
-                      : '正在获取同步状态…'}
-                </span>
-              </StatusPill>
-            )}
-          </div>
-        </div>
-      }
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-        {noticeMsg && (
-          <Alert data-testid="insight-actions-notice" variant="default">
-            {noticeMsg}
-            {converted && <ConvertedDocumentAction rec={converted} />}
-          </Alert>
-        )}
-
-        {errorMsg && (
-          <Alert data-testid="insight-actions-error" variant="destructive">
-            {errorMsg}
-          </Alert>
-        )}
-
-        <div aria-label="行动建议列表" aria-busy={loading} role="region">
-          {loading && visibleRecs.length === 0 ? (
-            <div role="status" style={{ padding: 24, textAlign: 'center', fontSize: 13, color: TEXT_MUTED }}>
-              正在加载研发洞察行动建议...
-            </div>
-          ) : visibleRecs.length === 0 ? (
-            <div
-              data-testid="insight-recs-empty"
-              style={{
-                padding: 28,
-                textAlign: 'center',
-                fontSize: 13,
-                color: TEXT_SECONDARY,
-                border: '1px solid var(--border)',
-                borderRadius: 8,
-                backgroundColor: 'var(--card)',
-              }}
+    <div data-testid="insight-recommendations-panel" data-insight-recs-toolbar="true" style={{ minWidth: 0 }}>
+      <CollectionView<InsightRecommendationRecord>
+        label="建议"
+        manual
+        items={visibleRecs}
+        totalCount={visibleRecs.length}
+        getItemId={(rec) => String(rec.id)}
+        views={collectionViews}
+        defaultViewId="open"
+        savedViews={[]}
+        onViewChange={handleViewChange}
+        searchable
+        searchPlaceholder="搜索单号、标题或型号..."
+        search={searchQ}
+        onSearchChange={setSearchQ}
+        filters={collectionFilters}
+        filterValues={collectionFilterValues}
+        onFilterValuesChange={handleCollectionFiltersChange}
+        onClearAllFilters={handleClearAllFilters}
+        modes={['cards']}
+        loading={loading && visibleRecs.length === 0}
+        loadingMessage="正在加载研发洞察行动建议..."
+        emptyTitle="当前筛选条件下暂无建议卡"
+        emptyDescription="可点击右上角「刷新扫描建议」触发最新实数比对。"
+        actions={
+          canWrite ? (
+            <Button
+              variant="default"
+              size="sm"
+              data-testid="btn-generate-recs"
+              disabled={scanning}
+              onClick={handleScan}
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
-              当前筛选条件下暂无建议卡，可点击右上角「刷新扫描建议」触发最新实数比对。
+              <RefreshCw size={13} />
+              {scanning ? '正在扫描...' : '刷新扫描建议'}
+            </Button>
+          ) : undefined
+        }
+        contextBar={
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', minWidth: 0 }}>
+            <div
+              data-testid="sync-connection-status"
+              style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: TEXT_MUTED }}
+            >
+              {isLive && !syncUnavailable ? (
+                <StatusPill tone="ok">
+                  <Wifi size={12} aria-hidden />
+                  <span>
+                    已连实时洞察 API（{syncStatus?.endpoint_host ?? 'insights'}）· 零幻觉确定性规则
+                  </span>
+                </StatusPill>
+              ) : (
+                <StatusPill tone="neutral">
+                  <WifiOff size={12} aria-hidden />
+                  <span>
+                    {syncUnavailable
+                      ? '同步状态暂不可用'
+                      : syncStatus
+                        ? '仅本地情报模式（基于本地情报/RMA/认证/TRL 实数生成）'
+                        : '正在获取同步状态…'}
+                  </span>
+                </StatusPill>
+              )}
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {visibleRecs.map((rec) => (
+
+            {noticeMsg && (
+              <Alert data-testid="insight-actions-notice" variant="default">
+                {noticeMsg}
+                {converted && <ConvertedDocumentAction rec={converted} />}
+              </Alert>
+            )}
+
+            {errorMsg && (
+              <Alert data-testid="insight-actions-error" variant="destructive">
+                {errorMsg}
+              </Alert>
+            )}
+          </div>
+        }
+        renderers={{
+          cards: (items) => (
+            <div
+              aria-label="行动建议列表"
+              aria-busy={loading}
+              role="region"
+              style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+            >
+              {items.map((rec) => (
                 <RecommendationCard
                   canWrite={canWrite}
                   key={rec.id}
@@ -567,9 +590,9 @@ export function InsightRecommendationsPanel({
                 />
               ))}
             </div>
-          )}
-        </div>
-      </div>
-    </WorkbenchDataCard>
+          ),
+        }}
+      />
+    </div>
   );
 }
