@@ -1,18 +1,16 @@
 import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { DetailSheet } from '../components/DetailSheet';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
-import { Plus, TrendingUp } from 'lucide-react';
+import { Pencil, Plus, TrendingUp } from 'lucide-react';
 import {
-  calculateFirstPassYield,
   DOC_RMA_PILOT_WRITE_ROLES,
   PILOT_BATCH_STATUSES,
   PILOT_BATCH_STATUS_LABELS,
   PILOT_PHASE_LABELS,
   PILOT_PHASES,
-  validatePilotQuantities,
   type PilotBatchRecord,
   type PilotBatchStatus,
   type PilotBatchSummary,
@@ -23,10 +21,8 @@ import {
 import {
   BORDER_SUBTLE,
   BTN_PRIMARY_STYLE,
-  BTN_SECONDARY_STYLE,
   CARD_STYLE,
   INPUT_STYLE,
-  LABEL_STYLE,
   PILOT_STATUS_DOT_COLOR,
   StatusDot,
   SURFACE_MUTED,
@@ -36,6 +32,13 @@ import {
   TEXT_SECONDARY,
   TH_STYLE,
 } from './docRmaPilotStyles';
+import {
+  NEW_PILOT_BATCH_DRAFT,
+  parsePilotBatchDraft,
+  PilotBatchForm,
+  toPilotBatchDraft,
+  type PilotBatchDraft,
+} from './PilotBatchForm';
 
 export interface PilotBatchTabProps {
   rows: PilotBatchRecord[];
@@ -49,7 +52,17 @@ export interface PilotBatchTabProps {
   onSearchChange: (val: string) => void;
   onPhaseChange: (val: PilotPhase | 'ALL') => void;
   onStatusChange: (val: PilotBatchStatus | 'ALL') => void;
-  onCreateBatch: (input: PilotBatchUpsertInput) => Promise<void>;
+  /** Both save callbacks reject on failure, so the form keeps its input. */
+  onCreateBatch: (input: PilotBatchUpsertInput) => Promise<unknown>;
+  onUpdateBatch?: (input: PilotBatchUpsertInput) => Promise<PilotBatchRecord>;
+}
+
+interface PilotBatchEdit {
+  session: number;
+  /** Version the edit started from. Its lock version detects concurrent changes. */
+  record: PilotBatchRecord;
+  draft: PilotBatchDraft;
+  error: string | null;
 }
 
 export function PilotBatchTab({
@@ -65,62 +78,68 @@ export function PilotBatchTab({
   onPhaseChange,
   onStatusChange,
   onCreateBatch,
+  onUpdateBatch,
 }: PilotBatchTabProps) {
   const canWrite = useWorkbenchRoleAccess(DOC_RMA_PILOT_WRITE_ROLES);
-  const [selectedId, setSelectedId] = React.useState<number | null>(null);
-  const selected = rows.find(item => item.id === selectedId);
+  const [opened, setOpened] = useState<PilotBatchRecord | null>(null);
   const showBaseline = rows.some(item => item.hw_rev?.trim() || item.fw_version?.trim());
   const [showCreate, setShowCreate] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [createDraft, setCreateDraft] = useState(NEW_PILOT_BATCH_DRAFT);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [edit, setEdit] = useState<PilotBatchEdit | null>(null);
+  const editSession = React.useRef(0);
 
-  const [batchCode, setBatchCode] = useState('');
-  const [productSap, setProductSap] = useState('');
-  const [projectIdStr, setProjectIdStr] = useState('');
-  const [phase, setPhase] = useState<PilotPhase>('EVT');
-  const [plannedQty, setPlannedQty] = useState('20');
-  const [builtQty, setBuiltQty] = useState('20');
-  const [passedQty, setPassedQty] = useState('18');
-  const [hwRev, setHwRev] = useState('V1.0');
-  const [fwVersion, setFwVersion] = useState('v1.0.0');
-  const [status, setStatus] = useState<PilotBatchStatus>('testing');
-  const [ownerName, setOwnerName] = useState('试产负责人');
-  const [notes, setNotes] = useState('');
+  // A saved record can leave the filtered list. Keep the drawer on its newest known version.
+  const live = rows.find(item => item.id === opened?.id);
+  const selected = live && opened && live.lock_version >= opened.lock_version ? live : opened;
 
-  const parsedPlanned = Number.parseInt(plannedQty, 10);
-  const parsedBuilt = Number.parseInt(builtQty, 10);
-  const parsedPassed = Number.parseInt(passedQty, 10);
-  const previewYield = calculateFirstPassYield(
-    Number.isFinite(parsedPassed) ? parsedPassed : 0,
-    Number.isFinite(parsedBuilt) ? parsedBuilt : 0,
-  );
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canWrite) return;
-    setLocalError(null);
-    const qtyErr = validatePilotQuantities(parsedPlanned, parsedBuilt, parsedPassed);
-    if (qtyErr) {
-      setLocalError(qtyErr);
-      return;
+  const openRow = (row: PilotBatchRecord) => {
+    if (edit) {
+      if (edit.record.id === row.id) return;
+      const dirty = JSON.stringify(edit.draft) !== JSON.stringify(toPilotBatchDraft(edit.record));
+      if (dirty) {
+        setEdit({ ...edit, error: '当前批次有未保存的修改，请先保存或取消' });
+        return;
+      }
     }
-    const parsedProj = projectIdStr.trim() ? Number.parseInt(projectIdStr.trim(), 10) : null;
-    await onCreateBatch({
-      batch_code: batchCode.trim().toUpperCase(),
-      project_id: parsedProj && Number.isInteger(parsedProj) && parsedProj > 0 ? parsedProj : null,
-      product_sap_code: productSap.trim(),
-      phase,
-      planned_qty: parsedPlanned,
-      built_qty: parsedBuilt,
-      passed_qty: parsedPassed,
-      hw_rev: hwRev.trim(),
-      fw_version: fwVersion.trim(),
-      status,
-      owner_name: ownerName.trim() || '试产负责人',
-      summary_notes: notes.trim(),
-    });
-    setShowCreate(false);
-    setBatchCode('');
-    setNotes('');
+    setEdit(null);
+    setOpened(row);
+  };
+
+  const handleCreate = async () => {
+    if (!canWrite) return;
+    const parsed = parsePilotBatchDraft(createDraft);
+    setCreateError(parsed.error);
+    if (!parsed.input) return;
+    try {
+      await onCreateBatch(parsed.input);
+      setShowCreate(false);
+      setCreateDraft(draft => ({ ...draft, batchCode: '', notes: '' }));
+    } catch (err) {
+      setCreateError(errorText(err, '保存试制批次失败'));
+    }
+  };
+
+  const handleUpdate = async () => {
+    if (!canWrite || !edit || !onUpdateBatch) return;
+    const { record, session } = edit;
+    // Ignore results that arrive after the user has moved on to another edit.
+    const patchEdit = (next: (current: PilotBatchEdit) => PilotBatchEdit | null) =>
+      setEdit(current => (current?.session === session ? next(current) : current));
+    const parsed = parsePilotBatchDraft(edit.draft);
+    patchEdit(current => ({ ...current, error: parsed.error }));
+    if (!parsed.input) return;
+    try {
+      const saved = await onUpdateBatch({
+        ...parsed.input,
+        id: record.id,
+        expected_lock_version: record.lock_version,
+      });
+      setOpened(current => (current?.id === saved.id ? saved : current));
+      patchEdit(() => null);
+    } catch (err) {
+      patchEdit(current => ({ ...current, error: errorText(err, '保存试制批次失败') }));
+    }
   };
 
   return (
@@ -246,7 +265,7 @@ export function PilotBatchTab({
               style={BTN_PRIMARY_STYLE}
               onClick={() => {
                 setShowCreate((prev) => !prev);
-                setLocalError(null);
+                setCreateError(null);
               }}
             >
               <Plus size={13} />
@@ -256,169 +275,15 @@ export function PilotBatchTab({
         </div>
 
         {canWrite && showCreate && (
-          <form
-            data-testid="pilot-batch-create-form"
-            onSubmit={(e) => void handleSubmit(e)}
-            style={{
-              border: BORDER_SUBTLE,
-              borderRadius: 8,
-              backgroundColor: SURFACE_MUTED,
-              padding: 12,
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-              gap: 10,
-            }}
-          >
-            {localError && (
-              <div
-                data-testid="pilot-form-error"
-                style={{ gridColumn: '1 / -1', fontSize: 12, color: 'var(--cs-danger-fg)', fontWeight: 500 }}
-              >
-                {localError}
-              </div>
-            )}
-            <div>
-              <label style={LABEL_STYLE}>试制批次号 *</label>
-              <input
-                aria-label="试制批次号"
-                required
-                placeholder="例如 DVT-1500-2026-01"
-                value={batchCode}
-                onChange={(e) => setBatchCode(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>产品 SAP 料号 *</label>
-              <input
-                aria-label="试制产品 SAP 料号"
-                required
-                placeholder="例如 7019991500"
-                value={productSap}
-                onChange={(e) => setProductSap(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>关联项目 ID</label>
-              <input
-                aria-label="关联项目 ID"
-                type="number"
-                min={1}
-                placeholder="可选"
-                value={projectIdStr}
-                onChange={(e) => setProjectIdStr(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>试制阶段 *</label>
-              <RdSelect
-                aria-label="试制阶段"
-                value={phase}
-                onValueChange={(nextValue) => setPhase(nextValue as PilotPhase)}
-                style={INPUT_STYLE}
-                options={PILOT_PHASES.map((p) => ({ value: p, label: PILOT_PHASE_LABELS[p] }))}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>计划试制数 *</label>
-              <input
-                aria-label="计划试制数"
-                type="number"
-                min={1}
-                required
-                value={plannedQty}
-                onChange={(e) => setPlannedQty(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>实际试制数 *</label>
-              <input
-                aria-label="实际试制数"
-                type="number"
-                min={0}
-                required
-                value={builtQty}
-                onChange={(e) => setBuiltQty(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>一次通过数 *</label>
-              <input
-                aria-label="一次通过数"
-                type="number"
-                min={0}
-                required
-                value={passedQty}
-                onChange={(e) => setPassedQty(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>实时直通率预估</label>
-              <div style={{ ...INPUT_STYLE, backgroundColor: 'var(--card)', fontWeight: 600 }}>
-                {previewYield.toFixed(1)}%
-              </div>
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>硬件版本 (Rev)</label>
-              <input
-                aria-label="硬件版本"
-                value={hwRev}
-                onChange={(e) => setHwRev(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>固件版本</label>
-              <input
-                aria-label="固件版本"
-                value={fwVersion}
-                onChange={(e) => setFwVersion(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>批次状态</label>
-              <RdSelect
-                aria-label="批次状态"
-                value={status}
-                onValueChange={(nextValue) => setStatus(nextValue as PilotBatchStatus)}
-                style={INPUT_STYLE}
-                options={PILOT_BATCH_STATUSES.map((s) => ({ value: s, label: PILOT_BATCH_STATUS_LABELS[s] }))}
-              />
-            </div>
-            <div>
-              <label style={LABEL_STYLE}>试制责任角色</label>
-              <input
-                aria-label="试制责任角色"
-                value={ownerName}
-                onChange={(e) => setOwnerName(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <label style={LABEL_STYLE}>试制总结与良率异常备注</label>
-              <Textarea
-                aria-label="试制总结备注"
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                style={INPUT_STYLE}
-              />
-            </div>
-            <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" style={BTN_SECONDARY_STYLE} onClick={() => setShowCreate(false)}>
-                取消
-              </button>
-              <button type="submit" style={BTN_PRIMARY_STYLE} disabled={busy}>
-                保存试制批次
-              </button>
-            </div>
-          </form>
+          <PilotBatchForm
+            testId="pilot-batch-create-form"
+            draft={createDraft}
+            error={createError}
+            busy={busy}
+            onChange={setCreateDraft}
+            onSubmit={() => void handleCreate()}
+            onCancel={() => setShowCreate(false)}
+          />
         )}
 
         <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -447,7 +312,7 @@ export function PilotBatchTab({
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedId(row.id)}>
+                <tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => openRow(row)}>
                   <td style={TD_STYLE}>
                     <button type="button" aria-haspopup="dialog"
                       style={{ background: 'none', border: 0, padding: 0, color: TEXT_PRIMARY, cursor: 'pointer',
@@ -495,11 +360,37 @@ export function PilotBatchTab({
       {selected && (
         <DetailSheet
           open
-          swapKey={`batch_code-${selected.id}`}
+          swapKey={`batch_code-${selected.id}${edit ? `-edit-${edit.session}` : ''}`}
           title={selected.batch_code}
           subtitle={`试制批次 · ${PILOT_PHASE_LABELS[selected.phase]} · ${PILOT_BATCH_STATUS_LABELS[selected.status]}`}
-          onRequestClose={() => setSelectedId(null)}
-          body={
+          headerAction={canWrite && onUpdateBatch && !edit && (
+            <button
+              type="button"
+              className="cs-sheet-ghost-action"
+              onClick={() => setEdit({
+                session: ++editSession.current, record: selected, draft: toPilotBatchDraft(selected), error: null,
+              })}
+            >
+              <Pencil size={14} aria-hidden="true" />
+              <span>编辑</span>
+            </button>
+          )}
+          onRequestClose={() => {
+            setEdit(null);
+            setOpened(null);
+          }}
+          body={canWrite && edit ? (
+            <PilotBatchForm
+              testId="pilot-batch-edit-form"
+              autoFocus
+              draft={edit.draft}
+              error={edit.error}
+              busy={busy}
+              onChange={(draft) => setEdit((current) => current && { ...current, draft })}
+              onSubmit={() => void handleUpdate()}
+              onCancel={() => setEdit(null)}
+            />
+          ) : (
             <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
               {[
                 ['产品 SAP 料号', selected.product_sap_code],
@@ -516,7 +407,7 @@ export function PilotBatchTab({
                 </div>
               ) : null)}
             </dl>
-          }
+          )}
           footer={<span className="cs-node-meta">试制责任角色 · {selected.owner_name}</span>}
         />
       )}

@@ -309,13 +309,27 @@ export function DocRmaPilotPanel({
       await loadRma(true);
     });
 
-  const handleCreatePilot = (input: PilotBatchUpsertInput) =>
-    runMutation(async () => {
-      const created = await api.upsertPilotBatch(input);
+  // The form shows save errors next to its input, so this rejects instead of using the page banner.
+  const handleSavePilot = async (input: PilotBatchUpsertInput) => {
+    setBusy(true);
+    setErrorBanner(null);
+    try {
+      const saved = await api.upsertPilotBatch(input);
       invalidateSwr('doc-rma-pilot:');
-      onToast?.(`已保存试制批次 ${created.batch_code}（FPY ${created.first_pass_yield.toFixed(1)}%）`);
+      onToast?.(`已保存试制批次 ${saved.batch_code}（FPY ${saved.first_pass_yield.toFixed(1)}%）`);
       await loadPilot(true);
-    });
+      return saved;
+    } catch (err) {
+      if ((err as { status?: number } | null)?.status === 409) {
+        // Fetch the concurrent version so that reopening the edit starts from current data.
+        invalidateSwr('doc-rma-pilot:');
+        void loadPilot(true);
+      }
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleCopyText = async (text: string, label: string) => {
     await copyToClipboard(text);
@@ -493,7 +507,8 @@ export function DocRmaPilotPanel({
           onSearchChange={setPilotSearchQ}
           onPhaseChange={setPilotPhaseFilter}
           onStatusChange={setPilotStatusFilter}
-          onCreateBatch={handleCreatePilot}
+          onCreateBatch={handleSavePilot}
+          onUpdateBatch={handleSavePilot}
         />
       )}
     </section>
