@@ -113,3 +113,169 @@ body {
   margin: 0;
   color: var(--sw-muted-text);
 }
+
+/* Design system overview manual (Standards) */
+.lab-ds-meta {
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  font-weight: 600;
+  color: var(--sw-accent);
+  margin-bottom: 4px;
+}
+.lab-ds-badge {
+  margin-top: auto;
+  padding-top: 10px;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-muted-text);
+  border-top: 1px solid var(--sw-border);
+}
+.lab-ds-surfaces {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.lab-ds-surface-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md, 8px);
+  font-size: var(--sw-fs-section, 14px);
+  font-weight: 600;
+  color: var(--sw-text);
+}
+.lab-ds-code {
+  display: inline-block;
+  margin-top: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-accent);
+}
+.lab-ds-token-groups {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+}
+.lab-ds-token-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lab-ds-token-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--sw-muted-surface);
+}
+.lab-ds-token-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+}
+.lab-ds-swatch {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.lab-ds-type-sample {
+  white-space: nowrap;
+  color: var(--sw-text);
+}
+.lab-ds-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-text);
+}
+.lab-ds-token-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.lab-ds-token-info strong {
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
+  font-weight: 600;
+}
+.lab-ds-token-info span {
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-muted-text);
+}
+.lab-ds-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--sw-border);
+  border-radius: 6px;
+  background: var(--sw-surface);
+  color: var(--sw-text);
+  font: inherit;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--sw-dur-fast, 140ms) var(--sw-ease-out), background-color var(--sw-dur-fast, 140ms) var(--sw-ease-out);
+}
+.lab-ds-copy-btn:hover {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+}
+.lab-ds-copy-btn[data-copied] {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+}
+.lab-ds-copy-btn code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sw-fs-meta, 12px);
+}
+.lab-ds-principles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+.lab-ds-principles > li {
+  display: flex;
+}
+.lab-ds-principles > li > * {
+  flex: 1;
+}
+.lab-ds-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--sw-border);
+  font-size: var(--sw-fs-body, 13px);
+}
+.lab-ds-pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  background: var(--sw-muted-surface);
+  color: var(--sw-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lab-ds-copy-btn { transition: none; }
+}

@@ -26,7 +26,7 @@ function openLab(query: string) {
   render(<Lab />)
 }
 
-const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
+const nav = () => within(screen.getByRole('navigation', { name: '设计系统' }))
 const current = () => nav().getAllByRole('link', { current: 'page' }).map(link => link.textContent)
 const params = () => Object.fromEntries(new URLSearchParams(location.search))
 const go = (name: string) => {
@@ -44,7 +44,7 @@ const scene = (name: string) => fireEvent.click(screen.getByRole('radio', { name
 
 it.each([
   ['foundation', '基础控件'],
-  ['standards', '规范与能力'],
+  ['standards', '设计总览与规范'],
   ['collection', '数据视图'],
   ['feed', '信息流'],
   ['metrics', '指标与对比'],
@@ -185,10 +185,15 @@ it('filters components across all three groups and supports Arrow/Enter/Escape k
   fireEvent.click(within(screen.getByRole('listbox', { name: '匹配组件' })).getByRole('option', { name: /关系与蓝图/ }))
   expect(current()).toEqual(['关系与蓝图'])
 
-  // Cross-group keyword: 共享能力 -> 规范与能力
+  // Cross-group keyword: 共享能力 / 令牌 -> 设计总览与规范
   fireEvent.change(search, { target: { value: '共享能力' } })
   fireEvent.keyDown(search, { key: 'Enter' })
-  expect(current()).toEqual(['规范与能力'])
+  expect(current()).toEqual(['设计总览与规范'])
+
+  fireEvent.change(search, { target: { value: '令牌' } })
+  expect(within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option')[0]?.textContent)
+    .toContain('设计总览与规范')
+  fireEvent.keyDown(search, { key: 'Escape' })
 })
 
 it('leaves clicks for a new tab to the browser', () => {
@@ -360,7 +365,7 @@ it('links every rule on standards to itself and to examples that open in the rig
   expect(screen.getAllByText('复用入口')).toHaveLength(7)
 
   const rules = Array.from(document.querySelectorAll<HTMLElement>('.lab-rules > li'))
-  expect(rules).toHaveLength(13)
+  expect(rules).toHaveLength(12)
   for (const rule of rules) {
     const [self, ...examples] = within(rule).getAllByRole('link')
     expect(self!.getAttribute('href')).toContain('#' + rule.id)
@@ -372,7 +377,7 @@ it('links every rule on standards to itself and to examples that open in the rig
   expect(location.hash).toBe('#lab-pending')
   expect(document.activeElement?.id).toBe('lab-pending')
   history.back()
-  await waitFor(() => expect(current()).toEqual(['规范与能力']))
+  await waitFor(() => expect(current()).toEqual(['设计总览与规范']))
   cleanup()
   for (const link of links) {
     openLab(link.slice(1))

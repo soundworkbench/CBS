@@ -26,10 +26,13 @@ const pages = {
     ],
   },
   standards: {
-    label: '规范与能力',
+    label: '设计总览与规范',
     keywords: [
-      '交互规范', '共享能力', '红线', '规范', '无障碍', '键盘', '间距', '焦点',
-      '能力', '导出', '复用', '权限', '共享', 'a11y', 'standards', 'rules', 'guidelines', 'capabilities', 'shared',
+      '设计系统', '设计总览', '规范与能力', '开源', '技术底座', '四层表面', '去套框',
+      '设计令牌', '令牌', '字号', '密度', '动效', '圆角', '跨项目', '接入指南', '独立应用',
+      '体验铁律', '交互规范', '共享能力', '红线', '规范', '无障碍', '键盘', '间距', '焦点',
+      '能力', '导出', '复用', '权限', '共享', 'cbs', 'token', 'tokens', 'a11y',
+      'standards', 'overview', 'rules', 'guidelines', 'capabilities', 'shared',
     ],
   },
   collection: {

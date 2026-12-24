@@ -26,7 +26,7 @@ function openLab(query: string) {
   render(<Lab />)
 }
 
-const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
+const nav = () => within(screen.getByRole('navigation', { name: '设计系统' }))
 const params = () => Object.fromEntries(new URLSearchParams(location.search))
 const go = (name: string) => {
   const existing = nav().queryByRole('link', { name })
@@ -511,4 +511,26 @@ it('spreads the hits of a search over the catalogue and narrows a category by it
   render(<Lab />)
   expect(screen.getByRole('dialog', { name: /贴片电阻/ })).toBeTruthy()
   expect(document.querySelector('[data-id="chip-resistor"]')?.getAttribute('aria-selected')).toBe('true')
+})
+
+it('renders the CBS design system manual on standards with copyable tokens and cross-project guide', async () => {
+  const user = userEvent.setup()
+  openLab('page=standards&theme=dark')
+  expect(screen.getByRole('heading', { name: '设计总览与规范' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '开源技术底座与选型' })).toBeTruthy()
+  expect(screen.getByText('Untitled UI React')).toBeTruthy()
+  expect(screen.getByText(/AG Grid Community/)).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '四层表面去套框法则（L0–L3）' })).toBeTruthy()
+  expect(screen.getByText('L0 · 裸画布')).toBeTruthy()
+  expect(screen.getByText('L3 · 悬浮层（唯一允许投影）')).toBeTruthy()
+
+  await user.click(screen.getByRole('button', { name: '复制 --sw-fs-body' }))
+  expect(await navigator.clipboard.readText()).toBe('--sw-fs-body')
+  expect(screen.getByRole('status').textContent).toContain('已复制 --sw-fs-body')
+
+  expect(document.querySelectorAll('.lab-ds-principles > li')).toHaveLength(8)
+  expect(document.querySelectorAll('.lab-rules > li')).toHaveLength(12)
+  expect(screen.getAllByText('复用入口')).toHaveLength(7)
+  expect(screen.getByRole('heading', { name: '跨项目接入指南' })).toBeTruthy()
+  expect(screen.getAllByText(/sw-workbench-root/).length).toBeGreaterThanOrEqual(2)
 })
