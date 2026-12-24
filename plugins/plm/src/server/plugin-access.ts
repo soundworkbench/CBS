@@ -1,3 +1,5 @@
+import { ACCESS_CONTROL_ACTION_NAMES } from './access-control/actions';
+import { PART_SELECTOR_ACTION_NAMES } from './part-selector/actions';
 import { anonymousBomReader } from './plm-access';
 import { PRE_RESEARCH_ACTION_NAMES } from './pre-research/actions';
 import { PRE_RESEARCH_TABLES } from './db/ddl';
@@ -143,6 +145,34 @@ export const PUBLIC_CALLBACK_ACTIONS = [
   ...IPD_CALLBACK_ACTION_NAMES,
   ...WAVE3_CALLBACK_ACTION_NAMES,
 ];
+
+// Only handlers with configurable role checks need a policy snapshot. In particular, static
+// blueprints and unrelated cached summaries must never depend on the platform config table.
+export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
+  ...ACCESS_CONTROL_ACTION_NAMES.filter(name => name !== 'accessProfileMe'),
+  ...configActions, ...complaintActions, ...reminderActions, ...PART_SELECTOR_ACTION_NAMES,
+  ...GIT_VAULT_ACTION_NAMES, ...QMS_BRIDGE_ACTION_NAMES, ...BATCH_SPEC_ACTIONS, ...TEST_MGMT_ACTION_NAMES,
+  'mcpKeysList', 'mcpAdminKeysList', 'mcpAdminKeyRevoke', 'mcpAdminAuditList',
+  ...TOKEN_OR_ROLE_ACTIONS, ...PUBLIC_CALLBACK_ACTIONS,
+  'engineeringCatalog', 'meegleWritebackStatus', 'meegleWritebackToggle', 'syncSapInventory',
+  'capacityBudgetUpsert', 'scheduleBaselineFreeze', 'bomReuseSnapshotSave', 'techTrlCreate', 'techTrlUpdate', 'techTrlDelete',
+  'draftBomsCreate', 'draftBomsUpdate', 'draftBomsDelete', 'draftBomsFreeze', 'draftBomsImportCsv',
+  'draftBomRowsCreate', 'draftBomRowsUpdate', 'draftBomRowsDelete', 'draftBomRowsReorder',
+  'cbbTagMaterial', 'cbbBatchTagMaterials', 'plmComplianceBulkImport', 'plmAvlBulkImport',
+  'commentsList', 'commentsDelete', 'escalationScanRun', 'unifiedDefectSync', 'feishuApprovalDispatch',
+  'feishuSunsetControls', 'feishuSunsetUpdate', 'feishuSunsetReadiness',
+  'plmEcrUpdate', 'plmEcrTransition', 'workboxSummary', 'commandPaletteSearch',
+  'ipdNodeUpdate', 'ipdDeliverableBind', 'ipdPreReviewToggle', 'ipdFormalReviewStart', 'ipdFormalReviewSubmit',
+  'ipdFormalReviewGet', 'ipdProjectTeamSave', 'ipdTrDecide', 'ipdFeishuCardSend',
+  'ipdProjectRematch', 'ipdProjectRematchRollback', 'ipdReviewRolePolicySave', 'ipdReviewRolePolicyGet',
+  'ipdTasksDelete', 'ipdIssuesDelete', 'ipdProjectDelete', 'ipdTasksCreate', 'ipdTasksUpdate',
+  'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition',
+  'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
+  'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
+  'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
+  'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete', 'ipdRiskConvertToTask',
+  'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
+]);
 
 export async function viewerDatabase(ctx: ActionContext, db: Database, ipdNode = false) {
   const actor = await resolveTrustedAccessActor(ctx, db, ipdNode);

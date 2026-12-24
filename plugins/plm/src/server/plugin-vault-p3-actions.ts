@@ -1,3 +1,4 @@
+import { plmConstraints } from './rbac-policy';
 import { VAULT_PRIVILEGED_ROLES } from '../shared/access-control/roles';
 import { auditVault } from './plm/vault-access';
 import {
@@ -494,7 +495,7 @@ export function createPlmVaultAndP3Actions(
                 ctx.action?.params?.filterByTk ??
                 '',
             );
-            const isAdmin = auth.roles.some((r) => r === 'root' || r === 'admin');
+            const isAdmin = auth.roles.some(role => plmConstraints.host.has(role));
             sendJson(ctx, await deleteFileMarkup(db, { markupNo }, auth.actor, isAdmin));
           } catch (err) {
             handleActionError(ctx, err);

@@ -1,3 +1,4 @@
+import { plmConstraints } from '../../rbac-policy';
 import { attachmentId, upload } from '../../../../../workbench-shell/src/shared/attachments';
 import {
   filesByDeliverable,
@@ -24,14 +25,13 @@ import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prerevi
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
 import { runtimeSettings } from '../../admin-config/runtime';
 import type { McpRolePolicy } from '../../../shared/adminConfig';
-import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, MCP_WRITE_ALLOWED_ROLES, McpServiceError, type McpActionKind } from '../types';
+import { IPD_AGENT_ROLE, McpServiceError, type McpActionKind } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
 
 const documents = 'rd_node_deliverables';
 const contexts = 'rd_ipd_project_contexts';
 const skills = 'rd_ipd_node_skills';
 
-const NEVER_WRITE_ROLES = new Set(['guest', 'anonymous', 'rd_viewer']);
 const IPD_AGENT_MINIMAL_WRITE_TOOLS = new Set([
   'ipd_deliverable_upsert',
   'ipd_review_findings_submit',
@@ -170,10 +170,10 @@ export function evaluateMcpRolePolicyAccess(
 
   const rawAllowed = policy.toolGroupRoles[group] ?? [];
   const effectiveAllowed = isWriteOrGov
-    ? rawAllowed.filter(r => !NEVER_WRITE_ROLES.has(r) && r !== IPD_AGENT_ROLE)
+    ? rawAllowed.filter(r => !plmConstraints.neverWrite.has(r) && r !== IPD_AGENT_ROLE)
     : rawAllowed;
   const candidateRoles = isWriteOrGov
-    ? callerRoles.filter(r => !NEVER_WRITE_ROLES.has(r) && r !== IPD_AGENT_ROLE)
+    ? callerRoles.filter(r => !plmConstraints.neverWrite.has(r) && r !== IPD_AGENT_ROLE)
     : callerRoles;
 
   if (!candidateRoles.some(r => effectiveAllowed.includes(r))) {
@@ -416,14 +416,6 @@ async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
 const findingsTable = 'rd_ipd_review_findings';
 const checklistsTable = 'rd_prereview_checklists';
 const MCP_PREREVIEW_ROLE = 'mcp_prereview';
-const IPD_REVIEW_EVENT_ROLES = [
-  IPD_AGENT_ROLE,
-  'rd_line_owner',
-  'rd_pmo',
-  'rd_admin',
-  'admin',
-  'root',
-] as const;
 const cursor = z.union([z.int().nonnegative(), z.string().regex(/^(0|[1-9]\d{0,18})$/)
   .refine(value => value.length < 19 || value <= '9223372036854775807')]);
 
@@ -527,7 +519,7 @@ export const ipdReviewEventTools = [
 
   writeTool({
     name: 'ipd_review_findings_submit', description: '按项目、节点和运行编号保存独立质询单，重放返回首次记录。',
-    allowedRoles: IPD_REVIEW_EVENT_ROLES, targetEntity: findingsTable, invalidateNamespaces: ['ipd'],
+    policyAction: 'mcp.review.event', targetEntity: findingsTable, invalidateNamespaces: ['ipd'],
   }, z.strictObject({
     ...nodeSchema.shape, run_id: text, verdict_suggestion: z.enum(['ready', 'conditional_pass', 'veto_blocked']),
     summary_markdown: markdown.trim().min(1), findings: z.array(z.record(z.string(), z.json())).max(500),
@@ -567,7 +559,7 @@ export const ipdReviewEventTools = [
 
   readTool({
     name: 'ipd_events_poll', description: '按递增游标读取可见的未确认事件，下一次传入 next_cursor。',
-    allowedRoles: IPD_REVIEW_EVENT_ROLES, targetEntity: agentEvents,
+    policyAction: 'mcp.review.event', targetEntity: agentEvents,
   }, z.strictObject({
     since_cursor: cursor.default(0), project_id: text.optional(), event_types: z.array(text).min(1).max(50).optional(),
     node_key: nodeKey.optional(), limit: id.max(100).default(20),
@@ -585,7 +577,7 @@ export const ipdReviewEventTools = [
 
   writeTool({
     name: 'ipd_event_ack', description: '确认已消费事件，重复确认保留首次时间和摘要。',
-    allowedRoles: IPD_REVIEW_EVENT_ROLES, targetEntity: agentEvents, invalidateNamespaces: ['ipd'],
+    policyAction: 'mcp.review.event', targetEntity: agentEvents, invalidateNamespaces: ['ipd'],
   }, z.strictObject({
     event_id: cursor.refine(value => Number(value) > 0), ack_summary: z.string().trim().max(4000).optional(),
   }), async (db, { event_id, ack_summary }, _auth, transaction) => {
@@ -606,7 +598,7 @@ export const ipdReviewEventTools = [
   writeTool({
     name: 'ipd_prereview_checklist_toggle',
     description: '将本轮已预审通过的常规评审要素（非一票否决项）单条或批量预勾为 pass，服务端强校验要素类型并保护人工核验结果。',
-    allowedRoles: IPD_REVIEW_EVENT_ROLES,
+    policyAction: 'mcp.review.event',
     targetEntity: checklistsTable,
     invalidateNamespaces: ['ipd', 'projects'],
   }, checklistToggleInput, async (db, input, auth, transaction) => {
@@ -896,7 +888,7 @@ export const ipdAgentTools = [
 
   writeTool({
     name: 'ipd_deliverable_upsert', description: '按名称新建，按名称或编号带 lock_version 更新交付件，提交时记录事件。',
-    allowedRoles: [...MCP_WRITE_ALLOWED_ROLES, 'rd_line_owner', IPD_AGENT_ROLE],
+    policyAction: 'mcp.deliverable',
     targetEntity: documents, invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
   }, documentInput, async (db, input, auth, transaction) => {
     const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
@@ -994,7 +986,7 @@ export const ipdAgentTools = [
   writeTool({
     name: 'ipd_node_skill_upsert', description: '维护节点起草或评审技能，更新时传入当前 version。',
     targetEntity: skills, invalidateNamespaces: ['ipd'],
-    allowedRoles: [...MCP_ADMIN_GOVERNANCE_ROLES, 'rd_pmo', 'pmo', 'rd_line_owner'],
+    policyAction: 'mcp.governance',
   }, z.strictObject({
     ...skillKey, skill_markdown: markdown.trim().min(1), template_markdown: markdown.optional(), rules_json: json, version,
   }), async (db, { flow_template_code, node_key, skill_kind, version, ...patch }, auth, transaction) => {

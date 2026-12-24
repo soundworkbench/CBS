@@ -1,3 +1,4 @@
+import { canPlmAction, plmDefaults, plmRoles } from '../rbac-policy';
 import { createDeleteActions } from './delete-actions';
 import { parseTaskProductLines } from './task-filters';
 import { complaintActor, createComplaintActions } from './complaint-actions';
@@ -9,7 +10,6 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
   resolveLiveRoleNames,
-  WORKBENCH_WRITE_ALLOWED_ROLES,
   getActorFromContext,
   getProjectQuery,
   getQueryString,
@@ -56,37 +56,14 @@ import {
   updateIpdTimesheet,
 } from './timesheet-service';
 
-export const IPD_WAVE2A_READ_ALLOWED_ROLES = [
-  'rd_viewer',
-  'rd_member',
-  'rd_pmo',
-  'rd_builder',
-  'rd_admin',
-  'rd_engineer',
-  'rd_manager',
-  'rd_pm',
-  'pdt_manager',
-  'plm_admin',
-  'plm_engineer',
-  'doc_control',
-  'qa_lead',
-  'quality_admin',
-  'admin',
-  'root',
-] as const;
+export const IPD_WAVE2A_READ_ALLOWED_ROLES = plmDefaults['ipd.read'];
 
-export const IPD_WAVE2A_WRITE_ALLOWED_ROLES = [
-  'rd_member',
-  'rd_pmo',
-  'rd_builder',
-  'admin',
-  'root',
-] as const;
+export const IPD_WAVE2A_WRITE_ALLOWED_ROLES = plmDefaults['ipd.write'];
 
 async function requireIpdWave2aRole(
   ctx: ActionContext,
   db: Database,
-  allowedRoles: readonly string[],
+  action: 'ipd.read' | 'ipd.write' | 'ipd.timesheet.edit',
   actionLabel: string,
   errorCode: 'FORBIDDEN_READ_ROLE' | 'FORBIDDEN_WRITE_ROLE',
 ) {
@@ -94,7 +71,8 @@ async function requireIpdWave2aRole(
   if (!ctx.state?.currentUser?.id) {
     throw new AccessControlError('UNAUTHORIZED', 401, '请先登录研发工作台');
   }
-  if (!roles.some(role => allowedRoles.includes(role))) {
+  if (!canPlmAction(action, roles)) {
+    const allowedRoles = plmRoles(action);
     throw new IpdOpsServiceError(
       errorCode,
       403,
@@ -383,7 +361,7 @@ export function createIpdOpsActions(
     ipdTimesheetList: async (ctx, next) => {
       try {
         const roles = await requireIpdWave2aRole(
-          ctx, db, IPD_WAVE2A_READ_ALLOWED_ROLES, '查询工时', 'FORBIDDEN_READ_ROLE',
+          ctx, db, 'ipd.read', '查询工时', 'FORBIDDEN_READ_ROLE',
         );
         const actor = getActorFromContext(ctx);
         sendJson(
@@ -414,7 +392,7 @@ export function createIpdOpsActions(
     ipdTimesheetCreate: async (ctx, next) => {
       try {
         await requireIpdWave2aRole(
-          ctx, db, IPD_WAVE2A_WRITE_ALLOWED_ROLES, '新增工时', 'FORBIDDEN_WRITE_ROLE',
+          ctx, db, 'ipd.write', '新增工时', 'FORBIDDEN_WRITE_ROLE',
         );
         const actor = getActorFromContext(ctx);
         const created = await createIpdTimesheet(db, getRequestBody(ctx), actor);
@@ -428,7 +406,7 @@ export function createIpdOpsActions(
     ipdTimesheetUpdate: async (ctx, next) => {
       try {
         const roles = await requireIpdWave2aRole(
-          ctx, db, WORKBENCH_WRITE_ALLOWED_ROLES, '修改工时', 'FORBIDDEN_WRITE_ROLE',
+          ctx, db, 'ipd.timesheet.edit', '修改工时', 'FORBIDDEN_WRITE_ROLE',
         );
         const actor = getActorFromContext(ctx);
         const body = getRequestBody(ctx);
@@ -444,7 +422,7 @@ export function createIpdOpsActions(
     ipdTimesheetDelete: async (ctx, next) => {
       try {
         const roles = await requireIpdWave2aRole(
-          ctx, db, WORKBENCH_WRITE_ALLOWED_ROLES, '删除工时', 'FORBIDDEN_WRITE_ROLE',
+          ctx, db, 'ipd.timesheet.edit', '删除工时', 'FORBIDDEN_WRITE_ROLE',
         );
         const actor = getActorFromContext(ctx);
         const body = getRequestBody(ctx);
@@ -501,7 +479,7 @@ export function createIpdOpsActions(
     ipdTimesheetSummary: async (ctx, next) => {
       try {
         const roles = await requireIpdWave2aRole(
-          ctx, db, IPD_WAVE2A_READ_ALLOWED_ROLES, '汇总工时', 'FORBIDDEN_READ_ROLE',
+          ctx, db, 'ipd.read', '汇总工时', 'FORBIDDEN_READ_ROLE',
         );
         const actor = getActorFromContext(ctx);
         sendJson(
@@ -550,7 +528,7 @@ export function createIpdOpsActions(
         const verifiedRoles = await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          'ipd.read',
           '研发需求查询',
           'FORBIDDEN_READ_ROLE',
         );
@@ -578,7 +556,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          'ipd.write',
           '新增研发需求',
           'FORBIDDEN_WRITE_ROLE',
         );
@@ -596,7 +574,7 @@ export function createIpdOpsActions(
         const verifiedRoles = await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          'ipd.write',
           '更新研发需求',
           'FORBIDDEN_WRITE_ROLE',
         );
@@ -616,7 +594,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          'ipd.write',
           '删除研发需求',
           'FORBIDDEN_WRITE_ROLE',
         );
@@ -636,7 +614,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          'ipd.read',
           '项目风险查询',
           'FORBIDDEN_READ_ROLE',
         );
@@ -661,7 +639,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          'ipd.write',
           '新增项目风险',
           'FORBIDDEN_WRITE_ROLE',
         );
@@ -676,7 +654,7 @@ export function createIpdOpsActions(
 
     ipdRiskConvertToTask: async (ctx, next) => {
       try {
-        await requireIpdWave2aRole(ctx, db, IPD_WAVE2A_WRITE_ALLOWED_ROLES, '风险转为处置任务', 'FORBIDDEN_WRITE_ROLE');
+        await requireIpdWave2aRole(ctx, db, 'ipd.write', '风险转为处置任务', 'FORBIDDEN_WRITE_ROLE');
         const result = await convertIpdRiskToTask(db, getRequestBody(ctx), getActorFromContext(ctx));
         sendJson(ctx, result);
       } catch (err) {
@@ -690,7 +668,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
+          'ipd.write',
           '更新项目风险',
           'FORBIDDEN_WRITE_ROLE',
         );
@@ -713,7 +691,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          'ipd.read',
           '跨项目阶段评审流查询',
           'FORBIDDEN_READ_ROLE',
         );
@@ -739,7 +717,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          'ipd.read',
           '阶段评审标准库查询',
           'FORBIDDEN_READ_ROLE',
         );
@@ -764,7 +742,7 @@ export function createIpdOpsActions(
         await requireIpdWave2aRole(
           ctx,
           db,
-          IPD_WAVE2A_READ_ALLOWED_ROLES,
+          'ipd.read',
           '6 周排期负载查询',
           'FORBIDDEN_READ_ROLE',
         );

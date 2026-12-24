@@ -1,3 +1,4 @@
+import { canPlmAction, plmConstraints, plmRoles, hasPlmOverrides, type PlmPolicyAction } from '../../rbac-policy';
 import { completionRates } from '../../ipd/ipd-mappers';
 import type { IpdRiskRecord } from '../../../shared/ipd-ops/wave2a';
 import { isPreResearchOwner, type OwnerIdentity } from '../../pre-research/auth';
@@ -92,6 +93,7 @@ export interface McpToolDefinition {
   targetEntity: string;
   ownerOnly?: boolean;
   allowedRoles?: readonly string[];
+  policyAction?: PlmPolicyAction;
   invalidateNamespaces?: readonly RdCacheNamespace[];
   inputSchema: Record<string, unknown>;
   // Person names are rejected by default. Values of the arguments listed here are still scanned.
@@ -159,7 +161,7 @@ function buildWorkbenchActor(auth: McpAuthenticatedContext): WorkbenchActor {
 
 function buildIpdActor(auth: McpAuthenticatedContext): IpdActor {
   const authorizedRoles = normalizeIpdDomainRoles(auth.roles);
-  const preferredOrder = ['PMO', '项目经理', '产线负责人', 'PDT经理', 'LPDT', 'TR评审专家'];
+  const preferredOrder = plmConstraints.mcpPriority;
   const primaryRole =
     preferredOrder.find((r) => authorizedRoles.includes(r)) ??
     authorizedRoles[0] ??
@@ -1376,8 +1378,26 @@ export function isToolAllowedForContext(
   if (tool.ownerOnly && !isPreResearchOwner(auth)) {
     return { allowed: false, code: 'FORBIDDEN', message: '无权访问' };
   }
+  const roles = auth.roles ?? [];
+  const scopedAction = tool.policyAction;
+  const allowedRoles = scopedAction ? plmRoles(scopedAction) : tool.allowedRoles;
+  if (hasPlmOverrides('mcp.read') && !canPlmAction('mcp.read', roles)) {
+    return { allowed: false, code: 'FORBIDDEN_READ_ROLE', message: '当前角色无权访问工作台只读工具' };
+  }
+  if (scopedAction && hasPlmOverrides(scopedAction) && !canPlmAction(scopedAction, roles)) {
+    return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
+  }
+  const agent = roles.includes(IPD_AGENT_ROLE);
+  const nodeManager = tool.name === 'ipd_node_update' && roles.includes('rd_line_owner');
+  const reviewEvent = scopedAction === 'mcp.review.event' || scopedAction === 'mcp.deliverable';
+  // Dedicated roles hold separate grants for these tools, so a general write override must not revoke them.
+  const dedicatedWrite = nodeManager || (reviewEvent && [IPD_AGENT_ROLE, 'rd_line_owner']
+    .some(role => roles.includes(role) && allowedRoles?.includes(role)));
+  if (tool.accessTier === 'write' && hasPlmOverrides('mcp.write') && !auth.canWrite && !dedicatedWrite) {
+    return { allowed: false, code: 'FORBIDDEN_WRITE_ROLE', message: '当前角色无权调用写入工具' };
+  }
   if (rolePolicy) {
-    return evaluateMcpRolePolicyAccess(tool, auth, rolePolicy);
+    return evaluateMcpRolePolicyAccess({ ...tool, allowedRoles }, auth, rolePolicy);
   }
   if (!auth.canRead) {
     return {
@@ -1386,12 +1406,8 @@ export function isToolAllowedForContext(
       message: '当前角色无权访问工作台只读工具',
     };
   }
-  const agent = auth.roles?.includes(IPD_AGENT_ROLE);
-  const nodeManager = tool.name === 'ipd_node_update' && auth.roles?.includes('rd_line_owner');
-  const reviewEventAllowed = Boolean(
-    tool.allowedRoles?.includes(IPD_AGENT_ROLE) &&
-    auth.roles?.some(role => tool.allowedRoles!.includes(role)),
-  );
+  const reviewEventAllowed = reviewEvent &&
+    roles.some(role => !plmConstraints.neverWrite.has(role) && allowedRoles?.includes(role));
   // These dedicated roles do not inherit general workbench write access.
   if (reviewEventAllowed || (agent && tool.name === 'ipd_deliverable_upsert')) {
     return { allowed: true };
@@ -1401,7 +1417,7 @@ export function isToolAllowedForContext(
       !(tool.name.startsWith('ipd_') && tool.accessTier === 'read')) {
     return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
   }
-  if (tool.allowedRoles && !auth.roles?.some(role => tool.allowedRoles!.includes(role))) {
+  if (allowedRoles && !roles.some(role => allowedRoles.includes(role))) {
     if (tool.accessTier === 'write' && !auth.canWrite) {
       return { allowed: false, code: 'FORBIDDEN_WRITE_ROLE', message: '当前角色无权调用写入工具' };
     }

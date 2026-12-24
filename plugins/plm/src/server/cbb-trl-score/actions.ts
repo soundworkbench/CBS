@@ -1,3 +1,4 @@
+import { canPlmAction, plmRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
 import type {
@@ -26,7 +27,6 @@ import {
   RESTRICTED_REST_COLLECTION_NAMES,
 } from './collections';
 import {
-  CBB_TRL_SCORE_WRITE_ROLES,
   CbbTrlScoreError,
   isUniqueConstraintError,
   normalizeRoleList,
@@ -230,18 +230,16 @@ function assertHasWriteRole(actor: CbbTrlScoreActor, actionLabel: string): void 
       'FORBIDDEN',
       403,
       `数据库角色来源不可验证，已按 fail-closed 拒绝执行「${actionLabel}」`,
-      { requiredRoles: [...CBB_TRL_SCORE_WRITE_ROLES], reason: 'db_role_source_unverified' },
+      { requiredRoles: [...plmRoles('cbb.trl.write')], reason: 'db_role_source_unverified' },
     );
   }
-  const allowed = actor.roles.some((r) =>
-    (CBB_TRL_SCORE_WRITE_ROLES as readonly string[]).includes(r),
-  );
+  const allowed = canPlmAction('cbb.trl.write', actor.roles);
   if (!allowed) {
     throw new CbbTrlScoreError(
       'FORBIDDEN',
       403,
-      `当前账号角色无权执行「${actionLabel}」（仅限 ${CBB_TRL_SCORE_WRITE_ROLES.join(' / ')} 权限）`,
-      { requiredRoles: [...CBB_TRL_SCORE_WRITE_ROLES] },
+      `当前账号角色无权执行「${actionLabel}」（仅限 ${plmRoles('cbb.trl.write').join(' / ')} 权限）`,
+      { requiredRoles: [...plmRoles('cbb.trl.write')] },
     );
   }
 }

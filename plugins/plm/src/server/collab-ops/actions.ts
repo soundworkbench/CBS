@@ -1,3 +1,4 @@
+import { canPlmAction, plmRoles, type PlmPolicyAction } from '../rbac-policy';
 import { listMentionCandidates } from '../access-control/member-service';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
@@ -19,7 +20,6 @@ import {
   type CollabActor,
 } from './comments-service';
 import {
-  COLLAB_SCAN_ALLOWED_ROLES,
   CollabOpsError,
   isCollabUniqueConstraintError,
   normalizeRoleList,
@@ -162,11 +162,11 @@ async function resolveTrustedCollabActor(
 
 function assertHasAllowedRole(
   actor: CollabActor,
-  allowedRoles: readonly string[],
+  action: PlmPolicyAction,
   actionLabel: string,
 ): void {
-  const allowed = actor.roles.some((r) => allowedRoles.includes(r));
-  if (!allowed) {
+  if (!canPlmAction(action, actor.roles)) {
+    const allowedRoles = plmRoles(action);
     throw new CollabOpsError(
       'FORBIDDEN',
       403,
@@ -222,8 +222,7 @@ export function createCollabOpsActions(
           page: getQueryString(ctx, 'page'),
           pageSize: getQueryString(ctx, 'pageSize'),
         });
-        if (entityType === 'review_node' && actor.roles.some(role =>
-          ['rd_builder', 'rd_pmo', 'rd_member', 'rd_viewer', 'admin', 'root'].includes(role))) {
+        if (entityType === 'review_node' && canPlmAction('collab.review.read', actor.roles)) {
           result.mentionCandidates = await listMentionCandidates(db, actor.userId).catch(() => []);
         }
         sendJson(ctx, result);
@@ -261,7 +260,7 @@ export function createCollabOpsActions(
     escalationScanRun: async (ctx, next) => {
       try {
         const actor = await resolveTrustedCollabActor(ctx, db);
-        assertHasAllowedRole(actor, COLLAB_SCAN_ALLOWED_ROLES, '超期与临期催办扫描');
+        assertHasAllowedRole(actor, 'collab.scan', '超期与临期催办扫描');
         const body = getRequestBody(ctx);
         const result = await runEscalationScan(db, body, {
           ...options,

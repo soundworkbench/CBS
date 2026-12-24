@@ -1,3 +1,4 @@
+import { canPlmAction, plmConstraints, plmRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { personalOwnerIdentity } from '../pre-research/auth';
@@ -14,11 +15,6 @@ import {
   verifyMcpSecretHash,
 } from './key-service';
 import {
-  MCP_ADMIN_GOVERNANCE_ROLES,
-  MCP_PRODUCT_WRITE_ALLOWED_ROLES,
-  IPD_AGENT_ROLE,
-  MCP_READ_ALLOWED_ROLES,
-  MCP_WRITE_ALLOWED_ROLES,
   McpServiceError,
   type McpAuthenticatedContext,
   type McpSessionActor,
@@ -135,7 +131,7 @@ export async function assertUserActiveIfUsersTableAvailable(
 }
 
 export function hasMcpReadRole(roles: readonly string[]): boolean {
-  return roles.some(role => MCP_READ_ALLOWED_ROLES.has(role.trim()) || role === IPD_AGENT_ROLE || role === 'rd_line_owner');
+  return canPlmAction('mcp.read', roles.map(role => role.trim()));
 }
 
 export function computeMcpCapabilitiesFromRoles(
@@ -160,12 +156,10 @@ export function computeMcpCapabilitiesFromRoles(
   const normalized = roles.map((r) => String(r ?? '').trim()).filter(Boolean);
   return {
     canRead: hasMcpReadRole(normalized),
-    canWrite: normalized.some((r) => MCP_WRITE_ALLOWED_ROLES.has(r)),
-    canWriteProduct: normalized.some((r) => MCP_PRODUCT_WRITE_ALLOWED_ROLES.has(r)),
+    canWrite: canPlmAction('mcp.write', normalized.filter(role => !plmConstraints.neverWrite.has(role))),
+    canWriteProduct: canPlmAction('mcp.product.write', normalized.filter(role => !plmConstraints.neverWrite.has(role))),
     canViewFinancials: hasFinancialViewRole(normalized),
-    canManageTeam: normalized.some((r) =>
-      (MCP_ADMIN_GOVERNANCE_ROLES as readonly string[]).includes(r),
-    ),
+    canManageTeam: canPlmAction('mcp.admin', normalized),
   };
 }
 
@@ -330,7 +324,7 @@ export async function requireMcpAdminActor(
       'FORBIDDEN_MCP_ADMIN',
       403,
       `当前账号角色无权执行「${actionLabel}」（仅限 root / admin / rd_admin / rd_builder）`,
-      { requiredRoles: [...MCP_ADMIN_GOVERNANCE_ROLES] },
+      { requiredRoles: plmRoles('mcp.admin') },
     );
   }
   return actor;

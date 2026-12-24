@@ -1,3 +1,4 @@
+import { canPlmAction, plmDefaults, type PlmPolicyAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { projectCollection, projectScope } from '../project-scope';
 import {
@@ -59,24 +60,10 @@ const PROTECTED_ROLE_LABELS = new Set<string>(
     .map((s) => s.toLowerCase()),
 );
 
-export const PLM_ECR_REVIEW_ROLES = new Set<string>([
-  'root',
-  'admin',
-  'rd_admin',
-  'plm_admin',
-  'rd_builder',
-  'pdt_manager',
-  'rd_pm',
-  'ccb_reviewer',
-  'plm_reviewer',
-  'rd_engineer',
-]);
+export const PLM_ECR_REVIEW_ROLES = new Set<string>(plmDefaults['ecr.review']);
 
-const CCB_DEPT_ROLES: Record<string, readonly string[]> = {
-  研发: ['root', 'admin', 'rd_admin', 'plm_admin', 'rd_builder', 'pdt_manager', 'rd_pm', 'rd_engineer', 'ccb_rd'],
-  结构: ['root', 'admin', 'rd_admin', 'plm_admin', 'rd_structural', 'structural_engineer', 'me_engineer', 'ccb_me'],
-  硬件: ['root', 'admin', 'rd_admin', 'plm_admin', 'rd_hardware', 'hardware_engineer', 'ee_engineer', 'ccb_ee'],
-  品质采购: ['root', 'admin', 'rd_admin', 'plm_admin', 'rd_qa', 'qa_engineer', 'sqe', 'procurement', 'ccb_qa'],
+const ccbActions: Record<string, PlmPolicyAction> = {
+  研发: 'ccb.rd', 结构: 'ccb.me', 硬件: 'ccb.ee', 品质采购: 'ccb.qa',
 };
 
 const CCB_DEPT_LABEL_KEYWORDS: Record<string, readonly string[]> = {
@@ -160,14 +147,14 @@ export function buildIdentityMatchTokens(
 }
 
 export function hasPlmEcrReviewRole(roles: readonly string[]): boolean {
-  return roles.some((r) => PLM_ECR_REVIEW_ROLES.has(r.trim()));
+  return canPlmAction('ecr.review', roles.map(role => role.trim()));
 }
 
 export function matchesCcbDepartment(dept: string, identity: ReviewerIdentity): boolean {
   const cleanDept = dept.trim();
   if (!cleanDept) return false;
-  const allowedRoles = CCB_DEPT_ROLES[cleanDept];
-  if (allowedRoles && identity.roles.some((r) => allowedRoles.includes(r.trim()))) {
+  const action = ccbActions[cleanDept];
+  if (Object.hasOwn(ccbActions, cleanDept) && canPlmAction(action, identity.roles.map(role => role.trim()))) {
     return true;
   }
   // For delegated identities (where DB roles of delegator may not be embedded), match delegator label

@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { userId } from '../../../../workbench-shell/src/shared/notifications';
@@ -24,16 +25,6 @@ import {
 
 export const REVIEW_ROLE_POLICY_MODULE = 'ipd_review_role_policy';
 export const PROJECT_TEAM_COLLECTION = 'rd_ipd_project_team_members';
-
-const POLICY_ADMIN_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'pmo',
-  'PMO',
-]);
 
 const roleKeySchema = z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9_.:-]+$/);
 const roleDefSchema = z.object({
@@ -67,7 +58,7 @@ export function canManageReviewRolePolicy(actor: IpdActor): boolean {
   const roles = [actor.role, ...(actor.roles ?? []), ...(actor.authorizedRoles ?? [])]
     .map(r => String(r ?? '').trim())
     .filter(Boolean);
-  return roles.some(r => POLICY_ADMIN_ROLES.has(r));
+  return canPlmAction('ipd.review.admin', roles);
 }
 
 function normalizeStoredPolicy(

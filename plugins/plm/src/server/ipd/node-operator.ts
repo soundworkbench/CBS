@@ -1,18 +1,10 @@
+import { canPlmAction } from '../rbac-policy';
 import type { IpdActor } from '../../shared/ipd';
 import { IpdServiceError } from './ipd-error';
 
-const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
-  'PMO',
-  'PDT经理',
-  'LPDT',
-  'TR评审专家',
-]);
-
 // Workbench write grants do not confer approval or gate-reopening rights.
-const NODE_WRITERS = new Set(['rd_line_owner', 'rd_pmo', 'rd_admin', 'rd_member', 'admin', 'root']);
-
 export function hasNodeWriteRole(actor: IpdActor): boolean {
-  return actor.roles?.some(role => NODE_WRITERS.has(role)) ?? false;
+  return canPlmAction('ipd.node.operate', actor.roles ?? []);
 }
 
 export function nodeDomainRoles(actor: IpdActor): Set<string> {
@@ -33,9 +25,8 @@ export function assertAuthenticatedNodeOperator(
       `${actionLabel}需要有效的已认证内部用户标识（userId 不可为空）`,
     );
   }
-  const allowed = hasNodeWriteRole(actor) || Array.from(nodeDomainRoles(actor)).some(
-    (r) => (nodeOwnerRole && r === nodeOwnerRole) || NODE_PRIVILEGED_ROLES.has(r),
-  );
+  const roles = nodeDomainRoles(actor);
+  const allowed = hasNodeWriteRole(actor) || roles.has(nodeOwnerRole) || canPlmAction('ipd.node.privileged', [...roles]);
   if (!allowed) {
     throw new IpdServiceError(
       'ACTOR_UNAUTHORIZED',

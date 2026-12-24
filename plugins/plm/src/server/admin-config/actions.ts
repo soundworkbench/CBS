@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { PMO_MANAGEABLE_CONFIG_MODULES, type RuntimeSettings } from '../../shared/adminConfig';
@@ -6,7 +7,6 @@ import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../ipd/template-adm
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError, isUniqueConstraintError } from '../access-control/errors';
 import { getRequestBody, sendError } from '../auth-helpers';
-import { IPD_WAVE2A_READ_ALLOWED_ROLES } from '../ipd-ops/actions';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { runtimeSettings } from './runtime';
 import { adminData, changeConfig } from './service';
@@ -17,7 +17,7 @@ export const configActions = ['adminConfigRuntime', 'adminConfigList', 'adminCon
 export function createConfigActions(db: Database) {
   async function manager(ctx: ActionContext) {
     const actor = await resolveTrustedAccessActor(ctx, db);
-    const admin = actor.effectiveRoles.some(role => ['rd_builder', 'admin', 'root'].includes(role));
+    const admin = canPlmAction('config.admin', actor.effectiveRoles);
     if (!actor.rolesVerifiedFromDb || (!admin && !actor.effectiveRoles.includes('rd_pmo'))) {
       throw new AccessControlError('FORBIDDEN', 403, '无配置管理权限');
     }
@@ -38,7 +38,7 @@ export function createConfigActions(db: Database) {
   return {
     adminConfigRuntime: handle(async ctx => {
       const actor = await resolveTrustedAccessActor(ctx, db);
-      if (!actor.rolesVerifiedFromDb || !IPD_WAVE2A_READ_ALLOWED_ROLES.some(role => actor.effectiveRoles.includes(role))) {
+      if (!actor.rolesVerifiedFromDb || !canPlmAction('ipd.read', actor.effectiveRoles)) {
         throw new AccessControlError('FORBIDDEN', 403, '仅研发成员可查看工作台默认配置');
       }
       const settings: RuntimeSettings = await runtimeSettings(db);

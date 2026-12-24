@@ -1,3 +1,4 @@
+import { plmConstraints } from '../rbac-policy';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -5,7 +6,6 @@ import {
   serverAttachments, type AttachmentContext, type AttachmentPolicy,
 } from '../../../../workbench-shell/src/shared/server-registry';
 import { upload } from '../../../../workbench-shell/src/shared/attachments';
-import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import { deliverableMime, maxDeliverableBytes } from '../../shared/ipd/deliverableFiles';
 import { forProjectViewer, projectScope } from '../project-scope';
 import { resolveSafeUserDisplayName } from '../mcp/key-service';
@@ -40,7 +40,7 @@ export function deliverablePolicy(db: Database): AttachmentPolicy {
           (actor.action === 'delete' ? grant.deleteId === record.id : !grant.deleteId);
       }
       if (actor.action !== 'get' || !actor.roles.some(role =>
-        [...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_line_owner', 'rd_viewer', 'pmo', 'mcp_readonly'].includes(role))) return false;
+        plmConstraints.accounts.has(role))) return false;
       const scoped = forProjectViewer(db, {
         ...actor, loadDisplayName: () => resolveSafeUserDisplayName(db, actor.userId),
       });

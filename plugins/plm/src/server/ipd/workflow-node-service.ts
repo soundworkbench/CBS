@@ -1,7 +1,7 @@
+import { canPlmAction, plmRoles } from '../rbac-policy';
 import { projectScope } from '../project-scope';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
 import { assertReviewEditable } from './formal-review-state';
-import { IPD_NODE_WRITE_ROLES } from '../auth-helpers';
 import { hasNodeWriteRole, nodeDomainRoles } from './node-operator';
 import { identifier, localFields, nodeFields } from '../meegle-writeback/contract';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
@@ -38,14 +38,6 @@ const ALLOWED_STATUS_TRANSITIONS: Record<IpdNodeStatus, readonly IpdNodeStatus[]
   skipped: ['not_started', 'in_progress'],
 };
 
-const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
-  'PMO',
-  'PDT经理',
-  'LPDT',
-  'TR评审专家',
-  '项目经理',
-]);
-
 function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string, project: Record<string, unknown>): {
   userId: string;
   cleanRoles: Set<string>;
@@ -67,10 +59,8 @@ function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string, 
       if (role && role !== 'root') cleanRoles.add(role);
     }
   }
-  const managers = ['产线负责人', '产品线负责人', '研发经理', 'rd_line_owner', 'rd_pm', 'pdt_manager'];
-  const allowed = hasNodeWriteRole(actor) || Array.from(cleanRoles).some(r => managers.includes(r)) || Array.from(cleanRoles).some(
-    (r) => (nodeOwnerRole && r === nodeOwnerRole) || NODE_PRIVILEGED_ROLES.has(r),
-  );
+  const allowed = hasNodeWriteRole(actor) || cleanRoles.has(nodeOwnerRole) ||
+    canPlmAction('ipd.node.manage', [...cleanRoles]) || canPlmAction('ipd.node.reopen', [...cleanRoles]);
   if (!allowed) {
     throw new IpdServiceError(
       'ACTOR_UNAUTHORIZED',
@@ -318,7 +308,7 @@ export async function updateWorkflowNode(
     // MCP and callback callers retain their native-only permissions.
     if (synced) {
       if (!actor.userId || !identifier.safeParse(actor.userId).success ||
-          !IPD_NODE_WRITE_ROLES.some(role => role === verifiedWriteRole)) {
+          !plmRoles('ipd.node.write').some(role => role === verifiedWriteRole)) {
         throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '需要已核验的工作台编辑权限');
       }
       if (node.source !== 'meegle' || !identifier.safeParse(input.nodeKey).success ||
@@ -403,7 +393,7 @@ export async function updateWorkflowNode(
     const isReopeningDoneGate =
       nodeType === 'gate' && currentStatus === 'done' && input.status === 'in_progress';
     if (isReopeningDoneGate) {
-      const canReopen = Array.from(cleanRoles).some((r) => NODE_PRIVILEGED_ROLES.has(r));
+      const canReopen = canPlmAction('ipd.node.reopen', [...cleanRoles]);
       if (!canReopen) {
         throw new IpdServiceError(
           'GATE_REOPEN_FORBIDDEN',

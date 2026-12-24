@@ -1,3 +1,4 @@
+import { canPlmAction, plmDefaults } from '../rbac-policy';
 import { assertReviewEditable } from './formal-review-state';
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { archiveSlots, reviewTransaction } from './review-archive';
@@ -46,12 +47,7 @@ function isPdcpReviewGate(node: Record<string, unknown>, nodeKey: string): boole
 /**
  * Authorized roles permitted to execute TR/DCP gate decisions (explicitly excludes 'root').
  */
-export const TR_GATE_APPROVER_ROLES: ReadonlySet<string> = new Set([
-  'PMO',
-  'PDT经理',
-  'LPDT',
-  'TR评审专家',
-]);
+export const TR_GATE_APPROVER_ROLES = new Set<string>(plmDefaults['ipd.gate.approve']);
 
 function assertActorAuthorizedForTrApproval(actor: IpdActor): string {
   const userId = typeof actor.userId === 'string' ? actor.userId.trim() : '';
@@ -62,7 +58,7 @@ function assertActorAuthorizedForTrApproval(actor: IpdActor): string {
       '阶段评审决策需要有效的已认证内部用户标识（userId 不可为空）',
     );
   }
-  const hasApproverRole = Array.from(nodeDomainRoles(actor)).some((r) => TR_GATE_APPROVER_ROLES.has(r));
+  const hasApproverRole = canPlmAction('ipd.gate.approve', [...nodeDomainRoles(actor)]);
   if (!hasApproverRole) {
     throw new IpdServiceError(
       'APPROVER_ROLE_FORBIDDEN',

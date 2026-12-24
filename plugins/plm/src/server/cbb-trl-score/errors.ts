@@ -1,3 +1,4 @@
+import { plmDefaults } from '../rbac-policy';
 import { sanitizePlainText } from '../plain-text';
 import type { Database } from '@nocobase/database';
 import { ALLOWED_TECH_OWNER_ROLES, type AllowedTechOwnerRole } from '../../shared/cbb-trl-score/index';
@@ -35,12 +36,7 @@ export interface CbbTrlScoreActor {
  * Governance write roles allowed to mutate TRL assessments or persist formal BOM reuse snapshots.
  * Strictly excludes `root`, `member`, `rd_member`, and `rd_viewer`.
  */
-export const CBB_TRL_SCORE_WRITE_ROLES = [
-  'rd_builder',
-  'admin',
-  'pmo',
-  'plm_admin',
-] as const;
+export const CBB_TRL_SCORE_WRITE_ROLES = plmDefaults['cbb.trl.write'];
 
 const CANONICAL_ROLE_TITLES: ReadonlyArray<readonly [string, string]> = [
   ['admin', '研发系统管理员'],

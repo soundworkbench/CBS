@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { mergeLocalEditedFields, parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { IpdOpsServiceError, isAdminRoles, toPlain } from '../ipd-ops/errors';
@@ -197,7 +198,7 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   const userId = identifier.parse(actor.userId);
   const memberships = await db.getCollection('rolesUsers')?.model.findAll({ where: { userId }, transaction });
   const roles = (memberships ?? []).map((entry: unknown) => String(toPlain(entry).roleName));
-  if (!roles.some((role: string) => ['rd_member', 'rd_pmo', 'rd_builder', 'admin', 'root'].includes(role)) ||
+  if (!canPlmAction('ipd.write', roles) ||
       (family === 'timesheet' && String(row.submitted_by_user_id) !== userId && !isAdminRoles(roles))) {
     throw new IpdOpsServiceError('FORBIDDEN_WRITE_ROLE', 403, '当前成员无权回写该工作项');
   }

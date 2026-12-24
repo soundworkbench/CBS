@@ -1,3 +1,4 @@
+import { plmRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
@@ -14,8 +15,6 @@ import { checkPolicyGate, type RdPolicyGateRegistry } from '../policy-gate';
 import {
   getQmsPartSafetyProfile,
   listPlmDocReleasesSince,
-  QMS_BRIDGE_READ_ROLES,
-  QMS_CAPA_ECR_ALLOWED_ROLES,
   qmsCapaCreateEcr,
   resolveCapaIdempotencyKey,
 } from './qms-bridge-service';
@@ -69,7 +68,7 @@ export function createQmsBridgeActions(
         const auth = await requireQmsBridgeRole(
           ctx,
           db,
-          QMS_CAPA_ECR_ALLOWED_ROLES,
+          plmRoles('qms.capa.ecr'),
           'QMS CAPA 发起 ECR',
         );
         if (!auth.ok) {
@@ -87,7 +86,7 @@ export function createQmsBridgeActions(
             'rd.qms.capa_create_ecr',
             idempotencyKey,
             body,
-            QMS_CAPA_ECR_ALLOWED_ROLES,
+            plmRoles('qms.capa.ecr'),
           ))
         ) {
           await next();
@@ -109,7 +108,7 @@ export function createQmsBridgeActions(
         const auth = await requireQmsBridgeRole(
           ctx,
           db,
-          QMS_BRIDGE_READ_ROLES,
+          plmRoles('qms.read'),
           'PLM 已发布文档补拉',
         );
         if (!auth.ok) {
@@ -141,7 +140,7 @@ export function createQmsBridgeActions(
         const auth = await requireQmsBridgeRole(
           ctx,
           db,
-          QMS_BRIDGE_READ_ROLES,
+          plmRoles('qms.read'),
           'QMS 物料安规与防爆画像查询',
         );
         if (!auth.ok) {

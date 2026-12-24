@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import { liveCardsEnabled } from '../wave4-readiness/sunset-controls';
 import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -18,10 +19,8 @@ import {
 } from '../../shared/defect-feishu/index';
 import type { WorkbenchActor } from '../auth-helpers';
 import { normalizeIpdDomainRoles } from '../ipd/feishu-card-service';
-import { TR_GATE_APPROVER_ROLES } from '../ipd/tr-gate-service';
 import {
   DefectFeishuError,
-  PLM_APPROVAL_ALLOWED_ROLES,
   assertNoPiiText,
   buildRowLockOpts,
   buildTxOpts,
@@ -314,7 +313,7 @@ async function resolveAuthorizedCallbackActor(
 
   if (targetType === 'ipd_review') {
     const ipdRoles = normalizeIpdDomainRoles(identity.roles);
-    const matchedRole = ipdRoles.find((r) => TR_GATE_APPROVER_ROLES.has(r));
+    const matchedRole = ipdRoles.find((r) => canPlmAction('ipd.gate.approve', [r]));
     if (!matchedRole) {
       throw new DefectFeishuError(
         'APPROVER_ROLE_FORBIDDEN',
@@ -333,7 +332,7 @@ async function resolveAuthorizedCallbackActor(
 
   if (targetType === 'plm_ecr' || targetType === 'plm_ecn') {
     const matched = identity.roles.find(
-      (r) => PLM_APPROVAL_ALLOWED_ROLES.has(r) || PLM_APPROVAL_ALLOWED_ROLES.has(r.toLowerCase()),
+      (r) => canPlmAction('feishu.approve', [r, r.toLowerCase()]),
     );
     if (!matched) {
       throw new DefectFeishuError(

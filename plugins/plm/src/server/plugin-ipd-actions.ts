@@ -1,3 +1,4 @@
+import { canPlmAction, plmConstraints } from './rbac-policy';
 import { createIpdProjectActions } from './ipd-project-actions';
 import { requireReviewInitiator } from './ipd/review-initiator';
 import { projectScope } from './project-scope';
@@ -80,18 +81,6 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
 
 export const IPD_CALLBACK_ACTION_NAMES = ['ipdFeishuCardCallback'] as const;
 
-const IPD_CARD_SEND_ALLOWED_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'rd_line_owner',
-  'pmo',
-  'pdt_manager',
-  'lpdt',
-]);
-
 const SendFeishuCardInputSchema = z
   .object({
     projectId: z.string().trim().min(1).max(120),
@@ -113,7 +102,7 @@ async function resolveIpdActorFromContext(ctx: ActionContext, db: Database, ipdN
     throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '无法核验当前 IPD 角色');
   }
   const baseActor = getActorFromContext(ctx, roles);
-  const preferredOrder = ['PMO', 'PDT经理', 'LPDT', 'TR评审专家'];
+  const preferredOrder = plmConstraints.ipdPriority;
   const primaryRole =
     preferredOrder.find((r) => authorizedRoles.includes(r)) ??
     (ipdNode ? baseActor.role : undefined) ?? authorizedRoles[0];
@@ -205,7 +194,7 @@ export function createIpdEngineActions(
         await projectScope(db)?.requireProject(input.projectId);
         // Review cards always follow the initiator policy; other cards also accept the project owner.
         if (input.cardKind === 'tr_review' ||
-            !actor.roles?.some(role => IPD_CARD_SEND_ALLOWED_ROLES.has(role.toLowerCase()))) {
+            !canPlmAction('ipd.card.send', actor.roles?.map(role => role.toLowerCase()) ?? [])) {
           const project = await db.getCollection('rd_projects')?.model.findOne({
             where: { work_item_id: input.projectId },
           });
