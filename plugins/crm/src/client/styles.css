@@ -497,6 +497,47 @@
   font-size: 13px;
 }
 
+.sw-crm-factor-item > span {
+  min-width: 0;
+}
+
+.sw-crm-factor-score,
+.sw-crm-factor-item > strong {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-crm-ai-factors-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sw-border, var(--border));
+}
+
+.sw-crm-ai-factors-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sw-crm-ai-factors-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .sw-crm-action-row {
   display: flex;
   flex-wrap: wrap;

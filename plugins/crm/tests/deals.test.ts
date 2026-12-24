@@ -471,4 +471,36 @@ describe('platform configuration', () => {
     await f.configure('platform', 'product_lines', { items: 'broken' });
     await expect(f.deal(4, { accountId: account.id })).rejects.toMatchObject({ status: 503 });
   });
+
+  it('resolves display names for deal owners, timeline actors, and blocker assignees from host users', async () => {
+    const ownerRow = f.state.tables.users.find(row => row.id === 4)!;
+    const assigneeRow = f.state.tables.users.find(row => row.id === 20)!;
+    ownerRow.nickname = '示例销售';
+    assigneeRow.username = '示例工程';
+
+    const sales = await f.actor(4);
+    const deal = await f.deal(4);
+    expect(deal.ownerName).toBe('示例销售');
+
+    const listed = await f.actions.listDeals(sales, {});
+    expect(listed.items[0].ownerName).toBe('示例销售');
+
+    const board = await f.actions.dealBoard(sales, {});
+    expect(board.stages[0].items[0].ownerName).toBe('示例销售');
+
+    await f.actions.createBlocker(sales, {
+      dealId: deal.id,
+      title: '示例卡点',
+      targetDepartment: '技术支持部',
+      assigneeId: '20',
+      dueDate: '2026-12-20T00:00:00.000Z',
+    });
+
+    const detail = await f.actions.getDeal(sales, { dealId: deal.id });
+    expect(detail.deal.ownerName).toBe('示例销售');
+    expect(detail.blockers[0].assigneeName).toBe('示例工程');
+
+    const timeline = await f.actions.timeline(sales, { dealId: deal.id });
+    expect(timeline.items[0].actorName).toBe('示例销售');
+  });
 });

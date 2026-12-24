@@ -13,7 +13,6 @@ import {
   formatDealMoney,
   formatDealOwnerLabel,
   formatExpectedMonth,
-  nextForwardStage,
 } from '../deal-helpers';
 
 export interface DealBoardViewProps {
@@ -99,14 +98,13 @@ export function DealBoardView({
         selectedId={selectedDealId}
         onSelectItem={onSelectDeal}
         onMoveItem={interactive ? (deal, targetColId) => onMoveDeal(deal, targetColId as DealStage) : undefined}
+        moveNextLabel="推进至下一阶段"
         canMoveItem={(deal, targetColId) => {
           if (!interactive || isClosed(deal.stage)) return false;
           const allowed = transitionMap.get(deal.stage) ?? [];
           return allowed.includes(targetColId as DealStage);
         }}
         renderCard={(deal, { selected, onSelect }) => {
-          const allowed = transitionMap.get(deal.stage) ?? [];
-          const nextStage = nextForwardStage(deal.stage, allowed);
           const stageDays = deal.health?.stageWorkdays ?? 0;
           const alerts = [];
           if (deal.health?.stagnant) {
@@ -142,21 +140,6 @@ export function DealBoardView({
               }
               selected={selected}
               onClick={onSelect}
-              actions={
-                interactive && nextStage ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={event => {
-                      event.stopPropagation();
-                      onMoveDeal(deal, nextStage);
-                    }}
-                  >
-                    推进至下一阶段
-                  </Button>
-                ) : undefined
-              }
             />
           );
         }}

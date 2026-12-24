@@ -708,4 +708,33 @@ describe('HTTP actions', () => {
     expect(preview.body).toMatchObject({ total: 1 });
     expect(statements.filter(sql => /^\s*(?:CREATE|ALTER|DROP|DO)\b/i.test(sql))).toEqual([]);
   });
+
+  it('resolves display names for account owners, collaborators, tree leaves, and contact creators', async () => {
+    const ownerRow = tables.users.find(row => row.id === 4)!;
+    const collabRow = tables.users.find(row => row.id === 5)!;
+    ownerRow.nickname = '示例负责人';
+    collabRow.username = '示例协作人';
+
+    const sales = await actor(4);
+    const created = await service.createAccount(sales, { name: '示例显名客户' });
+    expect(created.account.ownerName).toBe('示例负责人');
+    expect(created.account.createdByName).toBe('示例负责人');
+
+    await service.setCollaborator(sales, { accountId: created.account.id, userId: '5', accessLevel: 'readonly' });
+    await service.createContact(sales, { accountId: created.account.id, name: '示例联系人' });
+
+    const listed = await service.listAccounts(sales, {});
+    expect(listed.items[0].ownerName).toBe('示例负责人');
+
+    const detail = await service.getAccount(sales, { accountId: created.account.id });
+    expect(detail.account.ownerName).toBe('示例负责人');
+    expect(detail.account.createdByName).toBe('示例负责人');
+    expect(detail.collaborators[0].userName).toBe('示例协作人');
+
+    const tree = await service.accountTree(sales, {});
+    expect(tree.roots[0].accounts[0].ownerName).toBe('示例负责人');
+
+    const contacts = await service.listContacts(sales, { accountId: created.account.id });
+    expect(contacts.items[0].createdByName).toBe('示例负责人');
+  });
 });

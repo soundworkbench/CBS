@@ -351,8 +351,11 @@ describe('DealsPage client workbench', () => {
     expect(screen.queryByText('已签年度框架项目')).toBeNull();
     expect(screen.getByRole('button', { name: /展开已赢单 · 100%/ })).toBeTruthy();
 
-    // Advance deal via card button
-    fireEvent.click(screen.getByRole('button', { name: '推进至下一阶段' }));
+    // Advance deal via single card button (no duplicate 移至下一阶段 button)
+    expect(screen.queryByRole('button', { name: /移至下一阶段/ })).toBeNull();
+    const advanceButtons = screen.getAllByRole('button', { name: '推进至下一阶段' });
+    expect(advanceButtons).toHaveLength(1);
+    fireEvent.click(advanceButtons[0]);
     await waitFor(() => {
       expect(screen.getByText(/推进至「报价」/)).toBeTruthy();
     });
@@ -587,5 +590,107 @@ describe('DealsPage client workbench', () => {
         reason: '客户变更二期增购条款',
       });
     });
+  });
+
+  it('defaults AI score factors to collapsed in full detail and never leaks raw user IDs', async () => {
+    const unnamedDeal = makeDeal({
+      id: '510',
+      dealCode: 'OP-20261210X',
+      name: '示例商机详览项目',
+      ownerId: '990941',
+      ownerName: null,
+      aiScore: 78,
+      aiScoreFactors: [
+        { key: 'stage', label: '阶段推进', points: 20, weight: 20, reason: '处于方案阶段' },
+        { key: 'amount', label: '预算清晰', points: 10, weight: 10, reason: '预算已明确' },
+        { key: 'contact', label: '关键联系人', points: 3, weight: 30, reason: '待补充决策人' },
+        { key: 'activity', label: '跟进频率', points: 15, weight: 15, reason: '本周有更新' },
+        { key: 'blocker', label: '卡点健康', points: 20, weight: 15, reason: '无超期卡点' },
+        { key: 'timeline', label: '周期匹配', points: 10, weight: 10, reason: '预计本季签约' },
+      ],
+    });
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [unnamedDeal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        return jsonResponse({
+          deal: unnamedDeal,
+          transitions: ['quote', 'lost'],
+          items: [],
+          itemsTotal: 0,
+          contacts: [],
+          blockers: [
+            {
+              id: 'b-1',
+              dealId: '510',
+              title: '示例卡点',
+              description: null,
+              targetDepartment: '技术支持部',
+              assigneeId: '990942',
+              assigneeName: null,
+              dueDate: '2026-12-30T00:00:00.000Z',
+              priority: 'medium',
+              status: 'open',
+              resolution: null,
+              resolvedBy: null,
+              resolvedAt: null,
+              nudgedAt: null,
+              nudgedBy: null,
+              version: 1,
+              createdBy: '990941',
+              createdAt: '2026-12-20T00:00:00.000Z',
+              updatedAt: '2026-12-20T00:00:00.000Z',
+              pastDue: false,
+            },
+          ],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({
+          accountId: '201',
+          dealId: '510',
+          items: [
+            {
+              eventKey: 'evt-1',
+              source: 'deal',
+              kind: 'create',
+              dealId: '510',
+              actorId: '990941',
+              actorName: null,
+              at: '2026-12-20T00:00:00.000Z',
+              note: null,
+            },
+          ],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    const nameBtn = await screen.findByRole('button', { name: '示例商机详览项目' });
+    expect(document.body.textContent).not.toMatch(/负责人 #|成员 #|处理人 #/);
+
+    fireEvent.click(nameBtn);
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+    expect(fullDetail.textContent).not.toMatch(/负责人 #|成员 #|处理人 #/);
+
+    // AI score factors collapsed by default with title + score badge
+    const factorsBox = within(fullDetail).getByTestId('deal-ai-factors');
+    const toggleBtn = within(factorsBox).getByRole('button', { name: /AI 评分因子/ });
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(within(factorsBox).getByText('78 分')).toBeTruthy();
+    expect(within(factorsBox).queryByText('3/30')).toBeNull();
+
+    // Expand to reveal all 6 factors with non-wrapping score class
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    const scoreNode = within(factorsBox).getByText('3/30');
+    expect(scoreNode.className).toContain('sw-crm-factor-score');
+    expect(within(factorsBox).getAllByRole('listitem')).toHaveLength(6);
   });
 });

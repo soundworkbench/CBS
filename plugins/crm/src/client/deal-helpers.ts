@@ -92,9 +92,8 @@ export function formatDealAccountLabel(deal: Pick<DealRecord, 'account' | 'accou
   return `客户 #${deal.accountId}`;
 }
 
-export function formatDealOwnerLabel(deal: Pick<DealRecord, 'ownerId' | 'ownerName'>): string {
-  if (deal.ownerName && deal.ownerName.trim()) return deal.ownerName.trim();
-  return `负责人 #${deal.ownerId}`;
+export function formatDealOwnerLabel(deal: Pick<DealRecord, 'ownerName'>): string {
+  return deal.ownerName?.trim() || '待指定';
 }
 
 export function isExpectedInCurrentQuarter(iso: string | null | undefined, now = new Date()): boolean {
@@ -284,7 +283,7 @@ export function toDealTimelineItems(entries: readonly DealTimelineEntry[]): Time
     return {
       id: entry.eventKey,
       status,
-      actor: `成员 #${entry.actorId}`,
+      actor: entry.actorId === '0' ? '系统' : entry.actorName?.trim() || '系统',
       role: entry.source === 'lead' ? '线索阶段' : entry.source === 'note' ? '内部评论' : '商机动态',
       time: formatDateTime(entry.at),
       dateTime: entry.at,
@@ -299,7 +298,7 @@ export function toDealComments(entries: readonly DealTimelineEntry[]): CommentIt
     .map(entry => ({
       id: entry.eventKey,
       authorId: entry.actorId,
-      authorName: `成员 #${entry.actorId}`,
+      authorName: entry.actorId === '0' ? '系统' : entry.actorName?.trim() || '系统',
       content: entry.note ?? '',
       createdAt: entry.at,
     }));

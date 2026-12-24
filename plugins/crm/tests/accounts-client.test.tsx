@@ -731,4 +731,87 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     expect(updatePayloads[1].imHandle).toBeUndefined();
     expect(within(contactCard).getByText('138****0999')).toBeTruthy();
   });
+
+  it('never leaks raw user IDs in account ledger, tree, or collaborator drawer when names are absent', async () => {
+    const unnamedAccount = makeAccount({
+      id: '299',
+      accountCode: 'AC-000299',
+      name: '示例匿名客户',
+      ownerId: '990941',
+      ownerName: null,
+      createdBy: '990941',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+        if (url.includes(':access')) return jsonResponse(makeAccess());
+        if (url.includes(':listAccounts')) {
+          return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [unnamedAccount] });
+        }
+        if (url.includes(':accountTree')) {
+          return jsonResponse({
+            total: 1,
+            truncated: false,
+            roots: [
+              {
+                id: '299',
+                masked: false,
+                signable: true,
+                level: 'legal_entity',
+                name: '示例匿名客户',
+                accounts: [
+                  {
+                    id: '299',
+                    accountCode: 'AC-000299',
+                    name: '示例匿名客户',
+                    grade: 'B',
+                    status: 'active',
+                    ownerId: '990941',
+                    ownerName: null,
+                    ownershipType: 'independent',
+                    entityIsolated: false,
+                    isolation: null,
+                    signable: true,
+                  },
+                ],
+                children: [],
+              },
+            ],
+          });
+        }
+        if (url.includes(':getAccount')) {
+          return jsonResponse({
+            account: unnamedAccount,
+            parent: null,
+            collaborators: [{ userId: '990942', userName: null, accessLevel: 'readonly' }],
+            partners: [],
+          });
+        }
+        if (url.includes(':listContacts')) {
+          return jsonResponse({ accountId: '299', total: 0, items: [] });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    render(<AccountsPage onOpenBlueprint={() => {}} />);
+    await screen.findByText('示例匿名客户');
+    expect(document.body.textContent).not.toMatch(/负责人 #|成员 #/);
+    expect(screen.getByText('待指定')).toBeTruthy();
+
+    // Open drawer and check collaborator label
+    const row = screen.getByText('AC-000299').closest('tr')!;
+    fireEvent.click(row);
+    await screen.findByText(/待指定 · 只读协作/);
+    expect(document.body.textContent).not.toMatch(/负责人 #|成员 #/);
+
+    // Switch to group tree view
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByRole('tab', { name: '集团树视图' }));
+    await screen.findByText('集团 → BG → BU → 签约法人');
+    expect(document.body.textContent).not.toMatch(/负责人 #|成员 #/);
+  });
 });

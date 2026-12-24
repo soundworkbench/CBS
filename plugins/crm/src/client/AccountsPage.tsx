@@ -390,7 +390,14 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
       {
         key: 'owner',
         label: '负责人',
-        render: row => (row.ownerId ? <CellText>负责人 #{row.ownerId}</CellText> : <CellEmpty />),
+        render: row =>
+          row.ownerName?.trim() ? (
+            <CellText>{row.ownerName.trim()}</CellText>
+          ) : row.ownerId ? (
+            <CellText>待指定</CellText>
+          ) : (
+            <CellEmpty />
+          ),
       },
     ],
     [],

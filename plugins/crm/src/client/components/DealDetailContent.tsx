@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   CommentThread,
   MentionComposer,
@@ -157,6 +158,7 @@ export function DealDetailContent({
   const [commentValue, setCommentValue] = useState('');
   const [commentMentions, setCommentMentions] = useState<string[]>([]);
   const [commentBusy, setCommentBusy] = useState(false);
+  const [aiFactorsOpen, setAiFactorsOpen] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -178,6 +180,7 @@ export function DealDetailContent({
       })),
     );
     setRevealedMap({});
+    setAiFactorsOpen(false);
     setError(null);
     setNotice(null);
   }, [deal.id, deal.version, detail.items]);
@@ -233,7 +236,7 @@ export function DealDetailContent({
       { id: deal.ownerId, name: formatDealOwnerLabel(deal), role: '商机负责人' },
       ...detail.blockers.map(b => ({
         id: b.assigneeId,
-        name: `处理人 #${b.assigneeId}`,
+        name: b.assigneeName?.trim() || '待指定',
         department: b.targetDepartment,
       })),
     ],
@@ -332,7 +335,7 @@ export function DealDetailContent({
     setNotice(null);
     try {
       await nudgeBlocker({ blockerId: blocker.id });
-      setNotice(`已向处理人 #${blocker.assigneeId} 发送超期催办提醒`);
+      setNotice(`已向${blocker.assigneeName?.trim() || '处理人'}发送超期催办提醒`);
       onReload();
     } catch (err) {
       if (err instanceof CrmApiError && (err.status === 429 || err.code === 'NUDGE_LIMIT')) {
@@ -518,6 +521,39 @@ export function DealDetailContent({
               </dd>
             </div>
           </dl>
+
+          {deal.aiScoreFactors.length > 0 && (
+            <div className="sw-crm-ai-factors-section" data-testid="deal-drawer-ai-factors">
+              <button
+                type="button"
+                className="sw-crm-ai-factors-trigger"
+                aria-expanded={aiFactorsOpen}
+                onClick={() => setAiFactorsOpen(prev => !prev)}
+              >
+                <span className="sw-crm-ai-factors-title">
+                  {aiFactorsOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                  <span>AI 评分因子</span>
+                </span>
+                <StatusPill tone="info">
+                  <span className="sw-crm-num">{deal.aiScore} 分</span>
+                </StatusPill>
+              </button>
+              {aiFactorsOpen && (
+                <ul className="sw-crm-factor-list">
+                  {deal.aiScoreFactors.map(factor => (
+                    <li key={factor.key} className="sw-crm-factor-item">
+                      <span>
+                        {factor.label}（{factor.reason}）
+                      </span>
+                      <strong className="sw-crm-num sw-crm-factor-score">
+                        {factor.points}/{factor.weight}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {closed && (
             <div className="sw-crm-readonly-banner">
@@ -881,7 +917,7 @@ export function DealDetailContent({
                       )}
                     </div>
                     <span className="sw-crm-cell-sub">
-                      {blocker.targetDepartment} · 处理人 #{blocker.assigneeId} · 约定{' '}
+                      {blocker.targetDepartment} · {blocker.assigneeName?.trim() || '待指定'} · 约定{' '}
                       {formatShortDate(blocker.dueDate)}
                       {blocker.resolution ? ` · 结论：${blocker.resolution}` : ''}
                     </span>

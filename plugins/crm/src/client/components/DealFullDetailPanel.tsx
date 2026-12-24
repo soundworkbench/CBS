@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   InlineStatusSelect,
   RecordDetailLayout,
@@ -56,7 +57,12 @@ export function DealFullDetailPanel({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [aiFactorsOpen, setAiFactorsOpen] = useState(false);
   const seqRef = useRef(0);
+
+  useEffect(() => {
+    setAiFactorsOpen(false);
+  }, [dealId]);
 
   useEffect(() => {
     const seq = ++seqRef.current;
@@ -234,42 +240,56 @@ export function DealFullDetailPanel({
             id: 'meta',
             title: '核心属性',
             content: (
-              <dl className="sw-crm-kv-grid">
-                <div className="sw-crm-kv-item">
-                  <dt>预计结单</dt>
-                  <dd className="sw-crm-num">{formatExpectedMonth(deal.expectedEndDate)}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>本阶段停留</dt>
-                  <dd className="sw-crm-num">{deal.health?.stageWorkdays ?? 0} 天</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>控制级别</dt>
-                  <dd>{CONTROL_LEVEL_LABELS[deal.controlLevel]}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>产品线</dt>
-                  <dd>{formatProductLineLabel(deal.productLine)}</dd>
-                </div>
-              </dl>
-            ),
-          },
-          {
-            id: 'ai',
-            title: `AI 评分因子（${deal.aiScore} 分）`,
-            content: (
-              <ul className="sw-crm-factor-list">
-                {deal.aiScoreFactors.map(factor => (
-                  <li key={factor.key} className="sw-crm-factor-item">
-                    <span>
-                      {factor.label}（{factor.reason}）
+              <div className="sw-crm-stack">
+                <dl className="sw-crm-kv-grid">
+                  <div className="sw-crm-kv-item">
+                    <dt>预计结单</dt>
+                    <dd className="sw-crm-num">{formatExpectedMonth(deal.expectedEndDate)}</dd>
+                  </div>
+                  <div className="sw-crm-kv-item">
+                    <dt>本阶段停留</dt>
+                    <dd className="sw-crm-num">{deal.health?.stageWorkdays ?? 0} 天</dd>
+                  </div>
+                  <div className="sw-crm-kv-item">
+                    <dt>控制级别</dt>
+                    <dd>{CONTROL_LEVEL_LABELS[deal.controlLevel]}</dd>
+                  </div>
+                  <div className="sw-crm-kv-item">
+                    <dt>产品线</dt>
+                    <dd>{formatProductLineLabel(deal.productLine)}</dd>
+                  </div>
+                </dl>
+                <div className="sw-crm-ai-factors-section" data-testid="deal-ai-factors">
+                  <button
+                    type="button"
+                    className="sw-crm-ai-factors-trigger"
+                    aria-expanded={aiFactorsOpen}
+                    onClick={() => setAiFactorsOpen(prev => !prev)}
+                  >
+                    <span className="sw-crm-ai-factors-title">
+                      {aiFactorsOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                      <span>AI 评分因子</span>
                     </span>
-                    <strong className="sw-crm-num">
-                      {factor.points}/{factor.weight}
-                    </strong>
-                  </li>
-                ))}
-              </ul>
+                    <StatusPill tone="info">
+                      <span className="sw-crm-num">{deal.aiScore} 分</span>
+                    </StatusPill>
+                  </button>
+                  {aiFactorsOpen && (
+                    <ul className="sw-crm-factor-list">
+                      {deal.aiScoreFactors.map(factor => (
+                        <li key={factor.key} className="sw-crm-factor-item">
+                          <span>
+                            {factor.label}（{factor.reason}）
+                          </span>
+                          <strong className="sw-crm-num sw-crm-factor-score">
+                            {factor.points}/{factor.weight}
+                          </strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
             ),
           },
         ]}

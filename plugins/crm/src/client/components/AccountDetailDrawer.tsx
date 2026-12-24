@@ -176,7 +176,7 @@ export function AccountDetailDrawer({
     setActionNotice(null);
     try {
       await removeCollaborator({ accountId: activeAccount.id, userId });
-      setActionNotice(`已移除协作成员 #${userId}。`);
+      setActionNotice('已移除协作成员。');
       setReloadTick(n => n + 1);
       onMutated();
     } catch (err) {
@@ -338,7 +338,7 @@ export function AccountDetailDrawer({
                   detail.collaborators.map(item => (
                     <div key={item.userId} className="sw-crm-collab-row">
                       <span>
-                        成员 #{item.userId} · {COLLABORATION_LABELS[item.accessLevel]}
+                        {item.userName?.trim() || '待指定'} · {COLLABORATION_LABELS[item.accessLevel]}
                       </span>
                       {!writeDisabled && (
                         <Button

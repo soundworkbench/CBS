@@ -775,6 +775,7 @@ export interface AccountRecord {
   version: number;
   mergedIntoId: string | null;
   createdBy: string;
+  createdByName?: string | null;
   createdAt: string;
   updatedAt: string;
   isGroup: boolean;
@@ -814,6 +815,7 @@ export interface AccountReference {
 
 export interface AccountCollaborator {
   userId: string;
+  userName?: string | null;
   accessLevel: CollaborationLevel;
 }
 
@@ -838,6 +840,7 @@ export interface AccountTreeLeaf {
   grade: AccountGrade;
   status: AccountStatus;
   ownerId: string;
+  ownerName?: string | null;
   ownershipType: OwnershipType;
   entityIsolated: boolean;
   isolation: AccountIsolationKind;
@@ -890,6 +893,7 @@ export interface ContactRecord {
   linkedDealIds: string[];
   version: number;
   createdBy: string;
+  createdByName?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1236,6 +1240,7 @@ export interface DealRecord {
   closedAt: string | null;
   version: number;
   createdBy: string;
+  createdByName?: string | null;
   createdAt: string;
   updatedAt: string;
   starred?: boolean;
@@ -1262,6 +1267,7 @@ export interface DealBlocker {
   description: string | null;
   targetDepartment: string;
   assigneeId: string;
+  assigneeName?: string | null;
   dueDate: string;
   priority: BlockerPriority;
   status: BlockerStatus;
@@ -1272,6 +1278,7 @@ export interface DealBlocker {
   nudgedBy: string | null;
   version: number;
   createdBy: string;
+  createdByName?: string | null;
   createdAt: string;
   updatedAt: string;
   pastDue: boolean;
@@ -1283,6 +1290,7 @@ export interface DealTimelineEntry {
   kind: string;
   dealId: string | null;
   actorId: string;
+  actorName?: string | null;
   at: string;
   note: string | null;
 }
@@ -1423,6 +1431,7 @@ export interface CreateBlockerPayload {
   description?: string | null;
   targetDepartment: string;
   assigneeId: string;
+  assigneeName?: string | null;
   dueDate: string;
   priority?: BlockerPriority;
 }
