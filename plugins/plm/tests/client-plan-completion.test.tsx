@@ -806,4 +806,77 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
     expect(updatePayloads[1].expectedLockVersion).toBe(4);
     expect(updatePayloads[1].plannedEnd).toBe('2026-06-25');
   });
+
+  it('waits for initial baseline load before allowing edit when project snapshot has no reliable lockVersion', async () => {
+    const v4Summary = buildSampleSummary();
+    const project = makePlanProject('PRJ-NO-LOCK', '无快照锁版本项目', {
+      gradeLabel: '部门级',
+      summary: v4Summary,
+    });
+    delete project.lockVersion;
+
+    const planSnapshot: RdSnapshotResponse = {
+      today: '2026-06-20',
+      fetchedAt: '2026-06-20T08:00:00.000Z',
+      sourceStatus: 'live',
+      projects: [project],
+      roadmap: [],
+      workflows: {
+        [project.id]: { stages: ['立项', '概念', '计划', '开发', '验证', '发布'], hidden_dummy: 0, nodes: [] },
+      },
+    };
+
+    let resolveInitialGet: ((value: any) => void) | null = null;
+    const baseApi = makeMockApiClient(vi.fn());
+    const api = {
+      request: vi.fn(async (cfg: { url: string; method?: string; params?: Record<string, unknown>; data?: any }) => {
+        if (cfg.url.includes('ipdStageBaselineGet')) {
+          return await new Promise((resolve) => {
+            resolveInitialGet = resolve;
+          });
+        }
+        return baseApi.request(cfg);
+      }),
+    };
+
+    injectAllWorkbenchApiClients(api as any);
+    setIpdApiClient(api as any);
+    setIpdOpsApiClient(api as any);
+
+    const { container } = render(
+      <div className="sw-workbench-root sw-rd-root cry-rd-root">
+        <ProjectDetailPage
+          projectId={project.id}
+          snapshot={planSnapshot}
+          apiClient={api as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />
+      </div>,
+    );
+
+    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-stage-baseline="develop"]')!;
+    expect(editBtn.disabled).toBe(true);
+
+    resolveInitialGet!({
+      data: {
+        data: {
+          projectId: project.id,
+          lockVersion: 4,
+          projectGradeLabel: '部门级',
+          planCompletionRate: v4Summary.rate,
+          warningLevel: v4Summary.warningLevel,
+          planCompletionSummary: v4Summary,
+          stageBaselines: v4Summary.stageBaselines,
+          changes: [],
+        },
+      },
+    });
+
+    await waitFor(() => expect(editBtn.disabled).toBe(false));
+  });
 });

@@ -117,6 +117,7 @@ export function ProjectDetailPlanView({
   onToast,
 }: ProjectDetailPlanViewProps) {
   const [baselineData, setBaselineData] = useState<StageBaselineResponse | null>(null);
+  const [baselineLoading, setBaselineLoading] = useState(true);
   const [filterScope, setFilterScope] = useState<PlanFilterScope>('all');
   const [collapsedStages, setCollapsedStages] = useState<Record<string, boolean>>({});
   const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({});
@@ -146,11 +147,14 @@ export function ProjectDetailPlanView({
 
   const loadBaseline = useCallback(
     async (signal?: AbortSignal) => {
+      if (!signal?.aborted) setBaselineLoading(true);
       try {
         const res = await fetchIpdStageBaseline(project.id, signal);
         if (!signal?.aborted) setBaselineData(res);
       } catch {
         // Fallback to project snapshot fields when API is unavailable
+      } finally {
+        if (!signal?.aborted) setBaselineLoading(false);
       }
     },
     [project.id],
@@ -281,8 +285,14 @@ export function ProjectDetailPlanView({
   }, [currentItem, summary?.asOf]);
 
   const openEditBaseline = (stageKey: StageKey) => {
-    const sourceBaselines = baselineData?.stageBaselines ?? project.stageBaselines ?? [];
-    const sourceLockVersion = baselineData?.lockVersion ?? project.lockVersion ?? 1;
+    const useBaselineSource = baselineData !== null;
+    const sourceBaselines = useBaselineSource ? baselineData.stageBaselines : (project.stageBaselines ?? []);
+    const sourceLockVersion = useBaselineSource
+      ? baselineData.lockVersion
+      : typeof project.lockVersion === 'number'
+        ? project.lockVersion
+        : null;
+    if (sourceLockVersion == null && baselineLoading) return;
     const existing = sourceBaselines.find((b) => b.stageKey === stageKey);
     const initialPlanned = existing?.plannedEnd ?? '';
     const initialActual = existing?.actualEnd ?? '';
@@ -296,8 +306,8 @@ export function ProjectDetailPlanView({
     setEditReason('');
     setEditApproved(false);
     setEditApprovalNote('');
-    setSaveError(null);
-    setIsConflict(false);
+    setSaveError(sourceLockVersion == null ? '尚未获取到有效基线版本，请先刷新最新' : null);
+    setIsConflict(sourceLockVersion == null);
   };
 
   const handlePlannedEndChange = (value: string) => {
@@ -377,7 +387,13 @@ export function ProjectDetailPlanView({
         ? `${trimmedReason}（审批说明：${trimmedApprovalNote}）`
         : trimmedReason;
 
-    const expectedLockVersion = editLockVersion ?? baselineData?.lockVersion ?? project.lockVersion ?? 1;
+    if (editLockVersion == null) {
+      setIsConflict(true);
+      setSaveError('尚未获取到有效基线版本，请先刷新最新');
+      return;
+    }
+
+    const expectedLockVersion = editLockVersion;
     setSavingBaseline(true);
     setSaveError(null);
     setIsConflict(false);
@@ -627,6 +643,7 @@ export function ProjectDetailPlanView({
                           <Button
                             size="sm"
                             variant="ghost"
+                            disabled={baselineData === null && typeof project.lockVersion !== 'number' && baselineLoading}
                             data-edit-stage-baseline={group.stageKey}
                             onClick={() => openEditBaseline(group.stageKey)}
                           >
@@ -817,7 +834,10 @@ export function ProjectDetailPlanView({
       <Dialog
         open={Boolean(editStageKey)}
         onOpenChange={(next) => {
-          if (!next && !savingBaseline && !refreshingBaseline) setEditStageKey(null);
+          if (!next && !savingBaseline && !refreshingBaseline) {
+            setEditStageKey(null);
+            setEditLockVersion(null);
+          }
         }}
       >
         <DialogContent
@@ -936,7 +956,10 @@ export function ProjectDetailPlanView({
                 type="button"
                 variant="outline"
                 disabled={savingBaseline || refreshingBaseline}
-                onClick={() => setEditStageKey(null)}
+                onClick={() => {
+                  setEditStageKey(null);
+                  setEditLockVersion(null);
+                }}
               >
                 取消
               </Button>
