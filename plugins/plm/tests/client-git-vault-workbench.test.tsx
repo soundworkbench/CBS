@@ -920,10 +920,11 @@ describe('受控图档工作区', () => {
     expect(screen.getByRole('table').textContent).not.toContain(file.sha256);
     expect(screen.getByText('正式主线')).toBeTruthy();
     expect(container.textContent).not.toContain('product-main');
-    expect(container.querySelectorAll('button.cs-btn--primary')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(container.querySelectorAll('button[data-plm-vault-upload-btn="true"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }));
     expect(screen.getByText('密文隔离 · 待明文替换')).toBeTruthy();
-    expect(screen.getByText('第 1 / 114 页')).toBeTruthy();
+    expect(container.querySelector('nav[aria-label="受控电子仓分页"] [aria-current="page"]')?.textContent).toBe('1');
+    expect(container.querySelector('.sw-cv-count')?.textContent).toContain('5666');
     fireEvent.click(screen.getByText(file.fileName));
     expect(screen.getByText(file.sha256)).toBeTruthy();
     expect(screen.getByText('0444 · 只读')).toBeTruthy();

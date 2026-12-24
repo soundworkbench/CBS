@@ -102,16 +102,16 @@ it('resets vault search and both facets, and keeps the digest exclusive to detai
   const file = { fileId: 'F1', fileName: 'assembly.step', fileCategory: 'step_3d', lifecycle: 'WIP',
     isLatest: true, version: 'A.1', docMasterId: 'D1', sizeBytes: 128, note: '', sha256: 'abcd'.repeat(16) } as PlmVaultFile;
   const { rerender } = render(<VaultFilesTable {...props} />);
-  fireEvent.click(screen.getByRole('button', { name: '重置筛选' }));
+  fireEvent.click(screen.getByRole('button', { name: '清除全部筛选' }));
   expect(props.onSearchChange).toHaveBeenCalledWith('');
   expect(props.onCatFilterChange).toHaveBeenCalledWith('ALL');
   expect(props.onLcFilterChange).toHaveBeenCalledWith('ALL');
   rerender(<VaultFilesTable {...props} filteredFiles={[file]} />);
-  expect(screen.queryByText('重置筛选')).toBeNull();
+  expect(screen.queryByText('清除全部筛选')).toBeNull();
   expect(screen.getByRole('table').textContent).not.toContain(file.sha256.slice(0, 12));
   fireEvent.click(screen.getByText(file.fileName));
   expect(props.onOpenPreviewDrawer).toHaveBeenCalledWith(file);
-  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
   const columns = await screen.findByRole('menu');
   expect(columns.textContent).toContain('文件大小');
   expect(columns.textContent).not.toContain('SHA-256');
