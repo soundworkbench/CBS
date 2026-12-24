@@ -97,7 +97,7 @@ export function writeWeeklyColWidths(widths: Record<string, number>): void {
 function cellStyleForRowHeight(rowHeight: WeeklyRowHeight, width?: number, minWidth?: number): React.CSSProperties {
   const base: React.CSSProperties = {
     verticalAlign: rowHeight === 'compact' ? 'middle' : 'top',
-    padding: rowHeight === 'compact' ? '4px 8px' : rowHeight === 'comfortable' ? '14px 10px' : '10px 10px',
+    padding: rowHeight === 'compact' ? '4px 10px' : rowHeight === 'comfortable' ? '14px 10px' : '10px 10px',
     lineHeight: rowHeight === 'compact' ? 1.35 : rowHeight === 'comfortable' ? 1.65 : 1.5,
   };
   if (width) {
@@ -191,7 +191,6 @@ export function WeeklyBoardTable({
 
   return (
     <div
-      style={{ overflowX: 'auto' }}
       data-weekly-table="true"
       data-weekly-row-height={rowHeight}
       data-weekly-group-by={groupBy}

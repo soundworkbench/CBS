@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@soundworkbench/workbench-kit';
-import { Button, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, WorkbenchColumnToggle, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { Button, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import { weeklyFields, weeklyMonday, weeklyTextLimit, type Weekly, type WeeklySnapshot } from '../../shared/weekly';
 import type { RdProject } from '../../shared/types';
 import { errorText } from '../api/feedback';
@@ -97,24 +100,42 @@ function WeeklyEditor({ project, close, saved }: {
 }
 
 const visibilityKey = 'rd.weekly.columns.v1';
-function readVisibility(): Record<string, boolean> {
+
+export const WEEKLY_COLLECTION_COLUMNS: readonly CollectionColumnOption<ProjectRow>[] = [
+  { key: 'project', label: '项目名称', primary: true, locked: true },
+  { key: 'owner', label: '负责人' },
+  { key: 'stage', label: '阶段' },
+  ...weeklyFields.map(({ key, label }) => ({ key, label })),
+  { key: 'actions', label: '操作' },
+];
+const ALL_WEEKLY_COLUMN_KEYS = WEEKLY_COLLECTION_COLUMNS.map(c => c.key);
+
+function readVisibleColumns(): string[] {
   try {
     const hidden: unknown = JSON.parse(localStorage.getItem(visibilityKey) ?? '[]');
     if (Array.isArray(hidden)) {
-      return Object.fromEntries(hidden.filter(k => typeof k === 'string' && k !== 'project').map(k => [k, false]));
+      const hiddenSet = new Set(hidden.filter((k): k is string => typeof k === 'string' && k !== 'project'));
+      return ALL_WEEKLY_COLUMN_KEYS.filter(k => !hiddenSet.has(k));
     }
   } catch { /* Browser storage can be unavailable. */ }
-  return {};
+  return [...ALL_WEEKLY_COLUMN_KEYS];
 }
 
-export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
-  rows: ProjectRow[]; open: OpenProject; filterKey: string; canWrite?: boolean; refresh?: () => void;
-}) {
-  const [visibility, setVisibility] = useState(readVisibility);
-  function updateVisibility(next: Record<string, boolean>) {
-    setVisibility(next);
+export interface WeeklyBoardProps {
+  rows: ProjectRow[];
+  open: OpenProject;
+  filterKey: string;
+  canWrite?: boolean;
+  refresh?: () => void;
+}
+
+export function useWeeklyBoardController({ rows, open, filterKey, canWrite, refresh }: WeeklyBoardProps) {
+  const [visibleColumns, setVisibleColumnsState] = useState<string[]>(readVisibleColumns);
+  function setVisibleColumns(nextKeys: readonly string[]) {
+    const normalized = ALL_WEEKLY_COLUMN_KEYS.filter(k => k === 'project' || nextKeys.includes(k));
+    setVisibleColumnsState(normalized);
     try {
-      const hidden = Object.keys(next).filter(key => !next[key] && key !== 'project');
+      const hidden = ALL_WEEKLY_COLUMN_KEYS.filter(k => k !== 'project' && !normalized.includes(k));
       localStorage.setItem(visibilityKey, JSON.stringify(hidden));
     } catch { /* The selection still applies until unmount. */ }
   }
@@ -200,8 +221,9 @@ export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
       <Button size="sm" variant="ghost" onClick={() => setPanel({ project, tab: 'history' })}>周会记录</Button>
     </div> },
   ];
-  return <>
-    <div className="rd-weekly-toolbar">
+
+  const toolbarActions = (
+    <div className="rd-weekly-actions">
       <Button size="sm" variant="ghost" onClick={() => move(-1)}>上一周</Button>
       <strong aria-live="polite">{week} 当周</strong>
       <Button size="sm" variant="ghost" disabled={!historyWeek} onClick={() => move(1)}>下一周</Button>
@@ -233,45 +255,65 @@ export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
       >
         重置列宽
       </Button>
-      <WorkbenchColumnToggle columns={columns.map(({ key, header }) => ({
-        key, label: String(header), locked: key === 'project',
-      }))} visibility={visibility} onChange={updateVisibility}
-        presets={[{ id: 'reset', label: '恢复默认', visibility: {} }]} />
     </div>
-    {historyWeek && loaded?.error ? <p role="alert">{loaded.error}</p> : pending ?
-      <p role="status">正在加载周快照…</p> : <>
-    <WeeklyBoardTable
-      rows={page.rows}
-      columns={columns.filter(c => c.key === 'project' || visibility[c.key] !== false)}
-      empty={historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目'}
-      groupBy={groupBy}
-      rowHeight={rowHeight}
-      colWidths={colWidths}
-      onColWidthsChange={setColWidths}
-    />
-    {page.pagination}
-    </>}
-    {panel && <Sheet open onOpenChange={value => { if (!value) close(); }}>
-      <SheetContent side="right" className="rd-project-sheet rd-weekly-sheet p-6">
-        <SheetHeader>
-          <SheetTitle>周会详情</SheetTitle>
-          <SheetDescription>{panel.project.n} · {panel.project.id}</SheetDescription>
-        </SheetHeader>
-        <Tabs value={panel.tab} onValueChange={tab => setPanel({ ...panel, tab })}>
-          <TabsList aria-label="周会详情" data-variant="pill">
-            <TabsTrigger value="edit" disabled={!editable(panel.project)}>本周编辑</TabsTrigger>
-            <TabsTrigger value="history">历史周快照</TabsTrigger>
-          </TabsList>
-          {editable(panel.project) && <TabsContent value="edit" forceMount hidden={panel.tab !== 'edit'}>
-            <WeeklyEditor project={panel.project} close={close} saved={project => {
-              setUpdates(prev => new Map(prev).set(project.id, project));
-              close();
-              refresh?.();
-            }} />
-          </TabsContent>}
-          <TabsContent value="history"><History id={panel.project.id} /></TabsContent>
-        </Tabs>
-      </SheetContent>
-    </Sheet>}
-  </>;
+  );
+
+  const visibleSet = new Set(visibleColumns);
+  const content = (
+    <>
+      {historyWeek && loaded?.error ? <p role="alert">{loaded.error}</p> : pending ?
+        <p role="status">正在加载周快照…</p> : <>
+      <WeeklyBoardTable
+        rows={page.rows}
+        columns={columns.filter(c => c.key === 'project' || visibleSet.has(c.key))}
+        empty={historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目'}
+        groupBy={groupBy}
+        rowHeight={rowHeight}
+        colWidths={colWidths}
+        onColWidthsChange={setColWidths}
+      />
+      {page.pagination}
+      </>}
+      {panel && <Sheet open onOpenChange={value => { if (!value) close(); }}>
+        <SheetContent side="right" className="rd-project-sheet rd-weekly-sheet p-6">
+          <SheetHeader>
+            <SheetTitle>周会详情</SheetTitle>
+            <SheetDescription>{panel.project.n} · {panel.project.id}</SheetDescription>
+          </SheetHeader>
+          <Tabs value={panel.tab} onValueChange={tab => setPanel({ ...panel, tab })}>
+            <TabsList aria-label="周会详情" data-variant="pill">
+              <TabsTrigger value="edit" disabled={!editable(panel.project)}>本周编辑</TabsTrigger>
+              <TabsTrigger value="history">历史周快照</TabsTrigger>
+            </TabsList>
+            {editable(panel.project) && <TabsContent value="edit" forceMount hidden={panel.tab !== 'edit'}>
+              <WeeklyEditor project={panel.project} close={close} saved={project => {
+                setUpdates(prev => new Map(prev).set(project.id, project));
+                close();
+                refresh?.();
+              }} />
+            </TabsContent>}
+            <TabsContent value="history"><History id={panel.project.id} /></TabsContent>
+          </Tabs>
+        </SheetContent>
+      </Sheet>}
+    </>
+  );
+
+  return {
+    columns: WEEKLY_COLLECTION_COLUMNS,
+    visibleColumns,
+    onVisibleColumnsChange: setVisibleColumns,
+    toolbarActions,
+    content,
+  };
+}
+
+export function WeeklyBoard(props: WeeklyBoardProps) {
+  const { toolbarActions, content } = useWeeklyBoardController(props);
+  return (
+    <>
+      {toolbarActions}
+      {content}
+    </>
+  );
 }

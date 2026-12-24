@@ -230,7 +230,6 @@ export function WorkboxView({
       style={{
         background: WB_TOKENS.canvas,
         minHeight: '100%',
-        padding: 20,
         display: 'flex',
         flexDirection: 'column',
         gap: 16,

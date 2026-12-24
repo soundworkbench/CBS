@@ -44,6 +44,7 @@ const SCHEDULE_LOAD_TONE: Record<IpdScheduleLoadLevel, 'ok' | 'warn' | 'danger'>
 };
 
 const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
+const WEEK_HEAD_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', paddingRight: 21 } as const;
 const HEAT_CELL_NUM_STYLE = {
   alignItems: 'flex-end',
   textAlign: 'right',
@@ -232,7 +233,7 @@ export function ScheduleView({
                     <TableHead>{groupBy === 'team' ? '专业组' : '成员'}</TableHead>
                     <TableHead>部门</TableHead>
                     {weeks.map((week) => (
-                      <TableHead key={week.weekKey} title={`${week.startDate} ~ ${week.endDate}`} style={NUM_COL_STYLE}>
+                      <TableHead key={week.weekKey} title={`${week.startDate} ~ ${week.endDate}`} style={WEEK_HEAD_STYLE}>
                         {week.label}
                       </TableHead>
                     ))}
@@ -260,7 +261,7 @@ export function ScheduleView({
                             }
                           }}
                         >
-                          <TableCell style={{ fontWeight: 500 }}>{row.label}</TableCell>
+                          <TableCell className="rd-col-nowrap" style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{row.label}</TableCell>
                           <TableCell style={{ color: 'var(--muted-foreground)' }}>{row.deptName || '—'}</TableCell>
                           {row.cells.map((cell) => {
                             const week = weeks.find((w) => w.weekKey === cell.weekKey);
