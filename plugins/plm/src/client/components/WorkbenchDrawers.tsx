@@ -1,7 +1,9 @@
+import { DetailDrawer, type DetailDrawerSize } from '@soundworkbench/workbench-kit';
 import { reviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import type { DetailTab } from './projectModel';
-import { DetailSheet } from './DetailSheet';
 import React from 'react';
+import { scrollIntoNearestView } from '../hooks/motionPreferences';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import type {
   PlanningBundleResponse,
   PlanningLine,
@@ -16,7 +18,6 @@ import {
   type TechSelKind,
   type WaistKind,
 } from '../lib/ipd';
-import { isOverlayTop, requestOverlayDismiss } from '../ui/overlayStack';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import {
   buildProductSheetProps,
@@ -348,26 +349,82 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
   return empty;
 }
 
-const SHEET_CLICK_KEEP_SELECTOR =
-  '#detailSheet, [data-ipd-drawer], [data-ipd-create-project], [data-cmdk-trigger], [data-command-palette], [role="dialog"], .rm-item, .rm-unsched-btn, .rm-m-card, .ipd-matrix td, [data-open-proj], .waist-node, .ptree-prod, .ttree-card, .ttree-plat, [data-plm-bom-row], [data-plm-part-row], [data-plm-ecn-card], [data-plm-ecr-card], [data-plm-new-ecn], [data-plm-drawer-trigger], #btnTopNewEcn, [data-plm-cad-row], [data-plm-vault-row], [data-plm-pkg-row], [data-plm-quality-row], [data-plm-cert-row], [data-plm-req-row], [data-cbb-row], [data-insight-row], [data-insight-new-btn]';
+export function resolveWorkbenchDrawerSize(
+  props: Pick<WorkbenchSheetProps, 'width' | 'swapKey'>,
+): DetailDrawerSize {
+  if (typeof props.width === 'number') {
+    if (props.width >= 720) return 'xl';
+    if (props.width >= 640) return 'lg';
+    if (props.width >= 560) return 'md';
+    return 'sm';
+  }
+  if (props.swapKey.includes('plm-baseline')) return 'xl';
+  return 'md';
+}
 
-export function WorkbenchSheet({ args, immediateClose, onRequestClose }: {
+function FocusNodeScroller({
+  open,
+  focusNodeKey,
+  swapKey,
+  children,
+}: {
+  open: boolean;
+  focusNodeKey: string | null;
+  swapKey: string;
+  children: React.ReactNode;
+}) {
+  const hostRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (!open || !focusNodeKey) return;
+    const escaped =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(focusNodeKey)
+        : focusNodeKey.replace(/["\\]/g, '\\$&');
+    const frame = requestAnimationFrame(() => {
+      const host = hostRef.current;
+      if (!host) return;
+      const el = host.querySelector<HTMLElement>(`[data-sheet-node="${escaped}"]`);
+      if (!el || !el.isConnected) return;
+      const scrollContainer = el.closest<HTMLElement>('[data-slot="detail-drawer-main"]');
+      scrollIntoNearestView(el, scrollContainer);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, focusNodeKey, swapKey]);
+  return <div ref={hostRef}>{children}</div>;
+}
+
+export function WorkbenchSheet({ args, onRequestClose }: {
   args: BuildWorkbenchSheetArgs;
-  immediateClose: boolean;
+  immediateClose?: boolean;
   onRequestClose: () => void;
 }) {
+  React.useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
   const props = React.useMemo(() => buildWorkbenchSheetProps(args), [args]);
-  const sheetOpen = args.sheet.type !== 'none';
-  React.useEffect(() => {
-    if (!sheetOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      const sheet = document.getElementById('detailSheet');
-      if (!sheet || !isOverlayTop(sheet)) return;
-      if ((e.target as HTMLElement | null)?.closest(SHEET_CLICK_KEEP_SELECTOR)) return;
-      requestOverlayDismiss(sheet);
-    };
-    document.addEventListener('click', onDocClick);
-    return () => document.removeEventListener('click', onDocClick);
-  }, [sheetOpen]);
-  return <DetailSheet {...props} immediateClose={immediateClose} onRequestClose={onRequestClose} />;
+  const size = resolveWorkbenchDrawerSize(props);
+
+  return (
+    <DetailDrawer
+      open={props.open}
+      onOpenChange={(next) => {
+        if (!next) onRequestClose();
+      }}
+      title={props.title}
+      description={props.subtitle || undefined}
+      headerExtra={props.headerAction || undefined}
+      footer={props.footer || undefined}
+      recordKey={props.swapKey}
+      size={size}
+      nonModal
+    >
+      <FocusNodeScroller
+        open={props.open}
+        focusNodeKey={props.focusNodeKey}
+        swapKey={props.swapKey}
+      >
+        {props.body}
+      </FocusNodeScroller>
+    </DetailDrawer>
+  );
 }

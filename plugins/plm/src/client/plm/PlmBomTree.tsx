@@ -1769,7 +1769,7 @@ export function PlmBomTree({
             onChangeMode={setEbomSourceMode}
           />
           <section
-            className="cs-sheet-panel cs-enter border-border"
+            className="cs-enter min-w-0"
             data-plm-panel="bom"
           >
             {ebomSourceMode !== 'sap' ? (
@@ -1940,7 +1940,7 @@ export function PlmBomTree({
 
   return (
     <section
-      className="cs-sheet-panel cs-enter border-border"
+      className="cs-enter min-w-0"
       data-plm-panel="parts"
     >
       <PlmPartsMasterTable

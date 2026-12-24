@@ -297,8 +297,8 @@ export function PlmEcnBoard({
       </div>
 
       {subTab === 'impact' ? (
-        <section className="cs-sheet-panel cs-enter" data-plm-panel="ecn">
-          <div style={{ padding: '12px 16px 20px' }} data-plm-ecn-impact-mount="true">
+        <section className="cs-enter min-w-0" data-plm-panel="ecn">
+          <div data-plm-ecn-impact-mount="true">
             <EcnImpactPanel />
           </div>
         </section>

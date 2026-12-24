@@ -435,7 +435,7 @@ export function CbbShelfView({
         </div>
       </section>
 
-      <section className="cs-sheet-panel cs-enter" data-cbb-panel="true">
+      <section className="cs-enter min-w-0" data-cbb-panel="true">
         <WorkbenchDataTableToolbar
           search={{
             id: 'cbbSearch',
