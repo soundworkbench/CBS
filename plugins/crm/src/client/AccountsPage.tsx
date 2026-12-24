@@ -175,7 +175,7 @@ function AccountCells({ account, starred, starDisabled, onToggleStar, onOpen }: 
     <>
       <TableCell>
         <div className="sw-crm-cell-stack">
-          <span className="sw-crm-ledger-name">
+          <span className="sw-crm-ledger-name sw-crm-cell-primary">
             <button
               type="button"
               className="sw-crm-star-btn"
@@ -206,13 +206,13 @@ function AccountCells({ account, starred, starDisabled, onToggleStar, onOpen }: 
       </TableCell>
       <TableCell>
         <div className="sw-crm-cell-stack">
-          <span className="sw-crm-health" data-tone={health.tone} title={health.label}>{health.label}</span>
+          <span className="sw-crm-cell-primary sw-crm-health" data-tone={health.tone} title={health.label}>{health.label}</span>
           {erpCode && <span className="sw-crm-cell-sub">ERP {erpCode}</span>}
         </div>
       </TableCell>
       <TableCell>
         <div className="sw-crm-cell-stack">
-          <span className={account.erpSummary.historicalDealAmount > 0 ? undefined : 'sw-crm-weak'}>
+          <span className={account.erpSummary.historicalDealAmount > 0 ? 'sw-crm-cell-primary' : 'sw-crm-weak'}>
             {formatClosedDeals(account)}
           </span>
           <span className="sw-crm-cell-sub">{formatOpenDeals(account)}</span>
@@ -220,12 +220,12 @@ function AccountCells({ account, starred, starDisabled, onToggleStar, onOpen }: 
       </TableCell>
       <TableCell>
         <div className="sw-crm-cell-stack">
-          {latest ? <span title={latest}>{latest}</span> : <span className="sw-crm-weak">暂无跟进记录</span>}
+          {latest ? <span className="sw-crm-cell-primary" title={latest}>{latest}</span> : <span className="sw-crm-weak">暂无跟进记录</span>}
           <span className="sw-crm-cell-sub">{formatProductLineLabel(account.productLine)}</span>
         </div>
       </TableCell>
       <TableCell>
-        <CellText>{formatAccountOwner(account)}</CellText>
+        <CellText className="sw-crm-cell-primary">{formatAccountOwner(account)}</CellText>
       </TableCell>
     </>
   );
@@ -922,7 +922,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                     }
                     renderList={() => (
                       <div className="sw-crm-stack sw-crm-ledger" data-slot="accounts-ledger-table">
-                        <Table>
+                        <Table className="sw-crm-main-table">
                           <TableHeader>
                             <TableRow>
                               <TableHead>

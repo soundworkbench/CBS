@@ -100,18 +100,33 @@ export function DomesticPool(props: PoolProps) {
     {status}
     {quick === 'mine' && releases.status}
     {data && <>
-      <Table className="sw-crm-pool-table" aria-label="国内公海">
+      <Table className="sw-crm-pool-table sw-crm-main-table" aria-label="国内公海">
         <TableHeader><TableRow>
           {['客户', '产线 / 大区', '沉睡时长', '历史成交', '入池原因 / 日期'].map(label => <TableHead key={label}>{label}</TableHead>)}
         </TableRow></TableHeader>
         <TableBody>{visible.map(row => <TableRow key={row.accountId} tabIndex={0}
           onClick={() => select(row.accountId)}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(row.accountId); } }}>
-          <TableCell><strong>{row.maskedName}</strong> <StatusPill tone="quiet">{row.grade} 级</StatusPill></TableCell>
-          <TableCell>{formatProductLineLabel(row.productLine)}<div className="sw-crm-cell-sub">{resolveScopeLabel(row.region)}</div></TableCell>
-          <TableCell>{row.dormantDays} 天</TableCell>
-          <TableCell>{row.dealBand}</TableCell>
-          <TableCell>{row.reasonLabel}<div className="sw-crm-cell-sub">{formatShortDate(row.enteredAt)}</div></TableCell>
+          <TableCell>
+            <div className="sw-crm-inline-row">
+              <strong className="sw-crm-cell-primary">{row.maskedName}</strong>
+              <StatusPill tone="quiet">{row.grade} 级</StatusPill>
+            </div>
+          </TableCell>
+          <TableCell>
+            <div className="sw-crm-cell-stack">
+              <span className="sw-crm-cell-primary">{formatProductLineLabel(row.productLine)}</span>
+              <span className="sw-crm-cell-sub">{resolveScopeLabel(row.region)}</span>
+            </div>
+          </TableCell>
+          <TableCell><span className="sw-crm-cell-primary">{row.dormantDays} 天</span></TableCell>
+          <TableCell><span className="sw-crm-cell-primary">{row.dealBand}</span></TableCell>
+          <TableCell>
+            <div className="sw-crm-cell-stack">
+              <span className="sw-crm-cell-primary">{row.reasonLabel}</span>
+              <span className="sw-crm-cell-sub">{formatShortDate(row.enteredAt)}</span>
+            </div>
+          </TableCell>
         </TableRow>)}</TableBody>
       </Table>
       {!visible.length && !(quick === 'mine' && releases.status) && <WorkbenchEmpty message="本页暂无符合条件的客户" />}

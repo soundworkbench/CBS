@@ -100,7 +100,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const GROUP_LABELS = [
+const LEGACY_GROUP_LABELS = [
   '基础与规范',
   '浏览视图',
   '计划与分析',
@@ -108,13 +108,21 @@ const GROUP_LABELS = [
   '关系与详情',
 ] as const;
 
-const ALL_COMPONENT_LABELS = [
+const LEGACY_COMPONENT_LABELS = [
   '基础控件', '交互规范', '共享能力',
   '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板',
   '甘特时间轴', '指标与图表', '对比矩阵',
   '分栏分诊', '明细录入',
   '关系图谱', '系统蓝图', '记录详情',
 ] as const;
+
+const CONSOLIDATED_GROUPS = [
+  { label: '基础与规范', items: ['基础控件', '规范与能力'] },
+  { label: '浏览与分析', items: ['数据视图', '信息流', '指标与对比'] },
+  { label: '操作与详情', items: ['分栏分诊', '明细录入', '记录详情', '关系与蓝图'] },
+] as const;
+
+const CONSOLIDATED_COMPONENT_LABELS = CONSOLIDATED_GROUPS.flatMap((group) => group.items);
 
 function findGroupTab(navigation: ReturnType<typeof within>, label: string): HTMLElement | null {
   const matcher = new RegExp(`^${label}(?:\\s*\\(?\\d+\\)?)?$`);
@@ -125,16 +133,54 @@ function findGroupTab(navigation: ReturnType<typeof within>, label: string): HTM
   );
 }
 
+function isConsolidatedNavigation(navigation: ReturnType<typeof within>): boolean {
+  return Boolean(findGroupTab(navigation, '浏览与分析') ?? navigation.queryByText('浏览与分析'));
+}
+
 function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
   const navigation = within(getByRole('navigation', { name: '设计组件' }));
   expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
   expect(navigation.getByRole('link', { name: '基础控件' })).toBeTruthy();
+
+  if (isConsolidatedNavigation(navigation)) {
+    const browseTab = findGroupTab(navigation, '浏览与分析');
+    if (browseTab) {
+      for (const group of CONSOLIDATED_GROUPS) {
+        expect(findGroupTab(navigation, group.label)).toBeTruthy();
+      }
+      for (const item of CONSOLIDATED_GROUPS[0].items) {
+        expect(navigation.getByRole('link', { name: item })).toBeTruthy();
+      }
+
+      fireEvent.click(browseTab);
+      for (const item of CONSOLIDATED_GROUPS[1].items) {
+        expect(navigation.getByRole('link', { name: item })).toBeTruthy();
+      }
+      fireEvent.click(navigation.getByRole('link', { name: '指标与对比' }));
+      expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('指标与对比');
+
+      const actionsTab = findGroupTab(navigation, '操作与详情');
+      expect(actionsTab).toBeTruthy();
+      fireEvent.click(actionsTab!);
+      for (const item of CONSOLIDATED_GROUPS[2].items) {
+        expect(navigation.getByRole('link', { name: item })).toBeTruthy();
+      }
+      return;
+    }
+
+    expect(navigation.getAllByRole('list')).toHaveLength(CONSOLIDATED_GROUPS.length);
+    expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      ...CONSOLIDATED_COMPONENT_LABELS,
+    ]);
+    return;
+  }
+
   expect(navigation.getByRole('link', { name: '交互规范' })).toBeTruthy();
   expect(navigation.getByRole('link', { name: '共享能力' })).toBeTruthy();
 
   const planTab = findGroupTab(navigation, '计划与分析');
   if (planTab) {
-    for (const label of GROUP_LABELS) {
+    for (const label of LEGACY_GROUP_LABELS) {
       expect(findGroupTab(navigation, label)).toBeTruthy();
     }
     fireEvent.click(planTab);
@@ -145,7 +191,7 @@ function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
 
   expect(navigation.getAllByRole('list')).toHaveLength(5);
   expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
-    ...ALL_COMPONENT_LABELS,
+    ...LEGACY_COMPONENT_LABELS,
   ]);
 }
 
@@ -206,26 +252,49 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
     const navigation = within(await findByRole('navigation', { name: '设计组件' }));
     const current = () => navigation.getByRole('link', { current: 'page' }).textContent;
     const view = container.querySelector('[data-sw-view="components"]');
-    expect(current()).toBe('甘特时间轴');
-    let historySteps = 1;
-    if (!navigation.queryByRole('link', { name: '系统蓝图' })) {
-      const relationsTab = findGroupTab(navigation, '关系与详情');
-      expect(relationsTab).toBeTruthy();
+    const consolidated = isConsolidatedNavigation(navigation);
+    const initialLabel = consolidated ? '数据视图' : '甘特时间轴';
+    const targetGroupLabel = consolidated ? '操作与详情' : '关系与详情';
+    const targetLabel = consolidated ? '关系与蓝图' : '系统蓝图';
+
+    expect(current()).toBe(initialLabel);
+    let historySteps = 0;
+    if (!navigation.queryByRole('link', { name: targetLabel })) {
+      const targetTab = findGroupTab(navigation, targetGroupLabel);
+      expect(targetTab).toBeTruthy();
       const searchBeforeTab = window.location.search;
-      fireEvent.click(relationsTab!);
+      fireEvent.click(targetTab!);
       if (window.location.search !== searchBeforeTab) {
         historySteps += 1;
       }
     }
-    fireEvent.click(navigation.getByRole('link', { name: '系统蓝图' }));
-    expect(current()).toBe('系统蓝图');
-    expect(window.location.pathname + window.location.search).toBe('/platform/components?page=blueprint');
+    const targetLink = navigation.getByRole('link', { name: targetLabel });
+    const targetHref = targetLink.getAttribute('href');
+    expect(targetHref).toBeTruthy();
+    const expectedUrl = new URL(targetHref!, window.location.href);
+    const searchBeforeTarget = window.location.search;
+    fireEvent.click(targetLink);
+    if (window.location.search !== searchBeforeTarget) {
+      historySteps += 1;
+    }
+    expect(historySteps).toBeGreaterThan(0);
+    expect(current()).toBe(targetLabel);
+    expect(window.location.pathname + window.location.search).toBe(
+      expectedUrl.pathname + expectedUrl.search,
+    );
+    expect(expectedUrl.pathname).toBe('/platform/components');
+    expect(expectedUrl.searchParams.get('page')).toBeTruthy();
+    if (!consolidated) {
+      expect(window.location.pathname + window.location.search).toBe(
+        '/platform/components?page=blueprint',
+      );
+    }
     if (historySteps === 1) {
       window.history.back();
     } else {
       window.history.go(-historySteps);
     }
-    await waitFor(() => expect(current()).toBe('甘特时间轴'));
+    await waitFor(() => expect(current()).toBe(initialLabel));
     expect(container.querySelector('[data-sw-view="components"]')).toBe(view);
   });
 

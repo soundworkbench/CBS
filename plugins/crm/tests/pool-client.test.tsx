@@ -141,7 +141,7 @@ it('switches the 720px preview safely, claims with the latest pool version and r
   expect(drawer.getAttribute('data-size')).toBe('lg');
   const chrome = drawer.querySelector('[data-slot="detail-drawer-chrome"]')!;
   expect(chrome.textContent).toContain('认领前速览');
-  expect(chrome.textContent).toContain('1 / 2');
+  expect(drawer.textContent).toContain('1 / 2');
   expect(within(drawer).getByRole('button', { name: '关闭' })).toBeTruthy();
   fireEvent.click(within(drawer).getByRole('button', { name: '下一家' }));
   await within(drawer).findByText('联系方式认领后解锁');

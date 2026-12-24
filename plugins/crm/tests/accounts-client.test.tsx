@@ -710,8 +710,9 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     fireEvent.click(within(contactCard).getByRole('button', { name: '查看明文' }));
     await within(contactCard).findByText(oldPhone);
 
-    // 2. Edit phone to newPhone and save
-    fireEvent.click(within(contactCard).getByRole('button', { name: '编辑' }));
+    // 2. Edit phone to newPhone and save (via overflow menu)
+    fireEvent.keyDown(within(contactCard).getByRole('button', { name: '更多操作 示例工程师' }), { key: 'Enter' });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '编辑' }));
     const phoneInput = within(contactCard).getByLabelText('新手机号（留空不改）') as HTMLInputElement;
     expect(phoneInput.value).toBe('');
     fireEvent.change(phoneInput, { target: { value: newPhone } });
@@ -731,7 +732,8 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     expect(updatePayloads[0].imHandle).toBeUndefined();
 
     // 3. Edit title only and save — must not write back old phone/email/imHandle
-    fireEvent.click(within(contactCard).getByRole('button', { name: '编辑' }));
+    fireEvent.keyDown(within(contactCard).getByRole('button', { name: '更多操作 示例工程师' }), { key: 'Enter' });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: '编辑' }));
     const titleInput = within(contactCard).getByLabelText('职位') as HTMLInputElement;
     fireEvent.change(titleInput, { target: { value: '首席架构师' } });
     fireEvent.click(within(contactCard).getByRole('button', { name: '保存修改' }));
