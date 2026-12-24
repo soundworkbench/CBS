@@ -508,6 +508,10 @@ export function PlmPartsCatalogView({
     return paramTemplates.slice(0, 4).map((tpl) => ({
       key: `param:${tpl.param_key}`,
       label: tpl.param_label,
+      align: tpl.data_type === 'number_si' ? 'right' : undefined,
+      width: 96,
+      minWidth: 76,
+      maxWidth: 180,
       render: (row) => {
         const val = row.params?.[tpl.param_key]?.raw_display_value;
         return val ? (
@@ -526,6 +530,10 @@ export function PlmPartsCatalogView({
         label: 'SAP 料号',
         primary: true,
         sortKey: 'sap_code',
+        pinned: 'left',
+        width: 120,
+        minWidth: 104,
+        maxWidth: 180,
         render: (row) => (
           <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500, whiteSpace: 'nowrap' }}>
             {row.sap_code}
@@ -536,6 +544,9 @@ export function PlmPartsCatalogView({
         key: 'name',
         label: '物料名称',
         sortKey: 'name',
+        width: 180,
+        minWidth: 136,
+        maxWidth: 320,
         render: (row) => (
           <span
             style={{
@@ -555,6 +566,9 @@ export function PlmPartsCatalogView({
       {
         key: 'spec',
         label: '规格型号',
+        width: 136,
+        minWidth: 96,
+        maxWidth: 260,
         render: (row) => {
           const text = row.spec_normalized || row.spec || row.mpn || '';
           return text ? (
@@ -580,6 +594,9 @@ export function PlmPartsCatalogView({
       {
         key: 'product_type',
         label: 'SAP 类型',
+        width: 104,
+        minWidth: 84,
+        maxWidth: 160,
         render: (row) => {
           const meta = getSapTypeMeta(
             row.product_type ?? undefined,
@@ -607,6 +624,9 @@ export function PlmPartsCatalogView({
       {
         key: 'preferred_grade',
         label: '优选等级',
+        width: 84,
+        minWidth: 76,
+        maxWidth: 120,
         render: (row) => {
           const grade = row.preferred_grade || row.reuse_grade;
           if (!grade) return <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
@@ -622,6 +642,9 @@ export function PlmPartsCatalogView({
       {
         key: 'lifecycle',
         label: '生命周期',
+        width: 84,
+        minWidth: 76,
+        maxWidth: 120,
         render: (row) =>
           row.lifecycle ? (
             <StatusPill tone={row.lifecycle === '已停用' ? 'danger' : 'quiet'}>
@@ -636,6 +659,9 @@ export function PlmPartsCatalogView({
         label: '复用次数',
         align: 'right',
         sortKey: 'reuse_count',
+        width: 80,
+        minWidth: 72,
+        maxWidth: 112,
         render: (row) => (
           <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
             {row.reuse_count ?? 0}
@@ -645,8 +671,12 @@ export function PlmPartsCatalogView({
       {
         key: 'updated_at',
         label: '更新时间',
+        align: 'right',
         sortKey: 'updated_at',
         defaultHidden: true,
+        width: 104,
+        minWidth: 92,
+        maxWidth: 140,
         render: (row) => (
           <span style={{ color: 'var(--muted-foreground)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
             {row.updated_at ? row.updated_at.slice(0, 10) : '—'}
@@ -656,6 +686,10 @@ export function PlmPartsCatalogView({
       {
         key: 'actions',
         label: '操作',
+        align: 'right',
+        width: 88,
+        minWidth: 76,
+        maxWidth: 128,
         render: (row) =>
           row.has_bom && onJumpToBom ? (
             <Button
@@ -851,6 +885,8 @@ export function PlmPartsCatalogView({
         emptyTitle="暂无匹配物料"
         emptyDescription="可切换左侧分类节点、调整搜索关键词或清空筛选条件"
         density="compact"
+        tableEngine="grid"
+        gridHeight="max(480px, calc(100vh - 290px))"
         bulkActions={
           canEditPartMaster
             ? (selectedRows, clear) => (

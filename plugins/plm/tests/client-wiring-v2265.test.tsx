@@ -411,9 +411,12 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     act(() => newBtn!.click());
     expect(container.querySelector('[data-drawing-pkg-create-modal="true"]')).toBeTruthy();
 
+    await waitFor(() => {
+      expect(container.querySelector('[data-drawing-pkg-row="PKG-TEST-DRAFT-01"]')).toBeTruthy();
+    });
     const pkgRow = container
       .querySelector<HTMLElement>('[data-drawing-pkg-row="PKG-TEST-DRAFT-01"]')
-      ?.closest<HTMLTableRowElement>('tr');
+      ?.closest<HTMLElement>('button[data-record-id], tr, [role="row"]');
     expect(pkgRow).toBeTruthy();
     await act(async () => {
       pkgRow!.click();

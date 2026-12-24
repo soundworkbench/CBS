@@ -205,6 +205,10 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
       );
     });
 
+    await vi.waitFor(() => {
+      expect(container.querySelector('button[data-record-id="DP-LAB4380-V0.3"]')).not.toBeNull();
+    });
+
     expect(container.querySelector('[data-slot="collection-view"]')).not.toBeNull();
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     expect(container.querySelectorAll('[role="radiogroup"][aria-label="视图切换"] [role="radio"]')).toHaveLength(2);
@@ -363,13 +367,19 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
     await act(async () => {
       root.render(<DrawingPackagesView apiConfig={{ fetcher }} />);
     });
+    await vi.waitFor(() => {
+      expect(container.querySelector('nav[aria-label="受控图纸包分页"]')).not.toBeNull();
+      expect(container.querySelector('[data-record-id]')).not.toBeNull();
+    });
     const nav = container.querySelector('nav[aria-label="受控图纸包分页"]')!;
     const next = Array.from(nav.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === '下一页')!;
     expect(container.textContent).toContain('共 51 条');
     expect(container.querySelector('[data-product-filter="LAB4380"]')?.textContent).toContain('50');
     await act(async () => { next.click(); });
     expect(String(fetcher.mock.calls[1][0])).toContain('offset=50');
-    expect(container.textContent).toContain(SAMPLE_PACKAGES[1].package_name);
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain(SAMPLE_PACKAGES[1].package_name);
+    });
     expect(next.disabled).toBe(true);
     await act(async () => { container.querySelector<HTMLButtonElement>('[data-product-filter="LAB1692"]')!.click(); });
     expect(String(fetcher.mock.calls[2][0])).toContain('product_code=LAB1692');
