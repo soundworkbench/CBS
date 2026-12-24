@@ -66,6 +66,11 @@ export type HierarchyTreeColumn<T> = { key: string; label: string } & (
   }
 )
 
+export interface HierarchyTreeSummaryRow {
+  label?: string
+  values?: Readonly<Record<string, React.ReactNode | number | null | undefined>>
+}
+
 export interface HierarchyTreeTableProps<T> {
   nodes: readonly HierarchyTreeNode<T>[]
   columns: readonly HierarchyTreeColumn<T>[]
@@ -78,6 +83,14 @@ export interface HierarchyTreeTableProps<T> {
   showGuides?: boolean
   /** Freeze the first column on horizontal scroll, compatible with stickyHeader. */
   stickyFirstColumn?: boolean
+  /** Auto-generate hierarchical outline numbers (e.g. 1 / 1.1 / 1.2.1) when node.outline is omitted. */
+  showOutline?: boolean
+  /** Optional pinned bottom summary row (auto-totals numeric columns when true). */
+  summaryRow?: boolean | HierarchyTreeSummaryRow
+  /** Controlled expanded node IDs. */
+  expandedIds?: readonly string[] | ReadonlySet<string>
+  /** Called when expanded node IDs change. */
+  onExpandedIdsChange?: (ids: readonly string[]) => void
   /** Node IDs whose attachedRows are expanded when node.attachedExpanded is omitted. */
   expandedAttachedIds?: readonly string[]
   /** Allow hovering a parent row to focus-drill into its subtree with a breadcrumb bar. */

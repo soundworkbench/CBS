@@ -1,18 +1,36 @@
 import * as React from 'react'
-import type { ColDef, ColumnResizedEvent, GridApi, GridReadyEvent, RowClassRules, RowClickedEvent, SelectionChangedEvent, SortChangedEvent } from 'ag-grid-community'
+import type {
+  CellKeyDownEvent,
+  ColDef,
+  ColumnResizedEvent,
+  GridApi,
+  GridReadyEvent,
+  RowClassRules,
+  RowClickedEvent,
+  SelectionChangedEvent,
+  SortChangedEvent,
+} from 'ag-grid-community'
 import { Button, Switch } from './controls'
 import { EmptyState } from './feedback'
 import {
   WorkbenchDataGrid,
   collectGridTreeExpandableIds,
+  computeGridTreeOutlines,
   createGridTreeCellRenderer,
   filterGridTree,
-  flattenGridTree,
+  findGridTreeTrail,
   getFlatGridTreeRowId,
+  resolveGridTreeArrowNavigation,
   type FlatGridTreeRow,
   type GridTreeNode,
 } from './grid'
-import type { HierarchyTreeColumn, HierarchyTreeNode, HierarchyTreeTableProps } from './hierarchy-tree-table'
+import type {
+  HierarchyTreeAttachedRow,
+  HierarchyTreeColumn,
+  HierarchyTreeNode,
+  HierarchyTreeTableProps,
+  HierarchyTreeViewMode,
+} from './hierarchy-tree-table'
 import { CellEmpty } from './table'
 import type { CollectionColumnOption, CollectionSort, CollectionValue } from './collection-view'
 
@@ -23,6 +41,13 @@ const DIFF_LABELS: Record<NonNullable<HierarchyTreeNode<unknown>['diffStatus']>,
   added: '新增',
   removed: '移除',
   changed: '变更',
+}
+
+const TREE_MODE_LABELS: Record<HierarchyTreeViewMode, string> = {
+  tree: '层级',
+  flat: '平铺',
+  single: '单层',
+  rollup: '汇总',
 }
 
 function readColumnCell<T>(column: CollectionColumnOption<T>, item: T): React.ReactNode {
@@ -58,16 +83,39 @@ export function buildListRowClassRules<T>(
   }
 }
 
+export type GridTreeRowKind = 'node' | 'attached' | 'rollup' | 'rollup-detail' | 'summary'
+
 export interface GridTreePayload<T> {
-  node: HierarchyTreeNode<T>
+  kind: GridTreeRowKind
+  node?: HierarchyTreeNode<T>
   numbers: readonly (number | undefined)[]
+  path?: string
+  outline?: string
+  attached?: HierarchyTreeAttachedRow<T>
+  parentNode?: HierarchyTreeNode<T>
+  rollupKey?: string
+  occurrenceCount?: number
+  summaryLabel?: string
+  summaryValues?: Readonly<Record<string, React.ReactNode | number | null | undefined>>
 }
 
 export function buildTreeRowClassRules<T>(
   activeId: string | null,
 ): RowClassRules<FlatGridTreeRow<GridTreePayload<T>>> {
   return {
-    'sw-grid-row-active': params => Boolean(activeId && params.data?.id === activeId),
+    'sw-grid-row-active': params =>
+      Boolean(activeId && params.data?.id === activeId && params.data?.data?.kind !== 'summary'),
+    'sw-grid-row-diff-added': params =>
+      params.data?.data?.kind === 'node' && params.data.data.node?.diffStatus === 'added',
+    'sw-grid-row-diff-changed': params =>
+      params.data?.data?.kind === 'node' && params.data.data.node?.diffStatus === 'changed',
+    'sw-grid-row-diff-removed': params =>
+      params.data?.data?.kind === 'node' && params.data.data.node?.diffStatus === 'removed',
+    'sw-grid-row-attached': params => params.data?.data?.kind === 'attached',
+    'sw-grid-row-rollup-detail': params => params.data?.data?.kind === 'rollup-detail',
+    'sw-grid-row-summary': params => params.data?.data?.kind === 'summary',
+    'sw-grid-row-level-1': params =>
+      params.data?.data?.kind === 'node' && params.data.depth === 0 && Boolean(params.data.hasChildren),
   }
 }
 
@@ -94,15 +142,293 @@ export function toGridTreeNodes<T>(
         const val = column.value(node.data)
         return val != null && Number.isFinite(val) ? val : undefined
       })
+      const payload: GridTreePayload<T> = { kind: 'node', node, numbers }
       result.push(
         children && children.length > 0
-          ? { id: node.id, data: { node, numbers }, children }
-          : { id: node.id, data: { node, numbers } },
+          ? { id: node.id, data: payload, children }
+          : { id: node.id, data: payload },
       )
     }
     return result
   }
   return visit(nodes)
+}
+
+function renderAttachedGridCell<T>(
+  column: HierarchyTreeColumn<T>,
+  attached: HierarchyTreeAttachedRow<T>,
+): React.ReactNode {
+  if (attached.renderCells) {
+    const custom = typeof attached.renderCells === 'function'
+      ? attached.renderCells(column, attached.data)
+      : attached.renderCells[column.key]
+    if (custom !== undefined) return renderGridCellContent(custom)
+  }
+  if ('render' in column) return renderGridCellContent(column.render(attached.data))
+  const value = column.value(attached.data)
+  if (value == null || !Number.isFinite(value)) return <CellEmpty />
+  return renderGridCellContent(column.format ? column.format(value) : value)
+}
+
+function hasAnyExplicitOutline<T>(nodes: readonly HierarchyTreeNode<T>[]): boolean {
+  for (const node of nodes) {
+    if (node.outline != null) return true
+    if (node.children?.length && hasAnyExplicitOutline(node.children)) return true
+  }
+  return false
+}
+
+function buildTreeFlatRows<T>(
+  nodes: readonly GridTreeNode<GridTreePayload<T>>[],
+  expandedIds: ReadonlySet<string>,
+  autoOutlines: ReadonlyMap<string, string>,
+  expandedAttachedSet?: ReadonlySet<string>,
+): FlatGridTreeRow<GridTreePayload<T>>[] {
+  const rows: FlatGridTreeRow<GridTreePayload<T>>[] = []
+  const activePath = new Set<string>()
+
+  function visit(
+    list: readonly GridTreeNode<GridTreePayload<T>>[],
+    parentId: string | null,
+    depth: number,
+  ) {
+    for (const gridNode of list) {
+      if (activePath.has(gridNode.id)) continue
+      const children = gridNode.children ?? []
+      const hasChildren = children.length > 0
+      const isExpanded = hasChildren && expandedIds.has(gridNode.id)
+      const hNode = gridNode.data.node!
+      const outline = hNode.outline ?? autoOutlines.get(gridNode.id)
+      rows.push({
+        id: gridNode.id,
+        parentId,
+        depth,
+        hasChildren,
+        childCount: children.length,
+        isExpanded,
+        outline,
+        data: {
+          ...gridNode.data,
+          kind: 'node',
+          outline,
+        },
+      })
+      if (isExpanded) {
+        activePath.add(gridNode.id)
+        visit(children, gridNode.id, depth + 1)
+        activePath.delete(gridNode.id)
+      }
+      const attachedList = hNode.attachedRows
+      if (attachedList && attachedList.length > 0) {
+        const isAttachedExpanded = hNode.attachedExpanded !== undefined
+          ? hNode.attachedExpanded
+          : expandedAttachedSet !== undefined
+            ? expandedAttachedSet.has(hNode.id)
+            : hasChildren
+              ? isExpanded
+              : true
+        if (isAttachedExpanded) {
+          for (const attached of attachedList) {
+            rows.push({
+              id: attached.id,
+              parentId: hNode.id,
+              depth: depth + 1,
+              hasChildren: false,
+              childCount: 0,
+              isExpanded: false,
+              data: {
+                kind: 'attached',
+                attached,
+                parentNode: hNode,
+                numbers: [],
+              },
+            })
+          }
+        }
+      }
+    }
+  }
+
+  visit(nodes, null, 0)
+  return rows
+}
+
+function buildFlatLeafRows<T>(
+  nodes: readonly GridTreeNode<GridTreePayload<T>>[],
+  autoOutlines: ReadonlyMap<string, string>,
+): FlatGridTreeRow<GridTreePayload<T>>[] {
+  const rows: FlatGridTreeRow<GridTreePayload<T>>[] = []
+  function visit(list: readonly GridTreeNode<GridTreePayload<T>>[], path: string) {
+    for (const gridNode of list) {
+      const hNode = gridNode.data.node!
+      if (hNode.children !== undefined) {
+        const nextPath = path ? `${path} / ${hNode.title}` : hNode.title
+        if (gridNode.children?.length) visit(gridNode.children, nextPath)
+        continue
+      }
+      const outline = hNode.outline ?? autoOutlines.get(gridNode.id)
+      rows.push({
+        id: gridNode.id,
+        parentId: null,
+        depth: 0,
+        hasChildren: false,
+        childCount: 0,
+        isExpanded: false,
+        outline,
+        data: {
+          ...gridNode.data,
+          kind: 'node',
+          path,
+          outline,
+        },
+      })
+    }
+  }
+  visit(nodes, '')
+  return rows
+}
+
+function buildSingleLevelGridRows<T>(
+  allNodes: readonly GridTreeNode<GridTreePayload<T>>[],
+  focusedNode: GridTreeNode<GridTreePayload<T>> | null,
+  autoOutlines: ReadonlyMap<string, string>,
+): FlatGridTreeRow<GridTreePayload<T>>[] {
+  const directChildren = focusedNode
+    ? (focusedNode.children ?? [])
+    : allNodes.length === 1 && allNodes[0]!.data.node?.children !== undefined
+      ? (allNodes[0]!.children ?? [])
+      : allNodes
+
+  return directChildren.map(gridNode => {
+    const hNode = gridNode.data.node!
+    const outline = hNode.outline ?? autoOutlines.get(gridNode.id)
+    return {
+      id: gridNode.id,
+      parentId: null,
+      depth: 0,
+      hasChildren: false,
+      childCount: gridNode.children?.length ?? 0,
+      isExpanded: false,
+      outline,
+      data: {
+        ...gridNode.data,
+        kind: 'node',
+        outline,
+      },
+    }
+  })
+}
+
+function buildRollupGridRows<T>(
+  nodes: readonly GridTreeNode<GridTreePayload<T>>[],
+  columns: readonly HierarchyTreeColumn<T>[],
+  rollupBy: ((node: HierarchyTreeNode<T>) => string | null | undefined) | undefined,
+  rollupSumKeys: readonly string[] | undefined,
+  expandedRollups: ReadonlySet<string>,
+  autoOutlines: ReadonlyMap<string, string>,
+): FlatGridTreeRow<GridTreePayload<T>>[] {
+  interface Occurrence {
+    gridNode: GridTreeNode<GridTreePayload<T>>
+    path: string
+  }
+  const groups = new Map<string, Occurrence[]>()
+  const sumKeySet = rollupSumKeys ? new Set(rollupSumKeys) : null
+
+  function collect(list: readonly GridTreeNode<GridTreePayload<T>>[], path: string) {
+    for (const gridNode of list) {
+      const hNode = gridNode.data.node!
+      const key = rollupBy ? rollupBy(hNode) : (hNode.children === undefined ? hNode.title : null)
+      if (key != null && key !== '') {
+        const bucket = groups.get(key)
+        if (bucket) bucket.push({ gridNode, path })
+        else groups.set(key, [{ gridNode, path }])
+      }
+      if (gridNode.children?.length) {
+        const nextPath = path ? `${path} / ${hNode.title}` : hNode.title
+        collect(gridNode.children, nextPath)
+      }
+    }
+  }
+  collect(nodes, '')
+
+  const rows: FlatGridTreeRow<GridTreePayload<T>>[] = []
+  for (const [key, occurrences] of groups.entries()) {
+    const first = occurrences[0]!
+    const firstNode = first.gridNode.data.node!
+    const numbers = columns.map((column, index) => {
+      if (!('value' in column)) return undefined
+      const shouldSum = sumKeySet ? sumKeySet.has(column.key) : true
+      if (!shouldSum) return first.gridNode.data.numbers[index]
+      let sum: number | undefined
+      for (const occ of occurrences) {
+        const value = occ.gridNode.data.numbers[index]
+        if (value != null) sum = (sum ?? 0) + value
+      }
+      return sum
+    })
+    const hasDetails = occurrences.length > 1
+    const isExpanded = hasDetails && expandedRollups.has(key)
+    rows.push({
+      id: firstNode.id,
+      parentId: null,
+      depth: 0,
+      hasChildren: hasDetails,
+      childCount: occurrences.length,
+      isExpanded,
+      data: {
+        kind: 'rollup',
+        node: firstNode,
+        numbers,
+        rollupKey: key,
+        occurrenceCount: occurrences.length,
+      },
+    })
+    if (isExpanded) {
+      occurrences.forEach((occ, occIndex) => {
+        const occNode = occ.gridNode.data.node!
+        const outline = occNode.outline ?? autoOutlines.get(occ.gridNode.id)
+        rows.push({
+          id: `rollup:${key}:${occNode.id}:${occIndex}`,
+          parentId: firstNode.id,
+          depth: 1,
+          hasChildren: false,
+          childCount: 0,
+          isExpanded: false,
+          outline,
+          data: {
+            kind: 'rollup-detail',
+            node: occNode,
+            numbers: occ.gridNode.data.numbers,
+            path: occ.path,
+            outline,
+            rollupKey: key,
+          },
+        })
+      })
+    }
+  }
+  return rows
+}
+
+function sumColumnInTree<T>(
+  nodes: readonly GridTreeNode<GridTreePayload<T>>[],
+  colIndex: number,
+  topLevelOnly: boolean,
+): number | undefined {
+  let total: number | undefined
+  function walk(list: readonly GridTreeNode<GridTreePayload<T>>[]) {
+    for (const node of list) {
+      const value = node.data.numbers[colIndex]
+      if (value != null && Number.isFinite(value)) {
+        total = (total ?? 0) + value
+      }
+      if (!topLevelOnly && node.children?.length) {
+        walk(node.children)
+      }
+    }
+  }
+  walk(nodes)
+  return total
 }
 
 function collectDefaultExpandedIds<T>(nodes: readonly GridTreeNode<T>[], defaultExpandedLevel: number): Set<string> {
@@ -362,6 +688,16 @@ export interface CollectionGridTreeProps<T> {
   onVisibleIdsChange?: (ids: readonly string[]) => void
   density?: 'comfortable' | 'compact'
   height?: React.CSSProperties['height']
+  selectable?: boolean
+  selectedIds?: readonly string[]
+  onSelectedIdsChange?: (ids: readonly string[]) => void
+  expandedIds?: readonly string[] | ReadonlySet<string>
+  onExpandedIdsChange?: (ids: readonly string[]) => void
+  pinnedBottomRowData?: readonly FlatGridTreeRow<GridTreePayload<T>>[]
+}
+
+function toExpandedSet(ids: readonly string[] | ReadonlySet<string>): Set<string> {
+  return ids instanceof Set ? new Set(ids) : new Set(ids)
 }
 
 export function CollectionGridTree<T>({
@@ -376,57 +712,120 @@ export function CollectionGridTree<T>({
   onVisibleIdsChange,
   density,
   height,
+  selectable = false,
+  selectedIds = [],
+  onSelectedIdsChange,
+  expandedIds: propExpandedIds,
+  onExpandedIdsChange: propOnExpandedIdsChange,
+  pinnedBottomRowData: propPinnedBottomRowData,
 }: CollectionGridTreeProps<T>) {
   const gridApiRef = React.useRef<GridApi<FlatGridTreeRow<GridTreePayload<T>>> | null>(null)
+  const syncingSelectionRef = React.useRef(false)
+  const selectedIdsRef = React.useRef(selectedIds)
+  selectedIdsRef.current = selectedIds
+
   const [hideEmpty, setHideEmpty] = React.useState(false)
+  const [ownViewMode, setOwnViewMode] = React.useState<HierarchyTreeViewMode>(tree.defaultViewMode ?? 'tree')
+  const [ownFocusId, setOwnFocusId] = React.useState<string | null>(null)
+  const [expandedRollups, setExpandedRollups] = React.useState<ReadonlySet<string>>(() => new Set())
   const emptyFilterId = React.useId()
+
   const showCounts = tree.showCounts ?? true
   const defaultExpandedLevel = tree.defaultExpandedLevel ?? 2
+  const controlledExpanded = propExpandedIds ?? tree.expandedIds
+  const onExpandedChange = propOnExpandedIdsChange ?? tree.onExpandedIdsChange
+
+  const modeList: readonly HierarchyTreeViewMode[] | undefined = tree.viewModes?.length
+    ? tree.viewModes
+    : tree.showModeToggle
+      ? (['tree', 'flat'] as const)
+      : undefined
+  const mode: HierarchyTreeViewMode = tree.viewMode !== undefined
+    ? tree.viewMode
+    : (modeList || tree.defaultViewMode) ? ownViewMode : 'tree'
+  const isTreeMode = mode === 'tree'
 
   const rawGridNodes = React.useMemo(
     () => toGridTreeNodes(nodes, columns, hideEmpty),
     [nodes, columns, hideEmpty],
   )
 
+  const autoOutlines = React.useMemo(
+    () => computeGridTreeOutlines(rawGridNodes),
+    [rawGridNodes],
+  )
+
+  const showOutline = React.useMemo(() => {
+    if (tree.showOutline === true) return true
+    if (tree.showOutline === false) return false
+    return hasAnyExplicitOutline(nodes)
+  }, [tree.showOutline, nodes])
+
+  const activeFocusId = tree.focusRootId !== undefined ? tree.focusRootId : ownFocusId
+  const focusTrail = React.useMemo(
+    () => (activeFocusId ? findGridTreeTrail(rawGridNodes, activeFocusId) : null),
+    [rawGridNodes, activeFocusId],
+  )
+  const focusedNode = focusTrail ? focusTrail[focusTrail.length - 1]! : null
+
+  const scopedGridNodes = React.useMemo(
+    () => (focusedNode ? [focusedNode] : rawGridNodes),
+    [focusedNode, rawGridNodes],
+  )
+
   const revealKey = revealIds !== undefined ? JSON.stringify(revealIds) : undefined
 
   const effectiveGridNodes = React.useMemo(() => {
-    if (revealKey === undefined) return rawGridNodes
+    if (revealKey === undefined) return scopedGridNodes
     const hitSet = new Set<string>(JSON.parse(revealKey) as string[])
-    return filterGridTree(rawGridNodes, node => hitSet.has(node.id))
-  }, [rawGridNodes, revealKey])
+    return filterGridTree(scopedGridNodes, node => hitSet.has(node.id))
+  }, [scopedGridNodes, revealKey])
 
   const allExpandableIds = React.useMemo(
     () => collectGridTreeExpandableIds(effectiveGridNodes),
     [effectiveGridNodes],
   )
 
-  const [expandedIds, setExpandedIds] = React.useState<Set<string>>(() =>
+  const [ownExpandedIds, setOwnExpandedIds] = React.useState<Set<string>>(() =>
     collectDefaultExpandedIds(rawGridNodes, defaultExpandedLevel),
   )
   const [searchOverride, setSearchOverride] = React.useState<{ key: string; ids: Set<string> } | null>(null)
 
   const activeExpandedIds = React.useMemo(() => {
+    if (controlledExpanded !== undefined) {
+      return toExpandedSet(controlledExpanded)
+    }
     if (revealKey !== undefined) {
       if (searchOverride?.key === revealKey) return searchOverride.ids
       return new Set(allExpandableIds)
     }
-    return expandedIds
-  }, [revealKey, searchOverride, allExpandableIds, expandedIds])
+    return ownExpandedIds
+  }, [controlledExpanded, revealKey, searchOverride, allExpandableIds, ownExpandedIds])
 
   const setActiveExpandedIds = React.useCallback((next: Set<string>) => {
-    if (revealKey !== undefined) {
-      setSearchOverride({ key: revealKey, ids: next })
-    } else {
-      setExpandedIds(next)
+    if (controlledExpanded === undefined) {
+      if (revealKey !== undefined) {
+        setSearchOverride({ key: revealKey, ids: next })
+      } else {
+        setOwnExpandedIds(next)
+      }
     }
-  }, [revealKey])
+    onExpandedChange?.(Array.from(next))
+  }, [controlledExpanded, revealKey, onExpandedChange])
 
   const handleToggle = React.useCallback((id: string) => {
     const next = new Set(activeExpandedIds)
     if (!next.delete(id)) next.add(id)
     setActiveExpandedIds(next)
   }, [activeExpandedIds, setActiveExpandedIds])
+
+  const handleToggleRollup = React.useCallback((rollupKey: string) => {
+    setExpandedRollups(prev => {
+      const next = new Set(prev)
+      if (!next.delete(rollupKey)) next.add(rollupKey)
+      return next
+    })
+  }, [])
 
   const expandAll = React.useCallback(() => {
     setActiveExpandedIds(new Set(allExpandableIds))
@@ -436,10 +835,97 @@ export function CollectionGridTree<T>({
     setActiveExpandedIds(new Set())
   }, [setActiveExpandedIds])
 
-  const flatRows = React.useMemo(
-    () => flattenGridTree(effectiveGridNodes, activeExpandedIds),
-    [effectiveGridNodes, activeExpandedIds],
+  const handleViewModeChange = React.useCallback((next: HierarchyTreeViewMode) => {
+    if (tree.viewMode === undefined) setOwnViewMode(next)
+    tree.onViewModeChange?.(next)
+  }, [tree.viewMode, tree.onViewModeChange])
+
+  const handleFocusChange = React.useCallback((nextId: string | null) => {
+    if (tree.focusRootId === undefined) setOwnFocusId(nextId)
+    if (nextId != null && !activeExpandedIds.has(nextId)) {
+      const next = new Set(activeExpandedIds)
+      next.add(nextId)
+      setActiveExpandedIds(next)
+    }
+    tree.onFocusChange?.(nextId)
+  }, [tree.focusRootId, tree.onFocusChange, activeExpandedIds, setActiveExpandedIds])
+
+  const expandedAttachedSet = React.useMemo(
+    () => (tree.expandedAttachedIds !== undefined ? new Set(tree.expandedAttachedIds) : undefined),
+    [tree.expandedAttachedIds],
   )
+
+  const flatRows = React.useMemo<FlatGridTreeRow<GridTreePayload<T>>[]>(() => {
+    if (mode === 'flat') {
+      return buildFlatLeafRows(effectiveGridNodes, autoOutlines)
+    }
+    if (mode === 'single') {
+      return buildSingleLevelGridRows(rawGridNodes, focusedNode, autoOutlines)
+    }
+    if (mode === 'rollup') {
+      return buildRollupGridRows(
+        effectiveGridNodes,
+        columns,
+        tree.rollupBy,
+        tree.rollupSumKeys,
+        expandedRollups,
+        autoOutlines,
+      )
+    }
+    return buildTreeFlatRows(effectiveGridNodes, activeExpandedIds, autoOutlines, expandedAttachedSet)
+  }, [
+    mode,
+    effectiveGridNodes,
+    rawGridNodes,
+    focusedNode,
+    columns,
+    tree.rollupBy,
+    tree.rollupSumKeys,
+    expandedRollups,
+    activeExpandedIds,
+    autoOutlines,
+    expandedAttachedSet,
+  ])
+
+  const pinnedBottomRowData = React.useMemo<FlatGridTreeRow<GridTreePayload<T>>[] | undefined>(() => {
+    if (propPinnedBottomRowData !== undefined) {
+      return propPinnedBottomRowData.length > 0 ? [...propPinnedBottomRowData] : undefined
+    }
+    if (!tree.summaryRow || flatRows.length === 0) return undefined
+    const config = typeof tree.summaryRow === 'object' ? tree.summaryRow : {}
+    const customValues = config.values
+    const numbers = columns.map((column, index) => {
+      if (customValues && column.key in customValues) {
+        const custom = customValues[column.key]
+        return typeof custom === 'number' && Number.isFinite(custom) ? custom : undefined
+      }
+      if (!('value' in column)) return undefined
+      if (mode === 'tree') {
+        return sumColumnInTree(effectiveGridNodes, index, column.aggregate === 'sum')
+      }
+      let total: number | undefined
+      for (const row of flatRows) {
+        if (mode === 'rollup' ? row.data.kind !== 'rollup' : row.data.kind !== 'node') continue
+        const val = row.data.numbers[index]
+        if (val != null && Number.isFinite(val)) total = (total ?? 0) + val
+      }
+      return total
+    })
+    return [{
+      id: '__summary__',
+      parentId: null,
+      depth: 0,
+      hasChildren: false,
+      childCount: 0,
+      isExpanded: false,
+      data: {
+        kind: 'summary',
+        summaryLabel: config.label ?? '合计',
+        summaryValues: customValues,
+        numbers,
+      },
+    }]
+  }, [propPinnedBottomRowData, tree.summaryRow, flatRows, columns, mode, effectiveGridNodes])
 
   const visibleIdsKey = JSON.stringify(flatRows.map(row => row.id))
   const reportVisibleIds = React.useRef(onVisibleIdsChange)
@@ -448,20 +934,86 @@ export function CollectionGridTree<T>({
     reportVisibleIds.current?.(JSON.parse(visibleIdsKey) as string[])
   }, [visibleIdsKey])
 
+  const handleRowToggle = React.useCallback((id: string, row: FlatGridTreeRow<GridTreePayload<T>>) => {
+    if (row.data.kind === 'rollup' && row.data.rollupKey) {
+      handleToggleRollup(row.data.rollupKey)
+      return
+    }
+    handleToggle(id)
+  }, [handleToggle, handleToggleRollup])
+
   const treeCellRenderer = React.useMemo(
     () => createGridTreeCellRenderer<GridTreePayload<T>>({
-      onToggle: id => handleToggle(id),
+      onToggle: handleRowToggle,
       renderLabel: row => {
-        const { node } = row.data
+        const payload = row.data
+        if (payload.kind === 'summary') {
+          return (
+            <span className="sw-cv-grid-summary-label" data-slot="grid-tree-summary-label">
+              {payload.summaryLabel ?? '合计'}
+            </span>
+          )
+        }
+        if (payload.kind === 'attached' && payload.attached) {
+          const { attached } = payload
+          return (
+            <span className="sw-cv-grid-tree-label sw-cv-grid-tree-attached-label" data-attached="true">
+              <span className="sw-rc-tree-attached-badge" data-slot="tree-attached-badge" data-tone={attached.badgeTone}>
+                {attached.badge}
+              </span>
+              <span className="sw-cv-grid-tree-text">
+                <span className="sw-rc-tree-name">{attached.title}</span>
+              </span>
+            </span>
+          )
+        }
+        if (payload.kind === 'rollup-detail' && payload.node) {
+          return (
+            <span className="sw-cv-grid-tree-label sw-cv-grid-tree-rollup-detail">
+              {showOutline && payload.outline && (
+                <span className="sw-rc-tree-outline" data-slot="tree-outline">{payload.outline}</span>
+              )}
+              <span className="sw-rc-tree-rollup-path" data-slot="tree-rollup-path" title={payload.path || payload.node.title}>
+                {payload.path || payload.node.title}
+              </span>
+            </span>
+          )
+        }
+        const node = payload.node
+        if (!node) return null
+        const canFocus = Boolean(
+          tree.focusable
+          && (isTreeMode || mode === 'single')
+          && row.childCount > 0
+          && node.id !== focusedNode?.id,
+        )
         return (
           <span className="sw-cv-grid-tree-label">
+            {showOutline && payload.kind === 'node' && (
+              <span className="sw-rc-tree-outline" data-slot="tree-outline">{payload.outline ?? ''}</span>
+            )}
             {node.icon && <span className="sw-rc-tree-icon" aria-hidden="true">{node.icon}</span>}
             {node.thumbnail && <span className="sw-rc-tree-thumb" aria-hidden="true">{node.thumbnail}</span>}
             <span className="sw-cv-grid-tree-text">
               <span className="sw-rc-tree-name">{node.title}</span>
               {node.subtitle != null && <span className="sw-rc-tree-sub">{node.subtitle}</span>}
+              {payload.path && <span className="sw-rc-tree-path" data-slot="grid-tree-path">{payload.path}</span>}
             </span>
-            {showCounts && node.children !== undefined && (
+            {payload.kind === 'rollup' && payload.occurrenceCount && payload.occurrenceCount > 1 && payload.rollupKey && (
+              <button
+                type="button"
+                className="sw-rc-tree-rollup-btn"
+                data-slot="tree-rollup-toggle"
+                aria-expanded={row.isExpanded}
+                onClick={event => {
+                  event.stopPropagation()
+                  handleToggleRollup(payload.rollupKey!)
+                }}
+              >
+                {`跨 ${payload.occurrenceCount} 处合并`}
+              </button>
+            )}
+            {payload.kind === 'node' && showCounts && node.children !== undefined && (
               <span
                 className="sw-rc-tree-count"
                 data-slot="grid-tree-count"
@@ -470,14 +1022,28 @@ export function CollectionGridTree<T>({
                 {row.childCount}
               </span>
             )}
-            {node.diffStatus && (
-              <span className="sw-rc-tree-diff">{DIFF_LABELS[node.diffStatus]}</span>
+            {payload.kind === 'node' && node.diffStatus && (
+              <span className="sw-rc-tree-diff" data-diff={node.diffStatus}>{DIFF_LABELS[node.diffStatus]}</span>
+            )}
+            {canFocus && (
+              <button
+                type="button"
+                className="sw-rc-tree-focus-btn"
+                data-slot="tree-focus-button"
+                aria-label={`聚焦${node.title}`}
+                onClick={event => {
+                  event.stopPropagation()
+                  handleFocusChange(node.id)
+                }}
+              >
+                聚焦
+              </button>
             )}
           </span>
         )
       },
     }),
-    [handleToggle, showCounts],
+    [handleRowToggle, handleToggleRollup, handleFocusChange, showCounts, showOutline, tree.focusable, isTreeMode, mode, focusedNode?.id],
   )
 
   const defaultColDef = React.useMemo<ColDef<FlatGridTreeRow<GridTreePayload<T>>>>(() => ({
@@ -496,6 +1062,7 @@ export function CollectionGridTree<T>({
       autoHeight: true,
       flex: 1.8,
       minWidth: 240,
+      ...(tree.stickyFirstColumn ? { pinned: 'left' as const } : {}),
       cellRenderer: treeCellRenderer,
     }
     const dataCols: ColDef<FlatGridTreeRow<GridTreePayload<T>>>[] = columns.map((column, index) => {
@@ -511,20 +1078,62 @@ export function CollectionGridTree<T>({
         cellRenderer: (params: { data?: FlatGridTreeRow<GridTreePayload<T>> }) => {
           const row = params.data
           if (!row) return null
-          if ('render' in column) return renderGridCellContent(column.render(row.data.node.data))
-          const value = row.data.numbers[index]
+          const payload = row.data
+          if (payload.kind === 'summary') {
+            if (payload.summaryValues && column.key in payload.summaryValues) {
+              const custom = payload.summaryValues[column.key]
+              if (custom == null) return <CellEmpty />
+              if (typeof custom === 'number' && 'value' in column && column.format) {
+                return renderGridCellContent(column.format(custom))
+              }
+              return renderGridCellContent(custom)
+            }
+            if ('value' in column) {
+              const val = payload.numbers[index]
+              if (val == null) return <CellEmpty />
+              return renderGridCellContent(column.format ? column.format(val) : val)
+            }
+            return null
+          }
+          if (payload.kind === 'attached' && payload.attached) {
+            return renderAttachedGridCell(column, payload.attached)
+          }
+          if (!payload.node) return null
+          if ('render' in column) return renderGridCellContent(column.render(payload.node.data))
+          const value = payload.numbers[index]
           if (value == null) return <CellEmpty />
           return renderGridCellContent(column.format ? column.format(value) : value)
         },
       }
     })
     return [firstCol, ...dataCols]
-  }, [tree.firstColumnLabel, treeCellRenderer, columns])
+  }, [tree.firstColumnLabel, tree.stickyFirstColumn, treeCellRenderer, columns])
 
   const rowClassRules = React.useMemo(
     () => buildTreeRowClassRules<T>(activeId),
     [activeId],
   )
+
+  const syncGridSelection = React.useCallback((
+    api: GridApi<FlatGridTreeRow<GridTreePayload<T>>>,
+    ids: readonly string[],
+  ) => {
+    if (!selectable || api.isDestroyed?.()) return
+    const selectedSet = new Set(ids)
+    syncingSelectionRef.current = true
+    try {
+      api.forEachNode(node => {
+        if (!node.data) return
+        if (node.data.data.kind !== 'node' && node.data.data.kind !== 'rollup') return
+        const shouldSelect = selectedSet.has(node.data.id)
+        if (node.isSelected() !== shouldSelect) {
+          node.setSelected(shouldSelect, false, 'api')
+        }
+      })
+    } finally {
+      syncingSelectionRef.current = false
+    }
+  }, [selectable])
 
   React.useEffect(() => {
     const api = gridApiRef.current
@@ -532,29 +1141,109 @@ export function CollectionGridTree<T>({
     api.redrawRows()
   }, [activeId])
 
+  React.useEffect(() => {
+    const api = gridApiRef.current
+    if (!api) return
+    syncGridSelection(api, selectedIds)
+  }, [selectedIds, flatRows, syncGridSelection])
+
   const handleGridReady = React.useCallback((event: GridReadyEvent<FlatGridTreeRow<GridTreePayload<T>>>) => {
     gridApiRef.current = event.api
-  }, [])
+    syncGridSelection(event.api, selectedIdsRef.current)
+  }, [syncGridSelection])
+
+  const handleSelectionChanged = React.useCallback((
+    event: SelectionChangedEvent<FlatGridTreeRow<GridTreePayload<T>>>,
+  ) => {
+    if (!selectable || syncingSelectionRef.current || !onSelectedIdsChange) return
+    const nextIds = event.api
+      .getSelectedRows()
+      .filter(row => row.data.kind === 'node' || row.data.kind === 'rollup')
+      .map(row => row.id)
+    const prevIds = selectedIdsRef.current
+    if (nextIds.length === prevIds.length && nextIds.every((id, index) => id === prevIds[index])) return
+    onSelectedIdsChange(nextIds)
+  }, [selectable, onSelectedIdsChange])
 
   const handleRowClicked = React.useCallback((event: RowClickedEvent<FlatGridTreeRow<GridTreePayload<T>>>) => {
     if (!canOpen || !event.data) return
+    if (event.data.data.kind === 'summary' || event.data.data.kind === 'attached') return
+    if (!event.data.data.node) return
     if (isInteractiveTarget(event.event?.target ?? null)) return
     onSelect(event.data.data.node)
   }, [canOpen, onSelect])
 
-  const hasExpandable = allExpandableIds.length > 0
+  const handleCellKeyDown = React.useCallback((event: CellKeyDownEvent<FlatGridTreeRow<GridTreePayload<T>>>) => {
+    const keyboardEvent = event.event as KeyboardEvent | null | undefined
+    if (!keyboardEvent) return
+    const key = keyboardEvent.key
+    if (key !== 'ArrowRight' && key !== 'ArrowLeft') return
+    if (keyboardEvent.target instanceof Element && keyboardEvent.target.closest('input, textarea, select, [contenteditable]')) {
+      return
+    }
+    const rowIndex = event.rowIndex ?? (event.data ? flatRows.findIndex(r => r.id === event.data?.id) : -1)
+    if (rowIndex < 0) return
+    const action = resolveGridTreeArrowNavigation(flatRows, rowIndex, key)
+    if (action.action === 'none') return
+    keyboardEvent.preventDefault?.()
+    if (action.action === 'expand' || action.action === 'collapse') {
+      const targetRow = flatRows[rowIndex]
+      if (targetRow) handleRowToggle(action.id, targetRow)
+      return
+    }
+    if (action.action === 'focus') {
+      event.api?.setFocusedCell?.(action.index, '__tree__')
+      event.api?.ensureIndexVisible?.(action.index)
+    }
+  }, [flatRows, handleRowToggle])
+
+  const rowSelection = React.useMemo(() => selectable
+    ? {
+        mode: 'multiRow' as const,
+        checkboxes: true,
+        headerCheckbox: true,
+        enableClickSelection: false,
+        isRowSelectable: (node: { data?: FlatGridTreeRow<GridTreePayload<T>> }) =>
+          node.data?.data.kind === 'node' || node.data?.data.kind === 'rollup',
+      }
+    : undefined, [selectable])
+
+  const hasExpandable = isTreeMode && allExpandableIds.length > 0
   const isAllExpanded = hasExpandable && allExpandableIds.every(id => activeExpandedIds.has(id))
   const isCollapsedToLevel1 = hasExpandable && activeExpandedIds.size === 0
-  const showToolbar = hasExpandable || Boolean(tree.showEmptyFilter)
+  const showToolbar = Boolean(hasExpandable || modeList?.length || (isTreeMode && tree.showEmptyFilter))
+
+  const emptyTitle = mode === 'flat' || mode === 'rollup' || mode === 'single'
+    ? '暂无明细'
+    : hideEmpty && nodes.length
+      ? '已隐藏全部空分组'
+      : '暂无数据'
 
   return (
     <div
       className={density === 'compact' ? 'sw-cv-grid sw-cv-grid-tree sw-cv-grid-compact' : 'sw-cv-grid sw-cv-grid-tree'}
       data-slot="collection-grid-tree"
       data-density={density}
+      data-view-mode={mode}
+      data-sticky-first-column={tree.stickyFirstColumn ? 'true' : undefined}
     >
       {showToolbar && (
         <div className="sw-rc-tree-tools sw-cv-grid-tree-tools" data-slot="grid-tree-toolbar">
+          {modeList && modeList.length > 0 && (
+            <div role="group" aria-label="展示方式" className="sw-rc-tree-modes" data-slot="tree-view-modes">
+              {modeList.map(m => (
+                <Button
+                  key={m}
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={mode === m}
+                  onClick={() => handleViewModeChange(m)}
+                >
+                  {TREE_MODE_LABELS[m]}
+                </Button>
+              ))}
+            </div>
+          )}
           {hasExpandable && (
             <div role="group" aria-label="按级收展">
               <Button
@@ -575,7 +1264,7 @@ export function CollectionGridTree<T>({
               </Button>
             </div>
           )}
-          {tree.showEmptyFilter && (
+          {isTreeMode && tree.showEmptyFilter && (
             <label htmlFor={emptyFilterId}>
               <Switch id={emptyFilterId} checked={hideEmpty} onCheckedChange={setHideEmpty} />
               隐藏空分组
@@ -583,24 +1272,55 @@ export function CollectionGridTree<T>({
           )}
         </div>
       )}
+      {focusTrail && (
+        <nav className="sw-rc-tree-breadcrumb" data-slot="tree-focus-breadcrumb" aria-label="聚焦路径">
+          <button type="button" className="sw-rc-tree-breadcrumb-item" onClick={() => handleFocusChange(null)}>根</button>
+          {focusTrail.map((branch, index) => {
+            const isCurrent = index === focusTrail.length - 1
+            const title = branch.data.node?.title ?? branch.id
+            return (
+              <React.Fragment key={branch.id}>
+                <span className="sw-rc-tree-breadcrumb-sep" aria-hidden="true">&gt;</span>
+                {isCurrent ? (
+                  <span className="sw-rc-tree-breadcrumb-current" aria-current="page">{title}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="sw-rc-tree-breadcrumb-item"
+                    onClick={() => handleFocusChange(branch.id)}
+                  >
+                    {title}
+                  </button>
+                )}
+              </React.Fragment>
+            )
+          })}
+          <button type="button" className="sw-rc-tree-breadcrumb-reset" onClick={() => handleFocusChange(null)}>
+            返回全树
+          </button>
+        </nav>
+      )}
       {flatRows.length === 0 ? (
-        <EmptyState title={hideEmpty && nodes.length ? '已隐藏全部空分组' : '暂无数据'} />
+        <EmptyState title={emptyTitle} />
       ) : (
         <WorkbenchDataGrid<FlatGridTreeRow<GridTreePayload<T>>>
           label={tree['aria-label'] ?? label}
           height={height ?? 'auto'}
           domLayout={height != null ? 'normal' : 'autoHeight'}
           rowData={flatRows}
+          pinnedBottomRowData={pinnedBottomRowData}
           columnDefs={columnDefs}
           defaultColDef={defaultColDef}
           rowHeight={density === 'compact' ? 32 : 38}
           headerHeight={density === 'compact' ? 32 : 36}
           getRowId={getFlatGridTreeRowId}
           rowClassRules={rowClassRules}
-          suppressCellFocus
+          rowSelection={rowSelection}
           animateRows={false}
           onGridReady={handleGridReady}
+          onSelectionChanged={selectable ? handleSelectionChanged : undefined}
           onRowClicked={handleRowClicked}
+          onCellKeyDown={handleCellKeyDown}
         />
       )}
     </div>
