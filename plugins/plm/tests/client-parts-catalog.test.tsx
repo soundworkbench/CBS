@@ -459,14 +459,26 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     expect(table.querySelector('.plm-muted')).toBeNull();
 
     const specEl = screen.getAllByTitle('0402 10kΩ ±1% 1/16W')[0]!;
+    expect(specEl.style.minWidth).toBe('88px');
+    expect(specEl.style.maxWidth).toBe('148px');
     expect(specEl.style.whiteSpace).toBe('nowrap');
     expect(specEl.style.overflow).toBe('hidden');
     expect(specEl.style.textOverflow).toBe('ellipsis');
 
     const nameEl = screen.getByTitle('贴片电阻 0402 10kΩ 1%');
+    expect(nameEl.style.minWidth).toBe('136px');
+    expect(nameEl.style.maxWidth).toBe('210px');
     expect(nameEl.style.whiteSpace).toBe('nowrap');
     expect(nameEl.style.overflow).toBe('hidden');
     expect(nameEl.style.textOverflow).toBe('ellipsis');
+
+    const sapTypeEl = screen.getAllByTitle(/9005/)[0]!;
+    expect(sapTypeEl.style.display).toBe('inline-block');
+    expect(sapTypeEl.style.maxWidth).toBe('112px');
+    expect(sapTypeEl.style.whiteSpace).toBe('nowrap');
+    expect(sapTypeEl.style.overflow).toBe('hidden');
+    expect(sapTypeEl.style.textOverflow).toBe('ellipsis');
+    expect(sapTypeEl.style.verticalAlign).toBe('bottom');
   });
 
   it('resets pagination to page 1 and clears row selection via contextKey when switching category or shortcut', async () => {
