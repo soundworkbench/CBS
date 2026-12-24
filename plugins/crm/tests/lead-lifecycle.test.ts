@@ -404,6 +404,47 @@ describe('lead channel catalog and media prefill', () => {
       .toMatchObject({ lead: { version: 2, source: retired.code }, detail: { changes: { source: { from: active.code, to: retired.code } } } });
   });
 
+  it('keeps 10 referral source points on create, update and rescore for configured referral codes only', async () => {
+    const member = await actor(4);
+    await configure('crm', 'lead_channels', {
+      groups: [
+        {
+          groupCode: 'referral', groupLabel: '老客转介', enabled: true, sortOrder: 1,
+          items: [
+            { code: 'customer_referral', label: '客户介绍', enabled: true, sortOrder: 1 },
+            { code: 'partner_referral', label: '合作伙伴推荐', enabled: true, sortOrder: 2 },
+            { code: 'vip_intro', label: '老客直推', enabled: true, sortOrder: 3 },
+          ],
+        },
+        {
+          groupCode: 'online_inquiry', groupLabel: '线上获客', enabled: true, sortOrder: 2,
+          items: [
+            { code: 'baidu', label: '搜索引擎', enabled: true, sortOrder: 1 },
+            { code: 'doubao', label: '智能检索', enabled: true, sortOrder: 2 },
+            { code: 'website_direct', label: '官网直连', enabled: true, sortOrder: 3 },
+          ],
+        },
+      ],
+    });
+    const sourceFactor = (factors: Array<{ key: string; points: number }>) =>
+      factors.find(item => item.key === 'source')?.points;
+
+    const referralLead = await create(4, { company: '示例转介公司', phone: phone(41), source: 'customer_referral', intent: 'high' });
+    expect(sourceFactor(referralLead.factors)).toBe(10);
+    const rescored = await service.scoreLead(member, { leadId: referralLead.id, eventKey: key() });
+    expect(sourceFactor(rescored.lead.factors)).toBe(10);
+
+    const customReferral = await service.updateLead(member, {
+      leadId: referralLead.id, eventKey: key(), version: rescored.lead.version, source: 'vip_intro',
+    });
+    expect(sourceFactor(customReferral.lead.factors)).toBe(10);
+
+    for (const [idx, code] of (['baidu', 'doubao', 'website_direct'] as const).entries()) {
+      const regular = await create(4, { company: '示例常规公司' + idx, phone: phone(42 + idx), source: code, intent: 'high' });
+      expect(sourceFactor(regular.factors)).toBe(0);
+    }
+  });
+
   it('limits image prompts to active codes and masks matches owned by others without creating leads', async () => {
     await configure('crm', 'lead_channels', { groups });
     await configure('platform', 'product_lines', { items: ['alpha', 'beta', 'gamma'].map((code, order) =>

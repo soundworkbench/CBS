@@ -1,6 +1,6 @@
 import { channelItems, defaultChannels, type LeadChannels } from '../shared/lead-channels';
 import {
-  addWorkdays, effectiveSource, hasContactData, PLACEHOLDER_COMPANY, REFERRAL_SOURCE, scoreLead,
+  addWorkdays, effectiveSource, hasContactData, isReferralSource, PLACEHOLDER_COMPANY, scoreLead,
   type LeadIntent, type WorkCalendar,
 } from '../shared/lead-domain';
 import { DECLINED, intentOf } from './lead-input';
@@ -102,7 +102,7 @@ export function suggestChannel(channels: LeadChannels, text: string, source?: st
   const isKind = (kind: Kind, code: string, label: string) => KINDS[kind][0].test(code) || KINDS[kind][1].test(label);
   const locate = (kind: Kind) => items.find(item => isKind(kind, item.code, item.label)) ??
     items.find(item => isKind(kind, item.groupCode, item.groupLabel));
-  if (source === REFERRAL_SOURCE) return locate('referral');
+  if (isReferralSource(source, channels)) return locate('referral');
   const haystack = plain(text);
   const longest = (terms: (item: Item) => string[]) => {
     let best: { item: Item; length: number } | undefined;
@@ -216,9 +216,9 @@ export async function adviseLead(facts: LeadFacts, options: {
   const source = channels === defaultChannels ? requested || channel?.label || '主动录入' : channel?.code ?? '待确认渠道';
   // The follow-up date is always planned below, so the score already counts it.
   const { score, grade, factors } = scoreLead({
-    company: facts.company ?? PLACEHOLDER_COMPANY, phone: facts.phone, source: channel?.groupCode === 'referral' ? REFERRAL_SOURCE : source, intent,
+    company: facts.company ?? PLACEHOLDER_COMPANY, phone: facts.phone, source, intent,
     nextFollowAt: options.now.toISOString(), registryStatus: 'unverified',
-  });
+  }, channels);
   const nextFollowAt = addWorkdays(options.now, grade === 'S' || grade === 'A' ? 1 : 3, options.calendar).toISOString();
   const { recommendedSolution, firstCallAdvice } = reply ?? ruleTexts(text, intent, proxyPurchase && !!designatedBrand);
   return {

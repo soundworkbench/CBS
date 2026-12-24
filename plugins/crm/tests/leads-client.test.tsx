@@ -1343,6 +1343,19 @@ describe('configured acquisition and media drafts', () => {
     expect(channelOptions(leadChannels, true).map(v => v.value)).toEqual(['expo_desk', 'retired', 'archived_item']);
     expect(formatTwoLevelChannel('retired', null, leadChannels)).toBe('会展 / 历史渠道');
     expect(formatTwoLevelChannel('archived_item', null, leadChannels)).toBe('会展 / 过往活动');
+    const referralChannels = channelCatalog([
+      {
+        groupCode: 'referral', groupLabel: '老客转介', enabled: true, sortOrder: 1,
+        items: [
+          { code: 'customer_referral', label: '客户转介绍', enabled: true, sortOrder: 1 },
+          { code: 'partner_referral', label: '合作伙伴推荐', enabled: true, sortOrder: 2 },
+        ],
+      },
+    ]);
+    expect(formatTwoLevelChannel('customer_referral', null, referralChannels)).toBe('老客转介 / 客户转介绍');
+    expect(formatTwoLevelChannel('partner_referral', null, referralChannels)).toBe('老客转介 / 合作伙伴推荐');
+    expect(formatTwoLevelChannel('customer_referral')).toBe('老客转介 / 客户介绍');
+    expect(formatTwoLevelChannel('partner_referral')).toBe('生态合作 / 合作伙伴推荐');
   });
 
   it('reads pasted bytes, fills all four fields, and triggers dedup and advice using the selected codes', async () => {

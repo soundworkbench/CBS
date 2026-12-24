@@ -1,6 +1,8 @@
 import type { TimelineItem } from '@soundworkbench/workbench-kit';
 import type { StatusPillProps } from '@soundworkbench/workbench-kit/patterns';
-import { DISPOSITIONS, LEAD_STAGES, type LeadGrade, type LeadIntent, type LeadStatus } from '../shared/lead-domain';
+import {
+  DISPOSITIONS, isReferralSource, LEAD_STAGES, type LeadGrade, type LeadIntent, type LeadStatus,
+} from '../shared/lead-domain';
 import { channelItems, defaultChannels, type LeadChannels } from '../shared/lead-channels';
 import type { CrmRole } from '../shared/roles';
 import type { LeadEventRecord, LeadRecord } from './api';
@@ -78,7 +80,14 @@ const ENTRY_ONLY_SOURCES = new Set([
 // Only used for records stored before channel codes were introduced.
 const CHANNEL_CATEGORY_MAP: Record<string, string> = {
   官网咨询: '线上获客', 行业媒体: '线上获客', 展会: '线下活动', 客户介绍: '老客转介',
-  合作伙伴推荐: '生态合作', 主动录入: '主动开发',
+  员工推荐: '老客转介', 合作伙伴推荐: '生态合作', 主动录入: '主动开发',
+};
+
+const FALLBACK_CHANNEL_LABELS: Record<string, string> = {
+  customer_referral: '客户介绍',
+  partner_referral: '合作伙伴推荐',
+  employee_referral: '员工推荐',
+  referral: '客户介绍',
 };
 
 export function formatTwoLevelChannel(
@@ -91,8 +100,12 @@ export function formatTwoLevelChannel(
     return '待确认渠道 / 主动开发';
   }
   const group = channels.groups.find(group => group.items.some(item => item.code === raw));
-  if (group) return group.groupLabel + ' / ' + channels.labelByCode[raw];
-  const resolved = resolveScopeLabel(raw);
+  if (group) {
+    const item = group.items.find(entry => entry.code === raw);
+    return group.groupLabel + ' / ' + (channels.labelByCode[raw] ?? item?.label ?? raw);
+  }
+  const fallbackLabel = FALLBACK_CHANNEL_LABELS[raw.toLowerCase()] ?? (isReferralSource(raw) ? '客户介绍' : undefined);
+  const resolved = fallbackLabel ?? resolveScopeLabel(raw);
   const label = RAW_UNDERSCORE_CODE_RE.test(resolved) ? '主动录入' : resolved;
   if (label.includes('/') || label.includes('·')) return label;
   const category = (channelCategory && channelCategory.trim()) || CHANNEL_CATEGORY_MAP[label] || '综合渠道';
