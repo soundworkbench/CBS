@@ -432,12 +432,15 @@ describe('任务/风险/问题双向关联与派生前端接线', () => {
         };
       }
       if (cfg.url === 'plmWorkbench:ipdWorkItemDeriveTask') {
+        const isRisk = cfg.data?.sourceType === 'risk';
         return {
           data: {
-            linkId: 23,
+            linkId: isRisk ? 24 : 23,
             relationType: 'derived',
-            sourceType: 'issue',
-            source: makeIssue({ status: 'verifying', lockVersion: 6 }),
+            sourceType: isRisk ? 'risk' : 'issue',
+            source: isRisk
+              ? makeRisk({ status: 'triggered', lockVersion: 5 })
+              : makeIssue({ status: 'verifying', lockVersion: 6 }),
             targetType: 'task',
             target: makeTask(),
           },
@@ -459,6 +462,21 @@ describe('任务/风险/问题双向关联与派生前端接线', () => {
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'plmWorkbench:ipdRiskDeriveIssue' }));
     });
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'plmWorkbench:ipdRisksUpdate' }));
+
+    // Risk -> Task should also not trigger risk update
+    fireEvent.click(screen.getByRole('button', { name: '派生任务' }));
+    const riskTaskDialog = await screen.findByRole('dialog', { name: '从项目风险派生任务' });
+    fireEvent.click(within(riskTaskDialog).getByRole('button', { name: '确认派生任务' }));
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'plmWorkbench:ipdWorkItemDeriveTask',
+          data: expect.objectContaining({ sourceType: 'risk' }),
+        }),
+      );
+    });
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'plmWorkbench:ipdRisksUpdate' }));
     unmount();
 
     const updateIssue = vi

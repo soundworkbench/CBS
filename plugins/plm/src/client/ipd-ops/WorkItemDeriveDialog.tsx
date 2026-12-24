@@ -186,6 +186,7 @@ export function WorkItemDeriveDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     if (submitting || !title.trim()) return;
     setSubmitting(true);
     setErrorMsg(null);
