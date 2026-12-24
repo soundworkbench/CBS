@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { Check, Users, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Users, X } from 'lucide-react';
 import { DEFAULT_IPD_REVIEW_ROLES } from '../../shared/ipd/reviewRoles';
 import { errorText } from '../api/feedback';
 import type {
@@ -66,6 +66,8 @@ export function ProjectTeamConfigCard({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const bodyId = useId();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
@@ -130,6 +132,8 @@ export function ProjectTeamConfigCard({
 
     setRoles([...baseRoles, ...extraRoles]);
     setMembersByRole(nextMap);
+    // An empty team opens the editor to prompt the first setup.
+    setExpanded(Object.keys(nextMap).length === 0);
     setEmployees(Array.isArray(empRes?.items) ? empRes.items : []);
     setDirty(false);
     setLoading(false);
@@ -141,10 +145,11 @@ export function ProjectTeamConfigCard({
     return () => controller.abort();
   }, [loadData]);
 
-  const configuredRoleCount = useMemo(
-    () => roles.filter((r) => (membersByRole[r.roleKey]?.length ?? 0) > 0).length,
+  const configuredRoles = useMemo(
+    () => roles.filter((r) => (membersByRole[r.roleKey]?.length ?? 0) > 0),
     [roles, membersByRole],
   );
+  const configuredRoleCount = configuredRoles.length;
 
   const handleAddMember = (roleKey: string, item: IpdEmployeeDirectoryItem) => {
     const displayName = item.name.trim();
@@ -248,18 +253,34 @@ export function ProjectTeamConfigCard({
           )}
           {dirty && <StatusPill tone="warn">未保存</StatusPill>}
         </div>
-        {canEdit && (
-          <Button
-            size="sm"
-            variant="default"
-            disabled={saving || !dirty}
-            data-testid="project-team-save-btn"
-            onClick={() => void handleSave()}
-          >
-            <Check size={13} aria-hidden="true" />
-            <span>{saving ? '保存中…' : '保存团队配置'}</span>
-          </Button>
-        )}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+          {/* Unsaved edits keep the save button reachable while collapsed. */}
+          {canEdit && (expanded || dirty) && (
+            <Button
+              size="sm"
+              variant="default"
+              disabled={saving || !dirty}
+              data-testid="project-team-save-btn"
+              onClick={() => void handleSave()}
+            >
+              <Check size={13} aria-hidden="true" />
+              <span>{saving ? '保存中…' : '保存团队配置'}</span>
+            </Button>
+          )}
+          {!loading && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={expanded}
+              aria-controls={bodyId}
+              data-testid="project-team-toggle"
+              onClick={() => setExpanded((prev) => !prev)}
+            >
+              {expanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+              <span>{expanded ? '收起' : '展开'}</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {errorMsg && (
@@ -277,8 +298,19 @@ export function ProjectTeamConfigCard({
         <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }} role="status">
           正在加载项目团队角色配置…
         </div>
+      ) : !expanded ? (
+        <div
+          id={bodyId}
+          data-testid="project-team-summary"
+          style={{ fontSize: '12.5px', lineHeight: 1.6, color: IPD_TOKENS.textPrimary, overflowWrap: 'anywhere' }}
+        >
+          {configuredRoles
+            .map((r) => `${r.roleName}：${membersByRole[r.roleKey].map((m) => m.displayName).join('、')}`)
+            .join(' · ') || '尚未配置团队成员'}
+        </div>
       ) : (
         <div
+          id={bodyId}
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',

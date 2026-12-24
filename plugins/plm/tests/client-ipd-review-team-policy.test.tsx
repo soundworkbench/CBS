@@ -112,6 +112,20 @@ describe('Item #1171 Batch 2: ProjectTeamConfigCard', () => {
       />,
     );
 
+    // A configured team starts collapsed, listing only the configured roles
+    const summary = await screen.findByTestId('project-team-summary');
+    expect(summary.textContent).toBe('项目经理：王经理');
+    expect(screen.getByText('已配置 1 / 4 角色')).toBeTruthy();
+    expect(screen.queryByTestId('project-team-role-project_manager')).toBeNull();
+    expect(screen.queryByTestId('project-team-save-btn')).toBeNull();
+    const toggle = screen.getByTestId('project-team-toggle');
+    expect(toggle.textContent).toBe('展开');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.textContent).toBe('收起');
+    expect(screen.queryByTestId('project-team-summary')).toBeNull();
+    expect(screen.getAllByTestId(/^project-team-role-/)).toHaveLength(4);
+
     // Existing member shown
     expect(await screen.findByTestId('project-team-member-project_manager-u-201')).toBeTruthy();
 
@@ -122,6 +136,10 @@ describe('Item #1171 Batch 2: ProjectTeamConfigCard', () => {
     fireEvent.mouseDown(option);
 
     expect(screen.getByTestId('project-team-member-product_line_owner-u-101')).toBeTruthy();
+
+    // Collapsing keeps unsaved edits and their save button
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('project-team-summary').textContent).toBe('产品线负责人：张工 · 项目经理：王经理');
 
     // Save team config
     fireEvent.click(screen.getByTestId('project-team-save-btn'));
@@ -135,6 +153,20 @@ describe('Item #1171 Batch 2: ProjectTeamConfigCard', () => {
       });
     });
     expect(await screen.findByTestId('project-team-notice')).toBeTruthy();
+  });
+
+  it('opens the editor when no role is configured, and can be collapsed', async () => {
+    const api = {
+      getProjectTeam: vi.fn().mockResolvedValue({ projectId: 'PRJ-878', members: [], roles: [] }),
+      getReviewRolePolicy: vi.fn().mockResolvedValue(SAMPLE_POLICY),
+      loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
+    };
+    render(<ProjectTeamConfigCard projectId="PRJ-878" canEdit api={api} />);
+    expect(await screen.findByTestId('project-team-role-project_manager')).toBeTruthy();
+    expect(screen.getByTestId('project-team-save-btn')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('project-team-toggle'));
+    expect(screen.queryByTestId('project-team-role-project_manager')).toBeNull();
+    expect(screen.getByTestId('project-team-summary').textContent).toBe('尚未配置团队成员');
   });
 });
 

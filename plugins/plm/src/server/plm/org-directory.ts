@@ -54,6 +54,17 @@ async function directoryRows(db: Database, transaction?: unknown): Promise<Membe
   return z.array(member).parse(rows);
 }
 
+// Unlike directoryRows, this tolerates a missing table. Inactive members are included because
+// they still count as namesakes and still hold their linked account.
+export async function directoryLinks(db: Database, transaction?: unknown) {
+  if (!isPostgresDb(db)) return [];
+  const [tables] = await db.sequelize.query("SELECT to_regclass('rd_org_directory_members') AS directory", { transaction });
+  if (!tables[0]?.directory) return [];
+  const [rows] = await db.sequelize.query(`SELECT member_key AS "memberKey", display_name AS "displayName",
+    active, linked_user_id AS "linkedUserId" FROM rd_org_directory_members`, { transaction });
+  return rows as Array<{ memberKey: string; displayName: string; active: boolean; linkedUserId: string | null }>;
+}
+
 // Null means the directory has not been populated. An all-inactive directory is authoritative.
 export async function activeDirectoryPeople(db: Database, transaction?: unknown) {
   if (!isPostgresDb(db)) return null;

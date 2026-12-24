@@ -278,6 +278,121 @@ describe('Item #1287 评审人职责冲突策略', () => {
   });
 });
 
+describe('首次登录后目录尚未关联账号的评审人', () => {
+  const key = (char: string) => char.repeat(64);
+  const member = (char: string, displayName: string, linkedUserId: string | null = null) =>
+    ({ memberKey: key(char), displayName, departmentName: '市场部', active: true, linkedUserId });
+
+  async function linkFixture(directory?: ReturnType<typeof member>[]) {
+    const f = await setupFixture();
+    const names: Record<number, string> = { 8: '邵步进', 9: '李娜', 11: '王磊', 12: '王磊' };
+    for (const user of f.rows('users')) user.nickname = names[Number(user.id)];
+    if (directory) {
+      Object.assign(f.db.sequelize, {
+        getDialect: () => 'postgres',
+        query: async (sql: string) => {
+          if (sql.includes('to_regclass')) return [[{ directory: 'rd_org_directory_members' }]];
+          return [sql.includes('FROM rd_org_directory_members') ? directory : []];
+        },
+      });
+    }
+    const input = (reviewers: object[]) => ({
+      projectId: f.projectId, nodeKey: f.nodeKey, expectedLockVersion: 1,
+      roleAssessments: [{ roleKey: 'marketing_manager', reviewers }],
+    });
+    const start = (reviewers: object[], extra: object = {}) =>
+      startFormalReview(f.db, { ...input(reviewers), ...extra }, pmoActor, f.app);
+    return { ...f, input, start };
+  }
+
+  it('唯一同名已启用账号自动补齐后发起成功，且只能由本人表决', async () => {
+    const { db, app, input, send, rows, projectId, nodeKey, unregister } = await linkFixture();
+    try {
+      const ctx = makeAccessCtx(db, { user: { id: 7 }, currentRole: 'rd_pmo',
+        body: input([{ userId: null, memberId: null, displayName: '邵步进' }]) });
+      ctx.request.method = 'POST';
+      await createIpdEngineActions(db, {}, { app }).ipdFormalReviewStart(ctx, async () => {});
+      // The start action answers 201 because it creates a round.
+      expect(ctx.status).toBe(201);
+      expect((rows(rounds)[0].snapshot_json as any).roleAssessments).toMatchObject([
+        { reviewerIds: ['8'], reviewers: [{ userId: '8', displayName: '邵步进' }] },
+      ]);
+      expect(send.mock.calls.map(([message]) => message.recipientUserId)).toEqual(['8']);
+      const vote = { projectId, nodeKey, roundNo: 1, roleKey: 'marketing_manager', decision: 'yes' };
+      await expect(signFormalReview(db, vote, reviewer2Actor)).rejects.toMatchObject({ status: 403 });
+      await signFormalReview(db, vote, memberActor);
+    } finally {
+      unregister();
+    }
+  });
+
+  it('查无账号、同名歧义或账号停用时仍返回 400，退回整改同样补齐账号', async () => {
+    const { start, rows, unregister } = await linkFixture();
+    try {
+      for (const displayName of ['赵远舟', '王磊']) {
+        await expect(start([{ userId: null, displayName }])).rejects.toMatchObject({
+          status: 400, code: 'REVIEWER_UNAVAILABLE', message: expect.stringContaining(`「${displayName}（市场经理）」`),
+        });
+      }
+      // A rolled-back start replaces the stored rows, so look the account up each time.
+      const setDisabled = (disabled: boolean) => { rows('users').find(row => row.id === 8)!.disabled = disabled; };
+      setDisabled(true);
+      await expect(start([{ displayName: '邵步进' }])).rejects.toMatchObject({ code: 'REVIEWER_UNAVAILABLE' });
+      expect(rows(rounds)).toHaveLength(0);
+      setDisabled(false);
+      const failed = await start([{ displayName: '邵步进' }], { overallDecision: 'fail' });
+      expect(failed.snapshot).toMatchObject({ roleAssessments: [{ reviewerIds: ['8'] }] });
+    } finally {
+      unregister();
+    }
+  });
+
+  it('按目录成员定位账号，不把账号给同名、离职或名称不符的成员', async () => {
+    const directory = [member('a', '邵步进'), member('b', '李娜', '9')];
+    const { start, unregister } = await linkFixture(directory);
+    const denied = (memberId = key('a')) => expect(start([{ memberId, displayName: '邵步进' }]))
+      .rejects.toMatchObject({ code: 'REVIEWER_UNAVAILABLE' });
+    try {
+      directory.push(member('c', '邵步进'));
+      await denied();
+      directory[2] = member('c', '王芳', '8');
+      await denied();
+      directory.pop();
+      directory[0].active = false;
+      await denied();
+      directory[0].active = true;
+      await denied(key('b'));
+      const started = await start([{ memberId: key('a') }, { memberId: key('b'), displayName: '李娜' }]);
+      expect(started.snapshot).toMatchObject({ roleAssessments: [{ reviewerIds: ['8', '9'] }] });
+    } finally {
+      unregister();
+    }
+  });
+
+  it('老团队记录读取、预填和再次保存时补齐账号', async () => {
+    const { db, model, rows, projectId, nodeKey, unregister } = await linkFixture();
+    try {
+      await model(PROJECT_TEAM_COLLECTION).create({ project_id: projectId, role_key: 'marketing_manager',
+        role_name: '市场经理', user_id: null, member_id: null, display_name: '邵步进', sort_order: 0 });
+      const team = await getProjectTeam(db, { projectId });
+      expect(team.members).toMatchObject([{ userId: '8' }]);
+      expect(team.roles[0].members).toMatchObject([{ userId: '8' }]);
+      const prefill = await getFormalReview(db, { projectId, nodeKey, prefill: true }, pmoActor);
+      expect(prefill.presetRoleReviewers.find(r => r.roleKey === 'marketing_manager')?.reviewers)
+        .toEqual([{ userId: '8', memberId: null, displayName: '邵步进' }]);
+      expect(rows(PROJECT_TEAM_COLLECTION)[0].user_id).toBeNull();
+      await saveProjectTeam(db, { projectId, members: [
+        { roleKey: 'marketing_manager', userId: null, displayName: '邵步进' },
+        { roleKey: 'marketing_manager', userId: '8', displayName: '邵步进' },
+        { roleKey: 'sales', userId: null, displayName: '赵远舟' },
+      ] }, pmoActor);
+      expect(rows(PROJECT_TEAM_COLLECTION).map(row => row.user_id)).toEqual(['8', null]);
+    } finally {
+      unregister();
+    }
+  });
+});
+
 describe('Issue #875 Batch 1 后端底座：项目团队、评审角色配置与正式评审流转', () => {
   it('所有新 PG 索引均显式命名且长度 <= 55 字节', () => {
     const teamCol = FORMAL_REVIEW_COLLECTIONS.find(c => c.name === PROJECT_TEAM_COLLECTION) as any;
