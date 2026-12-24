@@ -1479,6 +1479,8 @@
   font-weight: 600;
   color: var(--sw-accent, var(--primary));
   white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .sw-crm-stage-mini {
