@@ -53,8 +53,9 @@
     "@radix-ui/react-scroll-area": "1.4.3",
     "@tanstack/react-table": "8.21.3",
     "sonner": "2.0.7",
-    "ag-grid-community": "35.3.1",
-    "ag-grid-react": "35.3.1",
-    "ag-charts-community": "13.3.1"
+    "ag-grid-community": "37.0.0",
+    "ag-grid-react": "37.0.0",
+    "ag-charts-community": "13.3.1",
+    "react-aria-components": "1.23.0"
   }
 }
