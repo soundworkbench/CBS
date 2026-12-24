@@ -25,6 +25,7 @@ vi.mock('@nocobase/database', () => ({
 
 import { getBom } from '../src/server/plm/bom-service';
 import { mapPartRow } from '../src/server/plm/common';
+import { CATALOG_DDL } from '../src/server/part-catalog/schema';
 import {
   PluginRdWorkbenchServer,
   RD_PLM_SCALE_INDEX_STATEMENTS,
@@ -1198,6 +1199,115 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
       const degraded = rowOf(await load(), 'P-MAIN').part;
       expect(degraded.mpn).toBe('MAIN-1');
       expect(degraded.specNormalized).toBeUndefined();
+    });
+
+    describe('approved spec identity fallback', () => {
+      let pg: PGlite;
+      let specBinds: unknown[][];
+      const addSpec = (sap: string, mpn: string, manufacturer: string, status = 'approved', superseded = false) =>
+        pg.query(
+          `INSERT INTO rd_plm_part_specs (sap_code, revision, taxonomy_standard, category_path, manufacturer, mpn,
+             lifecycle_status, spec_normalized, cleansing_status, cleansing_source, cleansing_confidence,
+             input_hash, proposed_by, approved_by, approved_at, superseded_at)
+           VALUES ($1, 1, 'digikey_v4', '示例', $2, $3, 'Active', '示例规格', $4, 'manual', 1,
+             repeat('0', 64), '1', '2', now(), CASE WHEN $5::boolean THEN now() END)`,
+          [sap, manufacturer, mpn, status, superseded],
+        );
+      const setPart = (sap: string, values: Record<string, unknown>) =>
+        model('rd_plm_parts').update(values, { where: { sap_code: sap } });
+      const identity = (value: any) => [value.mpn, value.mfrBrand];
+
+      beforeEach(async () => {
+        pg = new PGlite();
+        await pg.exec(CATALOG_DDL[0]!);
+        specBinds = [];
+        // Real SQL for the spec lookup; every other statement keeps the mock behaviour.
+        const original = db.sequelize.query.bind(db.sequelize);
+        vi.spyOn(db.sequelize, 'query').mockImplementation(async (sql: any, opts: any) => {
+          if (!sql.includes('FROM rd_plm_part_specs')) return original(sql, opts);
+          specBinds.push(opts.bind);
+          return [(await pg.query(sql, opts.bind)).rows, {}];
+        });
+        await model('rd_plm_parts').create({ sap_code: 'P-OTHER', name: '物料 P-OTHER', mpn: '', mfr_brand: null });
+      });
+
+      afterEach(() => pg.close());
+
+      it('fills blank fields one by one and keeps existing values', async () => {
+        await addSpec('P-OTHER', 'SPEC-1', '规格品牌');
+        await addSpec('P-MAIN', 'SPEC-2', '规格品牌');
+        let res = await load();
+        expect(identity(rowOf(res, 'P-OTHER').part)).toEqual(['SPEC-1', '规格品牌']);
+        expect(identity(rowOf(res, 'P-MAIN').part)).toEqual(['MAIN-1', '示例品牌']);
+
+        await setPart('P-MAIN', { mfr_brand: ' ' });
+        await setPart('P-OTHER', { mfr_brand: '原有品牌' });
+        res = await load();
+        expect(identity(rowOf(res, 'P-MAIN').part)).toEqual(['MAIN-1', '规格品牌']);
+        expect(identity(rowOf(res, 'P-OTHER').part)).toEqual(['SPEC-1', '原有品牌']);
+      });
+
+      it.each([
+        ['pending', false],
+        ['pending_review', false],
+        ['external_draft', false],
+        ['conflict', false],
+        ['approved', true],
+      ])('ignores a %s spec (superseded: %s)', async (status, superseded) => {
+        await addSpec('P-OTHER', 'HIDDEN-1', '未核准品牌', status, superseded);
+        await addSpec('S-GLOBAL', 'HIDDEN-2', '未核准品牌', status, superseded);
+        await addSub({ scope: 'global_part', primary_sap_code: 'P-MAIN', substitute_sap_code: 'S-GLOBAL' });
+        const res = await load();
+        expect(identity(rowOf(res, 'P-OTHER').part)).toEqual([undefined, undefined]);
+        expect(identity(rowOf(res, 'P-MAIN').substitutes[0])).toEqual([undefined, undefined]);
+      });
+
+      it('drops approved text that looks like personal data', async () => {
+        const phone = ['138', '0000', '0000'].join('');
+        const mail = ['someone', 'example.com'].join('@');
+        await addSpec('P-OTHER', phone, `示例品牌 ${mail}`);
+        await addSpec('S-GLOBAL', 'SAFE-1', `联系人 ${phone}`);
+        await addSub({ scope: 'global_part', primary_sap_code: 'P-MAIN', substitute_sap_code: 'S-GLOBAL' });
+        const res = await load();
+        expect(identity(rowOf(res, 'P-OTHER').part)).toEqual([undefined, undefined]);
+        expect(identity(rowOf(res, 'P-MAIN').substitutes[0])).toEqual(['SAFE-1', undefined]);
+        expect(JSON.stringify(res)).not.toContain(phone);
+        expect(JSON.stringify(res)).not.toContain(mail);
+      });
+
+      it('covers substitutes in and outside the tree with one batch each', async () => {
+        const codes = ['P-OTHER', 'S-GLOBAL', 'S-NOPART', 'S-LOCAL'];
+        for (const [index, sap] of codes.entries()) {
+          await addSpec(sap, `SPEC-${sap}`, '规格品牌');
+          await addSub({
+            scope: 'global_part',
+            primary_sap_code: 'P-MAIN',
+            substitute_sap_code: sap,
+            priority: index + 1,
+          });
+        }
+        const subs = rowOf(await load(), 'P-MAIN').substitutes;
+        expect(subs.map((s: any) => [s.substituteSap, ...identity(s)])).toEqual([
+          ['P-OTHER', 'SPEC-P-OTHER', '规格品牌'],
+          ['S-GLOBAL', 'SPEC-S-GLOBAL', '规格品牌'],
+          ['S-NOPART', 'SPEC-S-NOPART', '规格品牌'],
+          ['S-LOCAL', 'LOC-1', '示例替代品牌'],
+        ]);
+        expect(specBinds.map(([saps]) => [...(saps as string[])].sort())).toEqual([
+          ['P-OTHER', 'P-ROOT'],
+          ['S-GLOBAL', 'S-LOCAL', 'S-NOPART'],
+        ]);
+      });
+
+      it('keeps the BOM and its substitutes when the spec table is missing', async () => {
+        await addSub({ scope: 'global_part', primary_sap_code: 'P-MAIN', substitute_sap_code: 'S-LOCAL' });
+        await pg.exec('DROP TABLE rd_plm_part_specs');
+        const res = await load();
+        expect(specBinds).toHaveLength(2);
+        expect(res.rows).toHaveLength(3);
+        expect(identity(rowOf(res, 'P-OTHER').part)).toEqual([undefined, undefined]);
+        expect(identity(rowOf(res, 'P-MAIN').substitutes[0])).toEqual(['LOC-1', '示例替代品牌']);
+      });
     });
 
     it('orders and labels substitutes and drops unrelated, retired or expired ones', async () => {
