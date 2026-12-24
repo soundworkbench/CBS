@@ -642,7 +642,8 @@ describe('UnifiedIssuesView', () => {
       writebackEnabled: true, writebackFields: ['priority'], priority: 'P1' });
     const onUpdateIssue = vi.fn(async () => ({ ...complaint, lockVersion: 2 }));
     act(() => root.render(<UnifiedIssuesView initialData={data} onUpdateIssue={onUpdateIssue} />));
-    act(() => container.querySelector<HTMLButtonElement>('[data-issue-row="ISS-2026-002"]')!.click());
+    await vi.waitFor(() => expect(container.querySelector('[data-issue-row="ISS-2026-002"]')).toBeTruthy(), { timeout: 5000 });
+    act(() => container.querySelector<HTMLElement>('[data-issue-row="ISS-2026-002"]')!.click());
     expect(container.querySelector<HTMLTextAreaElement>('[aria-label="详情根因分析"]')!.disabled).toBe(true);
     await chooseOption(container.querySelector<HTMLButtonElement>('[aria-label="问题优先级"]')!, 'P0');
     await act(async () => container.querySelector<HTMLButtonElement>('[data-action="save-issue-detail"]')!.click());
@@ -668,7 +669,8 @@ describe('UnifiedIssuesView', () => {
     Object.assign(data.items[0], { sourceSystem: 'meegle', externalItemType: '10', writebackEnabled: true,
       writebackFields: ['priority'], writebackOptions: { priority: ['P0','P1'] } });
     act(() => root.render(<UnifiedIssuesView initialData={data} />));
-    act(() => container.querySelector<HTMLTableRowElement>('[data-issue-row="ISS-2026-001"]')!.click());
+    await vi.waitFor(() => expect(container.querySelector('[data-issue-row="ISS-2026-001"]')).toBeTruthy(), { timeout: 5000 });
+    act(() => container.querySelector<HTMLElement>('[data-issue-row="ISS-2026-001"]')!.click());
     expect(container.querySelector<HTMLInputElement>('[aria-label="详情标题"]')!.disabled).toBe(true);
     expect(container.querySelector<HTMLButtonElement>('[aria-label="详情严重等级"]')!.disabled).toBe(true);
     const priority = container.querySelector<HTMLButtonElement>('[aria-label="问题优先级"]')!;
@@ -724,8 +726,9 @@ describe('UnifiedIssuesView', () => {
 
     assertNoThickColoredBorderLeft(container);
 
+    await vi.waitFor(() => expect(container.querySelector('[data-issue-row="ISS-2026-001"]')).toBeTruthy(), { timeout: 5000 });
     // Open detail drawer for ISS-2026-001 (S0) and change severity to S2 -> countsBySeverity updates (P2-12)
-    const hwRow = container.querySelector<HTMLTableRowElement>('[data-issue-row="ISS-2026-001"]')!;
+    const hwRow = container.querySelector<HTMLElement>('[data-issue-row="ISS-2026-001"]')!;
     act(() => {
       hwRow.click();
     });

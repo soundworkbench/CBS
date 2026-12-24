@@ -223,7 +223,7 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
     expect(meta?.textContent).toContain('TASK-MEEGLE-901');
   });
 
-  it('UnifiedIssuesView hides issueCode and sync badge in table and exposes them in detail drawer', () => {
+  it('UnifiedIssuesView hides issueCode and sync badge in table and exposes them in detail drawer', async () => {
     const issue: IpdIssueRecord = {
       id: 2,
       issueCode: 'ISS-MEEGLE-202',
@@ -255,7 +255,8 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
         }}
       />,
     );
-    const table = container.querySelector('[data-ipd-ops-table="issues"]')!;
+    await vi.waitFor(() => expect(container.querySelector('[data-slot="collection-grid-list"] [data-issue-row="ISS-MEEGLE-202"]')).toBeTruthy(), { timeout: 5000 });
+    const table = container.querySelector('[data-slot="collection-grid-list"]')!;
     expect(table.textContent).toContain('高温老化后麦克风阵列出噪');
     expect(table.textContent).toContain('工业声学相机 A1');
     expect(table.textContent).not.toContain('ISS-MEEGLE-202');
@@ -270,7 +271,7 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
     expect(drawer?.textContent).not.toContain('未关联项目');
   });
 
-  it('displays Chinese projectName in TaskEditDrawer and IssueDetailDrawer for linked MEEGLE-712345 projects', () => {
+  it('displays Chinese projectName in TaskEditDrawer and IssueDetailDrawer for linked MEEGLE-712345 projects', async () => {
     const linkedTask: IpdTaskRecord = {
       id: 11,
       taskCode: 'TASK-MEEGLE-712',
@@ -345,6 +346,7 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
         }}
       />,
     );
+    await vi.waitFor(() => expect(issueContainer.querySelector('[data-slot="collection-grid-list"] [data-issue-row="ISS-MEEGLE-712"]')).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(issueContainer.querySelector('[data-issue-row="ISS-MEEGLE-712"]')!);
     const issueDrawer = document.querySelector('[data-ipd-ops-drawer="issue-detail"]');
     expect(issueDrawer?.textContent).toContain('项目 工业声学成像仪 X3');

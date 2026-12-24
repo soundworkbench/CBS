@@ -561,15 +561,20 @@ export function projectWorkbenchCases() {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
+    const firstIssueCheckboxSelector = '[role="checkbox"][aria-label="选择问题 ISS-S-0"]';
+    await vi.waitFor(() => expect(issueView.container.querySelector(`[data-slot="collection-grid-list"] ${firstIssueCheckboxSelector}`)).toBeTruthy(), { timeout: 5000 });
+    const firstIssueCheckbox = () => issueView.container.querySelector<HTMLElement>(firstIssueCheckboxSelector)!;
+    fireEvent.click(firstIssueCheckbox());
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
+    await vi.waitFor(() => expect(issueView.container.querySelector(firstIssueCheckboxSelector)).toBeTruthy(), { timeout: 5000 });
+    fireEvent.click(firstIssueCheckbox());
     fireEvent.click(screen.getByRole('button', { name: '软研缺陷' }));
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
+    await vi.waitFor(() => expect(issueView.container.querySelector(firstIssueCheckboxSelector)).toBeTruthy(), { timeout: 5000 });
+    fireEvent.click(firstIssueCheckbox());
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: 'ISS-S-0' } });
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     issueView.unmount();
@@ -654,7 +659,7 @@ export function projectWorkbenchCases() {
     expect(container.textContent).not.toContain('工程师 B');
   });
 
-  it('[P2-4] allows rd_viewer readOnly mode in UnifiedIssuesView to inspect IssueDetailDrawer with write actions locked', () => {
+  it('[P2-4] allows rd_viewer readOnly mode in UnifiedIssuesView to inspect IssueDetailDrawer with write actions locked', async () => {
     const { container } = render(
       <UnifiedIssuesView
         readOnly
@@ -671,8 +676,9 @@ export function projectWorkbenchCases() {
         }}
       />,
     );
+    await vi.waitFor(() => expect(container.querySelector('[data-slot="collection-grid-list"] [data-issue-row="ISS-RO-1"]')).toBeTruthy(), { timeout: 5000 });
     expect(container.querySelector('[data-issue-select]')).toBeNull();
-    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-issue-row="ISS-RO-1"]')!);
+    fireEvent.click(container.querySelector<HTMLElement>('[data-issue-row="ISS-RO-1"]')!);
     const drawer = container.querySelector('[data-ipd-ops-drawer="issue-detail"]')!;
     expect(drawer).toBeTruthy();
     expect(drawer.textContent).toContain('只读可查看详情问题');

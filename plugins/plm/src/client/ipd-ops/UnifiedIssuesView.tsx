@@ -1,15 +1,13 @@
 import {
   CollectionView,
-  type CollectionColumnOption,
-  type CollectionFilterDef,
   type CollectionFilterValues,
+  type CollectionSort,
   type CollectionViewPreset,
 } from '@soundworkbench/workbench-kit';
 import {
   Button,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
-import { defaultHidden, headings, locked } from '../../shared/adminConfig';
 import { useDictionary, useEnabledDefault, useLedger } from '../admin-config/runtime';
 import { ownerFields, type Person } from './ResponsiblePersonPicker';
 import { canEdit } from './writeback';
@@ -17,16 +15,21 @@ import { savedChoices } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages, invalidateSwr } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
-import { GroupBySelect, LIST_GROUP_OPTIONS, type ListGroupBy } from '../ui/listGrouping';
+import {
+  GroupBySelect,
+  groupItems,
+  groupItemsByOwner,
+  LIST_GROUP_OPTIONS,
+  useCollapsedGroups,
+  type ListGroupBy,
+} from '../ui/listGrouping';
 import { pageSize, useIssueList } from './useIssueList';
 import { errorText } from '../api/feedback';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   IPD_ISSUE_SEVERITIES,
-  IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_STATUSES,
-  IPD_ISSUE_STATUS_LABELS,
   type IpdDeriveResult,
   type IpdIssueCreateInput,
   type IpdIssueEscalateEcrInput,
@@ -52,7 +55,6 @@ import {
   updateIpdIssueApi,
 } from './ipdOpsApi';
 import { ComplaintDrawer, ComplaintRuleDrawer } from './ComplaintDrawers';
-import { complaintColumns, IpdIssuesTable } from './IpdIssuesTable';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
   issueChoices,
@@ -60,11 +62,16 @@ import {
   IssueDetailDrawer,
   type IssueProjectOption,
 } from './IssueDrawers';
+import {
+  buildIssueCollectionColumns,
+  buildIssueCollectionFilters,
+  buildIssueSortOptions,
+  IssuesGroupedList,
+  rebuildIssueListResponse,
+  sortIssueItems,
+} from './issueGridColumns';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
 import { extractUnclosedLinksError } from './workItemLinkHelpers';
-
-const ISSUE_LOCKED_KEYS = new Set(locked.issues);
-const ISSUE_DEFAULT_HIDDEN_KEYS = new Set(defaultHidden.issues);
 
 
 export type { IssueProjectOption };
@@ -90,31 +97,6 @@ export interface UnifiedIssuesViewProps {
   onNavigatePath?: (path: string) => void;
 }
 
-function rebuildIssueListResponse(items: IpdIssueRecord[], createOptions: IpdIssueListResponse['createOptions']): IpdIssueListResponse {
-  const nonRisk = items.filter((i) => i.sourceType !== 'risk');
-  return {
-    createOptions,
-    total: nonRisk.length,
-    openCount: nonRisk.filter((i) => i.status !== 'closed' && !i.temporarilyClosed).length,
-    criticalOpenCount: nonRisk.filter(
-      (i) => i.status !== 'closed' && !i.temporarilyClosed && (i.severity === 'S0' || i.severity === 'S1'),
-    ).length,
-    countsBySource: {
-      hardware_dvt: nonRisk.filter((i) => i.sourceType === 'hardware_dvt').length,
-      software_bug: nonRisk.filter((i) => i.sourceType === 'software_bug').length,
-      customer_complaint: nonRisk.filter((i) => i.sourceType === 'customer_complaint').length,
-      risk: 0,
-    },
-    countsBySeverity: {
-      S0: nonRisk.filter((i) => i.severity === 'S0').length,
-      S1: nonRisk.filter((i) => i.severity === 'S1').length,
-      S2: nonRisk.filter((i) => i.severity === 'S2').length,
-      S3: nonRisk.filter((i) => i.severity === 'S3').length,
-    },
-    items: nonRisk,
-  };
-}
-
 export function UnifiedIssuesView({
   projectId,
   readOnly = false,
@@ -135,13 +117,15 @@ export function UnifiedIssuesView({
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
   const [viewSyncKey, setViewSyncKey] = useState(0);
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
+  const [sort, setSort] = useState<CollectionSort | null>(null);
+  const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
   const [complaint, setComplaint] = useState<number | 'new' | null>(null);
   const [rules, setRules] = useState(false);
   const {
     data, setData, loadIssues, loading, errorMsg, availableProjects, tabItems, lines, setLines, query,
     setQuery, severityFilter, setSeverityFilter, statusFilter, setStatusFilter, projectFilter,
     setProjectFilter, resetFilters, selectedIds, setSelectedIds, toggleSelect,
-    toggleSelectAll, facets, remote, currentPage, offset, rows, total, pagination,
+    facets, remote, currentPage, offset, rows, total, pagination,
   } = useIssueList(sourceTab, { projectId, projectOptions, initialData, onFetchIssues });
   const complaints = sourceTab === 'customer_complaint';
   const selectSourceTab = (nextTab: IssuesHubSubTab, fromViewBar = false) => {
@@ -434,60 +418,17 @@ export function UnifiedIssuesView({
       .map((o) => ({ id: o.value as IssuesHubSubTab, label: o.label })),
   ], [sources]);
 
-  const collectionFilters = useMemo<CollectionFilterDef<IpdIssueRecord>[]>(() => {
-    if (!complaints && !issueVisibility.filters) return [];
-    const defs: CollectionFilterDef<IpdIssueRecord>[] = [];
-    if (complaints) {
-      defs.push({
-        key: 'line',
-        label: '产品线',
-        pinned: true,
-        options: facets
-          ? Object.entries(facets.lines).map(([value, count]) => ({ value, label: value, count }))
-          : Array.from(new Set(tabItems.map((i) => i.productLine || '未分类')), (value) => ({
-            value,
-            label: value,
-            count: tabItems.filter((i) => (i.productLine || '未分类') === value).length,
-          })),
-      });
-    }
-    defs.push(
-      {
-        key: 'severity',
-        label: '严重等级',
-        pinned: true,
-        options: IPD_ISSUE_SEVERITIES.map((value) => ({
-          value,
-          label: IPD_ISSUE_SEVERITY_LABELS[value],
-          count: facets ? facets.severities[value] ?? 0 : tabItems.filter((i) => i.severity === value).length,
-        })),
-      },
-      {
-        key: 'status',
-        label: '状态',
-        pinned: true,
-        options: IPD_ISSUE_STATUSES.map((value) => ({
-          value,
-          label: IPD_ISSUE_STATUS_LABELS[value],
-          count: facets ? facets.statuses[value] ?? 0 : tabItems.filter((i) => i.status === value).length,
-        })),
-      },
-    );
-    if (!projectId && availableProjects.length > 0) {
-      defs.push({
-        key: 'project',
-        label: '项目',
-        pinned: true,
-        searchable: true,
-        options: availableProjects.map((p) => ({
-          value: p.projectId,
-          label: formatProjectDisplayName(p.projectId, p.projectName),
-          count: facets ? facets.projects[p.projectId] ?? 0 : tabItems.filter((i) => i.projectId === p.projectId).length,
-        })),
-      });
-    }
-    return defs;
-  }, [availableProjects, complaints, facets, issueVisibility.filters, projectId, tabItems]);
+  const collectionFilters = useMemo(
+    () => buildIssueCollectionFilters({
+      complaints,
+      showFilters: issueVisibility.filters,
+      facets,
+      tabItems,
+      projectId,
+      availableProjects,
+    }),
+    [availableProjects, complaints, facets, issueVisibility.filters, projectId, tabItems],
+  );
 
   const collectionFilterValues: CollectionFilterValues = {
     ...(complaints && lines.length ? { line: lines } : {}),
@@ -503,22 +444,43 @@ export function UnifiedIssuesView({
     if (!projectId) setProjectFilter([...(next.project ?? [])]);
   };
 
-  const collectionColumns = useMemo<CollectionColumnOption<IpdIssueRecord>[]>(() => {
-    if (complaints) {
-      return [
-        { key: 'sequence', label: '序号', locked: true },
-        { key: 'title', label: '客诉内容', primary: true, locked: true },
-        ...Object.entries(complaintColumns).map(([key, label]) => ({ key, label })),
-      ];
-    }
-    return Object.entries(headings.issues).map(([key, label]) => ({
-      key,
-      label,
-      primary: key === 'title',
-      locked: ISSUE_LOCKED_KEYS.has(key),
-      defaultHidden: ISSUE_DEFAULT_HIDDEN_KEYS.has(key),
-    }));
-  }, [complaints]);
+  const projectNames = useMemo(
+    () => new Map(availableProjects.map((p) => [p.projectId, p.projectName])),
+    [availableProjects],
+  );
+  const projectLines = useMemo(
+    () => new Map(availableProjects.map((p) => [p.projectId, p.productLine?.trim() ?? ''])),
+    [availableProjects],
+  );
+
+  const complaintCreateEnabled = sources.items?.find((o) => o.option_code === 'customer_complaint')?.enabled !== false;
+  const rawTableItems = remote && currentPage?.offset !== offset ? [] : rows;
+
+  const sortOptions = useMemo(() => buildIssueSortOptions(complaints), [complaints]);
+
+  const tableItems = useMemo(
+    () => sortIssueItems(rawTableItems, sort, sortOptions),
+    [rawTableItems, sort, sortOptions],
+  );
+
+  const complaintRowNumbers = useMemo(
+    () => new Map(tableItems.map((issue, index) => [issue.id, offset + index + 1])),
+    [tableItems, offset],
+  );
+
+  const collectionColumns = useMemo(
+    () => buildIssueCollectionColumns({
+      complaints,
+      readOnly,
+      complaintRowNumbers,
+      ledgerColumns: issueVisibility.columns,
+      projectNames,
+      selectedIds,
+      sourceLabel: sources.label,
+      onToggleSelect: toggleSelect,
+    }),
+    [complaints, readOnly, complaintRowNumbers, issueVisibility.columns, projectNames, selectedIds, sources, toggleSelect],
+  );
 
   const visibleColumnKeys = useMemo(() => {
     if (complaints) {
@@ -535,6 +497,7 @@ export function UnifiedIssuesView({
     const keySet = new Set(keys);
     const next: Record<string, boolean> = {};
     for (const col of collectionColumns) {
+      if (col.key === 'select') continue;
       next[col.key] = Boolean(col.locked) || keySet.has(col.key);
     }
     if (complaints) {
@@ -544,11 +507,26 @@ export function UnifiedIssuesView({
     }
   };
 
-  const isColumnVisible = (key: string) =>
-    complaints ? complaintColVisibility[key] !== false : issueVisibility.visible(key);
+  const groupedItems = useMemo(() => {
+    if (groupBy === 'none') return null;
+    if (groupBy === 'productLine') {
+      return groupItems(tableItems, (issue) => issue.productLine?.trim() || projectLines.get(issue.projectId), '未分类产品线');
+    }
+    if (groupBy === 'project') {
+      return groupItems(
+        tableItems,
+        (issue) => (issue.projectId ? formatProjectDisplayName(issue.projectId, projectNames.get(issue.projectId)) : ''),
+        '未关联项目',
+      );
+    }
+    return groupItemsByOwner(tableItems, (issue) => ({ userId: issue.ownerUserId, name: issue.ownerName }), '待分配');
+  }, [groupBy, tableItems, projectLines, projectNames]);
 
-  const complaintCreateEnabled = sources.items?.find((o) => o.option_code === 'customer_complaint')?.enabled !== false;
-  const tableItems = remote && currentPage?.offset !== offset ? [] : rows;
+  const activeIssueId = selectedIssue
+    ? String(selectedIssue.id)
+    : typeof complaint === 'number'
+      ? String(complaint)
+      : null;
 
   const primaryActions = !readOnly ? (
     complaints ? (
@@ -603,9 +581,18 @@ export function UnifiedIssuesView({
         key={viewSyncKey}
         label="问题"
         manual
+        tableEngine="grid"
+        density="compact"
+        gridHeight="max(460px, calc(100vh - 290px))"
         items={tableItems}
         totalCount={total}
         getItemId={(issue) => String(issue.id)}
+        activeId={activeIssueId}
+        onActiveIdChange={(id) => {
+          if (!id) return;
+          const found = tableItems.find((it) => String(it.id) === id);
+          if (found) openDetail(found);
+        }}
         views={issueViews}
         defaultViewId={sourceTab}
         savedViews={[]}
@@ -623,6 +610,9 @@ export function UnifiedIssuesView({
         filterValues={collectionFilterValues}
         onFilterValuesChange={handleCollectionFiltersChange}
         onClearAllFilters={resetFilters}
+        sortOptions={sortOptions}
+        sort={sort}
+        onSortChange={setSort}
         columns={collectionColumns}
         visibleColumns={visibleColumnKeys}
         onVisibleColumnsChange={handleVisibleColumnsChange}
@@ -637,25 +627,18 @@ export function UnifiedIssuesView({
             {projectId ? primaryActions : null}
           </>
         }
-        renderers={{
-          list: () => (
-            <IpdIssuesTable
-              complaints={complaints}
-              readOnly={readOnly || complaints}
-              groupBy={groupBy}
-              visible={isColumnVisible}
-              ledger={issueVisibility}
-              loading={loading}
-              offset={offset}
-              items={tableItems}
-              projectOptions={availableProjects}
+        renderers={groupedItems ? {
+          list: (_items, ctx) => (
+            <IssuesGroupedList
+              groups={groupedItems}
+              columns={ctx.columns}
+              collapsedGroups={collapsedGroups}
               selectedIds={selectedIds}
-              onToggleSelect={toggleSelect}
-              onToggleSelectAll={toggleSelectAll}
+              onToggleGroup={toggleGroup}
               onOpenDetail={openDetail}
             />
           ),
-        }}
+        } : undefined}
         footer={
           <LedgerFooter
             summary={`共 ${total} 条${complaints ? '客诉' : '问题'}${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}

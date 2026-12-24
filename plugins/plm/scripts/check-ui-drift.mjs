@@ -25,7 +25,8 @@ const RAW_MIME_JOIN_RE = /\[[^\]\n]*\.(?:mimeType|mime_type)\b[^\]\n]*\]\.filter
 // Primary ledger tables where internal sync codes & sync badges must stay out of cells
 const PRIMARY_LEDGER_FILES = new Set([
   'src/client/ipd-ops/TaskWbsTable.tsx',
-  'src/client/ipd-ops/IpdIssuesTable.tsx',
+  'src/client/ipd-ops/UnifiedIssuesView.tsx',
+  'src/client/ipd-ops/issueGridColumns.tsx',
   'src/client/ipd-ops/RisksView.tsx',
   'src/client/ipd-ops/RequirementsView.tsx',
 ]);
