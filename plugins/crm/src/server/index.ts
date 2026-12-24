@@ -6,7 +6,7 @@ import {
 import { CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
 import { CRM_BLUEPRINT_SPEC } from './blueprint';
 import { createActorReader, createColleagueReader, readGrants, userId } from './access';
-import { createUnionReader } from './account-people';
+import { createUnionReader, createUnionResolver } from './account-people';
 import { createAccountService } from './account-service';
 import {
   accessAction, accountActions, crmMcpProvider, dealActions, guardResources, leadActions, poolActions, RESOURCE,
@@ -21,9 +21,12 @@ import { createPoolMonitor } from './pool-monitor';
 import { createPoolService } from './pool-service';
 import { registerPoolPolicy } from './pool-settings';
 import {
-  ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, POOL_COLLECTIONS, verifyAccountSchema,
-  verifyDealSchema, verifyLeadSchema, verifyPoolSchema,
+  ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, PARTNER_COLLECTIONS, POOL_COLLECTIONS,
+  verifyAccountSchema, verifyDealSchema, verifyLeadSchema, verifyPartnerSchema, verifyPoolSchema,
 } from './schema';
+import { createHmacProvider, createNonceStore } from './workpartner-auth';
+import { createPartnerBridge } from './workpartner-http';
+import { createPartnerService } from './workpartner-service';
 
 export { CRM_BLUEPRINT_SPEC };
 export { requireApproval, requireRecordAccess, requireWritable } from './access';
@@ -73,7 +76,8 @@ export default class CrmServer extends Plugin {
   private readonly cleanup: Array<() => void> = [];
 
   async beforeLoad() {
-    for (const table of [...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS, ...POOL_COLLECTIONS]) {
+    for (const table of [...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS, ...POOL_COLLECTIONS,
+      ...PARTNER_COLLECTIONS]) {
       if (!this.db.getCollection(table.name)) this.db.collection(table);
     }
   }
@@ -86,6 +90,7 @@ export default class CrmServer extends Plugin {
     await verifyAccountSchema(this.db);
     await verifyDealSchema(this.db);
     await verifyPoolSchema(this.db);
+    await verifyPartnerSchema(this.db);
     const lookup = serverNotifications(this.app);
     const identity = (id: string) => lookup.resolveUserChannelIdentity(id, 'feishu');
     const read = createActorReader(this.db, identity);
@@ -100,6 +105,12 @@ export default class CrmServer extends Plugin {
       bindAccount: accounts.bindAccount, dedupSources: { accounts: accounts.matchPhone }, prepareDeal: deals.prepareConversion,
     });
     const pool = createPoolService(this.db, read, { notify });
+    const partner = createPartnerService(this.db, read);
+    const nonces = createNonceStore(this.db);
+    // The signature covers the raw body, so the bridge has to run before anything reads it.
+    this.app.use(createPartnerBridge(partner, createHmacProvider(nonces), createUnionResolver(this.db, unionId)), {
+      tag: 'crm-work-partner', before: ['logger', 'bodyParser', 'dataWrapping'],
+    });
     this.app.acl.use(guardResources);
     this.app.resourceManager.use(async (ctx, next) => {
       if (ctx.action?.resourceName === RESOURCE) {
@@ -116,11 +127,11 @@ export default class CrmServer extends Plugin {
     this.unregister();
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
-    this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read, deals, pool)));
+    this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read, deals, pool, partner)));
     this.cleanup.push(registerLeadSla(this.db), registerLeadChannels(this.db), registerDealSettings(this.db), registerPoolPolicy(this.db));
     this.cleanup.push(runMonitors(this.app as HostEvents, [
       createLeadSlaMonitor(this.db, read, { notify }), createDealMonitor(this.db, read, deals, { notify }),
-      createPoolMonitor(this.db, read, pool, { notify }),
+      createPoolMonitor(this.db, read, pool, { notify }), nonces,
     ]));
   }
 

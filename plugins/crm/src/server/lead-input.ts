@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { findPhones, hasContactData, redactContactData, type LeadIntent } from '../shared/lead-domain';
 
 export class LeadError extends Error {
-  constructor(readonly status: 400 | 401 | 405 | 409 | 429 | 503, readonly code: string) {
+  constructor(readonly status: 400 | 401 | 405 | 409 | 413 | 422 | 429 | 503, readonly code: string) {
     super(code);
   }
 }

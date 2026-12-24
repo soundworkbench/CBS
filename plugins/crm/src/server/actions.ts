@@ -12,11 +12,15 @@ import type { LeadService } from './lead-service';
 import { poolTools } from './pool-mcp';
 import type { PoolService } from './pool-service';
 import { PoolBlocked } from './pool-store';
-import { ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, LEAD_COLLECTIONS, POOL_COLLECTIONS } from './schema';
+import {
+  ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, LEAD_COLLECTIONS, PARTNER_COLLECTIONS, POOL_COLLECTIONS,
+} from './schema';
+import { partnerTools } from './workpartner-mcp';
+import type { PartnerService } from './workpartner-service';
 
 export const RESOURCE = 'crmWorkbench';
 const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS,
-  ...POOL_COLLECTIONS].map(table => table.name));
+  ...POOL_COLLECTIONS, ...PARTNER_COLLECTIONS].map(table => table.name));
 
 export const guardResources: Handler = async (ctx, next) => {
   const resource = ctx.action?.resourceName ?? '';
@@ -165,7 +169,7 @@ export function poolActions(read: ActorReader, { actions }: Pick<PoolService, 'a
 }
 
 export function crmMcpProvider(read: ActorReader, deals?: Pick<DealService, 'actions' | 'settings'>,
-  pool?: Pick<PoolService, 'actions' | 'authorize'>): McpToolProvider {
+  pool?: Pick<PoolService, 'actions' | 'authorize'>, partner?: PartnerService): McpToolProvider {
   return {
     domainId: 'crm', namespacePrefixes: ['crm_'],
     canAccess: actor => actor.roles.some(isCrmRole),
@@ -177,6 +181,7 @@ export function crmMcpProvider(read: ActorReader, deals?: Pick<DealService, 'act
         const { roles } = await read(actor.userId, actor.roles);
         return { roles };
       },
-    }, ...(deals ? dealTools(read, deals) : []), ...(pool ? poolTools(read, pool) : [])],
+    }, ...(deals ? dealTools(read, deals) : []), ...(pool ? poolTools(read, pool) : []),
+    ...(partner ? partnerTools(partner) : [])],
   };
 }

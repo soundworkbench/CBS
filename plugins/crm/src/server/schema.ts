@@ -101,13 +101,17 @@ export const LEAD_COLLECTIONS = [
     { name: 'idx_crm_leads_scope_status', fields: ['region_code', 'product_line', 'status', 'owner_id'] },
   ]),
   leadCollection('crm_lead_events', '线索事件', {
-    lead_id: 'bigInt', event_key: 'string', kind: 'string', actor_id: 'bigInt',
+    // A follow-up confirmed through the work partner belongs to a customer or a deal and has no lead.
+    lead_id: 'bigInt?', event_key: 'string', kind: 'string', actor_id: 'bigInt',
     recording_id: 'string?', request_hash: 'string', payload: 'jsonb', created_at: 'date',
+    wp_draft_id: 'string?', wp_status: 'string?', wp_undone_at: 'date?',
   }, [
     { name: 'uq_crm_lead_events_event_key', fields: ['event_key'], unique: true },
     { name: 'uq_crm_lead_events_recording', fields: ['recording_id'], unique: true },
     { name: 'uq_crm_lead_events_conversion', fields: ['lead_id'], unique: true, where: { kind: 'convert' } },
     { name: 'idx_crm_lead_events_timeline', fields: ['lead_id', 'created_at'] },
+    // Every other event keeps NULL here, and NULL never collides.
+    { name: 'uq_crm_wp_event_draft', fields: ['wp_draft_id'], unique: true },
   ]),
 ];
 
@@ -209,8 +213,30 @@ export const POOL_COLLECTIONS = [
   ]),
 ];
 
+export const PARTNER_COLLECTIONS = [
+  leadCollection('crm_wp_hmac_nonces', '伙伴请求防重放', {
+    client_id: 'string', nonce: 'string', expires_at: 'date',
+  }, [
+    { name: 'idx_crm_wp_nonce_expiry', fields: ['expires_at'] },
+  ], 'pk_crm_wp_hmac_nonces', ['client_id', 'nonce']),
+  leadCollection('crm_wp_followup_drafts', '伙伴跟进草稿', {
+    draft_id: 'string', client_id: 'string', idempotency_key: 'string', request_hash: 'string', owner_id: 'bigInt', status: 'string',
+    content: 'jsonb', account_id: 'bigInt?', deal_id: 'bigInt?', mode: 'string?', followup_id: 'bigInt?',
+    created_at: 'date', expires_at: 'date', committed_at: 'date?', updated_at: 'date',
+  }, [
+    { name: 'uq_crm_wp_draft_request', fields: ['client_id', 'idempotency_key'], unique: true },
+    { name: 'idx_crm_wp_draft_expiry', fields: ['expires_at'] },
+  ], 'pk_crm_wp_followup_drafts', ['draft_id']),
+];
+
+// Together with the one key on the shared events that a confirmed draft relies on.
+const PARTNER_KEYS = [
+  ...PARTNER_COLLECTIONS,
+  leadCollection('crm_lead_events', '线索事件', {}, [{ name: 'uq_crm_wp_event_draft', fields: ['wp_draft_id'], unique: true }]),
+];
+
 const ADDED_COLUMNS = ['account_id', 'invalid_reason', 'void_reason', 'deleted_at', 'deleted_by',
-  'contact_title', 'contact_im', 'contact_email'];
+  'contact_title', 'contact_im', 'contact_email', 'wp_draft_id', 'wp_status', 'wp_undone_at'];
 
 type CrmCollection = ReturnType<typeof leadCollection>;
 
@@ -237,7 +263,11 @@ function buildDdlStatements(collections: CrmCollection[]) {
   ]);
 }
 
-export const buildLeadDdlStatements = () => buildDdlStatements(LEAD_COLLECTIONS);
+export const buildLeadDdlStatements = () => [
+  ...buildDdlStatements(LEAD_COLLECTIONS),
+  // Released with a mandatory lead.
+  'ALTER TABLE crm_lead_events ALTER COLUMN lead_id DROP NOT NULL',
+];
 export const buildAccountDdlStatements = () => buildDdlStatements(ACCOUNT_COLLECTIONS);
 export const buildDealDdlStatements = () => buildDdlStatements(DEAL_COLLECTIONS);
 
@@ -247,7 +277,9 @@ const uniqueKeys = (collections: CrmCollection[]) => collections.flatMap(({ name
   [...(pkFields ? [{ name: pkName, fields: pkFields }] : []), ...indexes.filter(index => index.unique)].map(index =>
     'CREATE UNIQUE INDEX IF NOT EXISTS ' + index.name + ' ON ' + name + ' (' + index.fields.join(', ') + ')'));
 
-const POOL_EVENTS_TRIGGER = 'trg_crm_pool_events_append_only';
+export const buildPartnerDdlStatements = () => [...buildDdlStatements(PARTNER_COLLECTIONS), ...uniqueKeys(PARTNER_KEYS)];
+
+const POOL_EVENTS_TRIGGER ='trg_crm_pool_events_append_only';
 
 export const buildPoolDdlStatements = () => [
   ...buildDdlStatements(POOL_COLLECTIONS),
@@ -292,6 +324,8 @@ export const verifyLeadSchema = (db: Database) => verifySchema(db, LEAD_COLLECTI
 export const verifyAccountSchema = (db: Database) => verifySchema(db, ACCOUNT_COLLECTIONS, 'CRM_ACCOUNT_SCHEMA_INVALID');
 export const verifyDealSchema = (db: Database) => verifySchema(db, DEAL_COLLECTIONS, 'CRM_DEAL_SCHEMA_INVALID');
 
+export const verifyPartnerSchema = (db: Database) => verifySchema(db, PARTNER_KEYS, 'CRM_PARTNER_SCHEMA_INVALID');
+
 export async function verifyPoolSchema(db: Database) {
   await verifySchema(db, POOL_COLLECTIONS, 'CRM_POOL_SCHEMA_INVALID');
   // Bits of tgtype: 2 before, 8 delete, 16 update, 32 truncate.
@@ -325,11 +359,12 @@ function keyGuard(collections: CrmCollection[], verify: (db: Database) => Promis
 
 export const ensureDealKeys = keyGuard(DEAL_COLLECTIONS, verifyDealSchema);
 export const ensurePoolKeys = keyGuard(POOL_COLLECTIONS, verifyPoolSchema);
+export const ensurePartnerKeys = keyGuard(PARTNER_KEYS, verifyPartnerSchema);
 
 export async function ensureCrmSchema(db: Database) {
   await db.sequelize.transaction(async transaction => {
     for (const sql of [...buildCrmDdlStatements(), ...buildLeadDdlStatements(), ...buildAccountDdlStatements(),
-      ...buildDealDdlStatements(), ...buildPoolDdlStatements()]) {
+      ...buildDealDdlStatements(), ...buildPoolDdlStatements(), ...buildPartnerDdlStatements()]) {
       await db.sequelize.query(sql, { transaction });
     }
     const roles = db.getRepository('roles');

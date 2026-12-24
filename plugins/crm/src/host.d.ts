@@ -52,6 +52,7 @@ declare module '@nocobase/server' {
   export class Plugin {
     db: import('@nocobase/database').Database;
     app: {
+      use(handler: (ctx: never, next: () => Promise<unknown>) => Promise<unknown>, options: { tag: string; before: string[] }): void;
       resourceManager: {
         define(config: { name: string; actions: Record<string, Handler>; only: string[] }): void;
         use(handler: Handler, options: { tag: string; before: string; after: string }): void;

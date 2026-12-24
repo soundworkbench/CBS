@@ -83,7 +83,7 @@ describe('timers', () => {
         async load(plugin = new CrmServer()) {
           const queries = vi.fn(f.db.sequelize.query);
           plugin.app = {
-            name, on: events.on.bind(events), off: events.off.bind(events),
+            name, on: events.on.bind(events), off: events.off.bind(events), use() {},
             acl: { use() {}, allow() {} }, resourceManager: { use() {}, define() {} },
           } as unknown as CrmServer['app'];
           plugin.db = { ...f.db, sequelize: { ...f.db.sequelize, query: queries as typeof f.db.sequelize.query } };
@@ -100,11 +100,11 @@ describe('timers', () => {
       const app = host();
       try {
         const first = await app.load();
-        expect(vi.getTimerCount()).toBe(3);
+        expect(vi.getTimerCount()).toBe(4);
         const again = await app.load(first.plugin);
-        expect(vi.getTimerCount()).toBe(3);
+        expect(vi.getTimerCount()).toBe(4);
         const second = await app.load();
-        expect(vi.getTimerCount()).toBe(3);
+        expect(vi.getTimerCount()).toBe(4);
         expect(app.events.listenerCount('beforeStop')).toBe(1);
         vi.advanceTimersByTime(LEAD_ROUND);
         await settle();
@@ -128,7 +128,7 @@ describe('timers', () => {
         expect(queries).not.toHaveBeenCalled();
         app.events.emit('afterStart');
         app.events.emit('afterStart');
-        expect(vi.getTimerCount()).toBe(3);
+        expect(vi.getTimerCount()).toBe(4);
       } finally {
         await app.close();
       }
@@ -139,13 +139,13 @@ describe('timers', () => {
       try {
         const { plugin } = await app.load();
         await other.load();
-        expect(vi.getTimerCount()).toBe(6);
+        expect(vi.getTimerCount()).toBe(8);
         const fresh = new CrmServer();
         fresh.app = plugin.app;
         await fresh.afterDisable();
-        expect(vi.getTimerCount()).toBe(3);
+        expect(vi.getTimerCount()).toBe(4);
         app.events.emit('afterStart');
-        expect(vi.getTimerCount()).toBe(3);
+        expect(vi.getTimerCount()).toBe(4);
       } finally {
         await app.close();
         await other.close();
