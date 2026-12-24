@@ -12,7 +12,7 @@ import {
 import { Alert, Button, DetailDrawer, StatusPill, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { ArrowUpRight } from 'lucide-react';
 import { defaultHidden, headings, locked } from '../../shared/adminConfig';
-import { useLedger } from '../admin-config/runtime';
+import { columnWidth, useLedger } from '../admin-config/runtime';
 import { deferPanel } from '../deferPanel';
 import { fetchIpdFormalReview, submitIpdFormalReview } from '../ipd/ipdEngineApi';
 import type {
@@ -442,16 +442,22 @@ export function ReviewsView({
         </Button>
       ),
     };
+    const ledgerWidthByKey = new Map(ledger.columns.map((c) => [c.key, columnWidth(c.width)]));
     return Object.entries(headings.reviews)
       .filter(([key]) => Boolean(onOpenProjectReview) || key !== 'actions')
-      .map(([key, label]) => ({
-        key, label,
-        primary: key === 'project',
-        locked: REVIEW_LOCKED_KEYS.has(key),
-        defaultHidden: REVIEW_DEFAULT_HIDDEN_KEYS.has(key),
-        render: renderers[key],
-      }));
-  }, [onOpenProjectReview]);
+      .map(([key, label]) => {
+        const width = ledgerWidthByKey.get(key) ?? columnWidth('standard');
+        return {
+          key, label,
+          primary: key === 'project',
+          locked: REVIEW_LOCKED_KEYS.has(key),
+          defaultHidden: REVIEW_DEFAULT_HIDDEN_KEYS.has(key),
+          width,
+          minWidth: Math.min(width, 76),
+          render: renderers[key],
+        };
+      });
+  }, [ledger.columns, onOpenProjectReview]);
 
   const visibleFlowColumnKeys = useMemo(
     () => flowColumns.filter((c) => c.locked || ledger.visibility[c.key] !== false).map((c) => c.key),
@@ -496,7 +502,7 @@ export function ReviewsView({
 
   const criteriaColumns = useMemo<CollectionColumnOption<ReviewCriteriaRow>[]>(() => [
     {
-      key: 'title', label: '标准名称', primary: true, locked: true,
+      key: 'title', label: '标准名称', primary: true, locked: true, minWidth: 200,
       render: (row) => (
         <span className="rd-cell-clamp-2" data-review-criterion-row={row.id} title={row.nodeName ? `${row.nodeName} · ${row.title}` : row.title}>
           {row.nodeName && <><small>{row.nodeName}</small> · </>}
@@ -504,11 +510,11 @@ export function ReviewsView({
         </span>
       ),
     },
-    { key: 'stage', label: '阶段', render: (row) => <StatusPill tone="info">{row.stage}</StatusPill> },
-    { key: 'kind', label: '类别', render: (row) => <span className="rd-col-nowrap">{row.kind === 'criterion' ? '评审要素' : '标准交付物'}</span> },
-    { key: 'detail', label: '说明', render: (row) => <span className="rd-cell-clamp-2" title={row.detail}>{row.detail}</span> },
-    { key: 'strict', label: '准出约束', render: (row) => <StatusPill tone={row.strict ? 'danger' : 'quiet'}>{row.strictLabel}</StatusPill> },
-    { key: 'mode', label: '核验方式', render: (row) => <span className="rd-col-nowrap">{row.mode}</span> },
+    { key: 'stage', label: '阶段', width: 96, minWidth: 76, render: (row) => <StatusPill tone="info">{row.stage}</StatusPill> },
+    { key: 'kind', label: '类别', width: 108, minWidth: 84, render: (row) => <span className="rd-col-nowrap">{row.kind === 'criterion' ? '评审要素' : '标准交付物'}</span> },
+    { key: 'detail', label: '说明', minWidth: 200, render: (row) => <span className="rd-cell-clamp-2" title={row.detail}>{row.detail}</span> },
+    { key: 'strict', label: '准出约束', width: 120, minWidth: 96, render: (row) => <StatusPill tone={row.strict ? 'danger' : 'quiet'}>{row.strictLabel}</StatusPill> },
+    { key: 'mode', label: '核验方式', width: 104, minWidth: 84, render: (row) => <span className="rd-col-nowrap">{row.mode}</span> },
   ], []);
 
   return (
@@ -602,6 +608,7 @@ export function ReviewsView({
           offset={flowOffset}
           onPageChange={setFlowOffset}
           density="compact"
+          tableEngine="grid"
           loading={loading && !flows}
           loadingMessage="正在加载跨项目评审流程…"
           error={errorMsg || undefined}
@@ -704,6 +711,7 @@ export function ReviewsView({
           offset={criteriaOffset}
           onPageChange={setCriteriaOffset}
           density="compact"
+          tableEngine="grid"
           loading={loading && !criteria}
           loadingMessage="正在加载 6 阶段评审要素标准…"
           error={errorMsg || undefined}

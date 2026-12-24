@@ -95,7 +95,7 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     expect(onSubmit.mock.calls.at(-1)![0]).not.toHaveProperty('applicantUserId');
   });
 
-  it('shows the stored applicant in list and detail and saves edits to the same draft', () => {
+  it('shows the stored applicant in list and detail and saves edits to the same draft', async () => {
     const ecr = { ...SAMPLE_ECR, applicant: '申请乙' };
     const onTransition = vi.fn().mockResolvedValue(undefined);
     const { container, rerender, getByLabelText, getByText } = render(
@@ -104,7 +104,12 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
         <PlmEcrDetailContent ecr={ecr} onTransition={onTransition} />
       </AccessControlProvider>,
     );
-    expect(container.querySelector('[data-plm-ecr-board] tbody tr')?.textContent).toContain('申请人：申请乙');
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-ecr-board] [role="row"][row-id]')?.textContent).toContain('申请人：申请乙');
+      },
+      { timeout: 10000 },
+    );
     expect(container.querySelector('[data-plm-jl-qa-005-sheet]')?.textContent).toContain('申请人：申请乙');
     expect(container.querySelector('input[list]')).toBeNull();
     const draft = { ...ecr, status: 'draft' as const };
@@ -121,7 +126,7 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
       expect.objectContaining({ applicantName: '申请丙', expectedApplicant: '申请乙' }));
   });
 
-  it('renders PlmEcrBoard with 3 top tabs (<=5 chars), zero native <select>, progress bar and actions', () => {
+  it('renders PlmEcrBoard with 3 top tabs (<=5 chars), zero native <select>, progress bar and actions', async () => {
     const onSelectEcr = vi.fn();
     const onOpenNewEcr = vi.fn();
     const onOpenNotifyPreview = vi.fn();
@@ -150,6 +155,13 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     expect(container.querySelectorAll('select:not([aria-hidden="true"])').length).toBe(0);
     expect(container.querySelector('[data-plm-auto-notify-badge]')?.textContent).toContain('自动发信：已关闭');
 
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-ecr-open-detail="ECR-2026-0008"]')).not.toBeNull();
+      },
+      { timeout: 10000 },
+    );
+
     fireEvent.click(container.querySelector('[data-plm-ecr-open-detail="ECR-2026-0008"]')!);
     expect(onSelectEcr).toHaveBeenCalledWith(SAMPLE_ECR);
 
@@ -174,7 +186,7 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     expect(onSelectEcr).toHaveBeenLastCalledWith(SAMPLE_ECR);
   });
 
-  it('shows both original numbers and opens the matching archive by model text in the description', () => {
+  it('shows both original numbers and opens the matching archive by model text in the description', async () => {
     const onSelectEcr = vi.fn();
     const entries = ['26000001', '26000001-H2'].map((ecrNo, i): PlmEcr => ({
       ...SAMPLE_ECR, id: i + 1, ecrNo, originalEcrNo: '26000001', isHistoricalImport: true,
@@ -185,9 +197,16 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
         selectedEcrNo={null} onSelectEcr={onSelectEcr} onOpenNewEcr={vi.fn()} />
     );
     const { container, getAllByText, rerender } = render(board('26000001'));
-    expect(getAllByText('26000001')).toHaveLength(2);
+    await waitFor(
+      () => {
+        expect(getAllByText('26000001')).toHaveLength(2);
+      },
+      { timeout: 10000 },
+    );
     rerender(board('demo-1'));
-    expect(container.querySelectorAll('[data-plm-ecr-board] tbody tr')).toHaveLength(1);
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-plm-ecr-board] [data-record-id]')).toHaveLength(1);
+    });
     fireEvent.click(container.querySelector('[data-plm-ecr-open-detail="26000001-H2"]')!);
     expect(onSelectEcr).toHaveBeenCalledWith(entries[1]);
   });

@@ -262,7 +262,7 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     expect(screen.getByText('包材与辅料')).toBeTruthy();
     // Only electronics and mechanical are expanded by default; packaging stays collapsed
     expect(screen.queryByText('瓦楞纸箱')).toBeNull();
-    expect(screen.getByText('SAP-R0402-10K')).toBeTruthy();
+    expect(await screen.findByText('SAP-R0402-10K')).toBeTruthy();
     expect(container.querySelector('[data-slot="category-tree-sidebar"]')).toBeTruthy();
     expect(container.querySelector('[data-slot="collection-view"]')?.getAttribute('data-sidebar')).toBe('open');
 
@@ -451,7 +451,7 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     const { container } = render(<PlmPartsCatalogView />);
     await screen.findByText('SAP-R0402-10K');
 
-    const table = container.querySelector('table')!;
+    const table = container.querySelector('[data-slot="collection-grid-list"]')!;
     expect(table).toBeTruthy();
     expect(table.querySelector('.plm-code')).toBeNull();
     expect(table.querySelector('.plm-sap-type')).toBeNull();
@@ -485,7 +485,7 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     render(<PlmPartsCatalogView />);
     await screen.findByText('SAP-R0402-10K');
 
-    // Go to page 2
+    // Go to page 2 and wait for page 2 query to settle
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() =>
       expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
@@ -493,11 +493,15 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
         expect.any(Object),
       ),
     );
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: '上一页' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
 
     // Select a row -> bulk action bar appears
-    const rowCheckbox = screen.getAllByRole('checkbox', { name: /选择/ })[0]!;
+    const rowCheckbox = screen.getAllByRole('checkbox', { name: /选择|toggle row selection/i })[0]!;
     fireEvent.click(rowCheckbox);
-    expect(screen.getByRole('button', { name: /导出已选 \(1\)/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /导出已选 \(1\)/ })).toBeTruthy();
 
     // Expand mid-level node and switch category to '贴片电阻' -> page resets to 1 and selection clears
     expandTreeNode('electronics_passive');
@@ -544,9 +548,9 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     await screen.findByText('SAP-R0402-10K');
 
     // Select row checkbox so bulk action bar appears
-    const rowCheckbox = screen.getByRole('checkbox', { name: /选择/ });
+    const rowCheckbox = screen.getAllByRole('checkbox', { name: /选择|toggle row selection/i })[0]!;
     fireEvent.click(rowCheckbox);
-    expect(screen.getByRole('button', { name: /批量富化 \(1\)/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /批量富化 \(1\)/ })).toBeTruthy();
 
     // Trigger slow request (#2) by clicking chip 0402
     const chip0402 = screen.getByRole('button', { name: '0402' }) as HTMLButtonElement;
@@ -592,11 +596,15 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
   });
 
   it('cycles table header sorting asc -> desc -> clear and passes sortBy/sortOrder to plmPartsUnifiedQuery', async () => {
-    render(<PlmPartsCatalogView />);
+    const { container } = render(<PlmPartsCatalogView />);
     await screen.findByText('SAP-R0402-10K');
 
+    const getSortHeader = () =>
+      container.querySelector<HTMLElement>('.ag-header-cell[col-id="reuse_count"] .ag-header-cell-label') ??
+      screen.getByText('复用次数');
+
     // Click 1: asc
-    fireEvent.click(screen.getByRole('button', { name: '复用次数' }));
+    fireEvent.click(getSortHeader());
     await waitFor(() =>
       expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
         expect.objectContaining({ sortBy: 'reuse_count', sortOrder: 'asc', page: 1 }),
@@ -604,8 +612,8 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
       ),
     );
 
-    // Click 2: re-query button -> desc
-    fireEvent.click(screen.getByRole('button', { name: '复用次数' }));
+    // Click 2: desc
+    fireEvent.click(getSortHeader());
     await waitFor(() =>
       expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
         expect.objectContaining({ sortBy: 'reuse_count', sortOrder: 'desc', page: 1 }),
@@ -613,8 +621,8 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
       ),
     );
 
-    // Click 3: re-query button -> clear (returns to default sap_code asc)
-    fireEvent.click(screen.getByRole('button', { name: '复用次数' }));
+    // Click 3: clear (returns to default sap_code asc)
+    fireEvent.click(getSortHeader());
     await waitFor(() =>
       expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
         expect.objectContaining({ sortBy: 'sap_code', sortOrder: 'asc', page: 1 }),

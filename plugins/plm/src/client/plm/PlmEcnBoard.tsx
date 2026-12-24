@@ -146,6 +146,9 @@ export function PlmEcnBoard({
         primary: true,
         locked: true,
         sortKey: 'id',
+        width: 156,
+        minWidth: 132,
+        maxWidth: 220,
         render: (ecn) => (
           <span className="inline-flex flex-col items-start gap-1">
             <span className="plm-code" style={{ fontWeight: 600 }}>
@@ -162,6 +165,7 @@ export function PlmEcnBoard({
       {
         key: 'title',
         label: '变更主题与关联项目',
+        minWidth: 240,
         render: (ecn) => (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -191,11 +195,17 @@ export function PlmEcnBoard({
         key: 'status',
         label: '状态',
         sortKey: 'status',
+        width: 104,
+        minWidth: 88,
+        maxWidth: 140,
         render: (ecn) => <StatusPill tone={getEcnStatusTone(ecn.status)}>{ecn.status}</StatusPill>,
       },
       {
         key: 'steps',
         label: 'CCB 审批进度',
+        width: 220,
+        minWidth: 176,
+        maxWidth: 320,
         render: (ecn) => {
           const ccbApproved = (ecn.ccbSignoffs ?? []).filter(
             (s) => s.decision === 'approved',
@@ -232,11 +242,17 @@ export function PlmEcnBoard({
       {
         key: 'tool',
         label: '涉及工具',
+        width: 104,
+        minWidth: 84,
+        maxWidth: 148,
         render: (ecn) => <span className="plm-tool">{ecn.tool}</span>,
       },
       {
         key: 'sapSync',
         label: 'SAP 同步',
+        width: 108,
+        minWidth: 88,
+        maxWidth: 156,
         render: (ecn) => (
           <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
             {ecn.sapSync}
@@ -246,9 +262,16 @@ export function PlmEcnBoard({
       {
         key: 'date',
         label: '发起人 / 日期',
+        align: 'right',
         sortKey: 'date',
+        width: 148,
+        minWidth: 124,
+        maxWidth: 200,
         render: (ecn) => (
-          <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+          <span
+            className="rd-col-nowrap"
+            style={{ fontSize: 12, color: 'var(--sw-muted-text)', fontVariantNumeric: 'tabular-nums' }}
+          >
             {ecn.owner} · {ecn.date}
           </span>
         ),
@@ -336,6 +359,7 @@ export function PlmEcnBoard({
                 columns={ecnColumns}
                 pageSize={ECN_PAGE_SIZE}
                 density="compact"
+                tableEngine="grid"
                 activeId={selectedEcnId}
                 onActiveIdChange={(id) => {
                   if (!id) return;

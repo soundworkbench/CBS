@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import { ProjectsView } from '../src/client/components/ProjectsView';
@@ -161,7 +161,7 @@ export function projectWorkbenchCases() {
     expect(await screen.findByTestId('capacity-baseline-panel')).toBeTruthy();
   });
 
-  it('renders ReviewsView (评审) with 评审流程 direct jump & 评审要素 6 Chinese stages', () => {
+  it('renders ReviewsView (评审) with 评审流程 direct jump & 评审要素 6 Chinese stages', async () => {
     const flows: IpdReviewFlowsListResponse = {
       total: 1,
       facets: {
@@ -243,7 +243,13 @@ export function projectWorkbenchCases() {
     expect(viewsBar).toBeTruthy();
     expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
     expect(container.querySelector('select')).toBeNull();
-    expect(container.querySelector('table.sw-cv-table')).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
+        expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeTruthy();
+      },
+      { timeout: 10000 },
+    );
     const viewButtons = Array.from(viewsBar!.querySelectorAll<HTMLButtonElement>('.sw-rc-view-strip button'));
     expect(viewButtons.map((b) => b.querySelector('span')?.textContent?.trim())).toEqual([
       '评审流程',
@@ -257,9 +263,13 @@ export function projectWorkbenchCases() {
     const conceptStepBtn = stepper?.querySelector<HTMLButtonElement>('[data-step-id="概念"] button');
     expect(conceptStepBtn).toBeTruthy();
     fireEvent.click(conceptStepBtn!);
-    expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeNull();
+    });
     fireEvent.click(conceptStepBtn!);
-    expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeTruthy();
+    });
 
     const jumpBtn = container.querySelector<HTMLButtonElement>('[data-open-review-detail="PRJ-A:gate_dev"]')!;
     fireEvent.click(jumpBtn);
@@ -267,8 +277,12 @@ export function projectWorkbenchCases() {
     expect(onOpenProjectReview).toHaveBeenCalledWith('PRJ-A', 'gate_dev');
 
     const flowRowCell = container.querySelector<HTMLElement>('[data-review-flow-row="PRJ-A:gate_dev"]')!;
-    fireEvent.click(flowRowCell.closest('tr')!);
-    const detailDrawer = document.querySelector('[data-review-detail-drawer="PRJ-A:gate_dev"]');
+    fireEvent.click(flowRowCell.closest('[data-record-id], [role="row"], tr') ?? flowRowCell);
+    const detailDrawer = await waitFor(() => {
+      const drawer = document.querySelector('[data-review-detail-drawer="PRJ-A:gate_dev"]');
+      expect(drawer).toBeTruthy();
+      return drawer;
+    });
     expect(detailDrawer).toBeTruthy();
     const drawerJumpBtn = document.querySelector<HTMLButtonElement>('[data-action="drawer-open-project-review"]')!;
     fireEvent.click(drawerJumpBtn);
@@ -277,17 +291,27 @@ export function projectWorkbenchCases() {
 
     // Switch to 阻断待处理 preset via SavedViewsBar
     fireEvent.click(viewButtons[1]!);
-    expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeTruthy();
+    });
 
     // Switch to 评审要素 standard library view via SavedViewsBar
     fireEvent.click(viewButtons[2]!);
-    expect(container.textContent).toContain('市场需求包');
-    expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
-    expect(screen.getByText('硬件设计评审').closest('tr')?.textContent).toContain('原理图与 EBOM 基线冻结');
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
+        expect(container.textContent).toContain('市场需求包');
+        expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
+      },
+      { timeout: 10000 },
+    );
+    expect(screen.getByText('硬件设计评审').closest('[role="row"], tr')?.textContent).toContain('原理图与 EBOM 基线冻结');
     expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索评审要素' }), { target: { value: '硬件设计' } });
-    expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
-    expect(container.textContent).not.toContain('市场需求包');
+    await waitFor(() => {
+      expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
+      expect(container.textContent).not.toContain('市场需求包');
+    });
   });
 
   it('enforces 7 industry stages with Chinese short labels, 8 tabs, and semantic step merging in projectDetailModel', () => {
