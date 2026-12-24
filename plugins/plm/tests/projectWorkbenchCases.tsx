@@ -444,7 +444,8 @@ export function projectWorkbenchCases() {
         }}
       />,
     );
-    expect(reqView.container.querySelector('[data-slot="filter-bar"]')).toBeTruthy();
+    expect(reqView.container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+    expect(reqView.container.querySelector('[data-slot="saved-views-bar"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
     expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
