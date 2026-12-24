@@ -10,6 +10,7 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   groupItems,
+  groupItemsByOwner,
   ListGroupHeaderRow,
   useCollapsedGroups,
   type WeeklyGroupBy,
@@ -137,7 +138,7 @@ export function WeeklyBoardTable({
     if (groupBy === 'productLine') {
       return groupItems(rows, (row) => row.project.ln, '未分类产品线');
     }
-    return groupItems(rows, (row) => row.owner, '待分配');
+    return groupItemsByOwner(rows, (row) => ({ name: row.owner }), '待分配');
   }, [groupBy, rows]);
 
   const startResize = (colKey: string, event: React.PointerEvent<HTMLSpanElement>) => {
