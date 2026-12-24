@@ -31,12 +31,13 @@ export default class CrmClient extends Plugin {
 
   async load() {
     const { router } = this.app;
-    const openBlueprint = (replace: boolean) => {
+    const open = (path: string, replace = false) => {
       if (router.router?.navigate) {
-        router.router.navigate(CRM_BLUEPRINT_PATH, { replace });
-      } else if (replace) window.location.replace(CRM_BLUEPRINT_PATH);
-      else window.location.assign(CRM_BLUEPRINT_PATH);
+        router.router.navigate(path, { replace });
+      } else if (replace) window.location.replace(path);
+      else window.location.assign(path);
     };
+    const openBlueprint = (replace: boolean) => open(CRM_BLUEPRINT_PATH, replace);
     const redirect = () => openBlueprint(true);
     router.add('crm-blueprint', {
       path: CRM_BLUEPRINT_ALIAS,
@@ -49,7 +50,7 @@ export default class CrmClient extends Plugin {
           <div className="sw-crm-root">
             <style>{styles}</style>
             {page.key === 'leads' ? (
-              <LeadsPage onOpenBlueprint={() => openBlueprint(false)} />
+              <LeadsPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
             ) : page.key === 'accounts' ? (
               <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
             ) : page.key === 'deals' ? (
@@ -68,6 +69,16 @@ export default class CrmClient extends Plugin {
         ),
       });
     }
+    // A direct link to one customer. The page reads the ID from the path and opens the full view.
+    router.add('crm-account-detail', {
+      path: '/crm/accounts/:accountId',
+      Component: () => (
+        <div className="sw-crm-root">
+          <style>{styles}</style>
+          <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
+        </div>
+      ),
+    });
     this.unregister?.();
     this.unregister = workbenchRegistry.register(CRM_WORKBENCH_REGISTRATION);
   }

@@ -79,7 +79,7 @@ export function accessAction(read: ActorReader): Handler {
   });
 }
 
-const READS = ['leadGet', 'leadList', 'leadAnalytics', 'stageBoard'] as const;
+const READS = ['leadGet', 'leadAssignees','leadList', 'leadAnalytics', 'stageBoard'] as const;
 const WRITES = ['prefillLeadFromMedia', 'suggestLead', 'createLead', 'updateLead', 'asrExtract', 'multimodalCapture', 'callbackMerge',
   'registryVerify', 'dedupCheck', 'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal',
   'softDeleteLead', 'softDeleteLeads'] as const;

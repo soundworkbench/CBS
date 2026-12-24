@@ -3,9 +3,11 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrmRole } from '../src/shared/roles';
+import { channelCatalog, defaultChannels } from '../src/shared/lead-channels';
 import { addWorkdays, hasContactData, normalizePhone, scoreLead, workingHoursBetween } from '../src/shared/lead-domain';
 import { createActorReader, type CrmActor } from '../src/server/access';
 import { guardResources, leadActions } from '../src/server/actions';
+import { suggestChannel } from '../src/server/lead-advice';
 import { createLeadService, type LeadDependencies } from '../src/server/lead-service';
 import { Binds, scopeFilter } from '../src/server/lead-store';
 import { buildLeadDdlStatements, ensureCrmSchema, LEAD_COLLECTIONS, verifyLeadSchema } from '../src/server/schema';
@@ -37,7 +39,10 @@ const statements: string[] = [];
 const key = () => 'event-' + ++sequence;
 
 function matches(row: Row, filter: Row) {
-  return Object.entries(filter).every(([name, value]) => String(row[name]) === String(value));
+  return Object.entries(filter).every(([name, value]) => {
+    const listed = (value as { $in?: unknown[] } | null)?.$in;
+    return listed ? listed.map(String).includes(String(row[name])) : String(row[name]) === String(value);
+  });
 }
 
 const db = {
@@ -718,6 +723,100 @@ describe('requirement and advice', () => {
   });
 });
 
+describe('names and contact details', () => {
+  const nickname = (id: number, value: Row) => Object.assign(tables.users.find(row => row.id === id)!, value);
+
+  it('shows the native name of an owner and never the bare ID', async () => {
+    const sales = await actor(4);
+    const created = await create(4);
+    const name = async () => (await service.leadGet(sales, { leadId: created.id })).lead.ownerName;
+    expect(created).toMatchObject({ ownerName: null });
+    nickname(4, { nickname: ' ', username: 'demo-seller' });
+    expect(await name()).toBe('demo-seller');
+    nickname(4, { nickname: '示例销售' });
+    expect(await name()).toBe('示例销售');
+    expect((await service.leadList(sales, {})).items[0].ownerName).toBe('示例销售');
+    expect((await service.stageBoard(sales, {})).stages[0].items[0].ownerName).toBe('示例销售');
+    expect((await service.leadGet(sales, { leadId: created.id })).events[0]).toMatchObject({ actorName: '示例销售' });
+    for (const value of ['32', '#32', phone(80)]) {
+      nickname(4, { nickname: value, username: value });
+      expect(await name()).toBeNull();
+    }
+  });
+
+  it('offers only members the lead can really go to, by name', async () => {
+    const assigned = await dispatch(4);
+    nickname(5, { nickname: '示例同事' });
+    const offered = await service.leadAssignees(await actor(3), { leadId: assigned.id, purpose: 'owner' });
+    const ids = offered.items.map(item => item.id);
+    expect(offered.items).toContainEqual({ id: '5', name: '示例同事' });
+    for (const id of ['4', '7', '8', '9']) expect(ids).not.toContain(id);
+    expect(offered.items.every(item => !/^#?\d+$/.test(item.name))).toBe(true);
+    const moved = await service.leaderReassign(await actor(3), {
+      leadId: assigned.id, version: assigned.version, eventKey: key(), ownerId: 5, reason: '调整分工',
+    });
+    expect(moved.lead).toMatchObject({ ownerId: '5', ownerName: '示例同事' });
+    const { events: timeline } = await service.leadGet(await actor(3), { leadId: assigned.id });
+    expect(timeline.some(event => event.receiverName === '示例同事')).toBe(true);
+    await expect(service.leadAssignees(await actor(4), { leadId: assigned.id, purpose: 'owner' })).rejects.toMatchObject(denied);
+    await expect(service.leadAssignees(await actor(6), { leadId: assigned.id, purpose: 'owner' })).rejects.toMatchObject(denied);
+
+    const fresh = await create(2);
+    const leaders = await service.leadAssignees(await actor(2), { leadId: fresh.id, purpose: 'leader' });
+    expect(leaders.items.map(item => item.id)).toEqual(expect.arrayContaining(['3', '6']));
+    expect(leaders.items.map(item => item.id)).not.toContain('4');
+  });
+
+  it('adds missing contact details without copying them to the timeline', async () => {
+    const email = ['demo', 'example.test'].join('@');
+    const created = await create(4);
+    await create(4, { phone: phone(81) });
+    const edit = async (version: number, change: Row, by = 4) =>
+      service.updateLead(await actor(by), { leadId: created.id, version, eventKey: key(), ...change });
+    await expect(edit(1, { email }, 7)).rejects.toMatchObject(denied);
+    await expect(edit(1, { email: 'demo' })).rejects.toMatchObject({ status: 400 });
+    await expect(edit(1, { phone: phone(81) })).rejects.toMatchObject({ status: 409, code: 'PHONE_DUPLICATE' });
+    const change = { contactTitle: '采购经理', phone: phone(82), wechat: 'demo_handle', email };
+    await expect(edit(1, change)).resolves.toMatchObject({ lead: { ...change, version: 2 } });
+    await expect(edit(2, { phone: phone(83) })).rejects.toMatchObject({ status: 409, code: 'PHONE_LOCKED' });
+    const stored = (await events(created.id)).at(-1)!;
+    expect(stored.payload).toMatchObject({ contactFields: ['contactTitle', 'phone', 'wechat', 'email'] });
+    for (const secret of [phone(82), 'demo_handle', email]) expect(JSON.stringify(stored.payload)).not.toContain(secret);
+    const listed = (await service.leadList(await actor(4), {})).items.find(item => item.id === created.id);
+    expect(JSON.stringify(listed)).not.toContain(email);
+    expect(JSON.stringify(listed)).not.toContain('demo_handle');
+  });
+});
+
+describe('channel suggestion', () => {
+  const custom = channelCatalog(([
+    ['campaign', '市场活动', [['expo', '行业大会']]],
+    ['web', '自有渠道', [['website', '品牌官网 / Website']]],
+    ['stores', '线上店铺', [['shop_ab', '甲象店/乙象店']]],
+    ['outbound_other', '主动开发与其他', [['cold_call', '电话开发'], ['other', '其他']]],
+  ] as [string, string, [string, string][]][]).map(([groupCode, groupLabel, items], sortOrder) => ({
+    groupCode, groupLabel, sortOrder, enabled: true,
+    items: items.map(([code, label], order) => ({ code, label, sortOrder: order, enabled: true })),
+  })));
+  const pick = (text: string) => suggestChannel(custom, text)?.code;
+
+  it('matches Latin words as a whole and each part of a combined label', () => {
+    expect(pick('need exposure testing equipment')).not.toBe('expo');
+    expect(pick('met you at EXPO, please call')).toBe('expo');
+    expect(pick('在expo现场聊过')).toBe('expo');
+    expect(pick('甲象店下单')).toBe('shop_ab');
+    expect(pick('乙象店看到的')).toBe('shop_ab');
+  });
+
+  it('finds the website and the catch-all in groups with their own codes', () => {
+    for (const text of ['官网看到的', '网站留言', 'saw it on your website']) expect(pick(text), text).toBe('website');
+    for (const text of ['其他设备也要测', '想采购一批设备']) expect(suggestChannel(custom, text)?.groupCode, text).toBe('outbound_other');
+    expect(suggestChannel(defaultChannels, '其他设备也要测')?.groupCode).toBe('outbound');
+    expect(suggestChannel(defaultChannels, '展会采购设备')?.groupCode).toBe('offline_event');
+    expect(suggestChannel(defaultChannels, '网站留言')?.groupCode).toBe('online_inquiry');
+  });
+});
+
 describe('HTTP actions', () => {
   const actions = leadActions(read, service);
   function context(method: string, id?: number, role = 'crm_sales'): ActionContext {
@@ -730,7 +829,7 @@ describe('HTTP actions', () => {
   it('fails closed for anonymous, forged, read-only and impersonated requests', async () => {
     const next = vi.fn(async () => {});
     for (const [name, handler] of Object.entries(actions)) {
-      const method = /^(?:leadGet|leadList|leadAnalytics|stageBoard|leadMetadata)$/.test(name) ? 'GET' : 'POST';
+      const method = /^(?:leadGet|leadAssignees|leadList|leadAnalytics|stageBoard|leadMetadata)$/.test(name) ? 'GET' : 'POST';
       await expect(handler(context(method), next)).rejects.toMatchObject({ status: 401 });
       await expect(handler(context(method, 4, 'crm_admin'), next)).rejects.toMatchObject(denied);
       await expect(handler(context(method === 'GET' ? 'POST' : 'GET', 4), next)).rejects.toMatchObject({ status: 405 });

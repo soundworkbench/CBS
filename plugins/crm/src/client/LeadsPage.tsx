@@ -200,9 +200,10 @@ type BulkActionKind = 'advance_following' | 'close' | 'rescore';
 
 export interface LeadsPageProps {
   onOpenBlueprint(): void;
+  onOpenAccount?(path: string): void;
 }
 
-export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
+export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
   const initialQuery = useMemo(() => readInitialQueryState(), []);
 
   const [metadata, setMetadata] = useState<LeadMetadata | null>(null);
@@ -1276,6 +1277,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
             onClose={() => setSelectedLeadId(null)}
             onMutated={applyUpdatedLead}
             onDeleted={handleLeadDeleted}
+            onOpenAccount={onOpenAccount}
           />
 
           <LeadDispositionDialog

@@ -116,6 +116,20 @@ const SAVED_VIEWS: readonly [SavedView<AccountFilterSnapshot>, ...SavedView<Acco
   { id: 'isolated', label: '隔离主体', value: { ...EMPTY_FILTERS, onlyIsolated: true }, locked: true },
 ];
 
+const ACCOUNT_PATH = /(\/crm\/accounts)\/([1-9]\d{0,18})\/?$/;
+
+function readLinkedAccountId(): string | null {
+  if (typeof window === 'undefined') return null;
+  return ACCOUNT_PATH.exec(window.location?.pathname ?? '')?.[2] ?? null;
+}
+
+// Back in the ledger, a reload must not open the customer again.
+function clearLinkedAccountId() {
+  if (!readLinkedAccountId()) return;
+  const { pathname, search, hash } = window.location;
+  window.history.replaceState(window.history.state, '', pathname.replace(ACCOUNT_PATH, '$1') + search + hash);
+}
+
 export interface AccountsPageProps {
   onOpenBlueprint(): void;
 }
@@ -151,7 +165,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
   // Selection, Drawer & Batch 7B Full Detail state
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [drawerAccountId, setDrawerAccountId] = useState<string | null>(null);
-  const [fullDetailAccountId, setFullDetailAccountId] = useState<string | null>(null);
+  const [fullDetailAccountId, setFullDetailAccountId] = useState<string | null>(readLinkedAccountId);
 
   // Bulk transfer & export state
   const [transferOpen, setTransferOpen] = useState(false);
@@ -525,7 +539,10 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
           initialAccount={fullDetailInitial}
           readOnly={readOnly}
           canEdit={canEdit}
-          onBack={() => setFullDetailAccountId(null)}
+          onBack={() => {
+            clearLinkedAccountId();
+            setFullDetailAccountId(null);
+          }}
           onMutated={() => setRefreshTick(n => n + 1)}
         />
       ) : (

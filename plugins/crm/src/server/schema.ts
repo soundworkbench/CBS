@@ -94,6 +94,7 @@ export const LEAD_COLLECTIONS = [
     status_changed_at: 'date', created_at: 'date', updated_at: 'date',
     requirement_summary: 'text?', recommended_solution: 'text?', first_call_advice: 'text?', account_id: 'bigInt?',
     invalid_reason: 'string?', void_reason: 'string?', deleted_at: 'date?', deleted_by: 'bigInt?',
+    contact_title: 'string?', contact_im: 'string?', contact_email: 'string?',
   }, [
     { name: 'uq_crm_leads_lead_code', fields: ['lead_code'], unique: true },
     { name: 'uq_crm_leads_phone_normalized', fields: ['phone_normalized'], unique: true, where: { deleted_at: null } },
@@ -187,7 +188,8 @@ export const DEAL_COLLECTIONS = [
   }, [], 'pk_crm_deal_contacts', ['deal_id', 'contact_id']),
 ];
 
-const ADDED_COLUMNS = ['account_id', 'invalid_reason', 'void_reason', 'deleted_at', 'deleted_by'];
+const ADDED_COLUMNS = ['account_id', 'invalid_reason', 'void_reason', 'deleted_at', 'deleted_by',
+  'contact_title', 'contact_im', 'contact_email'];
 
 type CrmCollection = ReturnType<typeof leadCollection>;
 

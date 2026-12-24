@@ -45,7 +45,16 @@ export interface LeadMetadata {
   };
 }
 
+export interface MatchedAccount {
+  id: number;
+  name: string;
+  groupRootName?: string | null;
+  accountTier?: string | null;
+}
+
 export interface LeadRecord {
+  // Only the detail answer carries it. Null means that no visible customer matches.
+  matchedAccount?: MatchedAccount | null;
   id: string;
   leadCode: string;
   company: string;
@@ -97,6 +106,8 @@ export interface LeadEventRecord {
   id: string;
   kind: string;
   actorId: string;
+  actorName?: string | null;
+  receiverName?: string | null;
   payload: Record<string, unknown>;
   createdAt: string;
 }
@@ -221,7 +232,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   REVEAL_OWNER_ONLY: '仅当前线索跟进人可查看明文联系方式',
   TRANSCRIPT_REQUIRED: '请输入语音转写内容后再预填',
   CONTACT_DATA_FORBIDDEN: '文本字段中不能包含手机号、座机或邮箱，请在手机号栏填写',
-  LEADER_NOT_FOUND: '未找到匹配的团队负责人，请手动指定负责人编号',
+  LEADER_NOT_FOUND: '暂无自动匹配的团队负责人，请选择后再确认',
+  PHONE_LOCKED: '该线索已有手机号，不支持直接替换',
+  PHONE_DUPLICATE: '该手机号已存在于其他线索，请先查重',
   LEADER_NOT_ELIGIBLE: '指定的负责人不符合当前产线与区域授权要求',
   OWNER_NOT_ELIGIBLE: '目标跟进人不具备销售承接资格',
   OWNER_OUT_OF_SCOPE: '目标跟进人不在当前线索产线或区域范围内',
@@ -347,6 +360,9 @@ function buildQuery(params?: Record<string, string | number | boolean | undefine
   const qs = sp.toString();
   return qs ? `?${qs}` : '';
 }
+
+// Keeps a preview session in preview on the way to the customer.
+export const accountDetailPath = (accountId: string | number) => `/crm/accounts/${accountId}${buildQuery()}`;
 
 async function parseErrorResponse(response: Response): Promise<CrmApiError> {
   try {
@@ -484,6 +500,17 @@ export function fetchLeadDetail(leadId: string, signal?: AbortSignal): Promise<L
   return requestJson<LeadDetailResponse>(`/api/crmWorkbench:leadGet${buildQuery({ leadId })}`, { signal });
 }
 
+export interface LeadAssignee {
+  id: string;
+  name: string;
+}
+
+export async function fetchLeadAssignees(leadId: string, purpose: 'owner' | 'leader'): Promise<LeadAssignee[]> {
+  const { items } = await requestJson<{ items?: LeadAssignee[] }>(
+    `/api/crmWorkbench:leadAssignees${buildQuery({ leadId, purpose })}`);
+  return Array.isArray(items) ? items : [];
+}
+
 export function checkLeadDedup(phone: string, signal?: AbortSignal): Promise<DedupCheckResponse> {
   return requestJson<DedupCheckResponse>(`/api/crmWorkbench:dedupCheck${buildQuery()}`, {
     method: 'POST',
@@ -558,7 +585,15 @@ export function suggestLead(
   });
 }
 
-export function updateLead(payload: {
+export interface LeadContactPatch {
+  contactName?: string | null;
+  contactTitle?: string | null;
+  phone?: string;
+  wechat?: string;
+  email?: string;
+}
+
+export function updateLead(payload: LeadContactPatch & {
   source?: string;
   leadId: string;
   eventKey: string;

@@ -112,9 +112,20 @@ export function inferEntryMethodLabel(
   return '标准输入';
 }
 
-export function formatOwnerLabel(lead: Pick<LeadRecord, 'ownerId' | 'ownerName'>): string {
-  if (lead.ownerName && lead.ownerName.trim()) return lead.ownerName.trim();
-  return `销售 #${lead.ownerId}`;
+// A database ID never stands in for a name.
+export function formatOwnerLabel(lead: Pick<LeadRecord, 'ownerName'>): string {
+  return lead.ownerName?.trim() || '待指定';
+}
+
+/** Original recordings and pictures behind a lead. A plain typed lead has none. */
+export function leadAttachments(lead: Pick<LeadRecord, 'audioUrl' | 'source'>, events: readonly LeadEventRecord[]) {
+  const types = events.flatMap(event => Array.isArray(event.payload?.fragments)
+    ? (event.payload.fragments as Array<{ type?: string; reference?: string | null }>)
+      .filter(part => part.reference || event.kind === 'asr_extract').map(part => part.type) : []);
+  return {
+    voice: Boolean(lead.audioUrl) || events.some(event => event.kind === 'asr_extract') || types.includes('voice'),
+    image: types.includes('image'),
+  };
 }
 
 export type DateRangePreset = '' | 'today' | '7d' | '30d' | 'quarter' | 'custom';
@@ -281,7 +292,8 @@ const EVENT_LABELS: Record<string, { title: string; status: TimelineItem['status
   sla_leader_reminder: { title: '超时升级提醒', status: 'pending' },
 };
 
-function summarizeEventPayload(kind: string, payload: Record<string, unknown>): string {
+function summarizeEventPayload(kind: string, payload: Record<string, unknown>, receiverName?: string | null): string {
+  if (kind === 'lead_update' && Array.isArray(payload.contactFields)) return '已补充联系方式';
   if (kind === 'stage') {
     const from = typeof payload.from === 'string' ? (STAGE_LABELS[payload.from as LeadStatus] ?? payload.from) : '';
     const to = typeof payload.to === 'string' ? (STAGE_LABELS[payload.to as LeadStatus] ?? payload.to) : '';
@@ -290,8 +302,7 @@ function summarizeEventPayload(kind: string, payload: Record<string, unknown>): 
   }
   if (kind === 'leader_reassign') {
     const reason = typeof payload.reason === 'string' ? payload.reason : '';
-    const toObj = payload.to as { ownerId?: string } | undefined;
-    return `改派至成员 ${toObj?.ownerId ?? '—'}${reason ? ` · 原因：${reason}` : ''}`;
+    return `${receiverName ? `改派至 ${receiverName}` : '已改派负责人'}${reason ? ` · 原因：${reason}` : ''}`;
   }
   if (kind === 'market_confirm') {
     const source = typeof payload.source === 'string' ? payload.source : '';
@@ -322,11 +333,11 @@ export function mapLeadEventsToTimeline(events: readonly LeadEventRecord[]): Tim
     return {
       id: event.id,
       status: meta.status,
-      actor: event.actorId === '0' ? '系统' : `成员 #${event.actorId}`,
+      actor: event.actorId === '0' ? '系统' : event.actorName?.trim() || '团队成员',
       role: meta.title,
       time: formatDateTime(event.createdAt),
       dateTime: event.createdAt,
-      detail: summarizeEventPayload(event.kind, event.payload ?? {}),
+      detail: summarizeEventPayload(event.kind, event.payload ?? {}, event.receiverName),
     };
   });
 }

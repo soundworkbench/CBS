@@ -22,7 +22,9 @@ it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals workbenches whi
   client.app = { router: { add: (_, { path, Component }) => { routes.set(path, Component); } } };
   await client.load();
   try {
-    expect(routes.size).toBe(6);
+    expect(routes.size).toBe(7);
+    const AccountRoute = routes.get('/crm/accounts/:accountId')!;
+    expect(renderToStaticMarkup(<AccountRoute />)).not.toContain('尚未开放');
     const LeadsRoute = routes.get('/crm/leads')!;
     const leadsHtml = renderToStaticMarkup(<LeadsRoute />);
     expect(leadsHtml).toMatch(/<button[^>]*>系统蓝图<\/button>/);

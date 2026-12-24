@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { hasContactData } from '../shared/lead-domain';
 import type { CrmRole } from '../shared/roles';
 import {
   CrmDenied, requireApproval, requireRecordAccess, requireRoleAccess, requireWritable,
@@ -41,6 +42,12 @@ export function requireReassign(actor: CrmActor, record: SalesRecordScope) {
   else requireApproval(actor, record, record.ownerId);
 }
 
+// A bare number or a contact detail in the host directory is not a name to show.
+function displayName(row: Record<string, unknown>) {
+  return [row.nickname, row.username].map(value => typeof value === 'string' ? value.trim() : '')
+    .find(value => value && !/^#?\d+$/.test(value) && !hasContactData(value));
+}
+
 export function createPeople(db: Database, read: ActorReader) {
   const canLead = (member: CrmActor) => !member.roles.includes('crm_marketing') &&
     member.roles.some(role => role === 'crm_team_lead' || role === 'crm_dept_head');
@@ -54,8 +61,48 @@ export function createPeople(db: Database, read: ActorReader) {
     }
   }
 
+  // Names only decorate an answer. Without the directory it goes out unnamed instead of failing.
+  async function names(ids: readonly (string | null | undefined)[]) {
+    const wanted = [...new Set(ids.filter((id): id is string => !!id && id !== '0'))];
+    const found = new Map<string, string>();
+    if (!wanted.length) return found;
+    try {
+      const users = await db.getRepository('users').find({
+        filter: { id: { $in: wanted } }, fields: ['id', 'nickname', 'username'], raw: true,
+      });
+      for (const user of users) {
+        const name = displayName(user);
+        if (name) found.set(String(user.id), name);
+      }
+    } catch {
+      return found;
+    }
+    return found;
+  }
+
   return {
-    member,
+    member, names,
+
+    async named<T extends { ownerId: string }>(leads: readonly T[]): Promise<(T & { ownerName: string | null })[]> {
+      const found = await names(leads.map(lead => lead.ownerId));
+      return leads.map(lead => ({ ...lead, ownerName: found.get(lead.ownerId) ?? null }));
+    },
+
+    // Live members of a territory who may take over a lead or lead its team. The write checks the choice again.
+    async candidates(territory: Territory, purpose: 'owner' | 'leader') {
+      const scopes = await db.getRepository('crm_user_scope_ext').find({
+        filter: { region: territory.region, enabled: true }, raw: true,
+      });
+      const ids = scopes.filter(scope => Array.isArray(scope.product_lines) && scope.product_lines.includes(territory.productLine))
+        .map(scope => String(scope.user_id)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+      const eligible = purpose === 'owner' ? isSeller : canLead;
+      const members: CrmActor[] = [];
+      for (const id of ids) {
+        const found = await member(id);
+        if (found && eligible(found) && covers(found, territory)) members.push(found);
+      }
+      return members;
+    },
 
     // Department and team always come from the live directory record, never from the request.
     async owner(actor: CrmActor, ownerId: string | null, territory: Territory, assign = false): Promise<CrmActor> {

@@ -13,11 +13,14 @@ import {
   WorkbenchError,
   WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
+import { maskEmail, maskHandle } from '../../shared/account-domain';
 import { FINISHED_STATUSES, maskPhone, type LeadStatus } from '../../shared/lead-domain';
 import {
+  accountDetailPath,
   advanceLeadStage,
   convertLeadToDeal,
   CrmApiError,
+  fetchLeadAssignees,
   fetchLeadDetail,
   leaderReassignLead,
   makeEventKey,
@@ -27,6 +30,8 @@ import {
   scoreLeadAction,
   softDeleteLead,
   updateLead,
+  type LeadAssignee,
+  type LeadContactPatch,
   type LeadEventRecord,
   type LeadMetadata,
   type LeadRecord,
@@ -45,6 +50,7 @@ import {
   formatTwoLevelChannel,
   GRADE_TONES,
   inferEntryMethodLabel,
+  leadAttachments,
   mapLeadEventsToTimeline,
   REGISTRY_LABELS,
   STAGE_LABELS,
@@ -54,6 +60,30 @@ import { LeadDispositionDialog, LeadDispositionMenu, type LeadDispositionKind } 
 
 const REASSIGNABLE: readonly LeadStatus[] = ['pending_dispatch', 'assigned', 'following', 'qualified', 'nurturing'];
 const CONVERTIBLE: readonly LeadStatus[] = ['following', 'qualified'];
+
+type AssignPurpose = 'owner' | 'leader';
+type ContactForm = Record<'contactName' | 'contactTitle' | 'phone' | 'wechat' | 'email', string>;
+
+const CONTACT_FIELDS: { key: keyof ContactForm; label: string }[] = [
+  { key: 'contactName', label: '姓名' },
+  { key: 'contactTitle', label: '职位' },
+  { key: 'phone', label: '手机' },
+  { key: 'wechat', label: '微信' },
+  { key: 'email', label: '邮箱' },
+];
+
+// Only what the member really typed is sent. Stored contact details stay masked and are never prefilled.
+function contactChanges(form: ContactForm, lead: LeadRecord): LeadContactPatch {
+  const patch: LeadContactPatch = {};
+  const name = form.contactName.trim();
+  const title = form.contactTitle.trim();
+  if (name && name !== (lead.contactName ?? '')) patch.contactName = name;
+  if (title !== (lead.contactTitle ?? '')) patch.contactTitle = title || null;
+  for (const key of ['phone', 'wechat', 'email'] as const) {
+    if (form[key].trim()) patch[key] = form[key].trim();
+  }
+  return patch;
+}
 
 export interface LeadDetailDrawerProps {
   open: boolean;
@@ -67,6 +97,7 @@ export interface LeadDetailDrawerProps {
   onClose(): void;
   onMutated(updated: LeadRecord): void;
   onDeleted(lead: LeadRecord): void;
+  onOpenAccount?(path: string): void;
 }
 
 export function LeadDetailDrawer({
@@ -81,6 +112,7 @@ export function LeadDetailDrawer({
   onClose,
   onMutated,
   onDeleted,
+  onOpenAccount,
 }: LeadDetailDrawerProps) {
   const [detail, setDetail] = useState<LeadRecord | null>(null);
   const [events, setEvents] = useState<LeadEventRecord[]>([]);
@@ -105,6 +137,15 @@ export function LeadDetailDrawer({
   const [reassignOwnerId, setReassignOwnerId] = useState('');
   const [reassignReason, setReassignReason] = useState('');
   const [disposition, setDisposition] = useState<LeadDispositionKind | null>(null);
+  const [contactForm, setContactForm] = useState<ContactForm | null>(null);
+
+  // Folded areas and the name menus, which load only once they are opened
+  const [scoreOpen, setScoreOpen] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
+  const [leaderOpen, setLeaderOpen] = useState(false);
+  const [leaderMissing, setLeaderMissing] = useState(false);
+  const [assignees, setAssignees] = useState<Partial<Record<AssignPurpose, LeadAssignee[]>>>({});
+  const [assigneeErrors, setAssigneeErrors] = useState<Partial<Record<AssignPurpose, string>>>({});
 
   // Action feedback & double-click guard
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -122,14 +163,15 @@ export function LeadDetailDrawer({
   const [reloadTick, setReloadTick] = useState(0);
 
   // Dirty-form ConfirmDangerDialog state
-  const [pendingLeave, setPendingLeave] = useState<{ kind: 'close' | 'switch'; run: () => void } | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<{ kind: 'close' | 'switch' | 'account'; run: () => void } | null>(null);
 
   const isDirty = Boolean(
     firstCallNote.trim() ||
     newSource || confirmSource.trim() ||
     confirmLeaderId.trim() ||
     reassignOwnerId.trim() ||
-    reassignReason.trim(),
+    reassignReason.trim() ||
+    (contactForm && detail && Object.keys(contactChanges(contactForm, detail)).length > 0),
   );
 
   function resetDrafts() {
@@ -142,6 +184,13 @@ export function LeadDetailDrawer({
     setReassignOwnerId('');
     setReassignReason('');
     setDisposition(null);
+    setContactForm(null);
+    setScoreOpen(false);
+    setMetaOpen(false);
+    setLeaderOpen(false);
+    setLeaderMissing(false);
+    setAssignees({});
+    setAssigneeErrors({});
     setRevealed(null);
     setRevealBusy(false);
     setCopyNotice(null);
@@ -191,7 +240,45 @@ export function LeadDetailDrawer({
   const writeDisabled = readOnly || metadata.productLines.length === 0;
   const roles = metadata.roles;
 
-  function requestLeave(kind: 'close' | 'switch', run: () => void) {
+  function loadAssignees(purpose: AssignPurpose) {
+    const targetLeadId = activeLeadIdRef.current;
+    if (!targetLeadId) return;
+    setAssigneeErrors(prev => ({ ...prev, [purpose]: undefined }));
+    fetchLeadAssignees(targetLeadId, purpose)
+      .then(items => {
+        if (activeLeadIdRef.current === targetLeadId) setAssignees(prev => ({ ...prev, [purpose]: items }));
+      })
+      .catch(error => {
+        if (activeLeadIdRef.current !== targetLeadId) return;
+        setAssigneeErrors(prev => ({
+          ...prev, [purpose]: error instanceof CrmApiError ? error.message : '成员名单加载失败，请重新打开后重试',
+        }));
+      });
+  }
+
+  function toggleReassign() {
+    if (!reassignOpen) loadAssignees('owner');
+    setReassignOpen(!reassignOpen);
+  }
+
+  function toggleLeaderPicker() {
+    if (!leaderOpen) loadAssignees('leader');
+    else setConfirmLeaderId('');
+    setLeaderMissing(false);
+    setLeaderOpen(!leaderOpen);
+  }
+
+  function handleOpenAccount(event: React.MouseEvent, path: string) {
+    // A new tab or window is left to the browser.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    requestLeave('account', () => {
+      if (onOpenAccount) onOpenAccount(path);
+      else window.location.assign(path);
+    });
+  }
+
+  function requestLeave(kind: 'close' | 'switch' | 'account', run: () => void) {
     if (busyRef.current) return;
     if (!isDirty) {
       run();
@@ -218,7 +305,8 @@ export function LeadDetailDrawer({
     setActionNotice(null);
     try {
       const { lead, notice } = await executor();
-      setDetail(lead);
+      // Write answers carry no customer match. The last one stays until the refresh below.
+      setDetail(prev => ({ ...lead, matchedAccount: lead.matchedAccount ?? prev?.matchedAccount }));
       setActionNotice(notice);
       onMutated(lead);
       // Refresh timeline after mutation
@@ -236,6 +324,13 @@ export function LeadDetailDrawer({
           // Keep mutated lead visible even if background timeline refresh fails.
         });
     } catch (error) {
+      if (error instanceof CrmApiError && error.code === 'LEADER_NOT_FOUND') {
+        // Not a failure to alarm about: the member picks a name right where the answer is needed.
+        setLeaderMissing(true);
+        setLeaderOpen(true);
+        loadAssignees('leader');
+        return;
+      }
       setActionError(error instanceof CrmApiError ? error.message : '操作执行失败，请稍后重试');
     } finally {
       busyRef.current = null;
@@ -284,21 +379,30 @@ export function LeadDetailDrawer({
 
   async function handleCopyContact() {
     if (!detail) return;
-    const phoneText = revealed?.phone ?? (detail.phone ? maskPhone(detail.phone) : '未填写');
-    const summary = [
-      detail.contactName || '未填写',
-      phoneText,
-      revealed?.imHandle ?? detail.wechat ?? '',
-      revealed?.email ?? detail.email ?? '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    const summary = contactRows.map(row => row.value).join(' · ');
     try {
       await navigator.clipboard?.writeText(summary);
       setCopyNotice('已复制联系人信息');
     } catch {
       setCopyNotice('已准备联系人信息');
     }
+  }
+
+  function handleSaveContact() {
+    if (!detail || !contactForm) return;
+    const patch = contactChanges(contactForm, detail);
+    if (!Object.keys(patch).length) {
+      setContactForm(null);
+      return;
+    }
+    void runAction('saveContact', async () => {
+      const result = await updateLead({
+        leadId: detail.id, eventKey: makeEventKey('contact'), version: detail.version, ...patch,
+      });
+      setContactForm(null);
+      setRevealed(null);
+      return { lead: result.lead, notice: '联系方式已保存。' };
+    });
   }
 
   function handleSaveFirstCallNote() {
@@ -362,6 +466,8 @@ export function LeadDetailDrawer({
       });
       setConfirmSource('');
       setConfirmLeaderId('');
+      setLeaderOpen(false);
+      setLeaderMissing(false);
       confirmKeyRef.current = null;
       return { lead: result.lead, notice: '市场初审已确认，线索进入待分派阶段。' };
     });
@@ -370,9 +476,10 @@ export function LeadDetailDrawer({
   function handleLeaderReassign() {
     if (!activeLead) return;
     if (!reassignOwnerId.trim() || !reassignReason.trim()) {
-      setActionError('请填写目标跟进人编号和改派原因');
+      setActionError('请选择新负责人并填写改派原因');
       return;
     }
+    const chosen = assignees.owner?.find(member => member.id === reassignOwnerId)?.name;
     void runAction('leaderReassign', async () => {
       const result = await leaderReassignLead({
         leadId: activeLead.id,
@@ -384,7 +491,7 @@ export function LeadDetailDrawer({
       setReassignOwnerId('');
       setReassignReason('');
       setReassignOpen(false);
-      return { lead: result.lead, notice: `已改派至成员 #${result.lead.ownerId}。` };
+      return { lead: result.lead, notice: `已改派至${result.lead.ownerName?.trim() || chosen || '新负责人'}。` };
     });
   }
 
@@ -484,12 +591,29 @@ export function LeadDetailDrawer({
   const dealReady = metadata.capabilities.convertToDeal;
   const timelineItems = mapLeadEventsToTimeline(events);
 
-  const displayPhone = revealed
-    ? (revealed.phone || '未填写')
-    : (detail?.phone ? maskPhone(detail.phone) : '未填写');
-  const displayWechat = revealed?.imHandle ?? detail?.wechat ?? '未填写';
-  const displayEmail = revealed?.email ?? detail?.email ?? '未填写';
-  const hasVoiceEvent = events.some(ev => ev.kind === 'asr_extract');
+  const contactValues: Record<keyof ContactForm, string | null | undefined> = {
+    contactName: detail?.contactName,
+    contactTitle: detail?.contactTitle,
+    phone: revealed?.phone ?? maskPhone(detail?.phone ?? null),
+    wechat: revealed?.imHandle ?? maskHandle(detail?.wechat ?? null),
+    email: revealed?.email ?? maskEmail(detail?.email ?? null),
+  };
+  // An empty field takes no room. The whole set can be filled in from one light action.
+  const contactRows = CONTACT_FIELDS.flatMap(({ key, label }) => {
+    const value = contactValues[key]?.trim();
+    return value ? [{ key, label, value }] : [];
+  });
+  const canSupplementContact = Boolean(
+    detail && !writeDisabled && canEditLead(roles) && !FINISHED_STATUSES.includes(detail.status),
+  );
+  const attachments = detail ? leadAttachments(detail, events) : { voice: false, image: false };
+  const matched = detail?.matchedAccount;
+
+  function assigneeOptions(purpose: AssignPurpose, blank: string) {
+    const items = assignees[purpose];
+    const hint = items ? (items.length ? blank : '暂无可选成员') : assigneeErrors[purpose] ? '名单加载失败' : '正在加载成员…';
+    return [{ value: '', label: hint }, ...(items ?? []).map(member => ({ value: member.id, label: member.name }))];
+  }
 
   return (
     <>
@@ -523,7 +647,7 @@ export function LeadDetailDrawer({
                     size="sm"
                     variant="outline"
                     disabled={writeDisabled || Boolean(busyAction)}
-                    onClick={() => setReassignOpen(prev => !prev)}
+                    onClick={toggleReassign}
                   >
                     改派
                   </Button>
@@ -586,9 +710,31 @@ export function LeadDetailDrawer({
               <div className="sw-crm-drawer-heading">
                 <span className="sw-crm-inline-row">
                   <span>{detail.company}</span>
-                  <StatusPill tone={GRADE_TONES[detail.grade]}>
-                    {detail.grade} 级 · {detail.score} 分
-                  </StatusPill>
+                  {matched ? (
+                    <a
+                      className="sw-crm-name-link"
+                      data-slot="matched-account"
+                      href={accountDetailPath(matched.id)}
+                      title={[matched.name, matched.groupRootName && `所属集团：${matched.groupRootName}`,
+                        matched.accountTier && `${matched.accountTier} 级客户`].filter(Boolean).join(' · ')}
+                      onClick={event => handleOpenAccount(event, accountDetailPath(matched.id))}
+                    >
+                      老客 · 查看公司全景 →
+                    </a>
+                  ) : matched === null && !detail.accountId ? (
+                    <StatusPill tone="neutral">新客</StatusPill>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="sw-crm-score-toggle"
+                    aria-expanded={scoreOpen}
+                    title={scoreOpen ? '收起评分明细' : '展开评分明细'}
+                    onClick={() => setScoreOpen(prev => !prev)}
+                  >
+                    <StatusPill tone={GRADE_TONES[detail.grade]}>
+                      {`${detail.grade} 级 · ${detail.score} 分`}
+                    </StatusPill>
+                  </button>
                 </span>
                 <div className="sw-crm-inline-row">
                   {canVerify && (
@@ -613,6 +759,24 @@ export function LeadDetailDrawer({
                   )}
                 </div>
               </div>
+
+              {scoreOpen && (
+                <div className="sw-crm-score-factors" data-slot="score-factors">
+                  <ul className="sw-crm-factor-list" aria-label="评分明细">
+                    {detail.factors.map(factor => (
+                      <li key={factor.key} className="sw-crm-factor-item">
+                        <span>
+                          <strong>{factor.label}</strong>：{factor.reason}
+                        </span>
+                        <span className="sw-crm-num">
+                          {factor.points} / {factor.weight}
+                        </span>
+                      </li>
+                    ))}
+                    {detail.factors.length === 0 && <li className="sw-crm-cell-sub">暂无评分明细</li>}
+                  </ul>
+                </div>
+              )}
 
               <dl className="sw-crm-kv-grid">
                 <div className="sw-crm-kv-item">
@@ -639,12 +803,8 @@ export function LeadDetailDrawer({
                   <dd>{formatProductLineLabel(detail.productLine)}</dd>
                 </div>
                 <div className="sw-crm-kv-item">
-                  <dt>录入方式</dt>
-                  <dd>{inferEntryMethodLabel(detail, events)}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
                   <dt>负责人</dt>
-                  <dd className="sw-crm-num">{formatOwnerLabel(detail)}</dd>
+                  <dd data-slot="lead-owner">{formatOwnerLabel(detail)}</dd>
                 </div>
                 <div className="sw-crm-kv-item">
                   <dt>建议跟进日</dt>
@@ -668,20 +828,6 @@ export function LeadDetailDrawer({
                 )}
               </dl>
 
-              {detail.factors.length > 0 && (
-                <ul className="sw-crm-factor-list" data-slot="score-factors">
-                  {detail.factors.map(factor => (
-                    <li key={factor.key} className="sw-crm-factor-item">
-                      <span>
-                        <strong>{factor.label}</strong>：{factor.reason}
-                      </span>
-                      <span className="sw-crm-num">
-                        {factor.points} / {factor.weight}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
               {!dealReady && (
                 <p className="sw-crm-cell-sub" data-slot="convert-not-ready-hint">
                   下游商机模块尚未就绪，暂不可执行一键转商机。
@@ -705,6 +851,7 @@ export function LeadDetailDrawer({
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={contactRows.length === 0}
                     onClick={() => void handleCopyContact()}
                   >
                     一键复制
@@ -714,33 +861,69 @@ export function LeadDetailDrawer({
               {copyNotice && (
                 <span className="sw-crm-cell-sub" role="status">{copyNotice}</span>
               )}
-              <dl className="sw-crm-kv-grid">
-                <div className="sw-crm-kv-item">
-                  <dt>姓名</dt>
-                  <dd>{detail.contactName || '未填写'}</dd>
+              {contactRows.length > 0 && (
+                <dl className="sw-crm-kv-grid">
+                  {contactRows.map(({ key, label, value }) => (
+                    <div key={key} className="sw-crm-kv-item">
+                      <dt>{label}</dt>
+                      <dd className={key === 'phone' ? 'sw-crm-num' : undefined} data-slot={`contact-${key}`}>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {canSupplementContact && !contactForm && (
+                <div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={Boolean(busyAction)}
+                    onClick={() => setContactForm({
+                      contactName: detail.contactName ?? '', contactTitle: detail.contactTitle ?? '', phone: '', wechat: '', email: '',
+                    })}
+                  >
+                    + 补充联系方式
+                  </Button>
                 </div>
-                <div className="sw-crm-kv-item">
-                  <dt>职位</dt>
-                  <dd>{detail.contactTitle || '未填写'}</dd>
+              )}
+              {canSupplementContact && contactForm && (
+                <div className="sw-crm-action-row" role="group" aria-label="补充联系方式">
+                  {CONTACT_FIELDS.filter(({ key }) => key !== 'phone' || !detail.phone).map(({ key, label }) => (
+                    <label key={key} className="sw-crm-field">
+                      <span className="sw-crm-field-label">{label}</span>
+                      <Input
+                        aria-label={`补充${label}`}
+                        placeholder={(key === 'wechat' || key === 'email') && contactValues[key]
+                          ? `已有 ${contactValues[key]}，留空不变` : '选填'}
+                        value={contactForm[key]}
+                        disabled={Boolean(busyAction)}
+                        onChange={e => {
+                          const { value } = e.target;
+                          setContactForm(prev => prev && { ...prev, [key]: value });
+                        }}
+                      />
+                    </label>
+                  ))}
+                  <Button size="sm" variant="outline" disabled={Boolean(busyAction)} onClick={handleSaveContact}>
+                    {busyAction === 'saveContact' ? '保存中…' : '保存联系方式'}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={Boolean(busyAction)} onClick={() => setContactForm(null)}>
+                    取消
+                  </Button>
                 </div>
-                <div className="sw-crm-kv-item">
-                  <dt>手机</dt>
-                  <dd className="sw-crm-num" data-slot="contact-phone">{displayPhone}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>微信</dt>
-                  <dd>{displayWechat}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>邮箱</dt>
-                  <dd>{displayEmail}</dd>
-                </div>
-              </dl>
+              )}
             </section>
 
             {/* Block 3: 独立「客户原始需求」卡 + 轻柔重点「AI 推荐方案与首通建议」卡 */}
             <section className="sw-crm-drawer-card" aria-label="客户原始需求" data-slot="drawer-block-requirement">
-              <h3 className="sw-crm-drawer-heading">客户原始需求</h3>
+              <div className="sw-crm-drawer-heading">
+                <h3 className="sw-crm-drawer-heading">客户原始需求</h3>
+                {(attachments.voice || attachments.image) && (
+                  <span className="sw-crm-inline-row" data-slot="lead-attachments">
+                    {attachments.voice && <StatusPill tone="neutral">语音附件</StatusPill>}
+                    {attachments.image && <StatusPill tone="neutral">图片附件</StatusPill>}
+                  </span>
+                )}
+              </div>
               <p className="sw-crm-cell-sub">
                 {detail.requirementSummary || '暂未录入详细需求描述，可在下方补充首通纪要。'}
               </p>
@@ -751,7 +934,7 @@ export function LeadDetailDrawer({
                   aria-label="原始通话录音试听"
                   className="sw-crm-audio-player"
                 />
-              ) : hasVoiceEvent ? (
+              ) : attachments.voice ? (
                 <div className="sw-crm-dedup-hint" role="status">
                   已关联语音转写记录（音频文件由服务端归档保存）。
                 </div>
@@ -809,16 +992,27 @@ export function LeadDetailDrawer({
                       onValueChange={setConfirmSource}
                     />
                   </label>
-                  <label className="sw-crm-field">
-                    <span className="sw-crm-field-label">指定组长编号（可选）</span>
-                    <Input
-                      aria-label="指定组长编号"
-                      placeholder="留空按默认规则"
-                      value={confirmLeaderId}
-                      disabled={writeDisabled || Boolean(busyAction)}
-                      onChange={e => setConfirmLeaderId(e.target.value)}
-                    />
-                  </label>
+                  {leaderOpen && (
+                    <label className="sw-crm-field">
+                      <span className="sw-crm-field-label">团队负责人</span>
+                      <Select
+                        label="选择团队负责人"
+                        options={assigneeOptions('leader', '按默认规则')}
+                        value={confirmLeaderId}
+                        disabled={writeDisabled || Boolean(busyAction)}
+                        onValueChange={setConfirmLeaderId}
+                      />
+                    </label>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={leaderOpen}
+                    disabled={writeDisabled || Boolean(busyAction)}
+                    onClick={toggleLeaderPicker}
+                  >
+                    {leaderOpen ? '改用默认负责人' : '指定负责人'}
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -828,6 +1022,11 @@ export function LeadDetailDrawer({
                     {busyAction === 'marketConfirm' ? '提交中…' : '初审确认'}
                   </Button>
                 </div>
+                {(leaderMissing || (leaderOpen && assigneeErrors.leader)) && (
+                  <p className="sw-crm-cell-sub" role="status">
+                    {assigneeErrors.leader ?? '暂无自动匹配的团队负责人，请选择后再确认。'}
+                  </p>
+                )}
               </section>
             )}
 
@@ -836,13 +1035,13 @@ export function LeadDetailDrawer({
                 <h3 className="sw-crm-drawer-heading">组长改派</h3>
                 <div className="sw-crm-action-row">
                   <label className="sw-crm-field">
-                    <span className="sw-crm-field-label">目标跟进人编号</span>
-                    <Input
-                      aria-label="目标跟进人编号"
-                      placeholder="输入成员编号"
+                    <span className="sw-crm-field-label">新负责人</span>
+                    <Select
+                      label="选择新负责人"
+                      options={assigneeOptions('owner', '请选择')}
                       value={reassignOwnerId}
                       disabled={writeDisabled || Boolean(busyAction)}
-                      onChange={e => setReassignOwnerId(e.target.value)}
+                      onValueChange={setReassignOwnerId}
                     />
                   </label>
                   <label className="sw-crm-field">
@@ -864,6 +1063,7 @@ export function LeadDetailDrawer({
                     {busyAction === 'leaderReassign' ? '改派中…' : '确认改派'}
                   </Button>
                 </div>
+                {assigneeErrors.owner && <p className="sw-crm-cell-sub" role="status">{assigneeErrors.owner}</p>}
               </section>
             )}
 
@@ -873,6 +1073,24 @@ export function LeadDetailDrawer({
                 <TimelineList items={timelineItems} label="线索时间轴" />
               ) : (
                 <p className="sw-crm-cell-sub">暂无时间轴记录</p>
+              )}
+            </section>
+
+            <section className="sw-crm-drawer-section" aria-label="录入信息">
+              <Button size="sm" variant="ghost" aria-expanded={metaOpen} onClick={() => setMetaOpen(prev => !prev)}>
+                {metaOpen ? '收起录入信息' : '展开录入信息'}
+              </Button>
+              {metaOpen && (
+                <dl className="sw-crm-kv-grid" data-slot="lead-meta">
+                  <div className="sw-crm-kv-item">
+                    <dt>录入方式</dt>
+                    <dd>{inferEntryMethodLabel(detail, events)}</dd>
+                  </div>
+                  <div className="sw-crm-kv-item">
+                    <dt>录入时间</dt>
+                    <dd className="sw-crm-num">{formatDateTime(detail.createdAt)}</dd>
+                  </div>
+                </dl>
               )}
             </section>
           </div>
@@ -896,10 +1114,12 @@ export function LeadDetailDrawer({
         description={
           pendingLeave?.kind === 'switch'
             ? '当前线索抽屉中有未保存的首通纪要或草稿，切换到其他线索将丢失这些内容。'
-            : '当前线索抽屉中有未保存的首通纪要或草稿，关闭抽屉将丢失这些内容。'
+            : pendingLeave?.kind === 'account'
+              ? '当前线索抽屉中有未保存的首通纪要或草稿，打开公司全景将丢失这些内容。'
+              : '当前线索抽屉中有未保存的首通纪要或草稿，关闭抽屉将丢失这些内容。'
         }
         impactSummary="未提交的首通纪要、初审或改派草稿将被清空，无法恢复。"
-        confirmLabel={pendingLeave?.kind === 'switch' ? '放弃并切换' : '放弃并关闭'}
+        confirmLabel={pendingLeave?.kind === 'switch' ? '放弃并切换' : pendingLeave?.kind === 'account' ? '放弃并打开' : '放弃并关闭'}
         cancelLabel="继续编辑"
         onConfirm={handleConfirmLeave}
       />

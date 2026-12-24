@@ -54,24 +54,76 @@ export function matchProductLine(text: string, lines: readonly string[]): string
   return [...lines].sort((a, b) => b.length - a.length).find(mentioned) ?? lines[0];
 }
 
+// Words that say nothing about a channel on their own.
+const VAGUE = new Set(['其他', '其它', '未知', '渠道', '来源', '线上', '线下', '在线', '平台', '客户', '咨询', '推荐', '介绍', '主动',
+  '电话', '活动', '公司', '产品', '设备', '服务', 'other', 'others', 'misc', 'general', 'unknown', 'online', 'offline',
+  'phone', 'service', 'direct']);
+
+// Latin words need a boundary on both sides, Han text has none.
+const LATIN = (words: string) => '(?<![a-z0-9_])(?:' + words + ')(?![a-z0-9_])';
+
+function termsOf(label: string) {
+  const whole = plain(label).trim();
+  return [...new Set([whole, ...whole.split(/[/、\s]+/)])]
+    .filter(term => term.length >= (/^[\x00-\x7f]+$/.test(term) ? 3 : 2) && !VAGUE.has(term));
+}
+
+function mentions(haystack: string, term: string) {
+  const pattern = term.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  return new RegExp((/^[a-z0-9_]/.test(term) ? '(?<![a-z0-9_])' : '') + pattern +
+    (/[a-z0-9_]$/.test(term) ? '(?![a-z0-9_])' : ''), 'u').test(haystack);
+}
+
+// The catalog belongs to the organization, so a kind of channel is recognized by its wording and not by one fixed code.
+const inCode = (words: string) => new RegExp('(?:^|_)(?:' + words + ')(?:_|$)', 'i');
+const KINDS = {
+  referral: [inCode('referral'), /转介|(?:客户|朋友|同行|熟人)的?(?:介绍|推荐)/],
+  event: [inCode('expo|event|exhibition|fair'), /展会|展台|会展|展览|参展/],
+  website: [inCode('website|web|official|online_inquiry'), /官网|网站|在线咨询/],
+  ai: [inCode('ai'), /人工智能|智能(?:问答|搜索|检索)/],
+  search: [inCode('search_engine|seo|sem'), /(?<!智能)搜索/],
+  social: [inCode('social'), /社交|社媒|短视频/],
+  shop: [inCode('ecommerce|mall|shop'), /电商|商城|网店/],
+  outbound: [inCode('outbound'), /主动(?:开发|录入|拓展)|外呼/],
+  other: [inCode('others?'), /其他|其它/],
+} satisfies Record<string, [RegExp, RegExp]>;
+type Kind = keyof typeof KINDS;
+
+const HINTS: [RegExp, Kind][] = [
+  [new RegExp('展会|展台|会展|' + LATIN('expo')), 'event'], [new RegExp('官网|网站|在线咨询|' + LATIN('website')), 'website'],
+  [/人工智能|智能搜索/, 'ai'], [/搜索|检索/, 'search'], [/社交|短视频/, 'social'], [/电商|商城/, 'shop'],
+];
+
 export function suggestChannel(channels: LeadChannels, text: string, source?: string | null) {
   const items = channelItems(channels);
   const explicit = items.find(item => item.code === source) ?? items.find(item => item.label === source);
   if (explicit) return explicit;
-  const group = (code: string) => items.find(item => item.groupCode === code);
-  if (source === REFERRAL_SOURCE) return group('referral');
-  const mentioned = items.find(item => text.includes(item.label) || text.includes(item.code)) ??
-    items.find(item => text.includes(item.groupLabel));
+  type Item = typeof items[number];
+  const isKind = (kind: Kind, code: string, label: string) => KINDS[kind][0].test(code) || KINDS[kind][1].test(label);
+  const locate = (kind: Kind) => items.find(item => isKind(kind, item.code, item.label)) ??
+    items.find(item => isKind(kind, item.groupCode, item.groupLabel));
+  if (source === REFERRAL_SOURCE) return locate('referral');
+  const haystack = plain(text);
+  const longest = (terms: (item: Item) => string[]) => {
+    let best: { item: Item; length: number } | undefined;
+    for (const item of items) {
+      for (const term of terms(item)) {
+        if (term.length > (best?.length ?? 0) && mentions(haystack, term)) best = { item, length: term.length };
+      }
+    }
+    return best?.item;
+  };
+  const mentioned = longest(item => [...termsOf(item.code), ...termsOf(item.label)]) ?? longest(item => termsOf(item.groupLabel));
   if (mentioned) return mentioned;
   const proxy = /代采|代购|代为采购/.test(text) && /(?<!不|未|没|没有|无)指定.{0,6}(?:品牌|型号|厂家)/u.test(text);
-  if (proxy || /(?:客户|朋友|同行|熟人)的?介绍|转介绍/.test(text)) return group('referral');
-  if (/展会|展台|会展/.test(text)) return group('offline_event');
-  if (/官网|网站|在线咨询/.test(text)) return group('online_inquiry');
-  if (/人工智能|智能搜索/.test(text)) return group('ai_search');
-  if (/搜索|检索/.test(text)) return group('search_engine');
-  if (/社交|短视频/.test(text)) return group('social_media');
-  if (/电商|商城/.test(text)) return group('ecommerce');
-  return group('outbound') ?? group('other');
+  if (proxy || /(?:客户|朋友|同行|熟人)的?介绍|转介绍/.test(text)) return locate('referral');
+  for (const [pattern, kind] of HINTS) {
+    if (pattern.test(haystack)) return locate(kind);
+  }
+  // Nothing was said about the channel. A combined group answers with its own catch-all entry.
+  const fallback = locate('outbound') ?? locate('other');
+  return fallback && isKind('other', fallback.groupCode, fallback.groupLabel)
+    ? items.find(item => item.groupCode === fallback.groupCode && isKind('other', item.code, item.label)) ?? fallback : fallback;
 }
 
 function ruleIntent(text: string): LeadIntent {

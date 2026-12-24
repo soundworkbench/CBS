@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { LEAD_GRADES, LEAD_STAGES, STAGE_TRANSITIONS } from '../src/shared/lead-domain';
 import { InlineLeadCreateBar } from '../src/client/components/InlineLeadCreateBar';
 import { channelCatalog } from '../src/shared/lead-channels';
+import { mediaLimits } from '../src/shared/lead-media';
 import { LeadsPage } from '../src/client/LeadsPage';
 import {
   channelOptions,
@@ -1174,6 +1175,158 @@ describe('CRM LeadsPage frontend (1D enhanced)', () => {
   });
 });
 
+describe('light lead drawer', () => {
+  type Handler = (body: Record<string, unknown>) => Response;
+  // Opens the drawer for one lead. Each write action is answered by its own handler.
+  async function openDrawer(lead: LeadRecord, options: {
+    events?: LeadDetailResponse['events']; handlers?: Record<string, Handler>; onOpenAccount?: (path: string) => void;
+    metadata?: Partial<LeadMetadata>;
+  } = {}) {
+    const state = { lead };
+    const requested: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const action = url.split(':').pop()!.split('?')[0];
+      requested.push(url);
+      if (action === 'leadMetadata') return jsonResponse(makeMetadata(options.metadata));
+      if (action === 'access') return jsonResponse(makeAccess());
+      if (action === 'leadList') {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, emptyReason: null, items: [lead] });
+      }
+      if (action === 'leadGet') return jsonResponse({ lead: state.lead, events: options.events ?? [] });
+      const handler = options.handlers?.[action];
+      return handler ? handler(JSON.parse(String(init?.body ?? '{}'))) : jsonResponse({});
+    }));
+    render(<LeadsPage onOpenBlueprint={vi.fn()} onOpenAccount={options.onOpenAccount} />);
+    fireEvent.click(await screen.findByText(lead.company));
+    const drawer = await screen.findByRole('dialog');
+    await within(drawer).findByRole('region', { name: '头部身份' });
+    return { drawer, state, requested };
+  }
+
+  async function choose(label: string, option: string) {
+    const trigger = screen.getByRole('combobox', { name: label });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  }
+
+  it('folds the score and the entry method and leaves out empty contact fields', async () => {
+    const { drawer } = await openDrawer(makeLead({ grade: 'A', score: 70, matchedAccount: null }));
+    const badge = within(drawer).getByRole('button', { name: 'A 级 · 70 分' });
+    expect(badge.getAttribute('aria-expanded')).toBe('false');
+    expect(within(drawer).queryByText(/意向明确/)).toBeNull();
+    fireEvent.click(badge);
+    expect(within(drawer).getByText(/意向明确/)).toBeTruthy();
+    fireEvent.click(badge);
+    expect(within(drawer).queryByText(/意向明确/)).toBeNull();
+
+    const card = within(drawer).getByRole('region', { name: '联系人信息' });
+    for (const label of ['职位', '微信', '邮箱', '未填写']) expect(within(card).queryByText(label)).toBeNull();
+    expect(within(card).getByText('林工')).toBeTruthy();
+    expect(within(drawer).getByText('新客')).toBeTruthy();
+    expect(within(drawer).getByText('待指定')).toBeTruthy();
+    expect(drawer.textContent).not.toMatch(/销售 #|成员 #/);
+
+    expect(within(drawer).queryByText('录入方式')).toBeNull();
+    expect(drawer.querySelector('[data-slot="lead-attachments"]')).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: '展开录入信息' }));
+    expect(within(drawer).getByText('录入方式')).toBeTruthy();
+  });
+
+  it('marks original recordings and opens the known customer after unsaved notes are settled', async () => {
+    const onOpenAccount = vi.fn();
+    const { drawer } = await openDrawer(makeLead({
+      ownerName: '示例销售', matchedAccount: { id: 77, name: '示例客户', groupRootName: '示例集团', accountTier: 'A' },
+    }), {
+      onOpenAccount,
+      events: [{ id: 'e1', kind: 'asr_extract', actorId: '10', actorName: '示例销售', payload: {}, createdAt: '2026-12-20T08:00:00.000Z' }],
+    });
+    expect(within(drawer).getByText(/语音附件/)).toBeTruthy();
+    expect(within(drawer).queryByText('新客')).toBeNull();
+    const link = within(drawer).getByRole('link', { name: '老客 · 查看公司全景 →' });
+    expect(link.getAttribute('href')).toBe('/crm/accounts/77');
+    fireEvent.change(screen.getByLabelText('首通纪要内容'), { target: { value: '草稿' } });
+    fireEvent.click(link);
+    expect(onOpenAccount).not.toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '放弃并打开' }));
+    expect(onOpenAccount).toHaveBeenCalledWith('/crm/accounts/77');
+  });
+
+  it('shows the customer entry by itself after the conversion', async () => {
+    const lead = makeLead({ status: 'following', matchedAccount: null });
+    const converted = { ...lead, status: 'converted' as const, accountId: '78', dealId: 'DEAL-1', version: 2 };
+    const { drawer, state } = await openDrawer(lead, {
+      metadata: { capabilities: { registryVerify: false, convertToDeal: true, dedupSources: ['leads'] } },
+      handlers: {
+        convertToDeal: () => {
+          state.lead = { ...converted, matchedAccount: { id: 78, name: lead.company } };
+          return jsonResponse({ replayed: false, dealId: 'DEAL-1', lead: { ...converted, matchedAccount: undefined } });
+        },
+      },
+    });
+    expect(within(drawer).getByText('新客')).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole('button', { name: '一键转商机' }));
+    expect(await within(drawer).findByRole('link', { name: '老客 · 查看公司全景 →' })).toBeTruthy();
+    expect(within(drawer).queryByText('新客')).toBeNull();
+  });
+
+  it('adds contact details from one light action and sends only what was typed', async () => {
+    const lead = makeLead({ matchedAccount: null });
+    const update = vi.fn((body: Record<string, unknown>) => {
+      state.lead = { ...lead, contactTitle: '采购经理', wechat: 'demo_handle', version: 2 };
+      return jsonResponse({ replayed: false, lead: body && state.lead });
+    });
+    const { drawer, state } = await openDrawer(lead, { handlers: { updateLead: update } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '+ 补充联系方式' }));
+    expect(within(drawer).queryByLabelText('补充手机')).toBeNull();
+    fireEvent.change(within(drawer).getByLabelText('补充职位'), { target: { value: '采购经理' } });
+    fireEvent.change(within(drawer).getByLabelText('补充微信'), { target: { value: 'demo_handle' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '保存联系方式' }));
+    expect(await within(drawer).findByText('采购经理')).toBeTruthy();
+    expect(within(drawer).getByText('d***')).toBeTruthy();
+    const { eventKey, ...sent } = update.mock.calls[0][0];
+    expect(eventKey).toBeTruthy();
+    expect(sent).toEqual({ leadId: lead.id, version: 1, contactTitle: '采购经理', wechat: 'demo_handle' });
+  });
+
+  it('asks for a leader by name in place, without an alarm', async () => {
+    const lead = makeLead({ matchedAccount: null });
+    const confirm = vi.fn((body: Record<string, unknown>) => body.leaderId
+      ? jsonResponse({ replayed: false, lead: { ...lead, status: 'pending_dispatch', version: 2 } })
+      : jsonResponse({ error: { code: 'LEADER_NOT_FOUND' } }, 409));
+    const { drawer, requested } = await openDrawer(lead, {
+      handlers: { marketConfirm: confirm, leadAssignees: () => jsonResponse({ items: [{ id: '20', name: '示例组长' }] }) },
+    });
+    expect(requested.some(url => url.includes(':leadAssignees'))).toBe(false);
+    fireEvent.click(within(drawer).getByRole('button', { name: '初审确认' }));
+    expect(await within(drawer).findByText('暂无自动匹配的团队负责人，请选择后再确认。')).toBeTruthy();
+    expect(within(drawer).queryByRole('alert')).toBeNull();
+    expect(drawer.querySelector('select')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择团队负责人' }).textContent).toContain('按默认规则'));
+    await choose('选择团队负责人', '示例组长');
+    fireEvent.click(within(drawer).getByRole('button', { name: '初审确认' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    expect(confirm.mock.calls[1][0]).toMatchObject({ leaderId: '20' });
+  });
+
+  it('reassigns by name', async () => {
+    const lead = makeLead({ status: 'assigned', ownerName: '示例销售', matchedAccount: null });
+    const reassign = vi.fn((_body: Record<string, unknown>) =>
+      jsonResponse({ replayed: false, lead: { ...lead, ownerId: '11', ownerName: '示例同事', version: 2 } }));
+    const { drawer } = await openDrawer(lead, {
+      handlers: { leaderReassign: reassign, leadAssignees: () => jsonResponse({ items: [{ id: '11', name: '示例同事' }] }) },
+    });
+    fireEvent.click(within(drawer).getByRole('button', { name: '改派' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择新负责人' }).textContent).toContain('请选择'));
+    await choose('选择新负责人', '示例同事');
+    fireEvent.change(within(drawer).getByLabelText('改派原因'), { target: { value: '调整分工' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '确认改派' }));
+    expect(await within(drawer).findByText('已改派至示例同事。')).toBeTruthy();
+    expect(reassign.mock.calls[0][0]).toMatchObject({ ownerId: '11', reason: '调整分工' });
+  });
+});
+
 describe('configured acquisition and media drafts', () => {
   const item = { code: 'expo_desk', label: '展台咨询', enabled: true, sortOrder: 1 };
   const group = { groupCode: 'expo', groupLabel: '会展', enabled: true, sortOrder: 1,
@@ -1242,6 +1395,19 @@ describe('configured acquisition and media drafts', () => {
     expect(await screen.findByText('请手动填写关键信息')).toBeTruthy();
     expect(screen.getByDisplayValue('手工草稿')).toBeTruthy();
     expect(screen.queryByDisplayValue(success.phone)).toBeNull();
+  });
+
+  it('refuses audio beyond 6 MiB before any request', async () => {
+    expect(mediaLimits.audio).toBe(6 * 1024 ** 2);
+    const mock = vi.fn();
+    vi.stubGlobal('fetch', mock);
+    renderBar();
+    fireEvent.click(screen.getByText('语音预填'));
+    const file = new File(['abc'], 'sample.wav', { type: 'audio/wav' });
+    Object.defineProperty(file, 'size', { value: mediaLimits.audio + 1 });
+    fireEvent.change(screen.getByLabelText('选择音视频文件'), { target: { files: [file] } });
+    expect(await screen.findByText(/不超过 6 MiB 的 MP3/)).toBeTruthy();
+    expect(mock).not.toHaveBeenCalled();
   });
 
   it('uploads actual recorder chunks after stop and releases the microphone', async () => {
