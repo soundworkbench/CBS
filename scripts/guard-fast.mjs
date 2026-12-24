@@ -23,7 +23,9 @@ const RAW_TABLE_RE = /<table(?:\s|>|\/)/g;
 const FAKE_SW_DATA_TABLE_RE = /className\s*=\s*(?:["'][^"']*\bsw-data-table\b[^"']*["']|\{[^}]*\bsw-data-table\b[^}]*\})/g;
 const TAILWIND_HEX_COLOR_RE = /(?:bg|text|border|ring)-\[#/gi;
 const TAILWIND_MICRO_FONT_RE = /text-\[(?:9|10|10\.5|11|11\.5)px\]/g;
-const ENTERPRISE_GRID_CHART_RE = /(?:(?:import|from)\s+['"]|(?:require|import)\(\s*['"])(?:ag-grid-enterprise|ag-charts-enterprise)(?:['"/])/;
+const ENTERPRISE_MODULE = /^ag-(grid|charts)-enterprise(?:[/?#]|$)/;
+const KIT_SOURCE = /^packages\/workbench-kit\/src\//;
+const LITERAL_LICENSE = /\bLicenseManager\s*\.\s*setLicenseKey\s*\(\s*(?:'[^']|"[^"]|`(?:[^`$]|\$(?!\{))+`)/;
 const UI_STANDARDS_DOC = 'docs/ui-standards.md';
 const THEME_CSS_PATH = 'packages/workbench-kit/src/theme.css';
 const UI_STANDARDS_REQUIRED_TERMS = ['TanStack Table', 'AG Grid', 'shadcn', 'AG Charts', 'CellCode', 'CellEmpty', 'StatusPill'];
@@ -231,9 +233,64 @@ export function checkUiStandardsDoc(repoRoot = root) {
   return problems;
 }
 
+function checkEnterpriseUsage(file, text, hits) {
+  if (!/ag-(?:grid|charts)-enterprise|setLicenseKey/.test(text)) return;
+  const moduleRule = 'ui-standards/enterprise-grid-chart';
+  const keyRule = 'ui-standards/hardcoded-license-key';
+  // Keys in comments, embedded scripts and JSON configuration are public too.
+  const source = text.replace(/\\(["'])/g, '$1');
+  if (LITERAL_LICENSE.test(source)) hits.add(keyRule);
+  if (!/\.[cm]?[jt]sx?$/i.test(file)) {
+    if (/(?:\b(?:import|from)\s*|\b(?:require|import)\s*\(\s*)['"`]ag-(?:grid|charts)-enterprise(?:['"`/?#])/.test(source)) {
+      hits.add(moduleRule);
+    }
+    return;
+  }
+  const ts = require('typescript');
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  function isDeferred(node) {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (!ts.isFunctionLike(parent)) continue;
+      let wrapper = parent;
+      while (ts.isParenthesizedExpression(wrapper.parent)) wrapper = wrapper.parent;
+      if (!ts.isCallExpression(wrapper.parent) || wrapper.parent.expression !== wrapper) return true;
+    }
+    return false;
+  }
+  function checkModule(specifier, lazy = false) {
+    if (!specifier || !ts.isStringLiteralLike(specifier)) return;
+    const match = ENTERPRISE_MODULE.exec(specifier.text);
+    if (match && !(match[1] === 'grid' && KIT_SOURCE.test(file) && lazy)) hits.add(moduleRule);
+  }
+  function visit(node) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) checkModule(node.moduleSpecifier);
+    if (ts.isExternalModuleReference(node)) checkModule(node.expression);
+    if (ts.isImportTypeNode(node)) checkModule(node.argument.literal);
+    if (ts.isCallExpression(node) && node.arguments.length) {
+      const callee = ts.skipOuterExpressions(node.expression);
+      const arg = ts.skipOuterExpressions(node.arguments[0]);
+      if (callee.kind === ts.SyntaxKind.ImportKeyword) {
+        // A module-level import() starts loading as soon as the shell evaluates the module.
+        checkModule(arg, isDeferred(node));
+      } else if (ts.isIdentifier(callee) && callee.text === 'require') {
+        checkModule(arg);
+      } else if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+        const method = callee.name ?? callee.argumentExpression;
+        const owner = ts.skipOuterExpressions(callee.expression);
+        if (method.text === 'require' && owner.text === 'module') checkModule(arg);
+        if (method.text === 'setLicenseKey' && (owner.name ?? owner).text === 'LicenseManager' &&
+            ts.isStringLiteralLike(arg) && arg.text.length) hits.add(keyRule);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+}
+
 export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines = uiGuardBaseline) {
   if (scratch.test(file)) return [];
   const hits = new Set(inspect(text).map(rule => 'privacy/' + rule));
+  checkEnterpriseUsage(file, text, hits);
   checkWheelReinvention(file, text, hits);
   for (const issue of checkCbsGovernance(file, text)) hits.add(issue);
   if (!/^(?:plugins|packages|apps)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(file) ||
@@ -287,7 +344,6 @@ export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines 
       hits.add('ui-standards/table-micro-pill: line ' + line + ', ' + TABLE_PILL_ADVICE);
     }
   }
-  if (ENTERPRISE_GRID_CHART_RE.test(text)) hits.add('ui-standards/enterprise-grid-chart');
   if (!/(?:^|[/.])(?:tokens?|theme)(?:[/.]|$)/i.test(file)) {
     for (const line of text.split('\n')) {
       if (/#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b/i.test(line) &&

@@ -127,11 +127,63 @@ test('legacy --cs-* token ratchet blocks zero-tolerance zones and any new or inc
     assert.equal(/^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/planning)\//.test(baselined), false);
   }
 });
-test('ui-standards policy doc and enterprise grid/chart prohibition are enforced', () => {
+test('ui-standards policy doc and business grid/chart restrictions are enforced', () => {
   assert.deepEqual(checkUiStandardsDoc(), []);
   assert.deepEqual(checkSource(file, "import 'ag-grid-enterprise';"), ['ui-standards/enterprise-grid-chart']);
   assert.deepEqual(checkSource(file, "import { AgCharts } from 'ag-charts-enterprise';"), ['ui-standards/enterprise-grid-chart']);
   assert.deepEqual(checkSource(file, "import { WorkbenchGrid } from '@soundworkbench/workbench-kit';"), []);
+  assert.deepEqual(checkSource(file, "import { Button } from 'react-aria-components';"), []);
+});
+
+const gridLoader = 'packages/workbench-kit/src/grid/load.ts';
+const enterpriseRule = 'ui-standards/enterprise-grid-chart';
+
+test('only the kit source can defer enterprise grid loading, never enterprise charts', () => {
+  const load = "export const load = () => import(/* lazy */ 'ag-grid-enterprise');";
+  assert.deepEqual(checkSource(gridLoader, load), []);
+  assert.deepEqual(checkSource(gridLoader, 'async function load() { return await import(`ag-grid-enterprise/core`); }'), []);
+  for (const path of [file, 'plugins/workbench-shell/src/client/index.ts', 'plugins/demo/tests/load.test.ts',
+    'apps/web/src/View.tsx', 'apps/web/vite.config.mjs', 'packages/other/src/load.ts',
+    'packages/workbench-kit/load.ts', 'packages/workbench-kit/src-extra/load.ts', 'scripts/load.cjs']) {
+    assert.deepEqual(checkSource(path, load), [enterpriseRule], path);
+    assert.deepEqual(checkSource(path, load.replace('grid', 'charts')), [enterpriseRule], path);
+  }
+  assert.deepEqual(checkSource(gridLoader, load.replace('grid', 'charts')), [enterpriseRule]);
+  assert.deepEqual(checkSource(gridLoader, load + "\nimport 'ag-grid-enterprise';"), [enterpriseRule]);
+});
+
+test('static imports, re-exports, require and eager loads stay blocked inside the kit', () => {
+  for (const source of [
+    "import { Grid } from'ag-grid-enterprise';",
+    "export * from 'ag-grid-enterprise/core';",
+    "import mod = require('ag-grid-enterprise');",
+    "const load = () => require /* sync */ ('ag-grid-enterprise');",
+    "module.require('ag-grid-enterprise');",
+    "const eager = import('ag-grid-enterprise');",
+    "const eager = (() => import('ag-grid-enterprise'))();",
+    "await import('ag-charts-enterprise');",
+  ]) assert.deepEqual(checkSource(gridLoader, source), [enterpriseRule], source);
+  assert.deepEqual(checkSource('apps/web/base.css', '@import "ag-grid-enterprise/base.css";'), [enterpriseRule]);
+  assert.deepEqual(checkSource(file, "import 'ag-grid-enterprise-extra'; // import 'ag-charts-enterprise'"), []);
+});
+
+test('nonempty literal license keys are rejected across source, tests and configuration without echoing values', () => {
+  const call = value => 'LicenseManager.' + 'setLicenseKey(' + value + ')';
+  const expected = ['ui-standards/hardcoded-license-key'];
+  for (const path of [file, gridLoader, 'apps/web/bootstrap.js', 'scripts/sample.test.mjs',
+    'packages/other/src/__tests__/grid.ts', 'config.yml', 'docs/example.md']) {
+    for (const value of ["'example'", '"example"', '`example`', '\n  "x"\n']) {
+      assert.deepEqual(checkSource(path, call(value)), expected, path);
+    }
+    for (const value of ["''", '""', '``', 'process.env.GRID_LICENSE', 'key', '`${key}`']) {
+      assert.deepEqual(checkSource(path, call(value)), [], path);
+    }
+  }
+  assert.deepEqual(checkSource('config.json', JSON.stringify({ setup: call('"example"') })), expected);
+  assert.deepEqual(checkSource('scripts/example.js', '// ' + call('"example"')), expected);
+  assert.deepEqual(checkSource(gridLoader, "grid.LicenseManager /* runtime */ .setLicenseKey(('example' as const))"), expected);
+  assert.deepEqual(checkSource(file, "LicenseManager['setLicenseKey']('example')"), expected);
+  assert.deepEqual(checkSource(file, "other.setLicenseKey('example')"), []);
 });
 
 test('wave 1 guard rules block attachShadow, undeclared --sw-chart-*, bare <table>, fake sw-data-table, tailwind hex and micro fonts', () => {
