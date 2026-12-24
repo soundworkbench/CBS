@@ -1,4 +1,5 @@
 import { canPlmAction, plmDefaults, plmRoles } from '../rbac-policy';
+import { omitIdField, resolveEntityId, resolveOptionalLockVersion } from './action-input';
 import { createDeleteActions } from './delete-actions';
 import { parseTaskProductLines } from './task-filters';
 import { complaintActor, createComplaintActions } from './complaint-actions';
@@ -106,50 +107,6 @@ function handleIpdOpsActionError(ctx: ActionContext, error: unknown): void {
   // P2-2: Never expose raw database/internal error details to clients on 500.
   console.error('[ipd-ops] internal action error:', error);
   sendError(ctx, 500, 'IPD_OPS_INTERNAL_ERROR', 'IPD 研发协同服务内部错误');
-}
-
-function resolveEntityId(ctx: ActionContext, body: Record<string, unknown>): number {
-  const fromQuery = parseOptionalInt(getQueryString(ctx, 'id'));
-  if (fromQuery !== undefined) return fromQuery;
-  const rawBodyId = body.id;
-  if (typeof rawBodyId === 'number' && Number.isInteger(rawBodyId)) return rawBodyId;
-  if (typeof rawBodyId === 'string') {
-    const parsed = Number.parseInt(rawBodyId, 10);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return NaN;
-}
-
-function omitIdField(body: Record<string, unknown>): Record<string, unknown> {
-  const { id: _ignored, ...rest } = body;
-  return rest;
-}
-
-function resolveOptionalLockVersion(
-  ctx: ActionContext,
-  body: Record<string, unknown>,
-): number | undefined {
-  const rawQuery = getQueryString(ctx, 'lockVersion');
-  const raw = rawQuery !== undefined && rawQuery !== '' ? rawQuery : body.lockVersion;
-  if (raw === undefined || raw === null || raw === '') return undefined;
-  if (typeof raw === 'number') {
-    if (!Number.isInteger(raw) || raw <= 0) {
-      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
-    }
-    return raw;
-  }
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!/^[1-9]\d*$/.test(trimmed)) {
-      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
-    }
-    const parsed = parseOptionalInt(trimmed);
-    if (parsed === undefined || parsed <= 0) {
-      throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
-    }
-    return parsed;
-  }
-  throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '乐观锁版本号 lockVersion 必须为正整数');
 }
 
 export interface CreateIpdOpsActionsOptions {
