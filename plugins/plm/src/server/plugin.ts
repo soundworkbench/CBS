@@ -170,7 +170,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const { resourceManager } = this.app;
     if (this.disabled || !resourceManager) return;
     this.unregisterBlueprint ??= serverBlueprintRegistry(this.app).register(buildRdBlueprintSpec());
-    this.unregisterMcp ??= serverMcpRegistry({ resourceManager }).register(createRdMcpProvider(this.db, this.readCache));
+    this.unregisterMcp ??= serverMcpRegistry({ resourceManager }).register(createRdMcpProvider(this.db, this.readCache, this.app));
     this.unregisterShell ??= registerRdShellDomain(resourceManager, this.db);
   }
 
@@ -658,7 +658,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createProductWorkbenchActions(db),
         ...createPreResearchActions(db),
         ...createTechTreeActions(db),
-        ...createMcpActions(db, { readCache: this.readCache }),
+        ...createMcpActions(db, { readCache: this.readCache, app: this.app }),
         ...createTestMgmtActions(db),
         ...createQmsBridgeActions(db, this.policyGate, {
           emit: emitBridgeEvent,

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flattenBlueprintTree } from '../../../packages/workbench-kit/src/blueprint/gate';
 import { buildRdBlueprintSpec } from '../src/server/blueprint/rd-blueprint-spec';
 import { handleMcpProtocolRequest, type McpAuthenticatedContext } from '../src/server/mcp';
+import { notificationBindings } from '../../workbench-shell/src/shared/server-registry';
 import * as guard from '../src/server/mcp/auth-guard';
 import { invalidateMembership } from '../src/server/project-scope';
 import { createMockDb } from './ipd-ops-fixture';
@@ -29,7 +30,11 @@ async function fixture(seed: Record<string, Row[]>, user = actor(7)) {
     'rd_projects', 'rd_workflow_nodes', 'rd_node_deliverables', 'rd_node_audit_logs',
     'rd_ipd_templates', 'rd_ipd_requirements', 'rd_ipd_risks', 'rd_prereview_checklists',
     'rd_products', 'rd_product_versions', 'rd_business_cases', 'rd_post_launch_reviews', 'rd_mcp_audit_logs',
+    ...['users', 'rolesUsers', 'rd_ipd_project_team_members'].filter(name => name in seed),
   ]);
+  const app = { resourceManager: {} };
+  const send = vi.fn(async (_message: Row) => ({ id: 'receipt', status: 'sent', retryCount: 0 }));
+  Object.assign(notificationBindings(app), { service: { send } });
   const model = (table: string) => db.getCollection(table).model;
   for (const [table, records] of Object.entries(seed)) {
     for (const record of records) await model(table).create(record);
@@ -40,7 +45,7 @@ async function fixture(seed: Record<string, Row[]>, user = actor(7)) {
     const ctx: any = { request: { method: 'POST', body: {
       jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args },
     } } };
-    await handleMcpProtocolRequest(ctx, db);
+    await handleMcpProtocolRequest(ctx, db, { app });
     return { status: ctx.status, body: ctx.body };
   }
 
@@ -56,7 +61,7 @@ async function fixture(seed: Record<string, Row[]>, user = actor(7)) {
     expect(reply, name).toMatchObject({ status: 200, body: { result: { isError: true } } });
     expect(JSON.parse(reply.body.result.content[0].text)).toMatchObject({ error: { code } });
   }
-  return { auth, model, rpc, call, rejects };
+  return { auth, model, rpc, call, rejects, send };
 }
 
 it('leaves zero non-planned blueprint actions without evidence and binds 13 to this suite', () => {
@@ -243,6 +248,101 @@ describe('Tasks and requirements', () => {
     await rejects('ipd_task_create', { ...child, parentTaskId: 12 }, 'CROSS_PROJECT_PARENT_FORBIDDEN');
     expect(await model('rd_ipd_tasks').findAll({ where: { title: child.title } }))
       .toMatchObject([{ id: saved.id, project_id: 'A', parent_task_id: 11 }]);
+  });
+
+  const people = () => ({
+    users: [
+      { id: 7, nickname: '成员7' },
+      { id: 8, nickname: '示例乙', email: 'hidden-mail', phone: 'hidden-phone', salary: 'hidden-pay' },
+      { id: 9, nickname: '同名' }, { id: 10, nickname: '同名' },
+      { id: 11, nickname: '停用成员', status: 'disabled' }, { id: 12, nickname: '示例丙' },
+    ],
+    rolesUsers: [7, 8, 9, 10, 11].map(userId => ({ userId, roleName: 'rd_member' })),
+    rd_projects: [project('A'), project('B', '12')],
+  });
+
+  it('ipd_task_create assigns by ID or exact active name and keeps the creator by default', async () => {
+    const { call, rejects, model, send } = await fixture(people());
+    const base = { projectId: 'A', title: '检查布线' };
+    expect(await call('ipd_task_create', base)).toMatchObject({ assigneeUserId: '7', assigneeName: '成员7' });
+    expect(await call('ipd_task_create', { ...base, assigneeUserId: 7 })).toMatchObject({ assigneeUserId: '7' });
+    expect(send).not.toHaveBeenCalled();
+    const target = { assigneeUserId: '8', assigneeName: '示例乙' };
+    const task = await call('ipd_task_create', { ...base, assigneeUserId: 8 });
+    expect(task).toMatchObject(target);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][0]).toMatchObject({
+      channel: 'feishu', domain: 'rd', objectId: String(task.id), recipientUserId: '8', actionUrl: '/plm/ipd/tasks',
+    });
+    expect(await call('ipd_task_create', { ...base, assigneeName: '示例乙', notifyAssignee: false })).toMatchObject(target);
+    expect(send).toHaveBeenCalledOnce();
+    // The older assignment notice stays off for MCP, so nobody gets two cards.
+    expect(await model('rd_workbox_audit_logs').findAll({ where: { action: 'ipd_task_assignment' } })).toEqual([]);
+
+    const count = (await model('rd_ipd_tasks').findAll()).length;
+    await rejects('ipd_task_create', { ...base, assigneeName: '同名' }, 'ASSIGNEE_AMBIGUOUS');
+    await rejects('ipd_task_create', { ...base, assigneeName: '示例' }, 'ASSIGNEE_NOT_FOUND');
+    await rejects('ipd_task_create', { ...base, assigneeName: '停用成员' }, 'ASSIGNEE_NOT_FOUND');
+    await rejects('ipd_task_create', { ...base, assigneeUserId: 11 }, 'ASSIGNEE_NOT_FOUND');
+    await rejects('ipd_task_create', { ...base, assigneeUserId: 8, assigneeName: '同名' }, 'ASSIGNEE_MISMATCH');
+    await rejects('ipd_task_create', { ...base, assigneeUserId: null }, 'INVALID_ASSIGNEE');
+    await rejects('ipd_task_create', { ...base, assigneeName: ['someone', 'example.invalid'].join('@') }, 'ZERO_PII_VIOLATION');
+    expect(await model('rd_ipd_tasks').findAll()).toHaveLength(count);
+    expect(await call('ipd_task_create', { ...base, assigneeUserId: 9 })).toMatchObject({ assigneeUserId: '9' });
+  });
+
+  it('ipd_task_update reassigns with project access only and survives a failed reminder', async () => {
+    const { auth, call, rpc, rejects, model, send } = await fixture({
+      ...people(), rd_ipd_tasks: [
+        { id: 21, project_id: 'A', title: '设计', assignee_user_id: '7', assignee_name: '成员7', lock_version: 1, source_system: 'native' },
+        { id: 22, project_id: 'B', title: '仿真', assignee_user_id: '7', assignee_name: '成员7', lock_version: 1, source_system: 'native' },
+      ],
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    send.mockRejectedValueOnce(new Error('unavailable'));
+    expect(await call('ipd_task_update', { id: 21, lockVersion: 1, assigneeName: '示例乙' }))
+      .toMatchObject({ assigneeUserId: '8', lockVersion: 2 });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    // Neither an unchanged assignee nor an unrelated edit sends another reminder.
+    await call('ipd_task_update', { id: 21, lockVersion: 2, assigneeUserId: 8 });
+    expect(await call('ipd_task_update', { id: 21, lockVersion: 3, title: '设计复核' })).toMatchObject({ assigneeUserId: '8' });
+    expect(send).toHaveBeenCalledOnce();
+    await rejects('ipd_task_update', { id: 21, lockVersion: 4, assigneeName: '同名' }, 'ASSIGNEE_AMBIGUOUS');
+
+    // Being assigned one task in B does not allow handing it to someone else.
+    const forbidden = { status: 403, body: { error: { data: { code: 'PROJECT_FORBIDDEN' } } } };
+    expect(await rpc('ipd_task_update', { id: 22, lockVersion: 1, assigneeUserId: 8 })).toMatchObject(forbidden);
+    // An outsider gets the same answer whether or not the name exists.
+    for (const assigneeName of ['示例乙', '不存在']) {
+      expect(await rpc('ipd_task_create', { projectId: 'B', title: '越权', assigneeName })).toMatchObject(forbidden);
+    }
+    auth.mockResolvedValue(actor(9));
+    expect(await rpc('ipd_task_update', { id: 21, lockVersion: 4, assigneeUserId: 9 })).toMatchObject(forbidden);
+    expect((await model('rd_ipd_tasks').findAll()).map((t: Row) => t.assignee_user_id)).toEqual(['8', '7']);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('ipd_member_directory_list returns four safe fields and respects project access', async () => {
+    const seed = people();
+    const { auth, call, rpc, rejects } = await fixture({
+      ...seed, rd_ipd_project_team_members: [{ project_id: 'A', user_id: '8' }, { project_id: 'B', user_id: '9' }],
+    });
+    const all = await call('ipd_member_directory_list', {});
+    // Disabled accounts and accounts without a workbench role are left out.
+    expect(all.items.map((m: Row) => m.userId).sort()).toEqual(['10', '7', '8', '9']);
+    for (const item of all.items) expect(Object.keys(item).sort()).toEqual(['department', 'displayName', 'roles', 'userId']);
+    expect(JSON.stringify(all)).not.toMatch(/hidden|email|phone|salary/);
+    expect(await call('ipd_member_directory_list', { keyword: '例乙' })).toEqual({
+      total: 1, items: [{ userId: '8', displayName: '示例乙', department: '', roles: ['rd_member'] }],
+    });
+    expect(await call('ipd_member_directory_list', { limit: 1 })).toMatchObject({ total: 4, items: [expect.anything()] });
+    const team = await call('ipd_member_directory_list', { projectId: 'A' });
+    expect(team.items.map((m: Row) => m.userId).sort()).toEqual(['7', '8']);
+    const denied = await rpc('ipd_member_directory_list', { projectId: 'B' });
+    expect(denied).toMatchObject({ status: 403, body: { error: { data: { code: 'PROJECT_FORBIDDEN' } } } });
+    expect(denied.body).not.toHaveProperty('result');
+    auth.mockResolvedValue(actor(1, 'admin'));
+    await rejects('ipd_member_directory_list', { projectId: 'missing' }, 'PROJECT_NOT_FOUND');
   });
 
   it('ipd_requirements_list distinguishes same-title requirements by project, layer and source', async () => {

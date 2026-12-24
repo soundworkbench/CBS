@@ -3,6 +3,7 @@ import type {
   McpToolActor, McpToolDefinition, McpToolProvider,
 } from '../../../../workbench-shell/src/shared/mcp-registry';
 import { RD_SHELL_DOMAIN } from '../../shared/shell-domain';
+import type { NotificationApp } from '../ipd/formal-review-materials';
 import { runInMcpChannel } from '../meegle-writeback/enqueue';
 import type { RdReadCache } from '../read-cache';
 import { assertUserActiveIfUsersTableAvailable, computeMcpCapabilitiesFromRoles, hasMcpReadRole } from './auth-guard';
@@ -17,7 +18,7 @@ function fromShellActor(actor: McpToolActor): McpAuthenticatedContext {
   return { ...actor, roles, ...computeMcpCapabilitiesFromRoles(roles, true) };
 }
 
-export function createRdMcpProvider(db: Database, readCache: RdReadCache): McpToolProvider {
+export function createRdMcpProvider(db: Database, readCache: RdReadCache, app?: NotificationApp): McpToolProvider {
   return {
     domainId: RD_SHELL_DOMAIN.id,
     namespacePrefixes,
@@ -34,7 +35,7 @@ export function createRdMcpProvider(db: Database, readCache: RdReadCache): McpTo
         async execute(args, { actor, signal }) {
           const auth = fromShellActor(actor);
           await assertUserActiveIfUsersTableAvailable(db, auth.userId);
-          const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache));
+          const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache, app));
           return result.data;
         },
       };

@@ -251,6 +251,8 @@ export async function createIpdTask(
   actor: WorkbenchActor,
   nowMs = Date.now(),
   conversion?: { transaction: unknown; riskId: number },
+  // Callers that send their own assignment reminder turn this one off.
+  sendAssignmentNotice = true,
 ): Promise<IpdTaskRecord> {
   assertZeroPiiWorkItemPayload(input, '研发任务');
   const parsed = IpdTaskCreateServerSchema.safeParse(input);
@@ -371,7 +373,7 @@ export async function createIpdTask(
             kind: 'create_subtask', row: saved, patch: saved, parentExternalId: parent.externalWorkItemId,
           }]);
         }
-        if (data.assigneeUserId || data.assigneeName?.trim()) await onTaskAssigned(db, transaction, saved);
+        if (sendAssignmentNotice && (data.assigneeUserId || data.assigneeName?.trim())) await onTaskAssigned(db, transaction, saved);
         return mapTaskRow(saved);
       });
     } catch (err) {

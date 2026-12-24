@@ -60,7 +60,7 @@ function toPlainRow(row: unknown): Record<string, any> {
   return row as Record<string, any>;
 }
 
-function isUserRecordDisabled(row: Record<string, any>): boolean {
+export function isUserRecordDisabled(row: Record<string, any>): boolean {
   const status = String(row.status ?? '').trim().toLowerCase();
   if (status === 'disabled' || status === 'inactive' || status === 'suspended') return true;
   if (row.disabled === true || row.is_disabled === true || row.active === false || row.is_active === false) {
