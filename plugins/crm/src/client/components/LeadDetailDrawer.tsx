@@ -131,6 +131,7 @@ export function LeadDetailDrawer({
   // Action draft fields (track dirty state)
   const [firstCallNote, setFirstCallNote] = useState('');
   const [newSource, setNewSource] = useState('');
+  const [sourceEditing, setSourceEditing] = useState(false);
   const [confirmSource, setConfirmSource] = useState('');
   const [confirmLeaderId, setConfirmLeaderId] = useState('');
   const [reassignOpen, setReassignOpen] = useState(false);
@@ -178,6 +179,7 @@ export function LeadDetailDrawer({
     revealSeqRef.current += 1;
     setFirstCallNote('');
     setNewSource('');
+    setSourceEditing(false);
     setConfirmSource('');
     setConfirmLeaderId('');
     setReassignOpen(false);
@@ -446,8 +448,14 @@ export function LeadDetailDrawer({
         leadId: activeLead.id, eventKey: makeEventKey('channel'), version: activeLead.version, source: newSource,
       });
       setNewSource('');
+      setSourceEditing(false);
       return { lead: result.lead, notice: '获知渠道已保存。' };
     });
+  }
+
+  function handleCancelSourceEdit() {
+    setNewSource('');
+    setSourceEditing(false);
   }
 
   function handleMarketConfirm() {
@@ -605,6 +613,13 @@ export function LeadDetailDrawer({
   });
   const canSupplementContact = Boolean(
     detail && !writeDisabled && canEditLead(roles) && !FINISHED_STATUSES.includes(detail.status),
+  );
+  const canEditSource = Boolean(
+    detail &&
+    !writeDisabled &&
+    canEditLead(roles) &&
+    !FINISHED_STATUSES.includes(detail.status) &&
+    !(detail.proxyPurchase && detail.designatedBrand),
   );
   const attachments = detail ? leadAttachments(detail, events) : { voice: false, image: false };
   const matched = detail?.matchedAccount;
@@ -781,10 +796,25 @@ export function LeadDetailDrawer({
               <dl className="sw-crm-kv-grid">
                 <div className="sw-crm-kv-item">
                   <dt>获知渠道</dt>
-                  <dd>{formatTwoLevelChannel(detail.source, detail.channelCategory, metadata.leadChannels)}</dd>
-                  {!writeDisabled && canEditLead(roles) && !FINISHED_STATUSES.includes(detail.status) &&
-                    !(detail.proxyPurchase && detail.designatedBrand) && (
-                    <dd className="sw-crm-inline-row">
+                  <dd className="sw-crm-inline-row">
+                    <span>{formatTwoLevelChannel(detail.source, detail.channelCategory, metadata.leadChannels)}</span>
+                    {canEditSource && !sourceEditing && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="sw-crm-inline-link-btn"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => {
+                          setNewSource('');
+                          setSourceEditing(true);
+                        }}
+                      >
+                        修改渠道
+                      </Button>
+                    )}
+                  </dd>
+                  {canEditSource && sourceEditing && (
+                    <dd className="sw-crm-inline-row" data-slot="lead-source-editor">
                       <Select
                         label="修改获知渠道"
                         value={newSource}
@@ -792,8 +822,21 @@ export function LeadDetailDrawer({
                         disabled={Boolean(busyAction)}
                         onValueChange={setNewSource}
                       />
-                      <Button size="sm" variant="outline" disabled={!newSource || Boolean(busyAction)} onClick={handleSaveSource}>
-                        保存渠道
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!newSource || Boolean(busyAction)}
+                        onClick={handleSaveSource}
+                      >
+                        {busyAction === 'saveSource' ? '保存中…' : '保存渠道'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={Boolean(busyAction)}
+                        onClick={handleCancelSourceEdit}
+                      >
+                        取消
                       </Button>
                     </dd>
                   )}
