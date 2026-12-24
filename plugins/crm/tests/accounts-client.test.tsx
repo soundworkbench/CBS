@@ -975,6 +975,8 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     fireEvent.click((await screen.findByRole('button', { name: '示例声学研究院' })).closest('tr')!);
     const card = (await screen.findByText('示例工程师')).closest('[data-contact-id="301"]') as HTMLElement;
     expect([...card.querySelectorAll('dt')].map(term => term.textContent)).toEqual(['手机']);
+    expect(card.querySelector('dd')?.style.whiteSpace).toBe('nowrap');
+    expect(card.querySelector('dd')?.style.fontVariantNumeric).toBe('tabular-nums');
     const blank = document.querySelector('[data-contact-id="302"]') as HTMLElement;
     expect(blank.querySelector('dl')).toBeNull();
     expect(within(blank).queryByRole('button', { name: '查看明文' })).toBeNull();

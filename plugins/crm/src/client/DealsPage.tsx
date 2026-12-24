@@ -1155,4 +1155,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
 // The customer cockpit shares its building blocks with the deal pages and travels in the same chunk.
 export { AccountFullDetailPanel } from './components/AccountFullDetailPanel';
 
+export { PoolPage } from './PoolPage';
+export { ReturnToPoolDialog } from './components/ReturnToPoolDialog';
+
 export default DealsPage;
