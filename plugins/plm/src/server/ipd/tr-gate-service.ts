@@ -1,3 +1,4 @@
+import { fixedRoles } from '../rbac-policy';
 import { assertReviewEditable } from './formal-review-state';
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { archiveSlots, reviewTransaction } from './review-archive';
@@ -46,12 +47,7 @@ function isPdcpReviewGate(node: Record<string, unknown>, nodeKey: string): boole
 /**
  * Authorized roles permitted to execute TR/DCP gate decisions (explicitly excludes 'root').
  */
-export const TR_GATE_APPROVER_ROLES: ReadonlySet<string> = new Set([
-  'PMO',
-  'PDT经理',
-  'LPDT',
-  'TR评审专家',
-]);
+export const TR_GATE_APPROVER_ROLES = fixedRoles('gateApprover');
 
 function assertActorAuthorizedForTrApproval(actor: IpdActor): string {
   const userId = typeof actor.userId === 'string' ? actor.userId.trim() : '';

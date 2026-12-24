@@ -1,10 +1,9 @@
+import { policyAllows } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { runPgSelect } from '../sap-plm-service';
 import { appendGitVaultAudit, GitVaultError, type GitVaultActor } from './errors';
 import { checkGitVaultEngine, normalizeSpaceKey } from './git-plumbing';
 import type { GitVaultServiceOptions } from './service';
-
-const POSTURE_ROLES = new Set(['rd_builder', 'doc_control', 'plm_admin']);
 
 interface ProductInventory {
   productKey: string;
@@ -113,7 +112,7 @@ export async function getVaultPosture(
   actor: GitVaultActor,
   opts: GitVaultServiceOptions = {},
 ) {
-  if (!actor.rolesVerifiedFromDb || !actor.effectiveRoles.some(role => POSTURE_ROLES.has(role.trim().toLowerCase()))) {
+  if (!actor.rolesVerifiedFromDb || !policyAllows(actor.effectiveRoles.map(role => role.trim().toLowerCase()), 'vault.posture')) {
     await appendGitVaultAudit(db, actor, 'plmVaultPosture', 'global',
       { allowed: false, reason: 'admin_required' }, '无权查看受控仓安全台账');
     throw new GitVaultError('ADMIN_REQUIRED', 403, '当前角色无权查看受控仓安全台账');

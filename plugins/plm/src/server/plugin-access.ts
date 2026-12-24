@@ -29,7 +29,8 @@ import { TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
 import { GIT_VAULT_ACTION_NAMES } from './git-vault/actions';
 import { GIT_VAULT_COLLECTION_NAMES } from './git-vault/collections';
 import { QMS_PRIVATE_TABLES } from './qms-bridge/schema';
-import { QMS_BRIDGE_ACTION_NAMES, QMS_BRIDGE_READ_ROLES } from './qms-bridge';
+import { QMS_BRIDGE_ACTION_NAMES } from './qms-bridge';
+import { policyAllows, withPlmPolicy } from './rbac-policy';
 import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 
 export const WORKBENCH_RESOURCE = 'plmWorkbench';
@@ -38,13 +39,12 @@ export const LEGACY_WORKBENCH_RESOURCE = 'rdWorkbench';
 export const WORKBENCH_RESOURCES = [WORKBENCH_RESOURCE, LEGACY_WORKBENCH_RESOURCE] as const;
 
 const qmsBridgeActionSet = new Set<string>(QMS_BRIDGE_ACTION_NAMES);
-const qmsBridgeRoleSet = new Set<string>(QMS_BRIDGE_READ_ROLES);
 
 async function hasQmsBridgeAccount(ctx: ActionContext, db: Database): Promise<boolean> {
   const id = String(ctx.state?.currentUser?.id ?? '').trim();
   if (!id || ctx.state.currentUser?.isGuest || ctx.state.feishuOidcSignoff) return false;
   const result = await queryCanonicalDbRoles(db, id, ctx);
-  return result.verifiedFromDb && !result.dbQueryFailed && result.roles.some(role => qmsBridgeRoleSet.has(role));
+  return result.verifiedFromDb && !result.dbQueryFailed && withPlmPolicy(db, () => policyAllows(result.roles, 'qms.read'));
 }
 
 async function hasMeegleSyncAccount(ctx: ActionContext, db: Database): Promise<boolean> {

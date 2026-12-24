@@ -31,17 +31,6 @@ export interface CbbTrlScoreActor {
   rolesVerifiedFromDb: boolean;
 }
 
-/**
- * Governance write roles allowed to mutate TRL assessments or persist formal BOM reuse snapshots.
- * Strictly excludes `root`, `member`, `rd_member`, and `rd_viewer`.
- */
-export const CBB_TRL_SCORE_WRITE_ROLES = [
-  'rd_builder',
-  'admin',
-  'pmo',
-  'plm_admin',
-] as const;
-
 const CANONICAL_ROLE_TITLES: ReadonlyArray<readonly [string, string]> = [
   ['admin', '研发系统管理员'],
   ['plm_admin', 'PLM管理员'],

@@ -1,3 +1,4 @@
+import { defaultPolicyRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 
 export class CapacityBaselineError extends Error {
@@ -25,12 +26,7 @@ export interface CapacityBaselineActor {
   roles: string[];
 }
 
-export const CAPACITY_BASELINE_WRITE_ROLES = [
-  'rd_builder',
-  'admin',
-  'pmo',
-  'rd_pmo',
-] as const;
+export const CAPACITY_BASELINE_WRITE_ROLES = defaultPolicyRoles('capacity.write');
 
 export const CAPACITY_ROLE_DISPLAY_TITLES: Readonly<Record<string, string>> = {
   pmo: 'PMO管理员',

@@ -4,6 +4,7 @@ import type {
 } from '../../../../workbench-shell/src/shared/mcp-registry';
 import { RD_SHELL_DOMAIN } from '../../shared/shell-domain';
 import { runInMcpChannel } from '../meegle-writeback/enqueue';
+import { withPlmPolicy } from '../rbac-policy';
 import type { RdReadCache } from '../read-cache';
 import { assertUserActiveIfUsersTableAvailable, computeMcpCapabilitiesFromRoles, hasMcpReadRole } from './auth-guard';
 import { executeMcpTool, isToolAllowedForContext, MCP_TOOLS } from './tools';
@@ -34,7 +35,8 @@ export function createRdMcpProvider(db: Database, readCache: RdReadCache): McpTo
         async execute(args, { actor, signal }) {
           const auth = fromShellActor(actor);
           await assertUserActiveIfUsersTableAvailable(db, auth.userId);
-          const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache));
+          const result = await withPlmPolicy(db, () =>
+            runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache)));
           return result.data;
         },
       };

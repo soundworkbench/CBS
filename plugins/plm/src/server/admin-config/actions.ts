@@ -6,7 +6,7 @@ import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../ipd/template-adm
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError, isUniqueConstraintError } from '../access-control/errors';
 import { getRequestBody, sendError } from '../auth-helpers';
-import { IPD_WAVE2A_READ_ALLOWED_ROLES } from '../ipd-ops/actions';
+import { policyAllows } from '../rbac-policy';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { runtimeSettings } from './runtime';
 import { adminData, changeConfig } from './service';
@@ -38,7 +38,7 @@ export function createConfigActions(db: Database) {
   return {
     adminConfigRuntime: handle(async ctx => {
       const actor = await resolveTrustedAccessActor(ctx, db);
-      if (!actor.rolesVerifiedFromDb || !IPD_WAVE2A_READ_ALLOWED_ROLES.some(role => actor.effectiveRoles.includes(role))) {
+      if (!actor.rolesVerifiedFromDb || !policyAllows(actor.effectiveRoles, 'ipd.read')) {
         throw new AccessControlError('FORBIDDEN', 403, '仅研发成员可查看工作台默认配置');
       }
       const settings: RuntimeSettings = await runtimeSettings(db);

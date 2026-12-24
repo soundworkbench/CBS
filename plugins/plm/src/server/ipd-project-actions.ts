@@ -17,7 +17,7 @@ import {
   updateIpdProject, updateWorkflowNode,
 } from './ipd/index';
 import { resolveLiveRoleNames } from './auth-helpers';
-import { IPD_WAVE2A_READ_ALLOWED_ROLES } from './ipd-ops/actions';
+import { policyAllows } from './rbac-policy';
 
 function setActionHeader(ctx: ActionContext, key: string, value: string): void {
   if (typeof ctx.set === 'function') {
@@ -488,7 +488,7 @@ export function createIpdProjectActions(
       try {
         if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
         const roles = await resolveLiveRoleNames(ctx, db);
-        if (!roles.some(role => (IPD_WAVE2A_READ_ALLOWED_ROLES as readonly string[]).includes(role))) {
+        if (!policyAllows(roles, 'ipd.read')) {
           throw new IpdServiceError('REVIEW_POLICY_FORBIDDEN', 403, '仅研发成员可查看评审角色配置');
         }
         sendJson(ctx, await getReviewRolePolicy(db));

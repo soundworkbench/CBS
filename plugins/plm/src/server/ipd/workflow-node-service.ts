@@ -1,7 +1,7 @@
 import { projectScope } from '../project-scope';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
 import { assertReviewEditable } from './formal-review-state';
-import { IPD_NODE_WRITE_ROLES } from '../auth-helpers';
+import { fixedRoles, policyAllows } from '../rbac-policy';
 import { hasNodeWriteRole, nodeDomainRoles } from './node-operator';
 import { identifier, localFields, nodeFields } from '../meegle-writeback/contract';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
@@ -38,13 +38,7 @@ const ALLOWED_STATUS_TRANSITIONS: Record<IpdNodeStatus, readonly IpdNodeStatus[]
   skipped: ['not_started', 'in_progress'],
 };
 
-const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
-  'PMO',
-  'PDT经理',
-  'LPDT',
-  'TR评审专家',
-  '项目经理',
-]);
+const NODE_PRIVILEGED_ROLES = fixedRoles('nodePrivileged');
 
 function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string, project: Record<string, unknown>): {
   userId: string;
@@ -318,7 +312,7 @@ export async function updateWorkflowNode(
     // MCP and callback callers retain their native-only permissions.
     if (synced) {
       if (!actor.userId || !identifier.safeParse(actor.userId).success ||
-          !IPD_NODE_WRITE_ROLES.some(role => role === verifiedWriteRole)) {
+          !verifiedWriteRole || !policyAllows([verifiedWriteRole], 'ipd.node-write')) {
         throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '需要已核验的工作台编辑权限');
       }
       if (node.source !== 'meegle' || !identifier.safeParse(input.nodeKey).success ||

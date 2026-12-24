@@ -16,22 +16,9 @@ import { invalidateCbbShelfCache } from '../cbb-shelf-service';
 import { assertNoPiiInFields, toIso, toPlain } from './draft-ebom-schemas';
 import { buildLockTxOpts, buildTxOpts, runInTransaction } from './draft-ebom-tx';
 import { DraftEbomServiceError } from './errors';
+import { policyAllows } from '../rbac-policy';
 
 export const MAX_CBB_BATCH_SIZE = 200;
-
-export const CBB_TAG_ALLOWED_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_manager',
-  'rd_engineer',
-  'rd_builder',
-  'rd_pmo',
-  'rd_member',
-  'plm_admin',
-  'plm_engineer',
-  'pdt_manager',
-] as const;
 
 const CbbReuseGradeInputSchema = z
   .enum(['CBB 复用', '优选标准件', '优选', '专用件'])
@@ -84,8 +71,7 @@ export function assertCbbTagWriteAuthorized(
     );
   }
   const normalizedRoles = (roles ?? []).map((r) => String(r).trim()).filter(Boolean);
-  const allowedSet = new Set<string>(CBB_TAG_ALLOWED_ROLES);
-  const ok = normalizedRoles.some((r) => allowedSet.has(r));
+  const ok = policyAllows(normalizedRoles, 'cbb-tag.write');
   if (!ok) {
     throw new DraftEbomServiceError(
       'CBB_ROLE_FORBIDDEN',

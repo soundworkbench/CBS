@@ -8,7 +8,7 @@ import { PlmServiceError } from '../plm/common';
 import { handleActionError, sendJson } from '../plugin-action-helpers';
 import type { RdPolicyGateRegistry } from '../policy-gate';
 import type { requireQmsBridgeRole } from './actions';
-import { QMS_BRIDGE_READ_ROLES } from './qms-bridge-service';
+import { policyRoles } from '../rbac-policy';
 import {
   backfillIssue, backfillSchema, escalatedIssuesSince, escalateIssue, escalationSchema,
   RD_ISSUE_ESCALATED_EVENT, riskQuerySchema, riskSchema, sinceSchema, supplierRisks,
@@ -30,7 +30,7 @@ export function wave2Actions(
   hooks: BridgeHooks,
 ): Record<string, ActionHandler> {
   function guarded(
-    method: 'GET' | 'POST', roles: readonly string[], label: string,
+    method: 'GET' | 'POST', roles: () => readonly string[], label: string,
     run: (ctx: ActionContext, auth: Auth) => Promise<void>,
   ): ActionHandler {
     return async (ctx, next) => {
@@ -40,7 +40,7 @@ export function wave2Actions(
           ctx.set?.('Allow', method);
           sendError(ctx, 405, 'METHOD_NOT_ALLOWED', `${label}仅支持 ${method} 请求`);
         } else {
-          const auth = await authorize(ctx, db, roles, label);
+          const auth = await authorize(ctx, db, roles(), label);
           if (auth.ok) await run(ctx, auth);
         }
       } catch (error) {
@@ -64,7 +64,7 @@ export function wave2Actions(
       idempotent: boolean; event?: unknown;
     }>,
   ) {
-    return guarded('POST', roles, action, async (ctx, auth) => {
+    return guarded('POST', () => roles, action, async (ctx, auth) => {
       const payload = schema.parse(getRequestBody(ctx));
       const userId = auth.actor.userId!;
       const actor = { id: userId, roles: auth.roles };
@@ -100,12 +100,12 @@ export function wave2Actions(
       WORKBENCH_WRITE_ALLOWED_ROLES, escalationSchema, escalateIssue),
     qmsUpsertSupplierRisk: write('qmsUpsertSupplierRisk', 'rd.qms.upsert_supplier_risk', 'supplier_risk',
       inboundRoles, riskSchema, upsertRisk),
-    qmsEscalatedIssuesSince: guarded('GET', QMS_BRIDGE_READ_ROLES, '拉取升级事件', async ctx => {
+    qmsEscalatedIssuesSince: guarded('GET', () => policyRoles('qms.read'), '拉取升级事件', async ctx => {
       sendJson(ctx, await escalatedIssuesSince(db, sinceSchema.parse({
         since: getQueryString(ctx, 'since'), limit: getQueryString(ctx, 'limit'),
       })));
     }),
-    qmsSupplierRisks: guarded('GET', QMS_BRIDGE_READ_ROLES, '供应商风险查询', async ctx => {
+    qmsSupplierRisks: guarded('GET', () => policyRoles('qms.read'), '供应商风险查询', async ctx => {
       sendJson(ctx, await supplierRisks(db, riskQuerySchema.parse({
         supplierCode: getQueryString(ctx, 'supplierCode'), partSapCode: getQueryString(ctx, 'partSapCode'),
         riskLevel: getQueryString(ctx, 'riskLevel'), activeOnly: getQueryString(ctx, 'activeOnly'),

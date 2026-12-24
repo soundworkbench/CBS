@@ -34,12 +34,6 @@ export interface AccessControlActor {
   rolesVerifiedFromDb: boolean;
 }
 
-/**
- * Strict DB-only admin role whitelist for the 6 access-control governance mutations & reads.
- * Explicitly excludes `root`, `rd_pmo`, `pmo`, `plm_admin`, `doc_control`, `rd_member`, `rd_viewer`.
- */
-export const ACCESS_CONTROL_ADMIN_ROLES = ['rd_builder', 'admin'] as const;
-
 const CANONICAL_ROLE_LABELS: ReadonlyArray<readonly [string, string]> = [
   ['rd_builder', '系统管理员'],
   ['admin', '宿主管理员'],

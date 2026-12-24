@@ -1,3 +1,4 @@
+import { policyRoles } from '../rbac-policy';
 import { createHash } from 'node:crypto';
 import { PLM_CERT_TYPES as CERT_TYPE_VALUES } from '../../shared/plm/certReports';
 import type { Database } from '@nocobase/database';
@@ -15,8 +16,6 @@ import { parseJsonArray, toPlain } from '../plm/common';
 import { computeCertExpiryState } from '../plm/compliance-service';
 import {
   assertWave2HasAllowedRole,
-  WAVE2_AVL_IMPORT_ALLOWED_ROLES,
-  WAVE2_CERT_IMPORT_ALLOWED_ROLES,
   Wave2OpsError,
   type Wave2AuthenticatedActor,
 } from './errors';
@@ -377,7 +376,7 @@ export async function bulkImportComplianceCerts(
   nowMs = Date.now(),
 ): Promise<BulkCertImportResponse> {
   // P0-1: Defense-in-depth auth & RBAC verification at service layer
-  const verifiedActor = assertWave2HasAllowedRole(actor, WAVE2_CERT_IMPORT_ALLOWED_ROLES, '合规认证证书批量导入', 'import');
+  const verifiedActor = assertWave2HasAllowedRole(actor, policyRoles('quality.cert-import'), '合规认证证书批量导入', 'import');
 
   const col = db.getCollection('rd_plm_compliance_certs');
   if (!col) {
@@ -651,7 +650,7 @@ export async function bulkImportAvlSuppliers(
   // P0-1: Strict RBAC verification at service layer
   const verifiedActor = assertWave2HasAllowedRole(
     actor,
-    WAVE2_AVL_IMPORT_ALLOWED_ROLES,
+    policyRoles('quality.avl-import'),
     '采购 AVL 优选清单批量导入',
     'import',
   );

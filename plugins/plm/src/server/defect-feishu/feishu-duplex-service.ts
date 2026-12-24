@@ -1,3 +1,4 @@
+import { policyAllows } from '../rbac-policy';
 import { liveCardsEnabled } from '../wave4-readiness/sunset-controls';
 import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -21,7 +22,6 @@ import { normalizeIpdDomainRoles } from '../ipd/feishu-card-service';
 import { TR_GATE_APPROVER_ROLES } from '../ipd/tr-gate-service';
 import {
   DefectFeishuError,
-  PLM_APPROVAL_ALLOWED_ROLES,
   assertNoPiiText,
   buildRowLockOpts,
   buildTxOpts,
@@ -333,7 +333,7 @@ async function resolveAuthorizedCallbackActor(
 
   if (targetType === 'plm_ecr' || targetType === 'plm_ecn') {
     const matched = identity.roles.find(
-      (r) => PLM_APPROVAL_ALLOWED_ROLES.has(r) || PLM_APPROVAL_ALLOWED_ROLES.has(r.toLowerCase()),
+      (r) => policyAllows([r, r.toLowerCase()], 'plm.approve'),
     );
     if (!matched) {
       throw new DefectFeishuError(

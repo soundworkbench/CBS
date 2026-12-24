@@ -4,7 +4,7 @@ import { INSIGHT_REC_PRIORITIES, INSIGHT_REC_STATUSES, INSIGHT_REC_TYPES } from 
 import { listLaunchPlans } from '../../gtm/launch-value-service';
 import { listRecommendations } from '../../insight-actions/recommendation-engine';
 import { createInsightIssue, INSIGHT_CATEGORIES, INSIGHT_SEVERITIES } from '../../insights-service';
-import { IPD_WAVE2A_READ_ALLOWED_ROLES } from '../../ipd-ops/actions';
+import { defaultPolicyRoles } from '../../rbac-policy';
 import { getIpdScheduleWeeklyLoad } from '../../ipd-ops/schedule-service';
 import { getBizOverviewSummary } from '../../product-workbench/data-gap-and-summary-service';
 import { projectScope } from '../../project-scope';
@@ -75,7 +75,7 @@ export const extendedDomainTools = [
 
   readTool({
     name: 'schedule_capacity_list', description: '查询六周人员或团队排期与可用工时。',
-    targetEntity: 'rd_ipd_tasks', allowedRoles: IPD_WAVE2A_READ_ALLOWED_ROLES,
+    targetEntity: 'rd_ipd_tasks', allowedRoles: defaultPolicyRoles('ipd.read'),
   }, z.strictObject({
     startDate: z.iso.date().optional(), groupBy: z.enum(['member', 'team']).optional(),
     projectId: text.optional(), deptCode: text.optional(), q: text.optional(),

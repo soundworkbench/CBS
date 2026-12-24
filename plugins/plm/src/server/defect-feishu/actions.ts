@@ -1,3 +1,4 @@
+import { policyRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
@@ -16,9 +17,7 @@ import { handleFeishuUrlVerification } from '../collab-ops/feishu-open-client';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { PlmServiceError } from '../plm/common';
 import {
-  DEFECT_SYNC_ALLOWED_ROLES,
   DefectFeishuError,
-  FEISHU_DISPATCH_ALLOWED_ROLES,
   isUniqueConstraintError,
   resolveDbUserAndRoles,
   sanitizeActorDisplayName,
@@ -135,10 +134,10 @@ async function resolveTrustedDefectFeishuActor(
 
 function assertAllowedRole(
   actor: { userId: string; roles: string[] },
-  allowed: ReadonlySet<string>,
+  allowed: readonly string[],
   operationLabel: string,
 ): void {
-  const matched = actor.roles.some((r) => allowed.has(r) || allowed.has(r.toLowerCase()));
+  const matched = actor.roles.some((r) => allowed.includes(r) || allowed.includes(r.toLowerCase()));
   if (!matched) {
     throw new DefectFeishuError(
       'FORBIDDEN',
@@ -195,7 +194,7 @@ export function createDefectFeishuActions(
     unifiedDefectSync: async (ctx, next) => {
       try {
         const actor = await resolveTrustedDefectFeishuActor(ctx, db);
-        assertAllowedRole(actor, DEFECT_SYNC_ALLOWED_ROLES, '统一缺陷双表桥接与状态同步');
+        assertAllowedRole(actor, policyRoles('defect.sync'), '统一缺陷双表桥接与状态同步');
         const body = getRequestBody(ctx);
         const result = await syncUnifiedDefect(db, body, {
           userId: actor.userId,
@@ -211,7 +210,7 @@ export function createDefectFeishuActions(
     feishuApprovalDispatch: async (ctx, next) => {
       try {
         const actor = await resolveTrustedDefectFeishuActor(ctx, db);
-        assertAllowedRole(actor, FEISHU_DISPATCH_ALLOWED_ROLES, '发起飞书双工审批卡片');
+        assertAllowedRole(actor, policyRoles('feishu.dispatch'), '发起飞书双工审批卡片');
         const body = getRequestBody(ctx);
         const result = await dispatchFeishuApprovalCard(
           db,

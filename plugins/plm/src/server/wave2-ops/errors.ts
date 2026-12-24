@@ -1,3 +1,5 @@
+import { defaultPolicyRoles } from '../rbac-policy';
+
 export class Wave2OpsError extends Error {
   code: string;
   status: number;
@@ -23,38 +25,9 @@ export interface Wave2AuthenticatedActor {
   roles?: readonly string[];
 }
 
-export const WAVE2_RECONCILE_ALLOWED_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'pmo',
-  'rd_pmo',
-  'planning_lead',
-  'rd_lead',
-  'rd_meegle_sync',
-] as const;
+export const WAVE2_CERT_IMPORT_ALLOWED_ROLES = defaultPolicyRoles('quality.cert-import');
 
-const QUALITY_IMPORT_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'quality_admin',
-  'plm_admin',
-] as const;
-
-export const WAVE2_CERT_IMPORT_ALLOWED_ROLES = [
-  ...QUALITY_IMPORT_ROLES,
-  'qa_lead',
-  'compliance_admin',
-] as const;
-
-export const WAVE2_AVL_IMPORT_ALLOWED_ROLES = [
-  ...QUALITY_IMPORT_ROLES,
-  'procurement_admin',
-  'avl_admin',
-] as const;
+export const WAVE2_AVL_IMPORT_ALLOWED_ROLES = defaultPolicyRoles('quality.avl-import');
 
 const GUEST_ROLE_SET = new Set(['anonymous', 'guest']);
 

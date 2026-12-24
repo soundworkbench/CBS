@@ -4,7 +4,8 @@ import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
 import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { AccessControlError } from './access-control/errors';
-import { IPD_NODE_WRITE_ROLES, sendError, WORKBENCH_WRITE_ALLOWED_ROLES } from './auth-helpers';
+import { policyRoles } from './rbac-policy';
+import { sendError, WORKBENCH_WRITE_ALLOWED_ROLES } from './auth-helpers';
 import {
   mapBusinessCaseRecord, projectBusinessCaseFinancials, UpdateBusinessCaseSchema,
 } from './commercial-loop/business-case-service';
@@ -290,7 +291,7 @@ export async function checkPolicyGate(
   actionType: ActionType,
   entityId: string,
   requestPatch: Payload,
-  allowedRoles: readonly string[] | null = actionType.startsWith('rd.ipd.') ? IPD_NODE_WRITE_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES,
+  allowedRoles: readonly string[] | null = actionType.startsWith('rd.ipd.') ? policyRoles('ipd.node-write') : WORKBENCH_WRITE_ALLOWED_ROLES,
 ): Promise<boolean> {
   const entityType = entities[actionType];
   try {

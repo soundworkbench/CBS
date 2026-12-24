@@ -24,6 +24,7 @@ import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prerevi
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
 import { runtimeSettings } from '../../admin-config/runtime';
 import type { McpRolePolicy } from '../../../shared/adminConfig';
+import { fixedRoles } from '../../rbac-policy';
 import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, MCP_WRITE_ALLOWED_ROLES, McpServiceError, type McpActionKind } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
 
@@ -31,7 +32,7 @@ const documents = 'rd_node_deliverables';
 const contexts = 'rd_ipd_project_contexts';
 const skills = 'rd_ipd_node_skills';
 
-const NEVER_WRITE_ROLES = new Set(['guest', 'anonymous', 'rd_viewer']);
+const NEVER_WRITE_ROLES = fixedRoles('neverWrite');
 const IPD_AGENT_MINIMAL_WRITE_TOOLS = new Set([
   'ipd_deliverable_upsert',
   'ipd_review_findings_submit',
@@ -416,14 +417,7 @@ async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
 const findingsTable = 'rd_ipd_review_findings';
 const checklistsTable = 'rd_prereview_checklists';
 const MCP_PREREVIEW_ROLE = 'mcp_prereview';
-const IPD_REVIEW_EVENT_ROLES = [
-  IPD_AGENT_ROLE,
-  'rd_line_owner',
-  'rd_pmo',
-  'rd_admin',
-  'admin',
-  'root',
-] as const;
+const IPD_REVIEW_EVENT_ROLES = [...fixedRoles('mcpReviewEvent')];
 const cursor = z.union([z.int().nonnegative(), z.string().regex(/^(0|[1-9]\d{0,18})$/)
   .refine(value => value.length < 19 || value <= '9223372036854775807')]);
 

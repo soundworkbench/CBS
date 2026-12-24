@@ -1,12 +1,8 @@
 import type { IpdActor } from '../../shared/ipd';
+import { fixedRoles } from '../rbac-policy';
 import { IpdServiceError } from './ipd-error';
 
-const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
-  'PMO',
-  'PDT经理',
-  'LPDT',
-  'TR评审专家',
-]);
+const NODE_PRIVILEGED_ROLES = fixedRoles('gateApprover');
 
 // Workbench write grants do not confer approval or gate-reopening rights.
 const NODE_WRITERS = new Set(['rd_line_owner', 'rd_pmo', 'rd_admin', 'rd_member', 'admin', 'root']);

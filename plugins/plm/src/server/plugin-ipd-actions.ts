@@ -1,3 +1,4 @@
+import { policyAllows } from './rbac-policy';
 import { createIpdProjectActions } from './ipd-project-actions';
 import { requireReviewInitiator } from './ipd/review-initiator';
 import { projectScope } from './project-scope';
@@ -79,18 +80,6 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
 ] as const;
 
 export const IPD_CALLBACK_ACTION_NAMES = ['ipdFeishuCardCallback'] as const;
-
-const IPD_CARD_SEND_ALLOWED_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'rd_line_owner',
-  'pmo',
-  'pdt_manager',
-  'lpdt',
-]);
 
 const SendFeishuCardInputSchema = z
   .object({
@@ -205,7 +194,7 @@ export function createIpdEngineActions(
         await projectScope(db)?.requireProject(input.projectId);
         // Review cards always follow the initiator policy; other cards also accept the project owner.
         if (input.cardKind === 'tr_review' ||
-            !actor.roles?.some(role => IPD_CARD_SEND_ALLOWED_ROLES.has(role.toLowerCase()))) {
+            !policyAllows(actor.roles?.map(role => role.toLowerCase()) ?? [], 'ipd.card-send')) {
           const project = await db.getCollection('rd_projects')?.model.findOne({
             where: { work_item_id: input.projectId },
           });

@@ -1,3 +1,4 @@
+import { policyCacheKey } from './rbac-policy';
 import { bomCatalogParams, requireBomCatalogRead } from './plm-access';
 import { invalidatePartFacets } from './plm/parts-facet-cache';
 import { invalidateMembership, membershipCacheKey, projectScope } from './project-scope';
@@ -929,6 +930,9 @@ export class RdReadCache {
           ? JSON.stringify(bomCatalogParams(ctx))
           : canonicalizeActionParams(ctx, spec.includeBodyKeys);
         cacheKey = `${actionName}|${scope.keyPrefix}|${paramsKey}`;
+        // A hit skips the role checks in the handler, so a changed policy must not reuse the entry.
+        const policyKey = policyCacheKey();
+        if (policyKey) cacheKey += `|${policyKey}`;
         if (actionName === 'ipdProjectDetail') cacheKey += `|${shanghaiDay(now)}`;
       } catch {
         await handler(ctx, next);

@@ -4,8 +4,8 @@ import {
   extractRoleNames,
   hydrateNocoBaseAuthIfNeeded,
 } from '../auth-helpers';
+import { policyAllows, policyRoles } from '../rbac-policy';
 import {
-  ACCESS_CONTROL_ADMIN_ROLES,
   AccessControlError,
   parseOptionalNumericId,
   resolveActorRoleLabel,
@@ -265,8 +265,8 @@ export async function resolveTrustedAccessActor(
 }
 
 /**
- * Strictly requires DB-verified `rd_builder` or `admin` effective role (fail-closed 403).
- * Explicitly rejects `root`, `rd_pmo`, `pmo`, `plm_admin`, `doc_control`, `rd_member`, `rd_viewer`,
+ * Strictly requires a DB-verified role of the `access.manage` policy (fail-closed 403), by default
+ * `rd_builder` or `admin`. The default rejects `root`, `rd_pmo`, `pmo`, `plm_admin`, `doc_control`, `rd_member`, `rd_viewer`,
  * unverified DB role sources, and forged `X-Role` headers.
  */
 export async function requireAccessAdminActor(
@@ -281,19 +281,17 @@ export async function requireAccessAdminActor(
       'FORBIDDEN',
       403,
       `数据库角色来源不可核验，已按 fail-closed 策略拒绝执行「${actionLabel}」`,
-      { requiredRoles: [...ACCESS_CONTROL_ADMIN_ROLES], reason: 'db_role_source_unverified' },
+      { requiredRoles: [...policyRoles('access.manage')], reason: 'db_role_source_unverified' },
     );
   }
 
-  const hasAdminRole = actor.effectiveRoles.some((role) =>
-    (ACCESS_CONTROL_ADMIN_ROLES as readonly string[]).includes(role),
-  );
+  const hasAdminRole = policyAllows(actor.effectiveRoles, 'access.manage');
   if (!hasAdminRole) {
     throw new AccessControlError(
       'FORBIDDEN',
       403,
       `当前有效角色无权执行「${actionLabel}」（仅限 rd_builder / admin 系统治理角色）`,
-      { requiredRoles: [...ACCESS_CONTROL_ADMIN_ROLES] },
+      { requiredRoles: [...policyRoles('access.manage')] },
     );
   }
 

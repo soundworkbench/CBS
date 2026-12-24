@@ -13,8 +13,8 @@ import {
   touchMcpKeyUsage,
   verifyMcpSecretHash,
 } from './key-service';
+import { policyAllows, policyRoles } from '../rbac-policy';
 import {
-  MCP_ADMIN_GOVERNANCE_ROLES,
   MCP_PRODUCT_WRITE_ALLOWED_ROLES,
   IPD_AGENT_ROLE,
   MCP_READ_ALLOWED_ROLES,
@@ -163,9 +163,7 @@ export function computeMcpCapabilitiesFromRoles(
     canWrite: normalized.some((r) => MCP_WRITE_ALLOWED_ROLES.has(r)),
     canWriteProduct: normalized.some((r) => MCP_PRODUCT_WRITE_ALLOWED_ROLES.has(r)),
     canViewFinancials: hasFinancialViewRole(normalized),
-    canManageTeam: normalized.some((r) =>
-      (MCP_ADMIN_GOVERNANCE_ROLES as readonly string[]).includes(r),
-    ),
+    canManageTeam: policyAllows(normalized, 'mcp.admin'),
   };
 }
 
@@ -330,7 +328,7 @@ export async function requireMcpAdminActor(
       'FORBIDDEN_MCP_ADMIN',
       403,
       `当前账号角色无权执行「${actionLabel}」（仅限 root / admin / rd_admin / rd_builder）`,
-      { requiredRoles: [...MCP_ADMIN_GOVERNANCE_ROLES] },
+      { requiredRoles: [...policyRoles('mcp.admin')] },
     );
   }
   return actor;

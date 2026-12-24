@@ -1,3 +1,4 @@
+import { policyAllows } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 
 export class IpdOpsServiceError extends Error {
@@ -48,13 +49,9 @@ export function roundHours(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export const IPD_OPS_ADMIN_ROLES = ['root', 'admin', 'rd_admin'] as const;
-
 export function isAdminRoles(roles?: readonly string[]): boolean {
   if (!Array.isArray(roles) || roles.length === 0) return false;
-  return roles.some((role) =>
-    (IPD_OPS_ADMIN_ROLES as readonly string[]).includes(String(role).trim()),
-  );
+  return policyAllows(roles.map(role => String(role).trim()), 'ipd.admin');
 }
 
 export { isPgUniqueConstraintOrDuplicateKey as isUniqueConstraintError } from '../shared/db-error-utils';

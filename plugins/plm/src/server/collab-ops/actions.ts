@@ -1,3 +1,4 @@
+import { policyRoles } from '../rbac-policy';
 import { listMentionCandidates } from '../access-control/member-service';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
@@ -19,7 +20,6 @@ import {
   type CollabActor,
 } from './comments-service';
 import {
-  COLLAB_SCAN_ALLOWED_ROLES,
   CollabOpsError,
   isCollabUniqueConstraintError,
   normalizeRoleList,
@@ -261,7 +261,7 @@ export function createCollabOpsActions(
     escalationScanRun: async (ctx, next) => {
       try {
         const actor = await resolveTrustedCollabActor(ctx, db);
-        assertHasAllowedRole(actor, COLLAB_SCAN_ALLOWED_ROLES, '超期与临期催办扫描');
+        assertHasAllowedRole(actor, policyRoles('collab.scan'), '超期与临期催办扫描');
         const body = getRequestBody(ctx);
         const result = await runEscalationScan(db, body, {
           ...options,

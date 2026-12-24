@@ -1,3 +1,4 @@
+import { fixedRoles, policyAllows, policyRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import {
   STANDARD_WORKBENCH_ROLES,
@@ -12,7 +13,6 @@ import {
 import { isPostgresDb } from '../sap-plm-service';
 import { SENSITIVE_CONTACT_TEXT } from '../part-selector/projection';
 import {
-  ACCESS_CONTROL_ADMIN_ROLES,
   AccessControlError,
   buildTxOpts,
   clampPagination,
@@ -27,7 +27,7 @@ import {
 } from './errors';
 import { appendAccessAuditLog, loadAuditPrivacy } from './audit-log-service';
 
-const PROTECTED_HOST_ROLES = new Set(['root', 'admin']);
+const PROTECTED_HOST_ROLES = fixedRoles('protectedHost');
 
 /**
  * Fixed PostgreSQL transaction advisory lock keys serializing role-governance writes
@@ -457,14 +457,14 @@ export async function updateAccessMemberRoles(
       const actorStillAuthorized = allBindings.some(
         (b) =>
           b.userId === actor.userId &&
-          (ACCESS_CONTROL_ADMIN_ROLES as readonly string[]).includes(b.roleName.trim().toLowerCase()),
+          policyAllows([b.roleName.trim().toLowerCase()], 'access.manage'),
       );
       if (!actorStillAuthorized) {
         throw new AccessControlError(
           'FORBIDDEN',
           403,
           '当前操作人治理权限已失效，拒绝执行角色变更',
-          { requiredRoles: [...ACCESS_CONTROL_ADMIN_ROLES] },
+          { requiredRoles: [...policyRoles('access.manage')] },
         );
       }
 

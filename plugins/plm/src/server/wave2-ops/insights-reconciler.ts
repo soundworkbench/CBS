@@ -1,3 +1,4 @@
+import { policyRoles } from '../rbac-policy';
 import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -20,7 +21,6 @@ import { getPlanningBundle } from '../planning-service';
 import {
   assertWave2HasAllowedRole,
   isWave2UniqueConstraintError,
-  WAVE2_RECONCILE_ALLOWED_ROLES,
   Wave2OpsError,
 } from './errors';
 
@@ -933,7 +933,7 @@ export async function runThreeWayReconciliation(
       name: opts.actor?.name ?? '',
       roles: opts.actor?.roles,
     },
-    WAVE2_RECONCILE_ALLOWED_ROLES,
+    policyRoles('insights.reconcile'),
     '三源自动对账',
   );
 

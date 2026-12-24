@@ -11,13 +11,13 @@ import { ensureWritebackSchema } from './meegle-writeback/schema';
 import { writebackActions } from './meegle-writeback/actions';
 import { readSunsetState } from './wave4-readiness/sunset-controls';
 import { computeWorkbenchCapabilities, hasBlueprintReadRole } from '../shared/access-control';
-import { isRefreshRequested, RdReadCache } from './read-cache';
+import { CACHED_READ_ACTION_SPECS, isRefreshRequested, RdReadCache } from './read-cache';
 import { SnapshotCache } from './snapshot-cache';
 import { catalogActions } from './part-selector/catalog';
 import { Plugin, type ActionHandler } from '@nocobase/server';
 import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { ensureAccessControlTables } from './access-control/collections';
-import { ACCESS_CONTROL_ADMIN_ROLES, AccessControlError } from './access-control/errors';
+import { AccessControlError } from './access-control/errors';
 import { ensureInsightActionsTables } from './insight-actions/collections';
 import { ensureGtmTables } from './gtm/ddl';
 import { ensurePartSelectorSchema } from './part-selector/ddl';
@@ -30,13 +30,13 @@ import {
   isAuthorizedForHubSummary,
   isAuthorizedForSync,
   IPD_NODE_ACTIONS,
-  IPD_NODE_WRITE_ROLES,
   requireWorkbenchWriteAccess,
   WORKBENCH_WRITE_ALLOWED_ROLES,
   loadUserRolesFromDb,
   sendError,
 } from './auth-helpers';
 import { constantTimeTokenEqual } from './pii-guard';
+import { POLICY_CACHED_READS, policyAllows, policyRoles, withPlmPolicy } from './rbac-policy';
 import {
   IPD_OPS_WAVE2A_COLLECTION_NAMES,
   PRODUCT_WORKBENCH_COLLECTION_NAMES,
@@ -735,14 +735,14 @@ export class PluginRdWorkbenchServer extends Plugin {
           const assigned = await loadUserRolesFromDb(ctx, user.id);
           const verified = access.roles.filter(role => assigned.includes(role));
           if (name === 'ipdNodeUpdate') {
-            ctx.state.nodeEditRole = verified.find(role => IPD_NODE_WRITE_ROLES.includes(role));
+            ctx.state.nodeEditRole = verified.find(role => policyAllows([role], 'ipd.node-write'));
           }
           if (name === 'ipdProjectRematch' || name === 'ipdProjectRematchRollback') {
-            ctx.state.rematchRole = ACCESS_CONTROL_ADMIN_ROLES.find(role => verified.includes(role));
+            ctx.state.rematchRole = policyRoles('access.manage').find(role => verified.includes(role));
             if (!ctx.state.rematchRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '仅管理员可重匹配或回滚项目流程');
           }
           if (name === 'ipdReviewRolePolicySave') {
-            const allowedPolicyRoles = [...ACCESS_CONTROL_ADMIN_ROLES, 'rd_pmo', 'pmo', 'PMO'];
+            const allowedPolicyRoles = [...policyRoles('access.manage'), 'rd_pmo', 'pmo', 'PMO'];
             if (!verified.some(role => allowedPolicyRoles.includes(role))) {
               return sendError(ctx, 403, 'REVIEW_POLICY_FORBIDDEN', '仅管理员或 PMO 可修改评审角色配置');
             }
@@ -751,7 +751,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);
             if (!ctx.state.scheduleRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '需要项目基线管理权限');
           }
-          const writers: readonly string[] = IPD_NODE_ACTIONS.has(name) ? IPD_NODE_WRITE_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES;
+          const writers: readonly string[] = IPD_NODE_ACTIONS.has(name) ? policyRoles('ipd.node-write') : WORKBENCH_WRITE_ALLOWED_ROLES;
           if (!verified.some(role => writers.includes(role))) {
             return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '无法核验当前角色');
           }
@@ -792,6 +792,14 @@ export class PluginRdWorkbenchServer extends Plugin {
         }
         return handler(ctx, next);
       };
+    }
+    // One policy read covers every check in a request. Static blueprint pages and cached reads
+    // without a configurable check skip it, as do anonymous calls that are rejected anyway.
+    for (const [name, handler] of Object.entries(actions)) {
+      if (STATIC_BLUEPRINT_ACTIONS.includes(name) ||
+          (Object.hasOwn(CACHED_READ_ACTION_SPECS, name) && !POLICY_CACHED_READS.has(name))) continue;
+      actions[name] = (ctx, next) => enabled.has(name) && !ctx.state?.currentUser?.id
+        ? handler(ctx, next) : withPlmPolicy(this.db, () => handler(ctx, next));
     }
     if (Object.hasOwn(actions, 'mcp')) actions.mcp = tagMcpAction(actions.mcp);
     // The legacy resource shares the same guarded handlers and grants, so both names behave identically.

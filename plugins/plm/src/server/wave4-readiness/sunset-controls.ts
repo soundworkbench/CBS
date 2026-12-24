@@ -1,6 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
+import { defaultPolicyRoles, policyAllows } from '../rbac-policy';
 import type { SunsetState } from '../../shared/wave4-readiness/sunset';
 import { runInIpdOpsTransaction } from '../ipd-ops/errors';
 import {
@@ -8,15 +9,7 @@ import {
   Wave4ReadinessError, type Wave4ReadinessActor,
 } from './errors';
 
-export const SUNSET_MANAGER_ROLES: ReadonlySet<string> = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'pmo',
-]);
-const managers = SUNSET_MANAGER_ROLES;
+export const SUNSET_MANAGER_ROLES: ReadonlySet<string> = new Set(defaultPolicyRoles('sunset.manage'));
 const members = new Set<string>([...WORKBENCH_WRITE_ALLOWED_ROLES, 'pmo', 'rd_viewer']);
 const action = 'sunset_control';
 const auditTable = 'rd_workbox_audit_logs';
@@ -29,7 +22,7 @@ const change = z.object({
 
 export function canManageSunset(actor: Wave4ReadinessActor) {
   assertWave4Authenticated(actor);
-  return actor.roles.some(role => managers.has(role));
+  return policyAllows(actor.roles, 'sunset.manage');
 }
 
 export function requireManager(actor: Wave4ReadinessActor) {

@@ -3,6 +3,7 @@ import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
 import { PART_PROVIDERS, type ExternalPartRef } from '../../shared/part-selector';
 import { extractRoleNames, getRequestBody, hydrateNocoBaseAuthIfNeeded, sendError } from '../auth-helpers';
+import { fixedRoles, policyAllows } from '../rbac-policy';
 import type { ResourcerActionHandler } from '../plugin-action-helpers';
 import { searchCompanyParts } from './company-search';
 import { PartSelectorError } from './db';
@@ -13,9 +14,7 @@ import { findDuplicate, importAsAvlCandidate, importAsNewPartRequest } from './i
 import { allowedPersistenceProviders, requireProviderPersistence } from './persistence-policy';
 import { catalogId, object, sanitizeEngineeringText } from './projection';
 
-const WRITE_ROLES = new Set(['rd_builder', 'rd_pmo', 'plm_admin', 'admin']);
-const READ_ROLES = new Set([...WRITE_ROLES, 'rd_member', 'rd_viewer']);
-const GUEST_ROLES = new Set(['guest', 'anonymous', 'public']);
+const GUEST_ROLES = fixedRoles('guest');
 
 async function authorize(ctx: ActionContext, db: Database, write: boolean) {
   const user = ctx.state?.currentUser;
@@ -47,11 +46,11 @@ async function authorize(ctx: ActionContext, db: Database, write: boolean) {
   if (roles.length && roles.every((role) => GUEST_ROLES.has(role))) {
     throw new PartSelectorError(401, 'UNAUTHENTICATED', '请先登录研发工作台');
   }
-  if (!roles.some((role) => (write ? WRITE_ROLES : READ_ROLES).has(role))) {
+  if (!policyAllows(roles, write ? 'part-selector.write' : 'part-selector.read')) {
     throw new PartSelectorError(403, 'FORBIDDEN_ROLE', '当前角色无权执行此操作');
   }
   const activeRoles = extractRoleNames(ctx, { requireActiveRole: true }).filter(role => roles.includes(role));
-  return { userId: String(userId), activeRoles, canImport: roles.some((role) => WRITE_ROLES.has(role)) };
+  return { userId: String(userId), activeRoles, canImport: policyAllows(roles, 'part-selector.write') };
 }
 
 const identifier = z.string().trim().max(120).refine((value) => Boolean(catalogId(value)));

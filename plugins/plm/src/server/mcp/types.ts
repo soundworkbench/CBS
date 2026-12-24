@@ -8,7 +8,7 @@ import {
   PRODUCT_WORKBENCH_READ_ROLES,
   PRODUCT_WORKBENCH_WRITE_ROLES,
 } from '../../shared/product-workbench/types';
-import { IPD_WAVE2A_READ_ALLOWED_ROLES } from '../ipd-ops/actions';
+import { defaultPolicyRoles } from '../rbac-policy';
 
 export const MCP_PROTOCOL_VERSION = '2025-03-26' as const;
 export const MCP_SERVER_NAME = 'rd-workbench' as const;
@@ -22,18 +22,14 @@ export const MCP_MAX_ACTIVE_KEYS_PER_USER = 10;
 export const MCP_DEFAULT_TOOL_TIMEOUT_MS = 15_000;
 export const MCP_MAX_TOOL_TIMEOUT_MS = 50_000;
 
-export const MCP_ADMIN_GOVERNANCE_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-] as const;
+// Defaults for the static tool catalog. Session checks use the mcp.admin policy.
+export const MCP_ADMIN_GOVERNANCE_ROLES = defaultPolicyRoles('mcp.admin');
 
 export const IPD_AGENT_ROLE = 'rd_ipd_agent';
 
 export const MCP_READ_ALLOWED_ROLES: ReadonlySet<string> = new Set([
   ...RD_BLUEPRINT_ROLES,
-  ...IPD_WAVE2A_READ_ALLOWED_ROLES,
+  ...defaultPolicyRoles('ipd.read'),
   ...PRODUCT_WORKBENCH_READ_ROLES,
   ...RD_FINANCIAL_VIEW_ROLES,
   'pmo',

@@ -1,3 +1,4 @@
+import { policyRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
@@ -17,9 +18,6 @@ import {
   assertWave2HasAllowedRole,
   isWave2UniqueConstraintError,
   normalizeRoleList,
-  WAVE2_AVL_IMPORT_ALLOWED_ROLES,
-  WAVE2_CERT_IMPORT_ALLOWED_ROLES,
-  WAVE2_RECONCILE_ALLOWED_ROLES,
   Wave2OpsError,
   type Wave2AuthenticatedActor,
 } from './errors';
@@ -223,7 +221,7 @@ export function createWave2OpsActions(
           const trusted = await resolveTrustedWave2Actor(ctx, db);
           actor = assertWave2HasAllowedRole(
             trusted,
-            WAVE2_RECONCILE_ALLOWED_ROLES,
+            policyRoles('insights.reconcile'),
             '三源自动对账',
           );
         }
@@ -246,7 +244,7 @@ export function createWave2OpsActions(
         const trusted = await resolveTrustedWave2Actor(ctx, db, 'import');
         const actor = assertWave2HasAllowedRole(
           trusted,
-          WAVE2_CERT_IMPORT_ALLOWED_ROLES,
+          policyRoles('quality.cert-import'),
           '合规认证证书批量导入',
           'import',
         );
@@ -264,7 +262,7 @@ export function createWave2OpsActions(
         const trusted = await resolveTrustedWave2Actor(ctx, db, 'import');
         const actor = assertWave2HasAllowedRole(
           trusted,
-          WAVE2_AVL_IMPORT_ALLOWED_ROLES,
+          policyRoles('quality.avl-import'),
           '采购 AVL 优选清单批量导入',
           'import',
         );

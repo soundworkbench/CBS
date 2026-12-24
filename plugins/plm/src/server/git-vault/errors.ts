@@ -5,37 +5,23 @@ import {
   VAULT_PRIVILEGED_ROLES,
   WORKBENCH_WRITE_ALLOWED_ROLES,
 } from '../../shared/access-control/roles';
+import { policyRoles } from '../rbac-policy';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError, parseOptionalNumericId, type AccessControlActor } from '../access-control/errors';
-
-export const GIT_VAULT_READ_ROLES = [
-  ...WORKBENCH_WRITE_ALLOWED_ROLES,
-  'rd_viewer',
-  'pmo',
-  'mcp_readonly',
-] as const;
 
 export const GIT_VAULT_WRITE_ROLES = WORKBENCH_WRITE_ALLOWED_ROLES;
 export const GIT_VAULT_PUBLISH_ROLES = VAULT_PRIVILEGED_ROLES;
 export const GIT_VAULT_ADMIN_ROLES = MCP_KEY_ADMIN_ROLES;
-export const GIT_VAULT_QUALITY_SIGNOFF_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'qa_lead',
-  'quality_admin',
-] as const;
 
 export const GIT_VAULT_SIGNOFF_PARTIES = ['design', 'review', 'quality', 'doc_control'] as const;
 export type GitVaultSignoffParty = (typeof GIT_VAULT_SIGNOFF_PARTIES)[number];
 
-export const GIT_VAULT_SIGNOFF_PARTY_ROLES: Record<GitVaultSignoffParty, readonly string[]> = {
+const signoffPartyRoles = (party: GitVaultSignoffParty): readonly string[] => ({
   design: GIT_VAULT_WRITE_ROLES,
   review: GIT_VAULT_WRITE_ROLES,
-  quality: GIT_VAULT_QUALITY_SIGNOFF_ROLES,
+  quality: policyRoles('vault.quality-signoff'),
   doc_control: GIT_VAULT_PUBLISH_ROLES,
-};
+})[party];
 
 const SIGNOFF_PARTY_LABELS: Record<GitVaultSignoffParty, string> = {
   design: '设计 (design)',
@@ -93,7 +79,7 @@ function hasAnyAllowedRole(roles: readonly string[], allowed: readonly string[])
 }
 
 export function assertGitVaultReadAccess(actor: GitVaultActor, label: string): void {
-  if (!actor.rolesVerifiedFromDb || !hasAnyAllowedRole(actor.effectiveRoles, GIT_VAULT_READ_ROLES)) {
+  if (!actor.rolesVerifiedFromDb || !hasAnyAllowedRole(actor.effectiveRoles, policyRoles('vault.read'))) {
     throw new GitVaultError('FORBIDDEN', 403, `当前角色无权执行「${label}」`);
   }
 }
@@ -119,7 +105,7 @@ export function hasGitVaultSignoffPartyRole(
   party: GitVaultSignoffParty,
 ): boolean {
   if (!Array.isArray(roles) || roles.length === 0) return false;
-  return hasAnyAllowedRole(roles, GIT_VAULT_SIGNOFF_PARTY_ROLES[party]);
+  return hasAnyAllowedRole(roles, signoffPartyRoles(party));
 }
 
 export function assertGitVaultSignoffPartyAccess(

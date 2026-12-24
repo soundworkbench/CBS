@@ -1,3 +1,4 @@
+import { policyAllows } from '../rbac-policy';
 import { createHash } from 'node:crypto';
 import { parseReviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import type { Database } from '@nocobase/database';
@@ -18,7 +19,6 @@ import {
 } from '../../shared/collab-ops/index';
 import {
   assertNoContactPii,
-  COLLAB_DELETE_PRIVILEGED_ROLES,
   CollabOpsError,
   containsEmailOrPhonePii,
   requireCollabCollection,
@@ -410,9 +410,7 @@ export async function deleteComment(
 
     const plain = toPlainRow(existing);
     const isAuthor = String(plain.author_user_id) === String(actor.userId);
-    const hasPrivilegedRole = actor.roles.some((r) =>
-      (COLLAB_DELETE_PRIVILEGED_ROLES as readonly string[]).includes(r),
-    );
+    const hasPrivilegedRole = policyAllows(actor.roles, 'collab.comment-delete');
 
     if (!isAuthor && !hasPrivilegedRole) {
       throw new CollabOpsError(
