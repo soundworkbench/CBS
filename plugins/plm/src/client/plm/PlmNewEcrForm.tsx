@@ -33,7 +33,7 @@ const REVIEW_ROLE_OPTIONS: Array<{ value: PlmEcrReviewRole; label: string }> = [
   { value: 'custom', label: '其他确认人' },
 ];
 
-// ==================== New ECR Form Drawer (JL-QA-005 V1.5, 24px padding) ====================
+// ==================== New ECR Form Drawer (JL-QA-005 V1.5) ====================
 
 export interface PlmNewEcrFormProps {
   parts: PlmPart[];
@@ -431,7 +431,7 @@ export function PlmNewEcrFormContent({
       data-plm-ecr-draft-editor={initialEcr?.ecrNo}
       className="w-full max-w-[640px] overflow-x-hidden"
       style={{
-        padding: 24,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
         gap: 16,
@@ -464,7 +464,7 @@ export function PlmNewEcrFormContent({
 
       {/* Segment 1: Basic Info */}
       <div style={CARD_BOX_STYLE}>
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>1. 基础信息</div>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>1. 基础信息</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
           <div className="plm-field">
             <label htmlFor="plmEcrApplyDate">申请日期</label>
@@ -532,7 +532,7 @@ export function PlmNewEcrFormContent({
 
       {/* Segment 2: Change Content & Target Materials + RoHS */}
       <div style={CARD_BOX_STYLE}>
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>2. 变更内容与关联料号</div>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>2. 变更内容与关联料号</div>
         <div className="plm-field">
           <label htmlFor="plmEcrBeforeDesc">变更前描述</label>
           <Textarea
@@ -617,7 +617,7 @@ export function PlmNewEcrFormContent({
 
       {/* Segment 3: Test Results & Pilot Run */}
       <div style={CARD_BOX_STYLE}>
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>3. 测试内容及结果</div>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>3. 测试内容及结果</div>
         <div className="plm-field">
           <label htmlFor="plmEcrRdTest">研发测试内容及结果</label>
           <Textarea
@@ -655,7 +655,7 @@ export function PlmNewEcrFormContent({
 
       {/* Segment 4: Inventory & Certification Switch */}
       <div style={CARD_BOX_STYLE}>
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>4. 库存与在途处理及认证变更</div>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>4. 库存与在途处理及认证变更</div>
         <div className="plm-grid-3">
           <div className="plm-field">
             <label htmlFor="plmEcrStockCur">现有库存</label>
@@ -712,7 +712,7 @@ export function PlmNewEcrFormContent({
 
       {/* Segment 5: Countersignature Reviewers */}
       <div style={CARD_BOX_STYLE} data-plm-review-nodes-editor="true">
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>5. 会签确认人员</div>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 6 }}>5. 会签确认人员</div>
         <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginBottom: 10 }}>
           质量人员 (DQE) 强制必复核且不可移除；勾选涉及认证变更时自动锁定产品经理与项目经理。
         </div>
@@ -790,7 +790,7 @@ export function PlmNewEcrFormContent({
 
       {/* Segment 6: Notify Departments Multi-select */}
       <div style={CARD_BOX_STYLE}>
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>6. 通告部门多选</div>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>6. 通告部门多选</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {ECR_DEFAULT_NOTIFY_DEPARTMENTS.map((dept) => {
             const active = notifyDepartments.includes(dept);

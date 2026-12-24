@@ -104,7 +104,7 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
         <PlmEcrDetailContent ecr={ecr} onTransition={onTransition} />
       </AccessControlProvider>,
     );
-    expect(container.querySelector('[data-plm-ecr-card]')?.textContent).toContain('申请人：申请乙');
+    expect(container.querySelector('[data-plm-ecr-board] tbody tr')?.textContent).toContain('申请人：申请乙');
     expect(container.querySelector('[data-plm-jl-qa-005-sheet]')?.textContent).toContain('申请人：申请乙');
     expect(container.querySelector('input[list]')).toBeNull();
     const draft = { ...ecr, status: 'draft' as const };
@@ -138,9 +138,9 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
       />,
     );
 
-    const tabs = Array.from(container.querySelectorAll('[data-plm-ecr-view-tab]')).map((el) =>
-      el.textContent?.replace(/\d+$/, '').trim(),
-    );
+    const tabs = Array.from(
+      container.querySelectorAll('[data-slot="saved-views-bar"] .sw-rc-view-strip button'),
+    ).map((el) => el.textContent?.replace(/\d+$/, '').trim());
     expect(tabs).toEqual(['变更申请', '变更审批', '变更通知']);
     for (const label of tabs) {
       expect(label!.length).toBeLessThanOrEqual(5);
@@ -170,7 +170,7 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     const { container, getAllByText, rerender } = render(board('26000001'));
     expect(getAllByText('26000001')).toHaveLength(2);
     rerender(board('demo-1'));
-    expect(container.querySelectorAll('[data-plm-ecr-card]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-plm-ecr-board] tbody tr')).toHaveLength(1);
     fireEvent.click(container.querySelector('[data-plm-ecr-open-detail="26000001-H2"]')!);
     expect(onSelectEcr).toHaveBeenCalledWith(entries[1]);
   });
@@ -257,21 +257,15 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
     );
 
     expect(boardContainer.querySelectorAll('.cs-dot').length).toBe(0);
-    const toolbar = boardContainer.querySelector('[data-plm-ecr-toolbar]') as HTMLElement;
-    expect(toolbar.className).toContain('flex');
-    expect(toolbar.className).toContain('flex-wrap');
-    const filterBar = toolbar.querySelector('[data-slot="filter-bar"]') as HTMLElement;
-    expect(filterBar).not.toBeNull();
-    const searchInput = filterBar.querySelector('input[type="search"]') as HTMLElement;
+    const collectionView = boardContainer.querySelector('[data-slot="collection-view"]') as HTMLElement;
+    expect(collectionView).not.toBeNull();
+    const toolbar = collectionView.querySelector('.sw-cv-toolbar') as HTMLElement;
+    expect(toolbar).not.toBeNull();
+    const searchInput = toolbar.querySelector('input[type="search"]') as HTMLElement;
     expect(searchInput).not.toBeNull();
     expect(searchInput.getAttribute('aria-label')).toBe('搜索变更申请');
-    const triggers = Array.from(toolbar.querySelectorAll<HTMLElement>('[data-rd-select-trigger]'));
-    expect(triggers).toHaveLength(3);
-    for (const trigger of triggers) {
-      const w = parseInt(trigger.style.width, 10);
-      expect(w).toBeGreaterThanOrEqual(130);
-      expect(w).toBeLessThanOrEqual(150);
-    }
+    const filterTriggers = Array.from(toolbar.querySelectorAll<HTMLElement>('[data-filter]'));
+    expect(filterTriggers).toHaveLength(3);
 
     const { container: detailContainer } = render(
       <PlmEcrDetailContent
