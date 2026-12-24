@@ -106,67 +106,76 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
                           {isChildrenExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="rd-pd-task-row"
-                        data-task-node={node.k}
-                        data-node-skipped={isSkipped ? 'true' : 'false'}
-                        data-node-depth={depth}
-                        tabIndex={expanded ? 0 : -1}
-                        style={isSkipped ? { opacity: 0.58 } : undefined}
-                        onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
-                      >
-                        {renderNodeStatusIcon(node)}
-                        <span className="rd-pd-task-main">
-                          <span
-                            className="rd-pd-task-name"
-                            style={isSkipped ? { textDecoration: 'line-through' } : undefined}
-                          >
-                            {node.t ? `${node.t} ` : ''}{node.n}
-                          </span>
-                          {hasChildren && (
-                            <span
-                              className="rd-pd-task-subcount"
-                              data-summary-progress={node.k}
-                            >
-                              子任务 {doneChildren}/{applicableChildren.length}
+                      <div className="rd-pd-task-content">
+                        <button
+                          type="button"
+                          className="rd-pd-task-row"
+                          data-task-node={node.k}
+                          data-node-skipped={isSkipped ? 'true' : 'false'}
+                          data-node-depth={depth}
+                          tabIndex={expanded ? 0 : -1}
+                          style={isSkipped ? { opacity: 0.58 } : undefined}
+                          onClick={() => { setSelectedNodeKey(node.k); setSheetOpen(true); }}
+                        >
+                          <span className="rd-pd-task-headline">
+                            <span className="rd-pd-task-icon">
+                              {renderNodeStatusIcon(node)}
                             </span>
-                          )}
-                        </span>
-                        <span className="rd-pd-owner">{ownerText}</span>
-                        <span className="rd-pd-due">{node.ef || '待排期'}</span>
-                        <span className="rd-pd-status-text" data-tone={statusText.tone}>
-                          {statusText.label}
-                        </span>
-                      </button>
-                      {docSummary && docPill && (
-                        <div className="rd-pd-node-docs" data-node-docs-summary={node.k}>
-                          <span className="rd-pd-doc-count" data-node-doc-count={node.k}>
-                            {docSummary.uploadedCount}/{docSummary.totalCount}
+                            <span className="rd-pd-task-main">
+                              <span
+                                className="rd-pd-task-name"
+                                style={isSkipped ? { textDecoration: 'line-through' } : undefined}
+                              >
+                                {node.t ? `${node.t} ` : ''}{node.n}
+                              </span>
+                              {hasChildren && (
+                                <span
+                                  className="rd-pd-task-subcount"
+                                  data-summary-progress={node.k}
+                                >
+                                  子任务 {doneChildren}/{applicableChildren.length}
+                                </span>
+                              )}
+                            </span>
+                            <span className="rd-pd-status-text" data-tone={statusText.tone}>
+                              {statusText.label}
+                            </span>
                           </span>
-                          <span data-node-doc-status={node.k}>
-                            <StatusPill tone={docPill.tone}>
-                              {docPill.label}
-                            </StatusPill>
+                          <span className="rd-pd-task-meta">
+                            <span className="rd-pd-owner">{ownerText}</span>
+                            <span className="rd-pd-meta-sep" aria-hidden="true">·</span>
+                            <span className="rd-pd-due">{node.ef || '待排期'}</span>
                           </span>
-                          {primaryDoc?.hasContent && primaryDoc.id != null && (
-                            <button
-                              type="button"
-                              className="rd-pd-doc-chip"
-                              data-overview-doc-chip={node.k}
-                              title={`预览 ${primaryDoc.deliverableName}`}
-                              tabIndex={expanded ? 0 : -1}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openOverviewNodeDocPreview(node.k);
-                              }}
-                            >
-                              <FileText size={12} aria-hidden="true" />
-                              <span className="rd-pd-doc-chip-name">{primaryDoc.deliverableName}</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
+                        </button>
+                        {docSummary && docPill && (
+                          <div className="rd-pd-node-docs" data-node-docs-summary={node.k}>
+                            <span className="rd-pd-doc-count" data-node-doc-count={node.k}>
+                              {docSummary.uploadedCount}/{docSummary.totalCount}
+                            </span>
+                            <span data-node-doc-status={node.k}>
+                              <StatusPill tone={docPill.tone}>
+                                {docPill.label}
+                              </StatusPill>
+                            </span>
+                            {primaryDoc?.hasContent && primaryDoc.id != null && (
+                              <button
+                                type="button"
+                                className="rd-pd-doc-chip"
+                                data-overview-doc-chip={node.k}
+                                title={`预览 ${primaryDoc.deliverableName}`}
+                                tabIndex={expanded ? 0 : -1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openOverviewNodeDocPreview(node.k);
+                                }}
+                              >
+                                <FileText size={12} aria-hidden="true" />
+                                <span className="rd-pd-doc-chip-name">{primaryDoc.deliverableName}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     {hasChildren && isChildrenExpanded && (
                       <div data-children-group={node.k}>

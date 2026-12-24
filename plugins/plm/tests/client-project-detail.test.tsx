@@ -207,13 +207,24 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(screen.queryByText('保存节点')).toBeNull();
   });
 
-  it('distinguishes self-scoped hours, project totals and failed statistics', async () => {
+  it('distinguishes self-scoped hours, project totals and failed statistics without duplicating overview KPIs', async () => {
     const first = renderProject({ scope: 'self' });
     await waitFor(() => {
+      expect(first.container.querySelector('[data-kpi="critical-defects"] .rd-pd-kpi-value')?.textContent).toBe('1');
       expect(first.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
       expect(first.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-label')?.textContent).toBe('本人累计工时');
-      expect(first.container.querySelector('[data-overview-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
+      expect(first.container.querySelectorAll('[data-overview-kpi]')).toHaveLength(0);
+      expect(screen.getAllByText('未结严重缺陷')).toHaveLength(1);
+      expect(screen.getAllByText('本人累计工时')).toHaveLength(1);
     });
+    expect(first.container.querySelector('[data-overview-cockpit="true"].rd-pd-cockpit--overview')).toBeTruthy();
+    expect(first.container.querySelector('[data-overview-readiness-aside="true"].rd-pd-checklist-col--overview')).toBeTruthy();
+    const taskRow = first.container.querySelector('[data-task-node="n_dev_doing"]');
+    expect(taskRow?.closest('.rd-pd-task-content')).toBeTruthy();
+    expect(taskRow?.querySelector('.rd-pd-task-headline .rd-pd-task-name')).toBeTruthy();
+    expect(taskRow?.querySelector('.rd-pd-task-headline .rd-pd-status-text')).toBeTruthy();
+    expect(taskRow?.querySelector('.rd-pd-task-meta .rd-pd-owner')).toBeTruthy();
+    expect(taskRow?.querySelector('.rd-pd-task-meta .rd-pd-due')).toBeTruthy();
     first.unmount();
     const second = renderProject({ failStats: true });
     expect((await screen.findByTitle('缺陷数据加载失败')).textContent).toBe('—');
@@ -223,6 +234,9 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     await waitFor(() => {
       expect(third.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
       expect(third.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-label')?.textContent).toBe('累计工时');
+      expect(third.container.querySelectorAll('[data-overview-kpi]')).toHaveLength(0);
+      expect(screen.getAllByText('未结严重缺陷')).toHaveLength(1);
+      expect(screen.getAllByText('累计工时')).toHaveLength(1);
     });
   });
 
@@ -664,12 +678,15 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       expect(width).toBe('1');
     }
     expect(projectDetailCss).toContain('background: var(--card);');
-    // Issue #431 layout fixes: single-row card no stretch/floating divider, right column zero-clipping at 1280-1440
+    // Issue #431 & #1304 layout fixes: single-row card no stretch/floating divider, responsive desktop cockpit & two-line node rows
     expect(projectDetailCss).toContain('align-self: start;');
     expect(projectDetailCss).toContain('.rd-pd-task-list > .rd-pd-task-item:first-child');
     expect(projectDetailCss).toContain('grid-template-columns: minmax(0, 1fr) clamp(300px, 28%, 360px);');
-    expect(projectDetailCss).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
-    expect(projectDetailCss).toContain('.rd-pd-checklist-col .rd-pd-kpi');
+    expect(projectDetailCss).toContain('@container (max-width: 820px)');
+    expect(projectDetailCss).toContain('.rd-pd-cockpit--overview .rd-pd-checklist-col--overview');
+    expect(projectDetailCss).toContain('.rd-pd-task-headline');
+    expect(projectDetailCss).toContain('.rd-pd-task-meta');
+    expect(projectDetailCss).not.toContain('.rd-pd-overview-kpis');
     // Guardrail hygiene: no --cs-* legacy tokens, no hex colors
     expect(projectDetailCss).not.toMatch(/--cs-/);
     expect(projectDetailCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
