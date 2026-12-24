@@ -1,7 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@soundworkbench/workbench-kit';
+import {
   Alert,
   Button,
+  ConfirmDangerDialog,
   Input,
   Select,
   StatusPill,
@@ -70,6 +78,7 @@ export function AccountContactsSection({
   const [revealedMap, setRevealedMap] = useState<Record<string, RevealedContactEntry>>({});
   const [revealingId, setRevealingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingDepartContact, setPendingDepartContact] = useState<ContactRecord | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -82,6 +91,7 @@ export function AccountContactsSection({
     setRevealedMap({});
     setAddOpen(false);
     setEditingId(null);
+    setPendingDepartContact(null);
     setPasteText('');
     setDraft(EMPTY_DRAFT);
     setError(null);
@@ -444,7 +454,7 @@ export function AccountContactsSection({
                       {contact.isDeparted ? '已离职' : contact.decisionRole}
                     </StatusPill>
                   </div>
-                  <div className="sw-crm-inline-row">
+                  <div className="sw-crm-contact-actions">
                     {!readOnly && !revealed && known.length > 0 && (
                       <Button
                         type="button"
@@ -460,25 +470,40 @@ export function AccountContactsSection({
                       复制
                     </Button>
                     {!writeDisabled && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => (isEditing ? setEditingId(null) : startEdit(contact))}
-                      >
-                        {isEditing ? '取消' : '编辑'}
-                      </Button>
-                    )}
-                    {!writeDisabled && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={busyId === contact.id}
-                        onClick={() => void handleToggleDeparted(contact)}
-                      >
-                        {contact.isDeparted ? '恢复在职' : '标记离职'}
-                      </Button>
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild data-slot="button">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`更多操作 ${contact.name}`}
+                            disabled={busyId === contact.id}
+                          >
+                            ···
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" aria-label={`联系人 ${contact.name} 更多操作`}>
+                          <DropdownMenuItem
+                            onSelect={() => (isEditing ? setEditingId(null) : startEdit(contact))}
+                          >
+                            {isEditing ? '取消编辑' : '编辑'}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant={contact.isDeparted ? 'default' : 'destructive'}
+                            disabled={busyId === contact.id}
+                            onSelect={() => {
+                              if (contact.isDeparted) {
+                                void handleToggleDeparted(contact);
+                              } else {
+                                setPendingDepartContact(contact);
+                              }
+                            }}
+                          >
+                            {contact.isDeparted ? '恢复在职' : '标记离职'}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
                   </div>
                 </div>
@@ -488,7 +513,20 @@ export function AccountContactsSection({
                     {known.map(channel => (
                       <div key={channel.label}>
                         <dt>{channel.label}</dt>
-                        <dd className="sw-crm-num" style={channel.label === '手机' ? { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } : undefined}>{channel.value}</dd>
+                        <dd
+                          className={
+                            channel.label === '手机'
+                              ? 'sw-crm-num sw-crm-nowrap sw-crm-contact-phone'
+                              : 'sw-crm-num'
+                          }
+                          style={
+                            channel.label === '手机'
+                              ? { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }
+                              : undefined
+                          }
+                        >
+                          {channel.value}
+                        </dd>
                       </div>
                     ))}
                   </dl>
@@ -595,6 +633,29 @@ export function AccountContactsSection({
           })}
         </div>
       )}
+
+      <ConfirmDangerDialog
+        open={pendingDepartContact !== null}
+        onOpenChange={next => {
+          if (!next) setPendingDepartContact(null);
+        }}
+        title="确认标记联系人离职？"
+        impactSummary={
+          pendingDepartContact
+            ? `将把联系人「${pendingDepartContact.name}」标记为已离职（保留历史记录不删除，并记入审计日志），之后可随时恢复在职。`
+            : ''
+        }
+        confirmLabel="确认标记离职"
+        cancelLabel="取消"
+        loading={Boolean(pendingDepartContact && busyId === pendingDepartContact.id)}
+        onConfirm={() => {
+          const target = pendingDepartContact;
+          if (!target) return;
+          void handleToggleDeparted(target).finally(() => {
+            setPendingDepartContact(null);
+          });
+        }}
+      />
     </section>
   );
 }
