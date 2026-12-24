@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+  DetailDrawer,
   type CollectionColumnOption,
 } from '@soundworkbench/workbench-kit';
 import { Button, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
@@ -274,12 +274,16 @@ export function useWeeklyBoardController({ rows, open, filterKey, canWrite, refr
       />
       {page.pagination}
       </>}
-      {panel && <Sheet open onOpenChange={value => { if (!value) close(); }}>
-        <SheetContent side="right" className="rd-project-sheet rd-weekly-sheet p-6">
-          <SheetHeader>
-            <SheetTitle>周会详情</SheetTitle>
-            <SheetDescription>{panel.project.n} · {panel.project.id}</SheetDescription>
-          </SheetHeader>
+      {panel && (
+        <DetailDrawer
+          open
+          onOpenChange={(value) => { if (!value) close(); }}
+          size="lg"
+          code={panel.project.id}
+          title="周会详情"
+          description={`${panel.project.n} · ${panel.project.id}`}
+          className="rd-weekly-sheet"
+        >
           <Tabs value={panel.tab} onValueChange={tab => setPanel({ ...panel, tab })}>
             <TabsList aria-label="周会详情" data-variant="pill">
               <TabsTrigger value="edit" disabled={!editable(panel.project)}>本周编辑</TabsTrigger>
@@ -294,8 +298,8 @@ export function useWeeklyBoardController({ rows, open, filterKey, canWrite, refr
             </TabsContent>}
             <TabsContent value="history"><History id={panel.project.id} /></TabsContent>
           </Tabs>
-        </SheetContent>
-      </Sheet>}
+        </DetailDrawer>
+      )}
     </>
   );
 

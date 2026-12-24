@@ -2,12 +2,7 @@ import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import { reviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import React, { useState } from 'react';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@soundworkbench/workbench-kit';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { AtSign, Calendar, CheckCircle2, Clock, Lock } from 'lucide-react';
 import type { RdProject, WorkflowNode } from '../../shared/types';
@@ -208,27 +203,19 @@ export function ProjectDetailNodeSheet({
   };
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent
-        side="right"
-        className="rd-pd-node-sheet"
+    <DetailDrawer
+      open={open}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      size="lg"
+      code={`${node.st} · ${node.t || node.rl || '流程任务'}`}
+      status={<StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>}
+      title={node.n}
+      description={`${project.n} · ${isReadOnly || synced ? '节点明细与讨论记录' : '节点明细与 @同事 协同讨论'}`}
+    >
+      <div
         data-project-detail-node-sheet="true"
+        style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-              <StatusPill tone={statusMeta.tone}>
-                {statusMeta.label}
-              </StatusPill>
-              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                {node.st} · {node.t || node.rl || '流程任务'}
-              </span>
-            </div>
-            <SheetTitle>{node.n}</SheetTitle>
-            <SheetDescription>
-              {project.n} · {isReadOnly || synced ? '节点明细与讨论记录' : '节点明细与 @同事 协同讨论'}
-            </SheetDescription>
-          </div>
 
           {isReadOnly && !nodeEditable && !docsEditable && (
             <div className="rd-pd-readonly-box" data-node-sheet-readonly="true">
@@ -377,8 +364,7 @@ export function ProjectDetailNodeSheet({
               projectId={project.id}
             />
           </div>
-        </div>
-      </SheetContent>
-    </Sheet>
+      </div>
+    </DetailDrawer>
   );
 }

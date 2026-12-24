@@ -1,7 +1,7 @@
 import { DeleteProject } from './DeleteProject';
 import { projectLineNames } from '../../shared/product-lines';
 import { useDictionary, usePlatformLines } from '../admin-config/runtime';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import { normalizeProjectStage, getProjectStagesForTemplate } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem } from '../../shared/types';
@@ -14,7 +14,7 @@ import {
 } from '../ipd/ipdClientTypes';
 import { updateIpdProject, type IpdProjectDetailResponse } from '../ipd/ipdEngineApi';
 import { ProjectManagerCombobox } from '../ipd/ProjectManagerCombobox';
-import { Input, Sheet, SheetContent, SheetDescription, SheetTitle } from '@soundworkbench/workbench-kit';
+import { DetailDrawer, Input } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 
@@ -71,9 +71,11 @@ export function ProjectEditDrawer({
     ipdDetail?.project.projectCategory ??
     (project.fin || initialStatus === 'done' || initialStatus === 'archived' ? '已结项' : '进行中');
 
+  const initialStage = normalizeProjectStage(project.st, '', '', project.templateKey).shortLabel;
+  const formId = useId();
   const [name, setName] = useState(project.n);
   const [lineName, setLineName] = useState(project.ln);
-  const [stage, setStage] = useState<string>(normalizeProjectStage(project.st, '', '', project.templateKey).shortLabel);
+  const [stage, setStage] = useState<string>(initialStage);
   const [status, setStatus] = useState<'open' | 'done' | 'archived'>(initialStatus);
   const [plannedReleaseDate, setPlannedReleaseDate] = useState(initialRel);
   const [pvtDate, setPvtDate] = useState(initialPvt);
@@ -177,53 +179,105 @@ export function ProjectEditDrawer({
     }
   };
 
+  const isDirty = useMemo(() => {
+    const nextName = name.trim();
+    const nextLine = lineName.trim();
+    const nextRel = plannedReleaseDate.trim() || null;
+    const nextPvt = pvtDate.trim() || null;
+    const nextLpdt = lpdtRoleCode.trim() || null;
+    const nextProdCode = planningProductCode.trim() || null;
+    const names = [...new Set(members.split(/[、，,;；]/).map((n) => n.trim()).filter(Boolean))];
+    return (
+      (Boolean(nextName) && nextName !== project.n) ||
+      (Boolean(nextLine) && nextLine !== project.ln) ||
+      stage !== initialStage ||
+      status !== initialStatus ||
+      nextRel !== (initialRel || null) ||
+      nextPvt !== (initialPvt || null) ||
+      names.join('、') !== initialMembers ||
+      nextLpdt !== (initialLpdt || null) ||
+      nextProdCode !== (initialProdCode || null) ||
+      grade !== initialGrade ||
+      projectTier !== initialTier ||
+      projectCategory !== initialCategory
+    );
+  }, [
+    name,
+    project.n,
+    lineName,
+    project.ln,
+    stage,
+    initialStage,
+    status,
+    initialStatus,
+    plannedReleaseDate,
+    initialRel,
+    pvtDate,
+    initialPvt,
+    members,
+    initialMembers,
+    lpdtRoleCode,
+    initialLpdt,
+    planningProductCode,
+    initialProdCode,
+    grade,
+    initialGrade,
+    projectTier,
+    initialTier,
+    projectCategory,
+    initialCategory,
+  ]);
+
   return (
-    <Sheet open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
-      <SheetContent
-        side="right"
-        className="rd-pd-node-sheet"
-        data-project-edit-drawer="true"
-        style={{
-          width: 'min(520px, 94vw)',
-          padding: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          boxSizing: 'border-box',
-        }}
-      >
+    <DetailDrawer
+      open={open}
+      onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}
+      size="md"
+      code={project.id}
+      title={`编辑项目 · ${project.id}`}
+      description={
+        <>
+          乐观锁版本 v{currentLockVersion}
+          {!isNative && project.localEditedFields?.length
+            ? ` · 已本地保留 ${project.localEditedFields.length} 项字段`
+            : ''}
+        </>
+      }
+      dirty={isDirty}
+      busy={saving}
+      footer={
         <div
-          data-project-edit-header="true"
+          data-project-edit-footer="true"
+          style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}
+        >
+          {open && isNative && onDeleted && (
+            <DeleteProject
+              key={project.id}
+              projectId={project.id}
+              name={project.n}
+              lockVersion={currentLockVersion}
+              disabled={saving}
+              onDeleted={onDeleted}
+            />
+          )}
+          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+            取消
+          </Button>
+          <Button type="submit" form={formId} data-project-edit-submit="true" disabled={saving}>
+            {saving ? '保存中…' : '保存变更'}
+          </Button>
+        </div>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} data-project-edit-drawer="true">
+        <div
+          data-project-edit-body="true"
           style={{
-            padding: '20px 48px 16px 24px',
-            borderBottom: '1px solid var(--border)',
-            flexShrink: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
           }}
         >
-          <SheetTitle>编辑项目 · {project.id}</SheetTitle>
-          <SheetDescription style={{ marginTop: 4 }}>
-            乐观锁版本 v{currentLockVersion}
-            {!isNative && project.localEditedFields?.length
-              ? ` · 已本地保留 ${project.localEditedFields.length} 项字段`
-              : ''}
-          </SheetDescription>
-        </div>
-
-        <form
-          onSubmit={handleSubmit}
-          style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}
-        >
-          <div
-            data-project-edit-body="true"
-            style={{
-              flex: 1,
-              overflowY: 'auto',
-              padding: '20px 24px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 14,
-            }}
-          >
             {!isNative && (
               <div
                 data-meegle-sync-hint="project"
@@ -397,31 +451,8 @@ export function ProjectEditDrawer({
                 />
               </label>
             </div>
-          </div>
-
-          <div
-            data-project-edit-footer="true"
-            style={{
-              padding: '16px 24px 20px',
-              borderTop: '1px solid var(--border)',
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: 8,
-              flexShrink: 0,
-              background: 'var(--card)',
-            }}
-          >
-            {open && isNative && onDeleted && <DeleteProject key={project.id} projectId={project.id}
-              name={project.n} lockVersion={currentLockVersion} disabled={saving} onDeleted={onDeleted} />}
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-              取消
-            </Button>
-            <Button type="submit" data-project-edit-submit="true" disabled={saving}>
-              {saving ? '保存中…' : '保存变更'}
-            </Button>
-          </div>
-        </form>
-      </SheetContent>
-    </Sheet>
+        </div>
+      </form>
+    </DetailDrawer>
   );
 }

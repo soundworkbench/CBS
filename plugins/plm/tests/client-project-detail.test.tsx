@@ -406,7 +406,9 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     // Clicking a task row opens right-side node Sheet drawer with @colleague comments
     fireEvent.click(container.querySelector('[data-task-node="n_dev_doing"]')!);
     const nodeSheet = await screen.findByRole('dialog');
-    expect(nodeSheet.getAttribute('data-project-detail-node-sheet')).toBe('true');
+    expect(nodeSheet.getAttribute('data-slot')).toBe('detail-drawer');
+    expect(nodeSheet.getAttribute('data-size')).toBe('lg');
+    expect(nodeSheet.querySelector('[data-project-detail-node-sheet="true"]')).toBeTruthy();
     expect(nodeSheet.querySelector('[data-drawer-comments="review_node"]')).toBeTruthy();
 
     // Clicking back button calls onBack
@@ -661,7 +663,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(window.location.pathname).toBe('/plm/ipd/projects');
   });
 
-  it('includes unified motion easing, GPU light-flow animations, high-z solid sheet, and prefers-reduced-motion disablement without legacy tokens or hex colors', () => {
+  it('includes unified motion easing, GPU light-flow animations, and prefers-reduced-motion disablement without legacy sheet overrides, !important, or hex colors', () => {
     const projectDetailCss = ['project-header', 'project-detail'].map(file =>
       readFileSync(path.resolve(__dirname, '../src/client/styles/' + file + '.css'), 'utf8'),
     ).join('\n');
@@ -671,14 +673,14 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(projectDetailCss).toContain('@keyframes rd-pd-ruler-flow');
     expect(projectDetailCss).toContain('@keyframes rd-pd-timeline-flow');
     expect(projectDetailCss).toContain('@keyframes rd-pd-btn-sheen');
-    expect(projectDetailCss).toContain('animation: rd-pd-sheet-out 320ms');
+    expect(projectDetailCss).not.toContain('rd-pd-node-sheet');
+    expect(projectDetailCss).not.toContain('!important');
     expect(projectDetailCss).toContain('.rd-pd-receipt-wrap[data-visible="true"]');
     expect(projectDetailCss).toContain('grid-template-rows: 0fr');
     expect(projectDetailCss).toContain('stroke-dashoffset 420ms');
     expect(projectDetailCss).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(projectDetailCss).toContain('animation: none !important;');
-    expect(projectDetailCss).toContain('transition: none !important;');
-    expect(projectDetailCss).toContain('z-index: 61;');
+    expect(projectDetailCss).toContain('animation: none;');
+    expect(projectDetailCss).toContain('transition: none;');
     for (const [, width] of projectDetailCss.matchAll(/border(?:-(?:left|top|right|bottom))?:\s*([\d.]+)px/g)) {
       expect(width).toBe('1');
     }

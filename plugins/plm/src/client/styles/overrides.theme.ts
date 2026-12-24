@@ -28,10 +28,6 @@ const baseOverrides = `
 .cry-rd-root [data-depth="2"] .rd-wbs-bar { height:12px; }
 .cry-rd-root [data-depth="3"] .rd-wbs-bar { height:8px; }
 .cry-rd-root .rd-wbs-gate { display:inline-flex; align-items:center; justify-content:center; color:var(--primary); border:0; background:transparent; padding:0; cursor:pointer; }
-.cry-rd-root [data-slot="sheet-content"].sw-modal.sw-drawer.rd-project-sheet,
-.cry-rd-root .rd-project-sheet.sw-modal { position:fixed; inset:0 0 0 auto; z-index:51; width:min(720px,100vw); max-width:100%; height:100dvh; max-height:none; margin:0 0 0 auto; overflow-y:auto; padding:24px; background:var(--card); color:var(--foreground); }
-.cry-rd-root [data-slot="sheet-overlay"]:has(+ .rd-project-sheet) { position:fixed; inset:0; z-index:50; background:color-mix(in srgb,var(--foreground) 28%,transparent); }
-.cry-rd-root .rd-project-sheet .sw-tabs { max-width:100%; overflow-x:auto; flex-wrap:nowrap; }
 
 /* Both shell navigation and the fallback portal live outside this grid. */
 .cry-rd-root .cs-app[data-shell-inset="true"] {

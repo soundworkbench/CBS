@@ -1,11 +1,5 @@
 import React, { useLayoutEffect, useMemo, useState } from 'react';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@soundworkbench/workbench-kit';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import {
   Alert,
   EmptyState,
@@ -241,16 +235,16 @@ export function DataGapDrawer({
 }: DataGapDrawerProps) {
   useProductCockpitStyles();
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" showCloseButton className="dg-dr" data-testid="rd-datagap-drawer">
-        <SheetHeader>
-          <SheetTitle>{title}</SheetTitle>
-          <SheetDescription>{description}</SheetDescription>
-        </SheetHeader>
-        <div className="dg-bd">
-          <DataGapTable items={items} loading={loading} error={error} canViewBusinessFinancials={canViewBusinessFinancials} onRetry={onRetry} />
-        </div>
-      </SheetContent>
-    </Sheet>
+    <DetailDrawer
+      open={open}
+      onOpenChange={onOpenChange}
+      size="xl"
+      title={title}
+      description={description}
+    >
+      <div className="dg-bd" data-testid="rd-datagap-drawer">
+        <DataGapTable items={items} loading={loading} error={error} canViewBusinessFinancials={canViewBusinessFinancials} onRetry={onRetry} />
+      </div>
+    </DetailDrawer>
   );
 }
