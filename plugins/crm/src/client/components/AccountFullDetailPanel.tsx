@@ -2,10 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RecordDetailLayout,
   RelatedRecordsSection,
-  TimelineList,
   type RecordDetailTab,
   type RelatedRecordItem,
-  type TimelineItem,
 } from '@soundworkbench/workbench-kit';
 import {
   Alert,
@@ -16,8 +14,9 @@ import {
   WorkbenchError,
   WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
-import { OWNERSHIP_TYPES, type OwnershipType } from '../../shared/account-domain';
+import { OWNERSHIP_TYPES, STALE_DAYS, type OwnershipType } from '../../shared/account-domain';
 import {
+  accountDetailPath,
   CrmApiError,
   fetchAccountDetail,
   fetchContacts,
@@ -30,7 +29,6 @@ import {
   ACCOUNT_GRADE_TONES,
   ACCOUNT_STATUS_LABELS,
   ACCOUNT_STATUS_TONES,
-  buildAccountAiSummary,
   buildAccountTimeline,
   formatAccountIdentity,
   formatAccountOwner,
@@ -42,10 +40,67 @@ import {
   ISOLATION_LABELS,
   OWNERSHIP_LABELS,
   PARTNER_KIND_LABELS,
+  type AccountTimelineEntry,
 } from '../account-helpers';
 import { formatProductLineLabel, formatShortDate } from '../lead-helpers';
 import { ReturnToPoolDialog } from './ReturnToPoolDialog';
 import { AccountContactsSection } from './AccountContactsSection';
+
+const DAY_MS = 86_400_000;
+const ACCOUNT_DETAIL_PATH_RE = /(\/crm\/accounts)\/([1-9]\d{0,18})\/?$/;
+
+/** Returns a single concise risk/anomaly hint only when a real business risk exists; otherwise null. */
+export function buildAccountRiskInsight(
+  account: AccountRecord,
+  contacts?: readonly ContactRecord[],
+  now: Date = new Date(),
+): string | null {
+  if (account.status === 'merged') return null;
+  if (account.status === 'inactive') {
+    return hasOpenDeals(account) ? '客户已停用，但仍有在途商机待核实处理。' : null;
+  }
+  const days = Math.floor((now.getTime() - Date.parse(account.lastFollowAt ?? account.createdAt)) / DAY_MS);
+  if (days >= STALE_DAYS) {
+    return account.erpSummary.poolLocks.length
+      ? `已 ${days} 天未跟进，建议尽快恢复关键人拜访。`
+      : `已 ${days} 天未跟进且无成交保护，存在回流公海风险。`;
+  }
+  if (contacts && contacts.length > 0 && contacts.every(c => c.isDeparted)) {
+    return '已登记联系人均已离职，建议尽快补充新对接人。';
+  }
+  if (account.isolation) {
+    return `当前主体已启用${ISOLATION_LABELS[account.isolation]}，商机与协作需单独管控。`;
+  }
+  return null;
+}
+
+function AccountTimelineList({
+  entries,
+  label,
+}: {
+  entries: readonly AccountTimelineEntry[];
+  label: string;
+}) {
+  if (entries.length === 0) {
+    return <span className="sw-crm-cell-sub">暂无动态记录</span>;
+  }
+  return (
+    <ol aria-label={label} data-slot="timeline-list" className="sw-rc-timeline">
+      {entries.map(entry => (
+        <li key={entry.id} data-status={entry.status}>
+          <div className="sw-rc-event">
+            <strong>{entry.actor}</strong>
+            {entry.role != null && <span className="sw-rc-tag">{entry.role}</span>}
+            <time dateTime={entry.dateTime}>{entry.time}</time>
+          </div>
+          <div className="sw-rc-event-detail">
+            <CollapsibleTimelineText text={entry.fullText} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 const OWNERSHIP_OPTIONS = OWNERSHIP_TYPES.map(type => ({
   value: type,
@@ -105,6 +160,7 @@ export interface AccountFullDetailPanelProps {
   readOnly: boolean;
   canEdit: boolean;
   onBack(): void;
+  onOpenAccount?(accountId: string): void;
   onMutated(updated?: AccountRecord): void;
   onReturned?(): void;
 }
@@ -115,6 +171,7 @@ export function AccountFullDetailPanel({
   readOnly,
   canEdit,
   onBack,
+  onOpenAccount,
   onMutated,
   onReturned,
 }: AccountFullDetailPanelProps) {
@@ -135,6 +192,17 @@ export function AccountFullDetailPanel({
   const [activeTab, setActiveTab] = useState('all');
 
   const seqRef = useRef(0);
+
+  useEffect(() => {
+    setDetail(null);
+    setContacts([]);
+    setDraft(initialAccount?.id === accountId ? draftFromAccount(initialAccount) : null);
+    setEditing(false);
+    setEditError(null);
+    setEditNotice(null);
+    setReturnId(null);
+    setActiveTab('all');
+  }, [accountId]);
 
   useEffect(() => {
     const seq = ++seqRef.current;
@@ -162,8 +230,27 @@ export function AccountFullDetailPanel({
     return () => controller.abort();
   }, [accountId, reloadTick]);
 
-  const account = detail?.account ?? initialAccount;
+  const account = detail?.account ?? (initialAccount?.id === accountId ? initialAccount : null);
   const writeDisabled = readOnly || !canEdit || account?.status === 'merged';
+
+  function handleOpenParent(event: React.MouseEvent, parentId: string, path: string) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (onOpenAccount) {
+      onOpenAccount(parentId);
+      return;
+    }
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      const { pathname, search, hash } = window.location;
+      const nextUrl = ACCOUNT_DETAIL_PATH_RE.test(pathname)
+        ? pathname.replace(ACCOUNT_DETAIL_PATH_RE, `$1/${parentId}`) + search + hash
+        : path;
+      window.history.pushState(window.history.state, '', nextUrl);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    } else {
+      window.location.assign(path);
+    }
+  }
 
   async function handleSaveProfile(event: React.FormEvent) {
     event.preventDefault();
@@ -216,18 +303,6 @@ export function AccountFullDetailPanel({
     [account, detail, contacts],
   );
 
-  function toTimelineItems(entries: typeof timelineEntries): TimelineItem[] {
-    return entries.map(entry => ({
-      id: entry.id,
-      status: entry.status,
-      actor: entry.actor,
-      role: entry.role,
-      time: entry.time,
-      dateTime: entry.dateTime,
-      detail: <CollapsibleTimelineText text={entry.fullText} />,
-    }));
-  }
-
   if (loading && !account) {
     return <WorkbenchLoading message="正在加载客户三栏全景舱…" />;
   }
@@ -254,25 +329,25 @@ export function AccountFullDetailPanel({
       id: 'all',
       label: '全部动态',
       count: timelineEntries.length,
-      content: <TimelineList items={toTimelineItems(timelineEntries)} label="客户全部动态时间轴" />,
+      content: <AccountTimelineList entries={timelineEntries} label="客户全部动态时间轴" />,
     },
     {
       id: 'follow',
       label: '跟进记录',
       count: followEntries.length,
-      content: <TimelineList items={toTimelineItems(followEntries)} label="客户跟进记录" />,
+      content: <AccountTimelineList entries={followEntries} label="客户跟进记录" />,
     },
     {
       id: 'deal',
       label: '商机实账',
       count: dealEntries.length,
-      content: <TimelineList items={toTimelineItems(dealEntries)} label="商机与实账动态" />,
+      content: <AccountTimelineList entries={dealEntries} label="商机与实账动态" />,
     },
     {
       id: 'relation',
       label: '主档协作',
       count: relationEntries.length,
-      content: <TimelineList items={toTimelineItems(relationEntries)} label="主档与协作变更" />,
+      content: <AccountTimelineList entries={relationEntries} label="主档与协作变更" />,
     },
   ];
 
@@ -310,37 +385,69 @@ export function AccountFullDetailPanel({
         ]),
   ];
 
-  // Only what is known. Empty facts stay out of the reading view and are filled in through the edit form.
-  const facts: Array<{ label: string; value: string; numeric?: boolean }> = [
-    { label: '签约法人', value: account.legalEntityName },
-    { label: '股权类型', value: OWNERSHIP_LABELS[account.ownershipType] },
-    { label: '所属产线', value: formatProductLineLabel(account.productLine) },
-    { label: '负责人', value: formatAccountOwner(account) },
-    { label: 'BG / BU', value: [account.bgName, account.buName].filter(Boolean).join(' / ') },
-    { label: 'ERP 编码', value: account.erpBpCode ?? '', numeric: true },
-    {
-      label: '上级集团',
-      value: detail?.parent ? (detail.parent.masked ? '跨区集团（已脱敏）' : (detail.parent.name?.trim() ?? '')) : '',
-    },
-    { label: '末次跟进', value: account.lastFollowAt ? formatShortDate(account.lastFollowAt) : '', numeric: true },
-  ].filter(fact => fact.value);
+  const parentRef = detail?.parent ?? null;
+  const parentName = parentRef && !parentRef.masked ? parentRef.name?.trim() ?? '' : '';
+  const parentHref = parentRef && parentName ? accountDetailPath(parentRef.id) : null;
+  const orgLabel = [account.bgName, account.buName].filter(Boolean).join(' / ');
+  const equityAndLine = [OWNERSHIP_LABELS[account.ownershipType], formatProductLineLabel(account.productLine)]
+    .filter(Boolean)
+    .join(' · ');
+  const legalEntityName = account.legalEntityName?.trim() ?? '';
+  const showLegalEntity = Boolean(legalEntityName && legalEntityName !== account.name.trim());
+
+  const facts: Array<{ label: string; value: React.ReactNode; numeric?: boolean }> = [];
+  if (parentRef) {
+    if (parentRef.masked) {
+      facts.push({ label: '上级集团', value: '跨区集团（已脱敏）' });
+    } else if (parentHref) {
+      facts.push({
+        label: '上级集团',
+        value: (
+          <a
+            href={parentHref}
+            className="sw-crm-name-link"
+            style={{ textDecoration: 'none', color: 'var(--sw-accent, var(--primary))' }}
+            onClick={event => handleOpenParent(event, parentRef.id, parentHref)}
+          >
+            {parentName} →
+          </a>
+        ),
+      });
+    }
+  }
+  if (orgLabel) {
+    facts.push({ label: '所属组织', value: orgLabel });
+  }
+  if (equityAndLine) {
+    facts.push({ label: '股权与产线', value: equityAndLine });
+  }
+  facts.push({ label: '负责人', value: formatAccountOwner(account) });
+  if (account.lastFollowAt) {
+    facts.push({ label: '末次跟进', value: formatShortDate(account.lastFollowAt), numeric: true });
+  }
+  if (showLegalEntity) {
+    facts.push({ label: '签约法人', value: legalEntityName });
+  }
+
+  const riskInsight = buildAccountRiskInsight(account, loading ? undefined : contacts);
 
   const leftProperties = [
-    {
-      id: 'ai-summary',
-      title: 'AI 10 秒近况速览',
-      content: (
-        <div className="sw-crm-stack" data-slot="full-detail-ai-summary">
-          <p className="sw-crm-summary-text">{buildAccountAiSummary(account, contacts.length)}</p>
-          {account.isolation && (
-            <StatusPill tone="warn">{ISOLATION_LABELS[account.isolation]}</StatusPill>
-          )}
-        </div>
-      ),
-    },
+    ...(riskInsight
+      ? [
+          {
+            id: 'risk-insight',
+            title: '风险提示',
+            content: (
+              <p className="sw-crm-summary-text" data-slot="full-detail-risk-insight">
+                {riskInsight}
+              </p>
+            ),
+          },
+        ]
+      : []),
     {
       id: 'master-profile',
-      title: '静态主档与原地编辑',
+      title: '基本信息',
       content: (
         <div className="sw-crm-stack" data-slot="full-detail-master-profile">
           {editError && <Alert variant="destructive" role="alert">{editError}</Alert>}
@@ -431,7 +538,7 @@ export function AccountFullDetailPanel({
               </div>
             </form>
           ) : (
-            <dl className="sw-crm-kv-grid">
+            <dl className="sw-crm-stack" style={{ margin: 0, gap: 10 }} data-slot="account-basic-info">
               {facts.map(fact => (
                 <div key={fact.label} className="sw-crm-kv-item">
                   <dt>{fact.label}</dt>

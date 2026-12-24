@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LEAD_GRADES, LEAD_STAGES, STAGE_TRANSITIONS } from '../src/shared/lead-domain';
 import { AccountsPage } from '../src/client/AccountsPage';
+import { buildAccountRiskInsight } from '../src/client/components/AccountFullDetailPanel';
 import {
   accountHealth,
   buildHierarchyTreeNodes,
@@ -584,7 +585,9 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
 
     // Click customer name to enter Batch 7B 3-column cockpit
     fireEvent.click(screen.getByRole('button', { name: '示例声学研究院' }));
-    await screen.findByText('静态主档与原地编辑');
+    await screen.findByText('基本信息');
+    expect(screen.queryByText('AI 10 秒近况速览')).toBeNull();
+    expect(screen.queryByText('静态主档与原地编辑')).toBeNull();
     expect(screen.getByText('ERP 历史订单与近 180 天应收')).toBeTruthy();
     expect(screen.getByText('示例系统集成')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /全部动态/ })).toBeTruthy();
@@ -620,7 +623,7 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts/201?previewUserId=5');
     try {
       render(<AccountsPage onOpenBlueprint={() => {}} />);
-      await screen.findByText('静态主档与原地编辑');
+      await screen.findByText('基本信息');
       expect(requested.some(url => url.includes(':getAccount') && url.includes('accountId=201'))).toBe(true);
       fireEvent.click(screen.getByRole('button', { name: /返回/ }));
       expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
@@ -990,13 +993,167 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts?previewUserId=5');
     render(<AccountsPage onOpenBlueprint={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: '示例声学研究院' }));
-    await screen.findByText('静态主档与原地编辑');
+    await screen.findByText('基本信息');
     expect(window.location.pathname).toBe('/crm/accounts/201');
     expect(window.location.search).toContain('previewUserId=5');
     expect(document.body.textContent).not.toMatch(/未填写|AC-000201/);
     window.history.back();
     expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
     expect(window.location.pathname).toBe('/crm/accounts');
-    expect(screen.queryByText('静态主档与原地编辑')).toBeNull();
+    expect(screen.queryByText('基本信息')).toBeNull();
+  });
+
+  it('omits boilerplate AI summary when healthy, shows single-column basic info with parent jump link and single-badge timeline', async () => {
+    const childAccount = makeAccount({
+      id: '201',
+      name: '示例声学研究院',
+      legalEntityName: '示例声学研究所有限公司',
+      parentGroupId: '100',
+      bgName: '智能传感事业群',
+      buName: '工业检测 BU',
+      ownershipType: 'wholly_owned',
+      productLine: 'line_alpha',
+      ownerName: '示例销售',
+      lastFollowAt: daysAgo(2),
+      lastNote: '已同步技术规格书。',
+      lastNoteBy: '示例销售',
+    });
+    const parentGroup = makeAccount({
+      id: '100',
+      name: '示例声学集团',
+      legalEntityName: '示例声学集团',
+      parentGroupId: null,
+      isGroup: true,
+      bgName: null,
+      buName: null,
+      lastFollowAt: daysAgo(20),
+      erpSummary: { ...makeAccount().erpSummary, poolLocks: [] },
+    });
+
+    const requested: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+        if (url.includes(':access')) return jsonResponse(makeAccess());
+        if (url.includes(':listAccounts')) {
+          return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [childAccount] });
+        }
+        if (url.includes(':getAccount') && url.includes('accountId=100')) {
+          return jsonResponse({ account: parentGroup, parent: null, collaborators: [], partners: [] });
+        }
+        if (url.includes(':getAccount')) {
+          return jsonResponse({
+            account: childAccount,
+            parent: { id: '100', name: '示例声学集团', masked: false },
+            collaborators: [],
+            partners: [],
+          });
+        }
+        if (url.includes(':listContacts')) {
+          return jsonResponse({
+            accountId: url.includes('accountId=100') ? '100' : '201',
+            total: url.includes('accountId=100') ? 0 : 1,
+            items: url.includes('accountId=100') ? [] : [makeContact()],
+          });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    window.history.replaceState({}, '', '/crm/accounts/201');
+    try {
+      render(<AccountsPage onOpenBlueprint={() => {}} />);
+      await screen.findByText('基本信息');
+
+      // 1. No boilerplate AI summary and no risk block when account is healthy
+      expect(screen.queryByText('AI 10 秒近况速览')).toBeNull();
+      expect(document.querySelector('[data-slot="full-detail-risk-insight"]')).toBeNull();
+
+      // 2. Single-column basic info with all 6 expected rows (legalEntityName differs from name)
+      const basicInfo = document.querySelector('[data-slot="account-basic-info"]') as HTMLElement;
+      expect(basicInfo).toBeTruthy();
+      expect(basicInfo.classList.contains('sw-crm-kv-grid')).toBe(false);
+      expect([...basicInfo.querySelectorAll('dt')].map(el => el.textContent)).toEqual([
+        '上级集团',
+        '所属组织',
+        '股权与产线',
+        '负责人',
+        '末次跟进',
+        '签约法人',
+      ]);
+      expect(within(basicInfo).getByText('智能传感事业群 / 工业检测 BU')).toBeTruthy();
+      expect(within(basicInfo).getByText('全资子公司 · 工业精密检测线')).toBeTruthy();
+      expect(within(basicInfo).getByText('示例销售')).toBeTruthy();
+      expect(within(basicInfo).getByText('示例声学研究所有限公司')).toBeTruthy();
+
+      // 3. Middle timeline renders exactly 1 semantic badge per entry, no duplicate status badge
+      const timeline = document.querySelector('[data-slot="timeline-list"]') as HTMLElement;
+      expect(timeline).toBeTruthy();
+      expect(timeline.querySelectorAll('.sw-rc-event-status')).toHaveLength(0);
+      const tags = [...timeline.querySelectorAll('.sw-rc-tag')].map(el => el.textContent);
+      expect(tags).toContain('客户跟进');
+      expect(tags).toContain('联系人变更');
+      expect(tags).toContain('客户建档');
+      for (const li of [...timeline.querySelectorAll('li')]) {
+        expect(li.querySelectorAll('.sw-rc-tag')).toHaveLength(1);
+      }
+
+      // 4. Clicking parent group link navigates straight to parent group panorama
+      const parentLink = within(basicInfo).getByRole('link', { name: '示例声学集团 →' });
+      expect(parentLink.getAttribute('href')).toBe('/crm/accounts/100');
+      fireEvent.click(parentLink);
+
+      await waitFor(() => {
+        expect(window.location.pathname).toBe('/crm/accounts/100');
+        expect(requested.some(url => url.includes(':getAccount') && url.includes('accountId=100'))).toBe(true);
+      });
+
+      // On parent group: legalEntityName === name so '签约法人' is hidden, and stale risk insight is shown
+      const parentBasicInfo = await waitFor(() => {
+        const el = document.querySelector('[data-slot="account-basic-info"]') as HTMLElement | null;
+        expect(el).toBeTruthy();
+        expect(screen.getByRole('heading', { name: '示例声学集团' })).toBeTruthy();
+        return el!;
+      });
+      expect([...parentBasicInfo.querySelectorAll('dt')].map(el => el.textContent)).not.toContain('签约法人');
+      const riskEl = document.querySelector('[data-slot="full-detail-risk-insight"]') as HTMLElement;
+      expect(riskEl).toBeTruthy();
+      expect(riskEl.textContent).toContain('存在回流公海风险');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('evaluates buildAccountRiskInsight only for real business risks', () => {
+    const healthy = makeAccount({ lastFollowAt: daysAgo(2), isolation: null });
+    expect(buildAccountRiskInsight(healthy, [makeContact()])).toBeNull();
+
+    const staleUnprotected = makeAccount({
+      lastFollowAt: daysAgo(18),
+      erpSummary: { ...makeAccount().erpSummary, poolLocks: [] },
+    });
+    expect(buildAccountRiskInsight(staleUnprotected)).toContain('存在回流公海风险');
+
+    const staleProtected = makeAccount({ lastFollowAt: daysAgo(18) });
+    expect(buildAccountRiskInsight(staleProtected)).toContain('未跟进');
+
+    const allDeparted = makeAccount({ lastFollowAt: daysAgo(2) });
+    expect(buildAccountRiskInsight(allDeparted, [makeContact({ isDeparted: true })])).toContain('均已离职');
+
+    const isolated = makeAccount({ lastFollowAt: daysAgo(2), isolation: 'joint_venture' });
+    expect(buildAccountRiskInsight(isolated, [makeContact()])).toContain('合资隔离');
+
+    const inactiveWithDeals = makeAccount({ status: 'inactive' });
+    expect(buildAccountRiskInsight(inactiveWithDeals)).toContain('仍有在途商机');
+
+    const inactiveNoDeals = makeAccount({
+      status: 'inactive',
+      erpSummary: { ...makeAccount().erpSummary, activeDealCount: 0 },
+      openDeals: null,
+    });
+    expect(buildAccountRiskInsight(inactiveNoDeals)).toBeNull();
   });
 });
