@@ -21,6 +21,11 @@ import type {
   IpdRoleReviewerRef,
 } from '../../shared/ipd/reviewRoles';
 import type { ReviewNodeKey } from '../../shared/ai-prereview/index';
+import type {
+  ProjectPlanFields,
+  StageDates,
+  StageKey,
+} from '../../shared/ipd/planCompletionRate';
 
 export type {
   IpdFormalReviewOverallDecision,
@@ -608,4 +613,55 @@ export interface DeliverablePreviewResult {
   disposition: 'inline' | 'attachment';
   filename: string;
   text?: string;
+}
+
+// ==================== Stage Baseline & Plan Completion Rate ====================
+
+export interface StageBaselineSnapshotPoint {
+  stageKey: StageKey;
+  nodeKey: string;
+  plannedEnd: string | null;
+  actualEnd: string | null;
+  lockVersion: number;
+  planCompletionRate: number | null;
+  score: number | null;
+  overrides?: StageDates;
+  reason?: string;
+  approved?: boolean;
+  unapprovedChangeAnomaly?: boolean;
+}
+
+export interface StageBaselineChangeRecord {
+  id: number | string;
+  stageKey: StageKey;
+  actorUserId: string | null;
+  actorRole: string | null;
+  createdAt: string | null;
+  reason: string | null;
+  approved: boolean;
+  unapprovedChangeAnomaly: boolean;
+  before: StageBaselineSnapshotPoint | null;
+  after: StageBaselineSnapshotPoint | null;
+}
+
+export interface StageBaselineResponse extends ProjectPlanFields {
+  projectId: string;
+  lockVersion: number;
+  changes: StageBaselineChangeRecord[];
+}
+
+export interface UpdateStageBaselineInput {
+  projectId: string;
+  stageKey: StageKey;
+  expectedLockVersion: number;
+  reason: string;
+  approved?: boolean;
+  plannedEnd?: string | null;
+  actualEnd?: string | null;
+}
+
+export interface UpdateStageBaselineResult extends ProjectPlanFields {
+  projectId: string;
+  lockVersion: number;
+  change: StageBaselineChangeRecord;
 }
