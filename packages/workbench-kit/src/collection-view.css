@@ -1739,3 +1739,132 @@
     .sw-cv-context { opacity: 0; translate: 0 -4px; }
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/*  CollectionView AG Grid Engine Adapter (CBS Minimal Borderless)            */
+/* -------------------------------------------------------------------------- */
+
+.sw-cv-grid {
+  width: 100%;
+  min-width: 0;
+}
+
+.sw-cv-grid [data-slot="data-grid"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.sw-cv-grid .ag-root-wrapper {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sw-cv-grid .ag-row {
+  min-height: 38px;
+}
+
+/* Reset AG Grid single-line 38px line-height so two-line cells (e.g. schedule + due) never clip. */
+.sw-cv-grid .ag-cell {
+  display: flex;
+  align-items: center;
+  line-height: 1.35;
+  padding-block: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-cv-grid .ag-cell:not(:has(.ag-cell-wrapper)) {
+  padding-block: 6px;
+}
+
+.sw-cv-grid .ag-cell-wrapper {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  line-height: 1.35;
+  padding-block: 6px;
+}
+
+.sw-cv-grid .ag-cell-value {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.sw-cv-grid .sw-cv-grid-cell-right .ag-cell-wrapper,
+.sw-cv-grid .sw-cv-grid-cell-right .ag-cell-value {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.sw-cv-grid .sw-cv-grid-cell-center .ag-cell-wrapper,
+.sw-cv-grid .sw-cv-grid-cell-center .ag-cell-value {
+  justify-content: center;
+  text-align: center;
+}
+
+.sw-cv-grid .sw-cv-grid-header-right .ag-header-cell-label {
+  justify-content: flex-end;
+}
+
+.sw-cv-grid .sw-cv-grid-header-center .ag-header-cell-label {
+  justify-content: center;
+}
+
+/* Hide header column resize vertical ticks by default; reveal smoothly on hover or drag. */
+.sw-cv-grid .ag-header-cell-resize {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.sw-cv-grid .ag-header-cell:hover .ag-header-cell-resize,
+.sw-cv-grid .ag-header-cell-resizing .ag-header-cell-resize,
+.sw-cv-grid .ag-header-cell-resize:hover,
+.sw-cv-grid .ag-header-cell:focus-within .ag-header-cell-resize {
+  opacity: 1;
+}
+
+/* Active drawer row highlight driven by AG Grid reactive rowClassRules. */
+.sw-cv-grid .ag-row.sw-grid-row-active {
+  background-color: var(--sw-accent-soft, color-mix(in srgb, var(--sw-accent) 10%, transparent));
+}
+
+.sw-cv-grid-tree {
+  display: grid;
+  gap: 8px;
+}
+
+.sw-cv-grid-tree-tools {
+  margin-bottom: 0;
+}
+
+.sw-cv-grid-tree-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sw-cv-grid-tree-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sw-cv-grid-tree-text .sw-rc-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw-cv-grid-tree-label .sw-rc-tree-count,
+.sw-cv-grid-tree-label .sw-rc-tree-diff {
+  flex-shrink: 0;
+}

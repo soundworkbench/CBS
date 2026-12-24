@@ -225,6 +225,10 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   density?: 'comfortable' | 'compact'
   /** Keeps the header of the list and tree in view while the records scroll in their own frame. */
   stickyHeader?: boolean
+  /** Table rendering engine for list and tree modes. Defaults to `'native'`. */
+  tableEngine?: 'native' | 'grid'
+  /** Explicit height for the AG Grid engine. Omit to auto-size to content. */
+  gridHeight?: React.CSSProperties['height']
   className?: string
 }
 
@@ -689,6 +693,14 @@ const LazyGanttTimeline = React.lazy(() =>
   import('./gantt-timeline').then(mod => ({ default: mod.GanttTimeline })),
 )
 
+const LazyCollectionGridList = React.lazy(() =>
+  import('./collection-grid-adapter').then(mod => ({ default: mod.CollectionGridList })),
+) as <T>(props: import('./collection-grid-adapter').CollectionGridListProps<T>) => React.ReactElement | null
+
+const LazyCollectionGridTree = React.lazy(() =>
+  import('./collection-grid-adapter').then(mod => ({ default: mod.CollectionGridTree })),
+) as <T>(props: import('./collection-grid-adapter').CollectionGridTreeProps<T>) => React.ReactElement | null
+
 /** A complete collection page: views, query toolbar, records, bulk actions and a detail drawer. */
 export function CollectionView<T>(props: CollectionViewProps<T>) {
   const {
@@ -696,6 +708,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
     columns, modes = ['list'], tree, board, gantt, renderers, pageSize, footer, bulkActions, actions, density, className,
     renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
+    tableEngine = 'native', gridHeight,
     emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel,
     sidebarActive = !!sidebarActiveLabel, contextBar, contextKey, onClearAllFilters, searchMode,
   } = props
@@ -960,8 +973,30 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     const custom = renderers?.[mode]
     if (custom) return custom(page, context)
     if (mode === 'tree' && tree) {
+      const visibleTreeColumns = tree.columns.filter(column => !hidden.has(column.key))
+      if (tableEngine === 'grid') {
+        return <React.Suspense fallback={
+          <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-grid-loading" role="status" aria-busy="true">
+            <span>正在加载表格…</span>
+          </div>
+        }>
+          <LazyCollectionGridTree
+            label={label}
+            tree={tree}
+            nodes={nodes}
+            columns={visibleTreeColumns}
+            activeId={canOpen ? activeId : null}
+            canOpen={canOpen}
+            onSelect={node => context.onOpen(node.data)}
+            revealIds={constrained ? matched.map(getItemId) : tree.revealIds}
+            onVisibleIdsChange={ids => { setTreeOrder(ids); tree.onVisibleIdsChange?.(ids) }}
+            density={density}
+            height={gridHeight}
+          />
+        </React.Suspense>
+      }
       return <HierarchyTreeTable aria-label={label} density={density} {...tree} nodes={nodes}
-        columns={tree.columns.filter(column => !hidden.has(column.key))} stickyHeader={stickyHeader ?? tree.stickyHeader}
+        columns={visibleTreeColumns} stickyHeader={stickyHeader ?? tree.stickyHeader}
         revealIds={constrained ? matched.map(getItemId) : tree.revealIds}
         onVisibleIdsChange={ids => { setTreeOrder(ids); tree.onVisibleIdsChange?.(ids) }}
         selectedId={canOpen ? activeId : undefined} onSelect={node => context.onOpen(node.data)} />
@@ -996,6 +1031,32 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             onClick={canOpen ? () => open(id) : undefined} />
         })}
       </div>
+    }
+    if (tableEngine === 'grid') {
+      return <React.Suspense fallback={
+        <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-grid-loading" role="status" aria-busy="true">
+          <span>正在加载表格…</span>
+        </div>
+      }>
+        <LazyCollectionGridList
+          label={label}
+          items={page}
+          getItemId={getItemId}
+          columns={context.columns}
+          primaryKey={primaryKey}
+          sort={sort}
+          sortKeys={sortOptions.map(option => option.key)}
+          onSortChange={changeSort}
+          selectable={!!bulkActions}
+          canOpen={canOpen}
+          activeId={context.activeId}
+          onOpen={context.onOpen}
+          selectedIds={context.selectedIds}
+          onSelectedIdsChange={context.onSelectedIdsChange}
+          density={density}
+          height={gridHeight}
+        />
+      </React.Suspense>
     }
     return <CollectionTable label={label} items={page} getItemId={getItemId} primaryKey={primaryKey} sort={sort}
       sortKeys={sortOptions.map(option => option.key)} onSortChange={changeSort} page={start} stickyHeader={stickyHeader}

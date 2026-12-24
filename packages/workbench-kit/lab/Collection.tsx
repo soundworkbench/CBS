@@ -214,6 +214,9 @@ const sortOptions: CollectionSortOption<Project>[] = [
 const layouts = [{ key: 'ledger', label: '常规台账' }, { key: 'catalog', label: '带左侧目录' }] as const
 type LayoutKey = typeof layouts[number]['key']
 
+const engines = [{ key: 'native', label: '原生表格' }, { key: 'grid', label: 'AG Grid' }] as const
+type EngineKey = typeof engines[number]['key']
+
 const routeViewToMode = (view: CollectionRouteView): CollectionDisplayMode =>
   view === 'card' ? 'cards' : view === 'tree' || view === 'board' || view === 'gantt' ? view : 'list'
 
@@ -264,14 +267,20 @@ export function CollectionSample() {
 
   const urlLayout: LayoutKey = routeView === 'catalog' ? 'catalog' : 'ledger'
   const urlMode: CollectionDisplayMode = routeViewToMode(routeView)
+  const urlEngine: EngineKey = getParam('engine') === 'grid' ? 'grid' : 'native'
 
   const [layout, setLayout] = React.useState<LayoutKey>(urlLayout)
   const [displayMode, setDisplayMode] = React.useState<CollectionDisplayMode>(urlMode)
+  const [tableEngine, setTableEngine] = React.useState<EngineKey>(urlEngine)
 
   React.useEffect(() => {
     setLayout(urlLayout)
     if (urlLayout === 'ledger') setDisplayMode(urlMode)
   }, [urlLayout, urlMode])
+
+  React.useEffect(() => {
+    setTableEngine(urlEngine)
+  }, [urlEngine])
 
   const [records, setRecords] = React.useState(scene === 'normal' || scene === 'draft' ? projects : [])
   const [following, setFollowing] = React.useState(new Set<string>())
@@ -353,21 +362,28 @@ export function CollectionSample() {
       description={layout === 'catalog'
         ? '左侧分类目录与右侧数据共用一个版面。搜索时目录显示各分类的命中数，选中细类后出现该类专属的参数筛选。示例为虚构的零件。'
         : '同一份带层级的研发项目数据在列表、卡片、树表、看板与甘特图间无缝切换，共用场景视图、筛选、排序与详情抽屉。日期截至 2026 年 6 月 4 日。'}
-      actions={<Choice label="形态" items={layouts} value={layout} onChange={next => {
-        setActiveId(null)
-        setDraft(null)
-        setLayout(next)
-        if (next === 'catalog') {
-          setParam('view', 'catalog')
-          setParam('drawer', null)
-        } else {
-          setDisplayMode('list')
-          setParam('view', null)
-          setParam('category', null)
-          setParam('record', null)
-        }
-      }} />} />
+      actions={<div className="lab-row">
+        <Choice label="形态" items={layouts} value={layout} onChange={next => {
+          setActiveId(null)
+          setDraft(null)
+          setLayout(next)
+          if (next === 'catalog') {
+            setParam('view', 'catalog')
+            setParam('drawer', null)
+          } else {
+            setDisplayMode('list')
+            setParam('view', null)
+            setParam('category', null)
+            setParam('record', null)
+          }
+        }} />
+        {layout === 'ledger' && <Choice label="表格引擎" items={engines} value={tableEngine} onChange={next => {
+          setTableEngine(next)
+          setParam('engine', next === 'grid' ? 'grid' : null)
+        }} />}
+      </div>} />
     {layout === 'catalog' ? <CatalogSample embedded /> : <CollectionView<Project> className="lab-ledger" label="项目" items={records} getItemId={item => item.code}
+      tableEngine={tableEngine}
       loading={scene === 'loading'} loadingMessage="正在读取项目…"
       error={scene === 'error' && '项目读取失败，请重试。'} onRetry={retry}
       views={views} filters={filters} sortOptions={sortOptions} columns={columns}
