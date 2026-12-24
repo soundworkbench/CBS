@@ -2811,7 +2811,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
         />,
       );
     });
-    await expectTabLabels('[data-slot="saved-views-bar"] .sw-rc-view-strip button', ['全部', '软研缺陷', '研发问题', '客户投诉']);
+    await expectTabLabels('[data-slot="saved-views-bar"] .sw-rc-view-strip button', ['全部', '软研缺陷', '研发问题', '客户投诉'], 'span[title]');
   });
 });
 
