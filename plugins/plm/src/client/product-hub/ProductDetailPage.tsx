@@ -10,6 +10,12 @@ import {
   WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
+  PropertyGrid,
+  RecordDetailLayout,
+  RelatedRecordsSection,
+  type RecordDetailTab,
+} from '@soundworkbench/workbench-kit';
+import {
   ArrowRight,
   ChevronLeft,
   ExternalLink,
@@ -1164,157 +1170,44 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   const activeGroup = resolveProductDetailTabGroup(activeTab);
 
-  return (
-    <section
-      className="rd-ph rd-ph-detail"
-      data-product-detail-page={navProductKey}
-      data-product-code={product.product_code}
-    >
-      {/* Top Bar */}
-      <header className="rd-ph-topbar">
-        <div className="rd-ph-topbar-left">
-          <button
-            type="button"
-            className="rd-ph-back-btn"
-            data-product-back="true"
-            onClick={onBack}
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-            <span>产品</span>
-          </button>
-          <span className="rd-ph-code-mono">{product.product_code}</span>
-        </div>
-        <div className="rd-ph-page-actions">
-          {onNavigateGrowth && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onNavigateGrowth(navProductKey, 'performance')}
-            >
-              <TrendingUp size={13} aria-hidden="true" />
-              <span>查看商业增长</span>
-            </Button>
-          )}
-        </div>
-      </header>
-
-      {/* Product Identity Header (clean <h1> with zero inline pills on title row) */}
-      <div className="rd-ph-detail-header">
-        <div>
-          <h1 className="rd-ph-page-title">{product.display_name}</h1>
-          <div className="rd-ph-detail-meta">
-            <span>
-              产品线：<strong>{canonicalLineDisplay}</strong>
-            </span>
-            {product.family_code && (
-              <span>
-                产品类：<strong>{product.family_name || product.family_code}</strong>
-              </span>
-            )}
-            {product.series_key && (
-              <span>
-                系列：<strong>{product.series_name || product.series_key}</strong>
-              </span>
-            )}
-            <span>
-              规划锚点：<strong>{product.planning_product_id ?? '未绑定'}</strong>
-            </span>
-            <span>
-              本体锚点：<strong>{product.ontology_entity_id ?? '未绑定'}</strong>
-            </span>
-            <span>
-              主 SAP 料号：<strong>{product.primary_sap_code ?? '未绑定'}</strong>
-            </span>
-            <span>
-              负责角色：<strong>{product.owner_role}</strong>
-            </span>
-          </div>
-        </div>
-        <div className="rd-ph-meta-chips">
-          <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
-          <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
-          {maturityCode && (
-            <StatusPill tone={PRODUCT_MATURITY_LABELS[maturityCode].tone}>
-              {PRODUCT_MATURITY_LABELS[maturityCode].label}
-            </StatusPill>
-          )}
-          <StatusPill tone={onSaleVersionCount > 0 ? 'ok' : 'neutral'}>
-            在售版本 {onSaleVersionCount}
-          </StatusPill>
-          <StatusPill tone={inDevVersionCount > 0 ? 'info' : 'neutral'}>
-            在研版本 {inDevVersionCount}
-          </StatusPill>
-          {projectLinks.length === 0 ? (
-            <StatusPill tone="warn">未绑定项目</StatusPill>
-          ) : (
-            <StatusPill tone="info">绑定项目 {projectLinks.length}</StatusPill>
-          )}
-        </div>
-      </div>
-
-      {/* 4-Group Top-Level Tab Bar */}
-      <div className="rd-ph-tabs-bar" role="tablist" aria-label="产品详情维度页签">
-        {PRODUCT_DETAIL_TAB_GROUPS.map((group) => {
-          const selected = activeGroup.key === group.key;
-          const singleTabKey = group.tabs.length === 1 ? group.tabs[0] : undefined;
+  const renderGroupSubnav = (group: ProductDetailTabGroupMeta) =>
+    group.tabs.length > 1 ? (
+      <nav
+        className="rd-ph-subnav"
+        aria-label={`${group.label}子视图`}
+        data-product-subnav={group.key}
+      >
+        {group.tabs.map((tabKey) => {
+          const meta = PRODUCT_DETAIL_TABS.find((t) => t.key === tabKey);
+          const selected = activeTab === tabKey;
           return (
             <button
-              key={group.key}
+              key={tabKey}
               type="button"
-              role="tab"
-              aria-selected={selected}
-              data-product-tab-group={group.key}
-              {...(singleTabKey ? { 'data-product-tab': singleTabKey } : {})}
-              className="rd-ph-tab-btn"
-              onClick={() => {
-                if (activeGroup.key !== group.key) {
-                  setActiveTab(group.tabs[0]!);
-                }
-              }}
+              className="rd-ph-subnav-btn"
+              aria-current={selected ? 'page' : undefined}
+              data-active={selected ? 'true' : 'false'}
+              data-product-subtab={tabKey}
+              data-product-tab={tabKey}
+              onClick={() => setActiveTab(tabKey)}
             >
-              <span>{group.label}</span>
+              <span>{meta?.label ?? tabKey}</span>
+              {tabKey === 'business-case' && !canViewBusinessFinancials && (
+                <Lock size={12} aria-hidden="true" />
+              )}
             </button>
           );
         })}
-      </div>
+      </nav>
+    ) : null;
 
-      {/* Tab Panels */}
-      <div
-        className="rd-ph-tab-body"
-        role="tabpanel"
-        aria-label={PRODUCT_DETAIL_TABS.find((t) => t.key === activeTab)?.label}
-        data-active-product-tab={activeTab}
-        data-active-product-group={activeGroup.key}
-      >
-        {activeGroup.tabs.length > 1 && (
-          <nav
-            className="rd-ph-subnav"
-            aria-label={`${activeGroup.label}子视图`}
-            data-product-subnav={activeGroup.key}
-          >
-            {activeGroup.tabs.map((tabKey) => {
-              const meta = PRODUCT_DETAIL_TABS.find((t) => t.key === tabKey);
-              const selected = activeTab === tabKey;
-              return (
-                <button
-                  key={tabKey}
-                  type="button"
-                  className="rd-ph-subnav-btn"
-                  aria-current={selected ? 'page' : undefined}
-                  data-active={selected ? 'true' : 'false'}
-                  data-product-subtab={tabKey}
-                  data-product-tab={tabKey}
-                  onClick={() => setActiveTab(tabKey)}
-                >
-                  <span>{meta?.label ?? tabKey}</span>
-                  {tabKey === 'business-case' && !canViewBusinessFinancials && (
-                    <Lock size={12} aria-hidden="true" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        )}
+  const activeGroupPanelBody = (
+    <div
+      className="rd-ph-tab-body"
+      data-active-product-tab={activeTab}
+      data-active-product-group={activeGroup.key}
+    >
+      {renderGroupSubnav(activeGroup)}
         {/* 1. Overview */}
         {activeTab === 'overview' && (
           <>
@@ -2642,6 +2535,169 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         )}
       </div>
+  );
+
+  const detailProperties = [
+    {
+      id: 'core',
+      title: '核心属性',
+      content: (
+        <PropertyGrid
+          columns={1}
+          items={[
+            { id: 'line', label: '产品线', value: canonicalLineDisplay },
+            ...(product.family_code
+              ? [{ id: 'family', label: '产品类', value: product.family_name || product.family_code }]
+              : []),
+            ...(product.series_key
+              ? [{ id: 'series', label: '系列', value: product.series_name || product.series_key }]
+              : []),
+            {
+              id: 'maturity',
+              label: '成熟度',
+              value: maturityCode ? PRODUCT_MATURITY_LABELS[maturityCode].label : '未评定',
+            },
+            { id: 'owner', label: '负责角色', value: product.owner_role },
+          ]}
+        />
+      ),
+    },
+    {
+      id: 'anchors',
+      title: '身份与锚点',
+      content: (
+        <PropertyGrid
+          columns={1}
+          items={[
+            {
+              id: 'sap',
+              label: '主 SAP 料号',
+              value: product.primary_sap_code ?? '未绑定',
+              mono: Boolean(product.primary_sap_code),
+            },
+            { id: 'planning', label: '规划锚点', value: product.planning_product_id ?? '未绑定' },
+            { id: 'ontology', label: '本体锚点', value: product.ontology_entity_id ?? '未绑定' },
+            { id: 'eol', label: '退市状态', value: product.eol_date ?? '未计划退市' },
+          ]}
+        />
+      ),
+    },
+  ];
+
+  const detailTabs: readonly RecordDetailTab[] = PRODUCT_DETAIL_TAB_GROUPS.map((group) => ({
+    id: group.key,
+    label: group.label,
+    content: activeGroup.key === group.key ? activeGroupPanelBody : null,
+  }));
+
+  const relatedPanel = (
+    <>
+      <RelatedRecordsSection
+        title="关联研发项目"
+        count={projectLinks.length}
+        actionLabel="管理"
+        onAction={() => setActiveTab('projects')}
+        emptyText="当前未绑定研发项目"
+        items={projectLinks.map((link) => ({
+          id: String(link.id),
+          code: link.project_work_item_id,
+          title:
+            link.link_role === 'primary_delivery'
+              ? '主交付项目'
+              : link.link_role === 'version_iteration'
+                ? '版本迭代项目'
+                : '关联研发项目',
+          meta: link.note || undefined,
+          onClick: onOpenProject
+            ? () => onOpenProject(link.project_work_item_id)
+            : () => setActiveTab('projects'),
+        }))}
+      />
+      <RelatedRecordsSection
+        title="版本与 BOM"
+        count={versions.length}
+        actionLabel="BOM"
+        onAction={() => setActiveTab('bom')}
+        emptyText="暂无登记产品版本"
+        items={versions.slice(0, 4).map((v) => ({
+          id: String(v.id),
+          code: v.version_code,
+          title: VERSION_TRACK_LABELS[v.version_track]?.label ?? v.version_track,
+          meta: v.bom_plant ? `工厂 ${v.bom_plant}` : undefined,
+          onClick: () => {
+            setSelectedVersionId(String(v.id));
+            setActiveTab('bom');
+          },
+        }))}
+      />
+      <RelatedRecordsSection
+        title="变更与质量"
+        items={[
+          {
+            id: 'changes-nav',
+            title: '工程变更（ECR / ECN）',
+            meta: product.primary_sap_code ? `主料号 ${product.primary_sap_code}` : '查看产品变更记录',
+            onClick: () => setActiveTab('changes'),
+          },
+          {
+            id: 'quality-nav',
+            title: '质量与合规认证',
+            meta: product.eol_date ? `退市 ${product.eol_date}` : stageMeta.label,
+            onClick: () => setActiveTab('quality'),
+          },
+        ]}
+      />
+    </>
+  );
+
+  return (
+    <section
+      className="rd-ph rd-ph-detail"
+      data-product-detail-page={navProductKey}
+      data-product-code={product.product_code}
+    >
+      <RecordDetailLayout
+        code={product.product_code}
+        title={product.display_name}
+        subtitle={canonicalLineDisplay}
+        status={
+          <span className="rd-ph-meta-chips">
+            <StatusPill tone={kindMeta.tone}>{kindMeta.label}</StatusPill>
+            <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
+            {maturityCode && (
+              <StatusPill tone={PRODUCT_MATURITY_LABELS[maturityCode].tone}>
+                {PRODUCT_MATURITY_LABELS[maturityCode].label}
+              </StatusPill>
+            )}
+          </span>
+        }
+        metric={`在售 ${onSaleVersionCount} · 在研 ${inDevVersionCount}`}
+        actions={
+          onNavigateGrowth ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onNavigateGrowth(navProductKey, 'performance')}
+            >
+              <TrendingUp size={13} aria-hidden="true" />
+              <span>查看商业增长</span>
+            </Button>
+          ) : undefined
+        }
+        onBack={onBack}
+        backLabel="产品"
+        properties={detailProperties}
+        tabs={detailTabs}
+        activeTab={activeGroup.key}
+        onTabChange={(groupId) => {
+          const target = PRODUCT_DETAIL_TAB_GROUPS.find((g) => g.key === groupId);
+          if (target && target.key !== activeGroup.key) {
+            setActiveTab(target.tabs[0]!);
+          }
+        }}
+        related={relatedPanel}
+        alertCount={projectLinks.length === 0 ? 1 : 0}
+      />
     </section>
   );
 };

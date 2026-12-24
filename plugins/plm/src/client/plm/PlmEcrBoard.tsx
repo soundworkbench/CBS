@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo } from 'react';
 import {
   Button,
   CollectionView,
@@ -7,6 +7,9 @@ import {
   type CollectionFilterDef,
   type CollectionSortOption,
   type CollectionViewPreset,
+  type RecordCardProps,
+  type StageKanbanBoardProps,
+  type StageKanbanColumn,
 } from '@soundworkbench/workbench-kit';
 import type { PlmEcr } from '../../shared/plm/index.js';
 import { useDictionary } from '../admin-config/runtime';
@@ -82,6 +85,44 @@ const ECR_SORT_OPTIONS: readonly CollectionSortOption<PlmEcr>[] = [
   { key: 'ecrNo', label: '变更单号', getValue: (e) => e.originalEcrNo ?? e.ecrNo },
   { key: 'status', label: '状态', getValue: (e) => ECR_STATUS_META[e.status]?.label ?? e.status },
 ];
+
+const ECR_DISPLAY_MODES = ['list', 'board'] as const;
+
+const ECR_KANBAN_COLUMNS: readonly StageKanbanColumn[] = [
+  { id: 'draft', title: '草稿', tone: 'neutral', emptyText: '暂无草稿' },
+  { id: 'in_review', title: '会签中', tone: 'warn', emptyText: '暂无会签中变更' },
+  { id: 'pending_notify', title: '待通告', tone: 'info', emptyText: '暂无待通告变更' },
+  { id: 'archived', title: '已归档', tone: 'ok', emptyText: '暂无已归档变更' },
+  { id: 'rejected', title: '不予变更', tone: 'danger', emptyText: '暂无驳回记录' },
+];
+
+function getEcrKanbanColumnId(ecr: PlmEcr): string {
+  switch (ecr.status) {
+    case 'draft':
+      return 'draft';
+    case 'in_review':
+    case 'evaluating':
+      return 'in_review';
+    case 'approved_pending_notify':
+    case 'approved':
+      return 'pending_notify';
+    case 'notified_archived':
+    case 'converted':
+      return 'archived';
+    case 'rejected':
+      return 'rejected';
+    default:
+      return 'draft';
+  }
+}
+
+const ECR_KANBAN_BOARD: Omit<
+  StageKanbanBoardProps<PlmEcr>,
+  'items' | 'getItemId' | 'getCardProps' | 'selectedId' | 'onSelectItem'
+> = {
+  columns: ECR_KANBAN_COLUMNS,
+  getColumnId: getEcrKanbanColumnId,
+};
 
 function getReviewProgress(ecr: PlmEcr): {
   approved: number;
@@ -324,6 +365,55 @@ export function PlmEcrBoard({
     [scopes, canWrite, onSelectEcr, onOpenNotifyPreview],
   );
 
+  const getCardProps = useCallback(
+    (ecr: PlmEcr): Omit<RecordCardProps, 'selected' | 'onClick'> => {
+      const st = ECR_STATUS_META[ecr.status] ?? ECR_STATUS_META.draft;
+      const prog = getReviewProgress(ecr);
+      const isNotified = (ecr.notifyStatus ?? 'unnotified') === 'notified';
+      const fields: NonNullable<RecordCardProps['fields']> = [
+        ...(ecr.productModel ? [{ label: '产品型号', value: ecr.productModel, mono: true }] : []),
+        { label: '申请人', value: ecr.applicant || '—' },
+        { label: '会签进度', value: `${prog.approved}/${prog.total} · ${prog.pendingLabel}` },
+        { label: '申请日期', value: ecr.applyDate || ecr.createdAt.slice(0, 10), mono: true },
+        { label: '通知状态', value: isNotified ? '已通知' : '待通知' },
+      ];
+      return {
+        code: ecr.originalEcrNo ?? ecr.ecrNo,
+        title: ecr.title,
+        subtitle: ecr.changeScope ? scopes.label(ecr.changeScope) : undefined,
+        status: { label: st.label, tone: st.tone },
+        alerts: ecr.involvesCertification ? [{ label: '涉及认证', tone: 'danger' }] : undefined,
+        fields,
+        tags: ecr.targetMaterials.slice(0, 3),
+        actions: (
+          <div style={{ display: 'inline-flex', gap: 6 }}>
+            <Button
+              variant="outline"
+              size="sm"
+              data-plm-drawer-trigger="true"
+              data-plm-ecr-open-detail={ecr.ecrNo}
+              onClick={() => onSelectEcr(ecr)}
+            >
+              {canWrite && ecr.status === 'draft' && !ecr.isHistoricalImport ? '编辑草稿' : '会签详情'}
+            </Button>
+            {onOpenNotifyPreview && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-plm-drawer-trigger="true"
+                data-plm-ecr-open-notify={ecr.ecrNo}
+                onClick={() => onOpenNotifyPreview(ecr)}
+              >
+                通告预览
+              </Button>
+            )}
+          </div>
+        ),
+      };
+    },
+    [scopes, canWrite, onSelectEcr, onOpenNotifyPreview],
+  );
+
   return (
     <div data-plm-ecr-board="true">
       <CollectionView<PlmEcr>
@@ -332,6 +422,10 @@ export function PlmEcrBoard({
         getItemId={(ecr) => ecr.ecrNo}
         views={ECR_VIEWS}
         savedViews={[]}
+        modes={ECR_DISPLAY_MODES}
+        defaultDisplayMode="list"
+        board={ECR_KANBAN_BOARD}
+        getCardProps={getCardProps}
         searchable
         searchPlaceholder="搜索变更单号 / 标题 / 产品型号 / 料号…"
         getSearchText={getEcrSearchText}

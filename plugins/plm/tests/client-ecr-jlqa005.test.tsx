@@ -155,6 +155,23 @@ describe('JL-QA-005 V1.5 ECR Frontend Components', () => {
 
     fireEvent.click(container.querySelector('[data-plm-ecr-open-notify="ECR-2026-0008"]')!);
     expect(onOpenNotifyPreview).toHaveBeenCalledWith(SAMPLE_ECR);
+
+    // Switch to read-only StageKanbanBoard view and click card to open detail drawer
+    const boardModeBtn = container.querySelector<HTMLButtonElement>(
+      '[data-slot="collection-view"] [role="radiogroup"] button[aria-checked="false"]',
+    )!;
+    expect(boardModeBtn).not.toBeNull();
+    fireEvent.click(boardModeBtn);
+    const kanban = container.querySelector('[data-slot="stage-kanban-board"]') as HTMLElement;
+    expect(kanban).not.toBeNull();
+    expect(kanban.getAttribute('data-readonly')).toBe('true');
+    const reviewCol = kanban.querySelector('[data-column-id="in_review"]') as HTMLElement;
+    expect(reviewCol).not.toBeNull();
+    const card = reviewCol.querySelector('[data-slot="record-card"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    fireEvent.click(card);
+    expect(onSelectEcr).toHaveBeenCalledTimes(2);
+    expect(onSelectEcr).toHaveBeenLastCalledWith(SAMPLE_ECR);
   });
 
   it('shows both original numbers and opens the matching archive by model text in the description', () => {

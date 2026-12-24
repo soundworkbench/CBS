@@ -943,7 +943,10 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
     expect(screen.queryByText('单品净营收（SKU 级）')).toBeNull();
 
     // 2. Planning group -> defaults to Business Case, strictly locked, ZERO financial API calls fired!
-    fireEvent.click(screen.getByRole('tab', { name: '规划' }));
+    const planningTab = screen.getByRole('tab', { name: '规划' });
+    fireEvent.mouseDown(planningTab, { button: 0 });
+    fireEvent.click(planningTab);
+    expect(document.querySelector('[data-slot="record-detail-layout"]')).toBeTruthy();
     expect(document.querySelector('[data-product-subnav="planning"]')).toBeTruthy();
     expect(screen.getAllByRole('tab')).toHaveLength(4);
     await waitFor(() => {
@@ -1005,7 +1008,9 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
     });
 
     // 5. Engineering group -> defaults to Versions sub-tab -> add version modal
-    fireEvent.click(screen.getByRole('tab', { name: '工程' }));
+    const engineeringTab = screen.getByRole('tab', { name: '工程' });
+    fireEvent.mouseDown(engineeringTab, { button: 0 });
+    fireEvent.click(engineeringTab);
     expect(document.querySelector('[data-product-subnav="engineering"]')).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByText(/BOM-10010010-V1/)).toBeTruthy();
@@ -1051,7 +1056,9 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
     });
 
     // 9. Growth group (经营) -> single-tab group, no subnav, one-click product-scoped deep link (without requesting financials)
-    fireEvent.click(screen.getByRole('tab', { name: '经营' }));
+    const growthTab = screen.getByRole('tab', { name: '经营' });
+    fireEvent.mouseDown(growthTab, { button: 0 });
+    fireEvent.click(growthTab);
     expect(document.querySelector('[data-product-subnav]')).toBeNull();
     await waitFor(() => {
       expect(
@@ -1070,7 +1077,7 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
     expect(onNavigateGrowth).toHaveBeenCalledWith('10', 'performance');
 
     // Back button
-    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-back="true"]')!);
+    fireEvent.click(screen.getByRole('button', { name: '产品' }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
@@ -1093,7 +1100,7 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       expect(screen.getByText('上市 90 天实绩复盘摘要')).toBeTruthy();
       expect(screen.getAllByText('未接入').length).toBeGreaterThanOrEqual(2);
     });
-    expect(document.querySelector('[data-product-tab-group="planning"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: '规划' }).getAttribute('aria-selected')).toBe('true');
     expect(document.querySelector('[data-product-subtab="business-case"]')?.getAttribute('data-active')).toBe('true');
   });
 
@@ -1120,7 +1127,7 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       '工程',
       '经营',
     ]);
-    expect(document.querySelector('[data-product-tab-group="engineering"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: '工程' }).getAttribute('aria-selected')).toBe('true');
     expect(document.querySelector('[data-product-subtab="bom"]')?.getAttribute('data-active')).toBe('true');
     expect(document.querySelector('[data-active-product-tab="bom"]')).toBeTruthy();
   });
@@ -1426,7 +1433,9 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
     expect(screen.queryByText('共 0 条需求')).toBeNull();
 
     // 2. Changes tab (under Engineering group): ECR 403 -> "无权查看" (no "0 条"), while ECN stays intact with "1 条"
-    fireEvent.click(screen.getByRole('tab', { name: '工程' }));
+    const engTab = screen.getByRole('tab', { name: '工程' });
+    fireEvent.mouseDown(engTab, { button: 0 });
+    fireEvent.click(engTab);
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="changes"]')!);
     await waitFor(() => {
       expect(document.querySelector('[data-source-state="plm-ecrs:forbidden"]')).toBeTruthy();
