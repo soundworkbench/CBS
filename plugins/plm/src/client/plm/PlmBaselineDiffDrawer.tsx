@@ -1,7 +1,7 @@
-import { WorkbenchDataGrid, EmptyState } from '@soundworkbench/workbench-kit';
+import { WorkbenchDataGrid } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
 import React from 'react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -174,6 +174,59 @@ function BaselineComparison({
     if (!onlyChanged) return rows;
     return rows.filter((r) => r.status !== 'same');
   }, [diffResult, onlyChanged]);
+
+  const indexedDiffRows = useMemo(
+    () => visibleDiffRows.map((row, idx) => ({ ...row, _rowKey: `${row.sap}-${idx}` })),
+    [visibleDiffRows],
+  );
+  type IndexedDiffRow = (typeof indexedDiffRows)[number];
+  const diffTableColumns = useMemo<readonly WorkbenchColumn<IndexedDiffRow>[]>(() => [
+    {
+      key: 'status',
+      header: '差异',
+      cell: (r) => renderDiffStatusBadge(r.status),
+    },
+    {
+      key: 'sap',
+      header: '料号 / 名称',
+      cell: (r) => (
+        <>
+          <span className="plm-wu-parent-name" title={r.name}>
+            {r.name || r.sap}
+          </span>
+          <span className="plm-code" style={{ fontSize: 11 }}>
+            {r.sap}{r.itemNo && ` · 行号 ${r.itemNo}`}
+          </span>
+          {Boolean(r.parentPath?.length) && (
+            <span className="plm-wu-parent-name plm-muted">{r.parentPath?.join(' › ')}</span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'qty',
+      header: '用量',
+      align: 'right',
+      cell: (r) => (
+        <span className="plm-qty" style={QTY_COL_STYLE}>
+          {r.fromQty !== r.toQty
+            ? `${r.fromQty ?? '—'} → ${r.toQty ?? '—'}`
+            : `${r.toQty ?? r.fromQty ?? '—'} ${r.unit}`}
+        </span>
+      ),
+    },
+    {
+      key: 'rev',
+      header: '版本',
+      cell: (r) => (
+        <span className="plm-muted">
+          {r.fromRev !== r.toRev
+            ? `${r.fromRev ?? '—'} → ${r.toRev ?? '—'}`
+            : (r.toRev ?? r.fromRev ?? '—')}
+        </span>
+      ),
+    },
+  ], []);
 
   return (
     <div className="plm-drawer-stack" data-plm-baseline-drawer="true">
@@ -379,54 +432,18 @@ function BaselineComparison({
                         { field: 'unit', headerName: '单位' },
                         { field: 'fromRev', headerName: '原版本' }, { field: 'toRev', headerName: '目标版本' },
                       ]} />
-                  ) : <div className="plm-wu-table-wrap">
-                    <table className="plm-wu-table" data-plm-baseline-diff-table="true">
-                      <thead>
-                        <tr>
-                          <th>差异</th>
-                          <th>料号 / 名称</th>
-                          <th style={QTY_COL_STYLE}>用量</th>
-                          <th>版本</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {visibleDiffRows.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="plm-empty">
-                              <EmptyState title="所选版本无差异" />
-                            </td>
-                          </tr>
-                        ) : (
-                          visibleDiffRows.map((r, idx) => (
-                            <tr key={`${r.sap}-${idx}`}>
-                              <td>{renderDiffStatusBadge(r.status)}</td>
-                              <td>
-                                <span className="plm-wu-parent-name" title={r.name}>
-                                  {r.name || r.sap}
-                                </span>
-                                <span className="plm-code" style={{ fontSize: 11 }}>
-                                  {r.sap}{r.itemNo && ` · 行号 ${r.itemNo}`}
-                                </span>
-                                {Boolean(r.parentPath?.length) && (
-                                  <span className="plm-wu-parent-name plm-muted">{r.parentPath?.join(' › ')}</span>
-                                )}
-                              </td>
-                              <td className="plm-qty" style={QTY_COL_STYLE}>
-                                {r.fromQty !== r.toQty
-                                  ? `${r.fromQty ?? '—'} → ${r.toQty ?? '—'}`
-                                  : `${r.toQty ?? r.fromQty ?? '—'} ${r.unit}`}
-                              </td>
-                              <td className="plm-muted">
-                                {r.fromRev !== r.toRev
-                                  ? `${r.fromRev ?? '—'} → ${r.toRev ?? '—'}`
-                                  : (r.toRev ?? r.fromRev ?? '—')}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>}
+                  ) : (
+                    <div className="plm-wu-table-wrap" data-plm-baseline-diff-table="true">
+                      <WorkbenchDataTable<IndexedDiffRow>
+                        label="基线红线差异"
+                        rows={indexedDiffRows}
+                        rowKey={(r) => r._rowKey}
+                        columns={diffTableColumns}
+                        pagination={null}
+                        empty="所选版本无差异"
+                      />
+                    </div>
+                  )}
                 </>
               ) : null}
             </>
