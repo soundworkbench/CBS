@@ -45,7 +45,6 @@ const scene = (name: string) => fireEvent.click(screen.getByRole('radio', { name
 it.each([
   ['foundation', '基础控件'],
   ['collection', '数据集合'],
-  ['catalog', '目录集合'],
   ['feed', '信息流与卡片'],
   ['tree', '层级树表'],
   ['board', '状态看板'],
@@ -81,6 +80,18 @@ it.each([
   expect(current()).toHaveLength(1)
 })
 
+it.each([
+  ['page=catalog', 'collection'],
+  ['section=catalog', 'collection'],
+  ['section=samples&view=catalog', 'collection'],
+])('maps legacy catalog link %s to collection with sidebar view', (query, page) => {
+  openLab(query)
+  expect(params()).toEqual({ page, view: 'catalog', theme: 'light', density: 'comfortable' })
+  expect(current()).toEqual(['数据集合'])
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: '带左侧目录' }).checked).toBe(true)
+  expect(screen.getByRole('tree', { name: '分类目录' })).toBeTruthy()
+})
+
 it('renders five top category tabs, only the active group sub-items, and remembers last visited sub-item per group', () => {
   openLab('page=collection')
   // No second left sidebar or collapsible drawer.
@@ -95,7 +106,7 @@ it('renders five top category tabs, only the active group sub-items, and remembe
   expect(nav().getByRole('tab', { name: '浏览视图' }).getAttribute('aria-selected')).toBe('true')
   // Only the active category's sub-items are displayed in the secondary bar.
   expect(nav().getAllByRole('link').map(link => link.textContent)).toEqual([
-    '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板',
+    '数据集合', '信息流与卡片', '层级树表', '状态看板',
   ])
   expect(current()).toEqual(['数据集合'])
 
@@ -165,11 +176,11 @@ it('filters components across all five groups and supports Arrow/Enter/Escape ke
   fireEvent.click(within(screen.getByRole('listbox', { name: '匹配组件' })).getByRole('option', { name: /状态看板/ }))
   expect(current()).toEqual(['状态看板'])
 
-  // Cross-group keyword: 树 -> matches 目录集合, 层级树表, 系统蓝图.
+  // Cross-group keyword: 树 -> matches 数据集合, 层级树表, 系统蓝图.
   fireEvent.change(search, { target: { value: '树' } })
-  expect(within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option').some(opt =>
-    opt.textContent?.includes('层级树表'),
-  )).toBe(true)
+  const treeMatches = within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option').map(opt => opt.textContent)
+  expect(treeMatches.some(text => text?.includes('数据集合'))).toBe(true)
+  expect(treeMatches.some(text => text?.includes('层级树表'))).toBe(true)
   fireEvent.keyDown(search, { key: 'Escape' })
 })
 
@@ -215,7 +226,7 @@ it('adds history for components only, and keeps settings when going back', async
   await waitFor(() => expect(current()).toEqual(['基础控件']))
 })
 
-it.each(['collection', 'catalog', 'tree', 'board', 'gantt', 'metrics', 'compare', 'triage', 'lines', 'graph', 'blueprint', 'record'])(
+it.each(['collection', 'tree', 'board', 'gantt', 'metrics', 'compare', 'triage', 'lines', 'graph', 'blueprint', 'record'])(
   'switches %s between data, empty, loading and an error that recovers', page => {
     vi.useFakeTimers()
     openLab(`page=${page}`)
@@ -238,6 +249,53 @@ it.each(['collection', 'catalog', 'tree', 'board', 'gantt', 'metrics', 'compare'
     expect(screen.getByRole('main').textContent).toBe(regular)
     expect(params().scene).toBeUndefined()
   })
+
+it('handles empty, loading, error recovery, draft hint and sidebar collapse focus in collection catalog mode', () => {
+  vi.useFakeTimers()
+  openLab('page=collection&view=catalog')
+  const main = () => within(screen.getByRole('main'))
+  expect(main().getByRole('tree', { name: '分类目录' })).toBeTruthy()
+  const regular = screen.getByRole('main').textContent
+
+  // Empty state
+  scene('空态')
+  expect(main().getByText('暂无零件')).toBeTruthy()
+  expect(params()).toMatchObject({ page: 'collection', view: 'catalog', scene: 'empty' })
+
+  // Loading state
+  scene('加载中')
+  expect(main().getByText('正在读取零件…')).toBeTruthy()
+
+  // Error state and retry recovery
+  scene('报错重试')
+  expect(main().getByText('零件读取失败，请重试。')).toBeTruthy()
+  expect(main().getByText('计数读取失败')).toBeTruthy()
+  fireEvent.click(main().getByRole('button', { name: '重试' }))
+  expect(main().getByText('正在读取零件…')).toBeTruthy()
+  act(() => { vi.advanceTimersByTime(800) })
+  expect(screen.getByRole('main').textContent).toBe(regular)
+  expect(params().scene).toBeUndefined()
+  expect(params().view).toBe('catalog')
+
+  // Collapse sidebar in catalog mode -> focus moves to the expand toggle button
+  fireEvent.click(screen.getByRole('button', { name: '收起分类目录' }))
+  const cv = document.querySelector<HTMLElement>('.sw-cv[data-sidebar]')!
+  expect(cv.dataset.sidebar).toBe('collapsed')
+  const expandBtn = screen.getByRole('button', { name: /^分类目录/ })
+  expect(document.activeElement).toBe(expandBtn)
+  expect(expandBtn.classList.contains('sw-cv-entry')).toBe(true)
+
+  // Draft scene in catalog mode must not show the misleading ledger drawer hint
+  scene('未保存草稿')
+  expect(screen.queryByText(/抽屉里已有未保存的指标/)).toBeNull()
+  expect(screen.getByText(/带左侧目录形态以只读目录检索为主/)).toBeTruthy()
+  expect(main().getByRole('table', { name: '零件' })).toBeTruthy()
+
+  // Switching back to regular ledger in draft scene shows the ledger drawer hint and opens the drawer
+  fireEvent.click(screen.getByRole('radio', { name: '常规台账' }))
+  expect(screen.getByText(/抽屉里已有未保存的指标/)).toBeTruthy()
+  expect(screen.getByRole('dialog')).toBeTruthy()
+})
 
 it('asks before an unsaved project draft is lost by switching or closing', async () => {
   openLab('page=collection')

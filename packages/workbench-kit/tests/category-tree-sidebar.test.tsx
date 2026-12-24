@@ -713,3 +713,29 @@ it('does not cap .sw-cv-sidebar-frame at 760px and lets the tree flex with a vis
   expect(nodesBlock).toContain('min-height: 0;')
   expect(nodesBlock).toContain('scrollbar-width: thin;')
 })
+
+it('renders de-boxed sidebar layout with a 1px divider and never clips the collapsed toggle focus ring', async () => {
+  const css = readFileSync(join(__dirname, '../src/collection-view.css'), 'utf8')
+  const cvSidebarBlock = css.match(/\.sw-cv\[data-sidebar\]\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(cvSidebarBlock).toContain('border: 0;')
+  expect(cvSidebarBlock).toContain('border-radius: 0;')
+  expect(cvSidebarBlock).toContain('background: transparent;')
+  expect(cvSidebarBlock).not.toMatch(/\boverflow\s*:\s*(clip|hidden)\b/)
+
+  const sidebarColBlock = css.match(/\.sw-cv-sidebar\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(sidebarColBlock).toContain('background: transparent;')
+  expect(sidebarColBlock).not.toContain('--sw-muted-surface')
+
+  const dividerBlock = css.match(/\.sw-cv-sidebar::after\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(dividerBlock).toContain('width: 1px;')
+  expect(dividerBlock).toContain('--sw-hairline')
+
+  const { user, view } = setupView()
+  await user.click(screen.getByRole('button', { name: '收起文件目录' }))
+  expect(view.dataset.sidebar).toBe('collapsed')
+  const toggle = entry()!
+  expect(toggle).toBeTruthy()
+  expect(toggle.classList.contains('sw-cv-entry')).toBe(true)
+  expect(document.activeElement).toBe(toggle)
+  expect(view.contains(toggle)).toBe(true)
+})

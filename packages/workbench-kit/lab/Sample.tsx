@@ -61,13 +61,18 @@ const hints: Partial<Record<PageKey, string>> = {
 
 /** Switches the example below between its states. Part of the lab, not of the components. */
 export function SceneBar() {
-  const { page, scene, setScene } = useShowcase()
+  const { page, scene, setScene, getParam } = useShowcase()
   const keys = page && pageDef(page).scenes
   if (!keys) return null
+  const isCatalog = page === 'collection'
+    && (getParam('view') === 'catalog' || getParam('page') === 'catalog' || getParam('section') === 'catalog')
+  const hint = scene === 'draft'
+    ? (isCatalog ? '带左侧目录形态以只读目录检索为主，切回「常规台账」可体验未保存草稿拦截。' : hints[page])
+    : undefined
   return <div className="lab-scenes">
     <span aria-hidden>场景</span>
     <Choice label="场景" items={keys.map(key => ({ key, label: scenes[key] }))} value={scene} onChange={setScene} />
-    {scene === 'draft' && <span className="lab-note">{hints[page]}</span>}
+    {hint && <span className="lab-note">{hint}</span>}
   </div>
 }
 

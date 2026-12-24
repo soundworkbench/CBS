@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { SampleHeader, useShowcase } from './Sample'
+import { Choice, SampleHeader, useShowcase } from './Sample'
+import { CatalogSample } from './Catalog'
 import { Button, CellCode, Input, StatusPill, VisualThumbnailGrid } from '../src/patterns'
 import { Star } from 'lucide-react'
 import { thumbnails } from './instruments'
@@ -159,8 +160,19 @@ const sortOptions: CollectionSortOption<Project>[] = [
   { key: 'owner', label: '负责人' },
 ]
 
+const layouts = [{ key: 'ledger', label: '常规台账' }, { key: 'catalog', label: '带左侧目录' }] as const
+type LayoutKey = typeof layouts[number]['key']
+
 export function CollectionSample() {
   const { scene, retry, getParam, setParam } = useShowcase()
+  const urlLayout: LayoutKey =
+    getParam('view') === 'catalog' || getParam('page') === 'catalog' || getParam('section') === 'catalog'
+      ? 'catalog'
+      : 'ledger'
+  const [layout, setLayout] = React.useState<LayoutKey>(urlLayout)
+  React.useEffect(() => {
+    setLayout(urlLayout)
+  }, [urlLayout])
   const [records, setRecords] = React.useState(scene === 'normal' || scene === 'draft' ? projects : [])
   const [following, setFollowing] = React.useState(new Set<string>())
   const [activeId, setActiveId] = React.useState<string | null>(() =>
@@ -203,8 +215,21 @@ export function CollectionSample() {
 
   return <>
     <SampleHeader title="数据集合"
-      description="一份配置接入场景视图、筛选、排序、列显隐、批量操作和详情抽屉。示例为虚构的研发项目，日期截至 2026 年 6 月 4 日。" />
-    <CollectionView<Project> className="lab-ledger" label="项目" items={records} getItemId={item => item.code}
+      description={layout === 'catalog'
+        ? '左侧分类目录与右侧数据共用一个版面。搜索时目录显示各分类的命中数，选中细类后出现该类专属的参数筛选。示例为虚构的零件。'
+        : '一份配置接入场景视图、筛选、排序、列显隐、批量操作和详情抽屉。示例为虚构的研发项目，日期截至 2026 年 6 月 4 日。'}
+      actions={<Choice label="形态" items={layouts} value={layout} onChange={next => {
+        setLayout(next)
+        if (next === 'catalog') {
+          setParam('view', 'catalog')
+          setParam('drawer', null)
+        } else {
+          setParam('view', null)
+          setParam('category', null)
+          setParam('record', null)
+        }
+      }} />} />
+    {layout === 'catalog' ? <CatalogSample embedded /> : <CollectionView<Project> className="lab-ledger" label="项目" items={records} getItemId={item => item.code}
       loading={scene === 'loading'} loadingMessage="正在读取项目…"
       error={scene === 'error' && '项目读取失败，请重试。'} onRetry={retry}
       views={views} filters={filters} sortOptions={sortOptions} columns={columns}
@@ -241,6 +266,6 @@ export function CollectionSample() {
             setDraft(null)
           }}
           onChange={next => setDiscussions(current => ({ ...current, [item.code]: next }))} />}
-    />
+    />}
   </>
 }
