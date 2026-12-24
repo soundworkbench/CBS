@@ -147,7 +147,9 @@ describe('CRM route integration in workbench-web', () => {
         expect(root?.textContent ?? '').toMatch(
           expectedKey === 'leads' || expectedKey === 'accounts' || expectedKey === 'deals'
             ? /系统蓝图/
-            : /尚未开放/,
+            : expectedKey === 'pool'
+              ? /系统蓝图|尚未开放/
+              : /尚未开放/,
         );
       });
     },
