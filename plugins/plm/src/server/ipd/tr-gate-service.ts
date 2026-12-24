@@ -30,10 +30,8 @@ import {
 } from './ipd-mappers';
 import { evaluateTrGateReadiness, resolveProjectAndNode } from './tr-readiness';
 export { evaluateTrGateReadiness } from './tr-readiness';
-import {
-  assertProjectTrlReadyForNpi,
-  CbbTrlScoreError,
-} from '../cbb-trl-score/index';
+import { CbbTrlScoreError } from '../cbb-trl-score/errors';
+import { assertProjectTrlReadyForNpi } from '../cbb-trl-score/tech-trl-service';
 
 export { evaluateSingleAutoPlmRule, type AutoRuleEvalResult } from './plm-link-verifier';
 

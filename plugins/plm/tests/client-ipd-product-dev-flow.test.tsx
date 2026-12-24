@@ -140,7 +140,7 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     const newTplBtn = container.querySelector(`[data-testid="wizard-template-${PRODUCT_DEV_FLOW_TEMPLATE_KEY}"]`);
     const legacyTplBtn = container.querySelector('[data-testid="wizard-template-pdp_demo_v1"]');
     expect(newTplBtn?.getAttribute('aria-pressed')).toBe('true');
-    expect(newTplBtn?.textContent).toContain('产品开发流程（6阶段·148节点）');
+    expect(newTplBtn?.textContent).toContain('产品开发流程（6阶段·144节点）');
     expect(legacyTplBtn).not.toBeNull();
     expect(legacyTplBtn?.textContent).toContain('7阶段');
     expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('144 / 144');

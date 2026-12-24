@@ -28,7 +28,7 @@ function changed(table: string, row: Row, next: Row): Change[] {
 
 async function read(db: Database, table: string, transaction: unknown, where: Row = {}, legacyColumns: string[] = []) {
   const model = db.getCollection(table)?.model;
-  if (!model) return [];
+  if (typeof model?.findAll !== 'function') return [];
   // Snapshots are large, so let PostgreSQL discard the ones without a former name.
   const filter = legacyColumns.length && isPostgresDb(db) && typeof db.sequelize.literal === 'function'
     ? { [Symbol.for('and')]: db.sequelize.literal('(' + legacyColumns
