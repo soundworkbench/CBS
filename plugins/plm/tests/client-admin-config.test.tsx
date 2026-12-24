@@ -2,9 +2,10 @@
 import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { ConfigCenter } from '../src/client/admin-config/ConfigCenter';
-import { useDictionary, useLedger } from '../src/client/admin-config/runtime';
+import { columnWidth, useDictionary, useLedger } from '../src/client/admin-config/runtime';
 import { setAccessControlApiClient } from '../src/client/access-control/accessControlApi';
 import { defaults } from '../src/server/admin-config/runtime';
 
@@ -105,4 +106,50 @@ it('keeps system dictionary options read-only and rolls back by module and versi
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
     url: 'plmWorkbench:adminConfigChange', data: { action: 'rollback', module: 'tasks', version: 3, target: 2 },
   })));
+});
+
+it('keeps sortable ledger column headers free of inline minWidth spans so sort icons stay tight', () => {
+  type Row = { id: string; project: string; owner: string; planCompletionRate: number };
+  let orderedWorkbench: WorkbenchColumn<Row>[] = [];
+  let orderedTanstack: Array<{ id: string; header: unknown; size?: number }> = [];
+
+  function OrderedLedgerSample() {
+    const ledger = useLedger('projects');
+    const source: WorkbenchColumn<Row>[] = [
+      { key: 'project', header: '项目', sortable: true, cell: (r) => r.project },
+      { key: 'owner', header: '负责人', sortable: true, cell: (r) => r.owner },
+      { key: 'planCompletionRate', header: '计划完成率', sortable: true, align: 'right', cell: (r) => `${r.planCompletionRate}%` },
+    ];
+    orderedWorkbench = ledger.order(source);
+    orderedTanstack = ledger.order(
+      [
+        { id: 'project', header: '项目' },
+        { id: 'owner', header: '负责人' },
+        { id: 'planCompletionRate', header: '计划完成率' },
+      ],
+      true,
+    );
+    return (
+      <WorkbenchDataTable
+        label="排序表头测试"
+        rows={[{ id: '1', project: '声学平台', owner: '张工', planCompletionRate: 80 }]}
+        rowKey={(r) => r.id}
+        columns={orderedWorkbench}
+      />
+    );
+  }
+
+  const { container } = render(<WithWorkbenchRole><OrderedLedgerSample /></WithWorkbenchRole>);
+  expect(orderedWorkbench.map((c) => c.header)).toEqual(['项目', '负责人', '计划完成率']);
+  expect(orderedTanstack.map((c) => c.header)).toEqual(['项目', '负责人', '计划完成率']);
+  expect(orderedTanstack.find((c) => c.id === 'project')?.size).toBe(columnWidth('standard'));
+
+  const sortButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('thead th button'));
+  expect(sortButtons.map((btn) => btn.textContent?.trim())).toEqual(['项目', '负责人', '计划完成率']);
+  for (const btn of sortButtons) {
+    const spans = Array.from(btn.querySelectorAll<HTMLElement>('span'));
+    for (const span of spans) {
+      expect(span.style.minWidth).toBe('');
+    }
+  }
 });

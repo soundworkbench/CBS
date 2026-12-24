@@ -130,9 +130,7 @@ export function useLedger(key: Ledger, external?: Record<string, boolean>, clear
       for (const c of columns) {
         const col = source.find(item => (item.key ?? item.id) === c.key);
         if (!col || !c.visible) continue;
-        if (typeof col.header !== 'string') { values.push(col); continue; }
-        const title = <span style={{ display: 'inline-block', minWidth: columnWidth(c.width) }}>{col.header}</span>;
-        values.push({ ...col, header: tanstack ? () => title : title });
+        values.push(tanstack ? { ...col, size: columnWidth(c.width) } : col);
       }
       return values;
     },
