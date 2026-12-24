@@ -1,20 +1,82 @@
-import { ScrollableTable } from '../ui/WorkbenchDensity';
-import React from 'react';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import React, { useMemo } from 'react';
 import {
   MATRIX_DOMAIN_GROUPS,
   ROLE_PERMISSION_MATRIX,
   STANDARD_ROLE_DEFINITIONS,
+  type RolePermissionMatrixRow,
 } from '../../shared/access-control/index';
 import {
   AC_TOKENS,
   cardStyle,
   matrixCellTone,
   pillStyle,
-  tdStyle,
-  thStyle,
 } from './accessControlStyles';
 
+type MatrixDisplayRow =
+  | { kind: 'group'; key: string; groupKey: string; label: string }
+  | { kind: 'module'; key: string; row: RolePermissionMatrixRow };
+
 export const RoleMatrixView: React.FC = () => {
+  const matrixRows = useMemo<readonly MatrixDisplayRow[]>(() => {
+    const result: MatrixDisplayRow[] = [];
+    for (const group of MATRIX_DOMAIN_GROUPS) {
+      const rows = ROLE_PERMISSION_MATRIX.filter((r) => r.domainGroup === group.key);
+      if (rows.length === 0) continue;
+      result.push({ kind: 'group', key: `group:${group.key}`, groupKey: group.key, label: group.label });
+      for (const row of rows) {
+        result.push({ kind: 'module', key: `module:${row.moduleKey}`, row });
+      }
+    }
+    return result;
+  }, []);
+
+  const columns = useMemo<readonly WorkbenchColumn<MatrixDisplayRow>[]>(() => [
+    {
+      key: 'module',
+      header: '业务域与模块',
+      cell: (item) =>
+        item.kind === 'group' ? (
+          <div
+            data-matrix-domain-group={item.groupKey}
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              color: item.groupKey === 'security' ? AC_TOKENS.danger : AC_TOKENS.textMuted,
+            }}
+          >
+            {item.label}
+          </div>
+        ) : (
+          <div data-matrix-module={item.row.moduleKey}>
+            <div style={{ fontWeight: 600 }}>{item.row.moduleName}</div>
+            <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted }}>{item.row.scopeDesc}</div>
+          </div>
+        ),
+    },
+    ...STANDARD_ROLE_DEFINITIONS.map<WorkbenchColumn<MatrixDisplayRow>>((roleDef) => ({
+      key: roleDef.code,
+      align: 'center',
+      header: (
+        <span title={`${roleDef.label}：${roleDef.summary}`} data-role-col={roleDef.code}>
+          {roleDef.shortLabel}
+        </span>
+      ),
+      cell: (item) => {
+        if (item.kind === 'group') return null;
+        const cell = item.row.permissions[roleDef.code];
+        return (
+          <span
+            data-matrix-cell={`${item.row.moduleKey}:${roleDef.code}`}
+            style={pillStyle(matrixCellTone(cell.level))}
+          >
+            {cell.label}
+          </span>
+        );
+      },
+    })),
+  ], []);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div
@@ -52,7 +114,7 @@ export const RoleMatrixView: React.FC = () => {
         ))}
       </div>
 
-      <ScrollableTable label="角色能力矩阵" style={{ ...cardStyle, padding: 0 }}>
+      <div style={{ ...cardStyle, padding: 0 }}>
         <div
           style={{
             padding: '12px 16px',
@@ -74,69 +136,14 @@ export const RoleMatrixView: React.FC = () => {
           </div>
         </div>
 
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>业务域与模块</th>
-              {STANDARD_ROLE_DEFINITIONS.map((roleDef) => (
-                <th
-                  key={roleDef.code}
-                  title={`${roleDef.label}：${roleDef.summary}`}
-                  data-role-col={roleDef.code}
-                  style={{ ...thStyle, textAlign: 'center' }}
-                >
-                  {roleDef.shortLabel}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {MATRIX_DOMAIN_GROUPS.map((group) => {
-              const rows = ROLE_PERMISSION_MATRIX.filter((r) => r.domainGroup === group.key);
-              if (rows.length === 0) return null;
-              return (
-                <React.Fragment key={group.key}>
-                  <tr data-matrix-domain-group={group.key}>
-                    <td
-                      colSpan={STANDARD_ROLE_DEFINITIONS.length + 1}
-                      style={{
-                        padding: '7px 14px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: group.key === 'security' ? AC_TOKENS.danger : AC_TOKENS.textMuted,
-                        backgroundColor: AC_TOKENS.bgSubtle,
-                        borderBottom: `1px solid ${AC_TOKENS.border}`,
-                      }}
-                    >
-                      {group.label}
-                    </td>
-                  </tr>
-                  {rows.map((row) => (
-                    <tr key={row.moduleKey} data-matrix-module={row.moduleKey}>
-                      <td style={tdStyle}>
-                        <div style={{ fontWeight: 600 }}>{row.moduleName}</div>
-                        <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted }}>{row.scopeDesc}</div>
-                      </td>
-                      {STANDARD_ROLE_DEFINITIONS.map((roleDef) => {
-                        const cell = row.permissions[roleDef.code];
-                        return (
-                          <td
-                            key={roleDef.code}
-                            data-matrix-cell={`${row.moduleKey}:${roleDef.code}`}
-                            style={{ ...tdStyle, textAlign: 'center' }}
-                          >
-                            <span style={pillStyle(matrixCellTone(cell.level))}>{cell.label}</span>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </React.Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </ScrollableTable>
+        <WorkbenchDataTable<MatrixDisplayRow>
+          label="角色能力矩阵"
+          rows={matrixRows}
+          rowKey={(item) => item.key}
+          columns={columns}
+          pagination={null}
+        />
+      </div>
     </div>
   );
 };

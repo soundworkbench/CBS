@@ -1,7 +1,7 @@
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-import { ScrollableTable } from '../ui/WorkbenchDensity';
-import React, { useCallback, useEffect, useState } from 'react';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ACCESS_AUDIT_EVENT_LABELS,
   ACCESS_AUDIT_EVENT_TYPES,
@@ -17,8 +17,6 @@ import {
   inputStyle,
   pillStyle,
   secondaryBtnStyle,
-  tdStyle,
-  thStyle,
 } from './accessControlStyles';
 
 export interface AccessAuditLogsViewProps {
@@ -93,6 +91,86 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     void loadLogs();
   }, [loadLogs]);
 
+  const columns = useMemo<readonly WorkbenchColumn<AccessAuditLogRecord>[]>(() => [
+    {
+      key: 'createdAt',
+      header: '留痕时间',
+      cell: (log) => (
+        <span style={{ fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'nowrap' }}>
+          {formatDateTime(log.createdAt)}
+        </span>
+      ),
+    },
+    {
+      key: 'eventType',
+      header: '事件类型',
+      cell: (log) => (
+        <span className="rd-col-nowrap" style={pillStyle(auditEventTone(log.eventType))}>
+          {ACCESS_AUDIT_EVENT_LABELS[log.eventType]}
+        </span>
+      ),
+    },
+    {
+      key: 'actor',
+      header: '操作角色',
+      cell: (log) => (
+        <div className="rd-col-nowrap">
+          <div>{formatAccessRoles(log.actorRoleLabel)}</div>
+          {log.actorUserId && (
+            <div style={{ fontSize: '11px', color: AC_TOKENS.textMuted }}>
+              ID #{log.actorUserId}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'target',
+      header: '目标标识',
+      cell: (log) => (
+        <span className="rd-col-nowrap" style={{ fontFamily: 'monospace', fontSize: '12px' }}>
+          {log.targetIdentifier || (log.targetUserId ? `user:${log.targetUserId}` : '—')}
+        </span>
+      ),
+    },
+    {
+      key: 'before',
+      header: '变更前',
+      cell: (log) => {
+        const beforeText = summarizeSnapshot(log.beforeJson);
+        return (
+          <div className="rd-cell-clamp-2" title={beforeText} style={{ fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '220px' }}>
+            {beforeText}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'after',
+      header: '变更后',
+      cell: (log) => {
+        const afterText = summarizeSnapshot(log.afterJson);
+        return (
+          <div className="rd-cell-clamp-2" title={afterText} style={{ fontSize: '12px', color: AC_TOKENS.textPrimary, maxWidth: '220px' }}>
+            {afterText}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'reason',
+      header: '变更原因',
+      cell: (log) => {
+        const reasonText = log.reason || '—';
+        return (
+          <div className="rd-cell-clamp-2" title={reasonText} style={{ fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '240px' }}>
+            {reasonText}
+          </div>
+        );
+      },
+    },
+  ], []);
+
   if (!canManageAccess) {
     return (
       <div style={bannerStyle('warning')} data-testid="audit-readonly-notice">
@@ -143,107 +221,50 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
         </button>
       </div>
 
-      <ScrollableTable label="权限审计记录" style={{ ...cardStyle, padding: 0 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>留痕时间</th>
-              <th style={thStyle}>事件类型</th>
-              <th style={thStyle}>操作角色</th>
-              <th style={thStyle}>目标标识</th>
-              <th style={thStyle}>变更前</th>
-              <th style={thStyle}>变更后</th>
-              <th style={thStyle}>变更原因</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
-                  正在加载审计留痕...
-                </td>
-              </tr>
-            ) : items.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
-                  暂无匹配的权限变更审计记录
-                </td>
-              </tr>
-            ) : (
-              items.map((log) => {
-                const beforeText = summarizeSnapshot(log.beforeJson);
-                const afterText = summarizeSnapshot(log.afterJson);
-                const reasonText = log.reason || '—';
-                return (
-                <tr key={log.id}>
-                  <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'nowrap' }}>
-                    {formatDateTime(log.createdAt)}
-                  </td>
-                  <td className="rd-col-nowrap" style={tdStyle}>
-                    <span style={pillStyle(auditEventTone(log.eventType))}>
-                      {ACCESS_AUDIT_EVENT_LABELS[log.eventType]}
-                    </span>
-                  </td>
-                  <td className="rd-col-nowrap" style={tdStyle}>
-                    <div>{formatAccessRoles(log.actorRoleLabel)}</div>
-                    {log.actorUserId && (
-                      <div style={{ fontSize: '11px', color: AC_TOKENS.textMuted }}>
-                        ID #{log.actorUserId}
-                      </div>
-                    )}
-                  </td>
-                  <td className="rd-col-nowrap" style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px' }}>
-                    {log.targetIdentifier || (log.targetUserId ? `user:${log.targetUserId}` : '—')}
-                  </td>
-                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '220px' }}>
-                    <div className="rd-cell-clamp-2" title={beforeText}>{beforeText}</div>
-                  </td>
-                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textPrimary, maxWidth: '220px' }}>
-                    <div className="rd-cell-clamp-2" title={afterText}>{afterText}</div>
-                  </td>
-                  <td style={{ ...tdStyle, fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '240px' }}>
-                    <div className="rd-cell-clamp-2" title={reasonText}>{reasonText}</div>
-                  </td>
-                </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '10px 14px',
-            fontSize: '12px',
-            color: AC_TOKENS.textSecondary,
-          }}
-        >
-          <span>
-            共 {total} 条审计记录 · 第 {page} / {totalPages} 页
-          </span>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              type="button"
-              style={secondaryBtnStyle}
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+      <div style={{ ...cardStyle, padding: 0 }}>
+        <WorkbenchDataTable<AccessAuditLogRecord>
+          label="权限审计记录"
+          rows={items}
+          rowKey={(log) => log.id}
+          columns={columns}
+          loading={loading}
+          empty="暂无匹配的权限变更审计记录"
+          pagination={
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '10px 14px',
+                fontSize: '12px',
+                color: AC_TOKENS.textSecondary,
+              }}
             >
-              上一页
-            </button>
-            <button
-              type="button"
-              style={secondaryBtnStyle}
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              下一页
-            </button>
-          </div>
-        </div>
-      </ScrollableTable>
+              <span>
+                共 {total} 条审计记录 · 第 {page} / {totalPages} 页
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  style={secondaryBtnStyle}
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  style={secondaryBtnStyle}
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          }
+        />
+      </div>
     </div>
   );
 };

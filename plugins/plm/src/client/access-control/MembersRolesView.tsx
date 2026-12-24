@@ -1,10 +1,10 @@
 import { errorText } from '../api/feedback';
 import { X } from 'lucide-react';
 import { Button, Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
-import { ScrollableTable } from '../ui/WorkbenchDensity';
 import { Overlay } from '../ui/Overlay';
-import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   STANDARD_ROLE_DEFINITIONS,
   getStandardRoleLabel,
@@ -27,8 +27,6 @@ import {
   primaryBtnStyle,
   roleBadgeTone,
   secondaryBtnStyle,
-  tdStyle,
-  thStyle,
 } from './accessControlStyles';
 
 export interface MembersRolesViewProps {
@@ -88,8 +86,14 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
   const [refreshVersion, setRefreshVersion] = useState(0);
   const loadedSearch = useRef('');
   const requestSeq = useRef(0);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
   const roleDialogTitle = useId();
   const refreshMembers = () => setRefreshVersion((version) => version + 1);
+
+  useLayoutEffect(() => {
+    const table = tableWrapRef.current?.querySelector('table');
+    if (table) table.setAttribute('aria-busy', String(loading));
+  }, [loading, members.length]);
 
   useLayoutEffect(() => {
     if (!canManageAccess) return;
@@ -162,6 +166,89 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
       setSaving(false);
     }
   };
+
+  const columns = useMemo<readonly WorkbenchColumn<AccessMemberRecord>[]>(() => [
+    {
+      key: 'userId',
+      header: '用户 ID',
+      cell: (member) => (
+        <span style={{ fontFamily: 'monospace' }}>
+          #{member.userId}
+          {currentUserId === member.userId && (
+            <span style={{ ...pillStyle('primary'), marginLeft: '6px' }}>当前本人</span>
+          )}
+        </span>
+      ),
+    },
+    {
+      key: 'member',
+      header: '成员姓名 / 账号',
+      cell: (member) => (
+        <>
+          <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+            {member.displayName || member.username}
+          </div>
+          {member.displayName && member.displayName !== member.username && (
+            <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted, overflowWrap: 'anywhere' }}>
+              {member.username}
+            </div>
+          )}
+          {member.employeeNo && (
+            <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted }}>
+              工号：{member.employeeNo}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'roles',
+      header: '已分配标准角色',
+      cell: (member) => (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {member.roles.length === 0 ? (
+            <span style={pillStyle('neutral')}>未分配标准角色</span>
+          ) : (
+            member.roles.map((r) => (
+              <span key={r} style={pillStyle(roleBadgeTone(r))}>
+                {getStandardRoleLabel(r)}
+              </span>
+            ))
+          )}
+          {member.hasProtectedHostRole && (
+            <span style={pillStyle('neutral')} title="请在平台管理中调整此账号的管理员权限">
+              平台权限受保护
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: '账号状态',
+      cell: (member) => (
+        <span style={pillStyle(member.status === 'active' ? 'success' : 'danger')}>
+          {member.status === 'active' ? '正常' : '已停用'}
+        </span>
+      ),
+    },
+    {
+      key: 'lastLoginAt',
+      header: '最近登录',
+      cell: (member) => (
+        <span style={{ color: AC_TOKENS.textSecondary }}>{formatDateTime(member.lastLoginAt)}</span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      cell: (member) => (
+        <button type="button" style={secondaryBtnStyle} onClick={() => openRoleDrawer(member)}>
+          调整角色
+        </button>
+      ),
+    },
+  ], [currentUserId]);
 
   if (!canManageAccess) {
     return (
@@ -236,119 +323,50 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
         </div>
       </div>
 
-      <ScrollableTable label="成员台账" style={{ ...cardStyle, padding: 0 }}>
-        <table aria-busy={loading} style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>用户 ID</th>
-              <th style={thStyle}>成员姓名 / 账号</th>
-              <th style={thStyle}>已分配标准角色</th>
-              <th style={thStyle}>账号状态</th>
-              <th style={thStyle}>最近登录</th>
-              <th style={thStyle}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
-                  {loading ? '正在加载成员台账…' : '暂无匹配的研发成员记录'}
-                </td>
-              </tr>
-            ) : (
-              members.map((member) => (
-                <tr key={member.userId}>
-                  <td style={{ ...tdStyle, fontFamily: 'monospace' }}>
-                    #{member.userId}
-                    {currentUserId === member.userId && (
-                      <span style={{ ...pillStyle('primary'), marginLeft: '6px' }}>当前本人</span>
-                    )}
-                  </td>
-                  <td style={{ ...tdStyle, overflowWrap: 'anywhere' }}>
-                    <div style={{ fontWeight: 600 }}>{member.displayName || member.username}</div>
-                    {member.displayName && member.displayName !== member.username && (
-                      <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted }}>{member.username}</div>
-                    )}
-                    {member.employeeNo && (
-                      <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted }}>
-                        工号：{member.employeeNo}
-                      </div>
-                    )}
-                  </td>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                      {member.roles.length === 0 ? (
-                        <span style={pillStyle('neutral')}>未分配标准角色</span>
-                      ) : (
-                        member.roles.map((r) => (
-                          <span key={r} style={pillStyle(roleBadgeTone(r))}>
-                            {getStandardRoleLabel(r)}
-                          </span>
-                        ))
-                      )}
-                      {member.hasProtectedHostRole && (
-                        <span style={pillStyle('neutral')} title="请在平台管理中调整此账号的管理员权限">
-                          平台权限受保护
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td style={tdStyle}>
-                    <span style={pillStyle(member.status === 'active' ? 'success' : 'danger')}>
-                      {member.status === 'active' ? '正常' : '已停用'}
-                    </span>
-                  </td>
-                  <td style={{ ...tdStyle, color: AC_TOKENS.textSecondary }}>
-                    {formatDateTime(member.lastLoginAt)}
-                  </td>
-                  <td style={tdStyle}>
-                    <button
-                      type="button"
-                      style={secondaryBtnStyle}
-                      onClick={() => openRoleDrawer(member)}
-                    >
-                      调整角色
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '10px 14px',
-            fontSize: '12px',
-            color: AC_TOKENS.textSecondary,
-          }}
-        >
-          <span>
-            共 {total} 名成员 · 第 {page} / {totalPages} 页
-          </span>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              type="button"
-              style={secondaryBtnStyle}
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+      <div ref={tableWrapRef} style={{ ...cardStyle, padding: 0 }}>
+        <WorkbenchDataTable<AccessMemberRecord>
+          label="成员台账"
+          rows={members}
+          rowKey={(member) => member.userId}
+          columns={columns}
+          loading={loading && members.length === 0}
+          empty="暂无匹配的研发成员记录"
+          pagination={
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '10px 14px',
+                fontSize: '12px',
+                color: AC_TOKENS.textSecondary,
+              }}
             >
-              上一页
-            </button>
-            <button
-              type="button"
-              style={secondaryBtnStyle}
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              下一页
-            </button>
-          </div>
-        </div>
-      </ScrollableTable>
+              <span>
+                共 {total} 名成员 · 第 {page} / {totalPages} 页
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  style={secondaryBtnStyle}
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  上一页
+                </button>
+                <button
+                  type="button"
+                  style={secondaryBtnStyle}
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          }
+        />
+      </div>
 
       {editingMember && (
         <Overlay style={modalBackdropStyle} onRequestClose={() => setEditingMember(null)} canClose={() => !(saving)} protectChanges aria-labelledby={roleDialogTitle}>

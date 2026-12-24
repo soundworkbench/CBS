@@ -1,15 +1,16 @@
 import { errorText } from '../api/feedback';
 import { X } from 'lucide-react';
 import { Button, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
-import { ScrollableTable } from '../ui/WorkbenchDensity';
 import { Overlay } from '../ui/Overlay';
-import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ALLOWLIST_IDENTIFIER_TYPES,
   ALLOWLIST_IDENTIFIER_TYPE_LABELS,
   STANDARD_ROLE_DEFINITIONS,
+  getStandardRoleLabel,
   type AccessAllowlistEntryInput,
   type AccessAllowlistRecord,
   type AllowlistIdentifierType,
@@ -29,12 +30,42 @@ import {
   modalCardStyle,
   pillStyle,
   primaryBtnStyle,
+  roleBadgeTone,
   secondaryBtnStyle,
-  tdStyle,
-  thStyle,
+  subtleDangerBtnStyle,
 } from './accessControlStyles';
 import { formatAccessRoles } from './MembersRolesView';
-import { TrialAllowlistRow } from './TrialAllowlistRow';
+
+function formatAllowlistTime(iso: string): string {
+  const dt = new Date(iso);
+  if (!Number.isFinite(dt.getTime())) return iso;
+  return dt.toISOString().replace('T', ' ').slice(0, 16);
+}
+
+interface AllowlistActionsCtx {
+  busyRows: ReadonlySet<string>;
+  onEdit: (entry: AccessAllowlistRecord) => void;
+  onToggle: (entry: AccessAllowlistRecord) => void;
+}
+const AllowlistActionsContext = createContext<AllowlistActionsCtx | null>(null);
+
+const AllowlistActionsCell: React.FC<{ entry: AccessAllowlistRecord }> = ({ entry }) => {
+  const ctx = useContext(AllowlistActionsContext);
+  const busy = ctx?.busyRows.has(entry.id) ?? false;
+  return (
+    <div style={{ display: 'flex', gap: '6px' }}>
+      <button type="button" style={secondaryBtnStyle} disabled={busy} onClick={() => ctx?.onEdit(entry)}>编辑</button>
+      <button
+        type="button"
+        style={entry.status === 'active' ? subtleDangerBtnStyle : secondaryBtnStyle}
+        disabled={busy}
+        onClick={() => ctx?.onToggle(entry)}
+      >
+        {busy ? '提交中…' : entry.status === 'active' ? '停用' : '启用'}
+      </button>
+    </div>
+  );
+};
 
 export interface TrialAllowlistViewProps {
   canManageAccess: boolean;
@@ -60,6 +91,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
   const pendingRows = useRef(new Set<string>());
   const [busyRows, setBusyRows] = useState<ReadonlySet<string>>(new Set());
   const loadSequence = useRef(0);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const refreshAllowlist = () => setRefreshVersion((n) => n + 1);
   const [modalOpen, setModalOpen] = useState(false);
@@ -103,6 +135,10 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
     void loadAllowlist();
     return () => { loadSequence.current++; };
   }, [loadAllowlist, refreshVersion]);
+  useLayoutEffect(() => {
+    const table = tableWrapRef.current?.querySelector('table');
+    if (table) table.setAttribute('aria-busy', String(loading));
+  }, [loading, items.length]);
   const openCreateModal = () => {
     setEditingEntry(null);
     setModalMode('single');
@@ -209,6 +245,54 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
     }
   };
 
+  const columns = useMemo<readonly WorkbenchColumn<AccessAllowlistRecord>[]>(() => [
+    {
+      key: 'identifierType',
+      header: '标识类型',
+      cell: (entry) => <span style={pillStyle('neutral')}>{ALLOWLIST_IDENTIFIER_TYPE_LABELS[entry.identifierType]}</span>,
+    },
+    {
+      key: 'identifierValue',
+      header: '准入标识值',
+      cell: (entry) => <span style={{ fontFamily: 'monospace', fontWeight: 500 }}>{entry.identifierValue}</span>,
+    },
+    { key: 'displayLabel', header: '脱敏标签 / 部门', cell: (entry) => entry.displayLabel || '—' },
+    {
+      key: 'defaultRole',
+      header: '初始角色',
+      cell: (entry) => <span style={pillStyle(roleBadgeTone(entry.defaultRole))}>{getStandardRoleLabel(entry.defaultRole)}</span>,
+    },
+    {
+      key: 'status',
+      header: '状态',
+      cell: (entry) => (
+        <span style={pillStyle(entry.status === 'active' ? 'success' : 'danger')}>
+          {entry.status === 'active' ? '已启用' : '已停用'}
+        </span>
+      ),
+    },
+    {
+      key: 'updatedAt',
+      header: '最近维护',
+      cell: (entry) => (
+        <div style={{ fontSize: '12px', color: AC_TOKENS.textSecondary }}>
+          <div>{entry.updatedByName}</div>
+          <div>{formatAllowlistTime(entry.updatedAt)}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      cell: (entry) => <AllowlistActionsCell entry={entry} />,
+    },
+  ], []);
+
+  const actionsCtxValue = useMemo<AllowlistActionsCtx>(
+    () => ({ busyRows, onEdit: openEditModal, onToggle: (entry) => void handleToggle(entry) }),
+    [busyRows, canManageAccess],
+  );
+
   if (!canManageAccess) {
     return (
       <div style={bannerStyle('warning')} data-testid="allowlist-readonly-notice">
@@ -290,74 +374,27 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
         </button>
       </div>
 
-      <ScrollableTable label="试用白名单" style={{ ...cardStyle, padding: 0 }}>
-        <table aria-busy={loading} style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>标识类型</th>
-              <th style={thStyle}>准入标识值</th>
-              <th style={thStyle}>脱敏标签 / 部门</th>
-              <th style={thStyle}>初始角色</th>
-              <th style={thStyle}>状态</th>
-              <th style={thStyle}>最近维护</th>
-              <th style={thStyle}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && items.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
-                  正在加载动态试用白名单...
-                </td>
-              </tr>
-            ) : items.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: AC_TOKENS.textMuted }}>
-                  暂无白名单条目。点击「开通试用准入」可单条添加或批量导入。
-                </td>
-              </tr>
-            ) : (
-              items.map((entry) => (
-                <TrialAllowlistRow key={entry.id} entry={entry} busy={busyRows.has(entry.id)}
-                  onEdit={openEditModal} onToggle={handleToggle} />
-              ))
-            )}
-          </tbody>
-        </table>
-
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '10px 14px',
-            fontSize: '12px',
-            color: AC_TOKENS.textSecondary,
-          }}
-        >
-          <span>
-            共 {total} 条 · 第 {page} / {totalPages} 页
-          </span>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              type="button"
-              style={secondaryBtnStyle}
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              上一页
-            </button>
-            <button
-              type="button"
-              style={secondaryBtnStyle}
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              下一页
-            </button>
-          </div>
-        </div>
-      </ScrollableTable>
+      <div ref={tableWrapRef} style={{ ...cardStyle, padding: 0 }}>
+        <AllowlistActionsContext.Provider value={actionsCtxValue}>
+          <WorkbenchDataTable<AccessAllowlistRecord>
+            label="试用白名单"
+            rows={items}
+            rowKey={(entry) => entry.id}
+            columns={columns}
+            loading={loading && items.length === 0}
+            empty="暂无白名单条目。点击「开通试用准入」可单条添加或批量导入。"
+            pagination={
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', fontSize: '12px', color: AC_TOKENS.textSecondary }}>
+                <span>共 {total} 条 · 第 {page} / {totalPages} 页</span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button type="button" style={secondaryBtnStyle} disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>上一页</button>
+                  <button type="button" style={secondaryBtnStyle} disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>下一页</button>
+                </div>
+              </div>
+            }
+          />
+        </AllowlistActionsContext.Provider>
+      </div>
 
       {modalOpen && (
         <Overlay style={modalBackdropStyle} onRequestClose={() => setModalOpen(false)} canClose={() => !(saving)} protectChanges aria-label="开通试用白名单">
