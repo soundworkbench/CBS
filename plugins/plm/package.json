@@ -158,7 +158,6 @@
     "shared-commercial-loop-types": "src/client/compiled/shared-commercial-loop-types.js",
     "shared-csv-cell": "src/client/compiled/shared-csv-cell.js",
     "shared-defer-panel": "src/client/compiled/shared-defer-panel.js",
-    "shared-detail-sheet": "src/client/compiled/shared-detail-sheet.js",
     "shared-drawing-preview": "src/client/compiled/shared-drawing-preview.js",
     "shared-escalation-center-panel": "src/client/compiled/shared-escalation-center-panel.js",
     "shared-ecr-create-button": "src/client/compiled/shared-ecr-create-button.js",

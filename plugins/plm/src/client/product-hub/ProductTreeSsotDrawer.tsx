@@ -5,8 +5,8 @@ import {
   PRODUCT_LIFECYCLE_STAGES,
   type ProductLifecycleStage,
 } from '../../shared/product-workbench/types';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
-import { DetailSheet } from '../components/DetailSheet';
 import { RdSelect } from '../ui/RdSelect';
 import {
   CANONICAL_PRODUCT_LINES,
@@ -355,16 +355,88 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
         ? `ssot-series:${initialSeries?.series_key ?? 'new'}`
         : `ssot-product:${initialProduct?.product_code ?? 'edit'}`;
 
+  const footer = (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
+      {activeKind === 'family' && initialFamily && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          data-archive-family-node="true"
+          onClick={() => void handleFamilyArchive()}
+        >
+          <Archive size={13} aria-hidden="true" />
+          <span>归档产品类</span>
+        </Button>
+      )}
+      {activeKind === 'series' && initialSeries && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          data-archive-series-node="true"
+          onClick={() => void handleSeriesArchive()}
+        >
+          <Archive size={13} aria-hidden="true" />
+          <span>归档系列</span>
+        </Button>
+      )}
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
+        取消
+      </Button>
+      {activeKind === 'family' && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          data-submit-family-node="true"
+          onClick={() => void handleFamilySubmit()}
+        >
+          {busy ? '保存中…' : '保存产品类'}
+        </Button>
+      )}
+      {activeKind === 'series' && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          data-submit-series-node="true"
+          onClick={() => void handleSeriesSubmit()}
+        >
+          {busy ? '保存中…' : '保存系列'}
+        </Button>
+      )}
+      {activeKind === 'product' && initialProduct && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          data-submit-product-edit="true"
+          onClick={() => void handleProductSubmit()}
+        >
+          {busy ? '保存中…' : '保存变更'}
+        </Button>
+      )}
+    </div>
+  );
+
   return (
-    <DetailSheet
+    <DetailDrawer
       open
-      swapKey={swapKey}
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+      recordKey={swapKey}
       title={titleText}
-      subtitle="4 级权威目录（产品线 → 产品类 → 系列 → 产品型号）受控维护，写入自动记录审计日志。"
-      width={520}
-      onRequestClose={() => !busy && onClose()}
-      body={
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-product-ssot-drawer={activeKind}>
+      description="4 级权威目录（产品线 → 产品类 → 系列 → 产品型号）受控维护，写入自动记录审计日志。"
+      size="sm"
+      busy={busy}
+      nonModal
+      footer={footer}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-product-ssot-drawer={activeKind}>
           {target.kind !== 'product' && !initialFamily && !initialSeries && (
             <div className="rd-ph-meta-chips" role="group" aria-label="目录节点层级">
               <Button
@@ -629,74 +701,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
               </label>
             </form>
           )}
-        </div>
-      }
-      footer={
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
-          {activeKind === 'family' && initialFamily && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              data-archive-family-node="true"
-              onClick={() => void handleFamilyArchive()}
-            >
-              <Archive size={13} aria-hidden="true" />
-              <span>归档产品类</span>
-            </Button>
-          )}
-          {activeKind === 'series' && initialSeries && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              data-archive-series-node="true"
-              onClick={() => void handleSeriesArchive()}
-            >
-              <Archive size={13} aria-hidden="true" />
-              <span>归档系列</span>
-            </Button>
-          )}
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
-            取消
-          </Button>
-          {activeKind === 'family' && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              data-submit-family-node="true"
-              onClick={() => void handleFamilySubmit()}
-            >
-              {busy ? '保存中…' : '保存产品类'}
-            </Button>
-          )}
-          {activeKind === 'series' && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              data-submit-series-node="true"
-              onClick={() => void handleSeriesSubmit()}
-            >
-              {busy ? '保存中…' : '保存系列'}
-            </Button>
-          )}
-          {activeKind === 'product' && initialProduct && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              data-submit-product-edit="true"
-              onClick={() => void handleProductSubmit()}
-            >
-              {busy ? '保存中…' : '保存变更'}
-            </Button>
-          )}
-        </div>
-      }
-    />
+      </div>
+    </DetailDrawer>
   );
 };

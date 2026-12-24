@@ -7,7 +7,7 @@ import { PlmBomTree } from '../src/client/plm/PlmBomTree';
 import { EBOM_TREE_CSS } from '../src/client/styles/ebom-tree.theme';
 import { PlmPartsMasterTable } from '../src/client/plm/PlmBomTables';
 import { formatBomCategoryLabel } from '../src/client/plm/plmClientTypes';
-import { DetailSheet } from '../src/client/components/DetailSheet';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { buildPlmDrawerPayload } from '../src/client/plm/PlmDrawerSync';
 
 afterEach(() => {
@@ -132,7 +132,7 @@ function makeMultiLevelBom(): PlmBomResponse {
   };
 }
 
-describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigation', () => {
+describe('Plan 1 BOM Fusion Tree, DetailDrawer Header & Hyperlink Navigation', () => {
   it('renders shared HierarchyTreeTable with level controls, hierarchy/flat mode toggle, child counts, deduplicated SAP categories, and hyperlink navigation', () => {
     const bomRes = makeMultiLevelBom();
     expect(formatBomCategoryLabel('9003', '9003', 'PCBA与屏蔽箱半成品')).toBe('9003 PCBA与屏蔽箱半成品');
@@ -215,7 +215,7 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
     expect(onSelectPart.mock.calls[0]?.[0]?.sap).toBe('200-0010');
   });
 
-  it('renders DetailSheet Plan B two-tier Ghost header with divider and PlmDrawerSync ghost expand action', () => {
+  it('renders DetailDrawer header with subtitle, close button and PlmDrawerSync ghost expand action', () => {
     const onOpenPartDetail = vi.fn();
     const part = makePart({ sap: '300-0101', name: '音频 DSP 芯片超长物料名称验证不折行挤压', productType: '9005' });
 
@@ -258,38 +258,33 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
 
     expect(payload).toBeTruthy();
 
-    const { container } = render(
-      <DetailSheet
+    render(
+      <DetailDrawer
         open
-        immediateClose
-        swapKey={payload!.swapKey}
+        onOpenChange={vi.fn()}
+        recordKey={payload!.swapKey}
         title={payload!.title}
-        subtitle={payload!.subtitle}
-        headerAction={payload!.headerAction}
-        body={<div>drawer-body</div>}
-        footer={null}
-        onRequestClose={vi.fn()}
-      />,
+        description={payload!.subtitle}
+        headerExtra={payload!.headerAction}
+        nonModal
+      >
+        <div>drawer-body</div>
+      </DetailDrawer>,
     );
 
-    const head = container.querySelector<HTMLElement>('.cs-sheet-head')!;
-    expect(head.dataset.sheetHeaderVariant).toBe('ghost-b');
+    const drawer = document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')!;
+    expect(drawer).toBeTruthy();
 
-    const topRow = head.querySelector<HTMLElement>('.cs-sheet-head-top')!;
-    expect(topRow.querySelector('.cs-sheet-sub')?.textContent).toContain('300-0101');
-    expect(topRow.querySelector('[data-sheet-header-divider="true"]')).toBeTruthy();
-
-    const closeBtn = topRow.querySelector<HTMLButtonElement>('#btnCloseSheet')!;
-    expect(closeBtn.className).toContain('cs-sheet-close-btn');
+    expect(drawer.querySelector('[data-slot="detail-drawer-description"]')?.textContent).toContain('300-0101');
+    const closeBtn = drawer.querySelector<HTMLButtonElement>('[data-slot="detail-drawer-close"]')!;
+    expect(closeBtn).toBeTruthy();
 
     const expandBtn = screen.getByRole('button', { name: '完整详情' });
     expect(expandBtn.className).toContain('cs-sheet-ghost-action');
     expect(expandBtn.className).not.toContain('cs-btn--secondary');
     expect(expandBtn.querySelector('svg')).toBeTruthy();
 
-    // Title is independent full-width second tier outside the top control row
-    const titleEl = head.querySelector<HTMLElement>('h2.cs-sheet-title')!;
-    expect(topRow.contains(titleEl)).toBe(false);
+    const titleEl = drawer.querySelector<HTMLElement>('[data-slot="detail-drawer-title"]')!;
     expect(titleEl.textContent).toBe(part.name);
 
     fireEvent.click(expandBtn);

@@ -120,12 +120,13 @@ it('resets vault search and both facets, and keeps the digest exclusive to detai
 });
 
 function verifyAndCloseSheet(text: string) {
-  const sheet = screen.getByRole('dialog', { name: '详情抽屉' });
+  const sheet = screen.getByRole('dialog');
+  expect(sheet.getAttribute('data-slot')).toBe('detail-drawer');
   expect(sheet.textContent).toContain(text);
-  const header = sheet.querySelector<HTMLElement>('[data-sheet-header-variant="ghost-b"]');
-  expect(header).toBeTruthy();
   expect(within(sheet).queryByRole('dialog')).toBeNull();
-  const close = within(header!).getByRole('button', { name: '关闭' });
+  const chrome = sheet.querySelector<HTMLElement>('[data-slot="detail-drawer-chrome"]');
+  expect(chrome).toBeTruthy();
+  const close = within(chrome!).getByRole('button', { name: '关闭' });
   expect(close.querySelector('svg')).toBeTruthy();
   fireEvent.click(close);
   expect(screen.queryByRole('dialog')).toBeNull();

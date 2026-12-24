@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RdSelect } from '../src/client/ui/RdSelect';
 import { chooseOption } from './rd-select';
-import { DetailSheet } from '../src/client/components/DetailSheet';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Overlay } from '../src/client/ui/Overlay';
 import { injectWorkbenchStyles } from '../src/client/styles/injectStyles';
 
@@ -15,9 +15,23 @@ function Control() {
 }
 
 function Sheet({ theme, close }: {theme: string; close: () => void}) {
+  const [dirty, setDirty] = React.useState(false);
+  React.useLayoutEffect(() => {
+    document.body.setAttribute('data-theme', theme);
+    return () => { document.body.removeAttribute('data-theme'); };
+  }, [theme]);
   return <div className="sw-rd-root cry-rd-root"><div data-theme={theme}>
-    <DetailSheet open immediateClose swapKey="demo" title="项目" subtitle="" footer={null}
-      body={<><input aria-label="草稿" /><Control /></>} onRequestClose={close} />
+    <DetailDrawer
+      open
+      onOpenChange={(next) => { if (!next) close(); }}
+      recordKey="demo"
+      title="项目"
+      dirty={dirty}
+      nonModal
+    >
+      <input aria-label="草稿" onChange={() => setDirty(true)} />
+      <Control />
+    </DetailDrawer>
   </div></div>;
 }
 
@@ -38,8 +52,7 @@ afterEach(() => {
 
 it.each(['light', 'dark'])('returns Escape to the drawer only after the %s list has closed', async theme => {
   const close = vi.fn();
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  const { container } = render(<Sheet theme={theme} close={close} />);
+  render(<Sheet theme={theme} close={close} />);
   fireEvent.change(screen.getByLabelText('草稿'), { target: { value: '修改' } });
   const trigger = screen.getByRole('combobox');
   expect(trigger.classList.contains('project-filter')).toBe(true);
@@ -52,23 +65,22 @@ it.each(['light', 'dark'])('returns Escape to the drawer only after the %s list 
   expect(list.closest('.sw-select[data-rd-select-portal]')).toBeTruthy();
   expect(list.closest('[role="dialog"]')).toBe(trigger.closest('[role="dialog"]'));
   expect(trigger.getAttribute('aria-controls')).toBe(list.id);
-  expect(list.closest('.cs-sheet-body')).toBeNull();
+  expect(list.closest('[data-slot="detail-drawer-body"]')).toBeNull();
   await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
   expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab' })).toBe(false);
   expect(list.contains(document.activeElement)).toBe(true);
   expect(list.querySelector('[role="option"] svg')).toBeTruthy();
-  expect(container.contains(list)).toBe(true);
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(close).not.toHaveBeenCalled();
-  expect(confirm).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-slot="detail-drawer-dirty-dialog"]')).toBeNull();
   fireEvent.keyDown(trigger, { key: 'Escape' });
-  expect(confirm).toHaveBeenCalledTimes(1);
+  const dirtyDialog = await screen.findByRole('alertdialog');
+  expect(dirtyDialog).toBeTruthy();
   expect(close).not.toHaveBeenCalled();
   expect((screen.getByLabelText('草稿') as HTMLInputElement).value).toBe('修改');
-  confirm.mockReturnValue(true);
-  fireEvent.keyDown(trigger, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: '放弃并关闭' }));
   expect(close).toHaveBeenCalledOnce();
 });
 

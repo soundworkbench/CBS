@@ -220,7 +220,6 @@ export const SCOPED_NAV_CSS = `
 }
 
 .sw-rd-root .rd-overlay-host { display: contents; }
-.sw-rd-root .cs-sheet[data-open="true"] { visibility: visible; }
 .sw-rd-root .rd-centered-overlay {
   position: fixed;
   inset: 0;

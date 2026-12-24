@@ -1,5 +1,6 @@
-import { DetailSheet } from '../components/DetailSheet';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import React from 'react';
 import { ArrowRight, Check, Copy, Edit3, Lock, ShieldCheck } from 'lucide-react';
 import {
@@ -44,6 +45,9 @@ export function FirmwareArchiveTable({
   onTransition,
 }: FirmwareArchiveTableProps) {
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
+  React.useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
   const selected = firmwares.find(item => item.id === selectedId);
   const showRelease = firmwares.some(item => item.released_at || item.released_by_name?.trim());
   return (
@@ -208,34 +212,37 @@ export function FirmwareArchiveTable({
         </tbody>
       </Table>
       {selected && (
-        <DetailSheet
+        <DetailDrawer
           open
-          swapKey={`firmware_code-${selected.id}`}
+          onOpenChange={(next) => {
+            if (!next) setSelectedId(null);
+          }}
+          recordKey={`firmware_code-${selected.id}`}
           title={`${selected.firmware_code} · ${selected.version}`}
-          subtitle={`固件归档 · ${FIRMWARE_LIFECYCLE_LABELS[selected.lifecycle_state]}`}
-          onRequestClose={() => setSelectedId(null)}
-          body={
-            <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
-              {[
-                ['固件类型', FIRMWARE_KIND_LABELS[selected.firmware_kind]],
-                ['目标芯片', selected.target_mcu],
-                ['受控镜像文件', selected.file_name],
-                ['文件大小', formatFileSizeBytes(selected.file_size_bytes)],
-                ['电子仓文件', selected.vault_file_id ? `#${selected.vault_file_id}` : null],
-                ['SHA-256 摘要', selected.sha256],
-                ['发布人', selected.released_by_name],
-                ['发布时间', selected.released_at && formatShortDate(selected.released_at)],
-                ['发布说明', selected.release_notes],
-              ].map(([label, value]) => value ? (
-                <div key={label} className="cs-node-row">
-                  <dt className="cs-node-meta">{label}</dt>
-                  <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{value}</dd>
-                </div>
-              ) : null)}
-            </dl>
-          }
+          description={`固件归档 · ${FIRMWARE_LIFECYCLE_LABELS[selected.lifecycle_state]}`}
+          size="sm"
+          nonModal
           footer={<span className="cs-node-meta">创建人 · {selected.created_by_name} · 更新于 {formatShortDate(selected.updated_at)}</span>}
-        />
+        >
+          <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
+            {[
+              ['固件类型', FIRMWARE_KIND_LABELS[selected.firmware_kind]],
+              ['目标芯片', selected.target_mcu],
+              ['受控镜像文件', selected.file_name],
+              ['文件大小', formatFileSizeBytes(selected.file_size_bytes)],
+              ['电子仓文件', selected.vault_file_id ? `#${selected.vault_file_id}` : null],
+              ['SHA-256 摘要', selected.sha256],
+              ['发布人', selected.released_by_name],
+              ['发布时间', selected.released_at && formatShortDate(selected.released_at)],
+              ['发布说明', selected.release_notes],
+            ].map(([label, value]) => value ? (
+              <div key={label} className="cs-node-row">
+                <dt className="cs-node-meta">{label}</dt>
+                <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{value}</dd>
+              </div>
+            ) : null)}
+          </dl>
+        </DetailDrawer>
       )}
     </div>
   );

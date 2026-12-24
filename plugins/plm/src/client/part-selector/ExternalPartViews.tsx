@@ -1,10 +1,10 @@
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow, WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
 import { operatingTemperature, partKey, PROVIDER_LABELS, type ExternalPart } from '../../shared/part-selector';
-import { DetailSheet } from '../components/DetailSheet';
-import { numericCell, ScrollableTable } from '../ui/WorkbenchDensity';
+import { ensureKitRecordsStyles, numericCell, ScrollableTable } from '../ui/WorkbenchDensity';
 import { formatTierPrices, PartCompareModal } from './PartCompareModal';
 import { buttonStyle, partStyles as s } from './partSelectorStyles';
 import { usePartComparison, type PartComparison } from './usePartComparison';
@@ -310,18 +310,26 @@ export function ExternalPartStandaloneDrawer({
   onExpandDetail: (part: ExternalPart) => void;
   onImport: (part: ExternalPart) => void;
 }) {
+  React.useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
   const title = part ? ([part.manufacturer, part.mpn].filter(Boolean).join(' ') || part.externalPartNo) : '';
   const subtitle = part
     ? [PROVIDER_LABELS[part.provider], part.externalPartNo, part.packageCode].filter(Boolean).join(' · ')
     : '';
 
   return (
-    <DetailSheet
+    <DetailDrawer
       open={Boolean(part)}
-      swapKey={part ? `ext-part:${partKey(part)}` : ''}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      recordKey={part ? `ext-part:${partKey(part)}` : ''}
       title={title}
-      subtitle={subtitle}
-      headerAction={part && (
+      description={subtitle || undefined}
+      size="sm"
+      nonModal
+      headerExtra={part ? (
         <button
           type="button"
           className="cs-sheet-ghost-action"
@@ -343,8 +351,7 @@ export function ExternalPartStandaloneDrawer({
           </svg>
           <span>完整详情</span>
         </button>
-      )}
-      body={part ? <ExternalPartDrawerBody part={part} /> : null}
+      ) : undefined}
       footer={part ? (
         <div className="plm-detail-actions">
           {canImport && (
@@ -368,8 +375,9 @@ export function ExternalPartStandaloneDrawer({
             </a>
           )}
         </div>
-      ) : null}
-      onRequestClose={onClose}
-    />
+      ) : undefined}
+    >
+      {part ? <ExternalPartDrawerBody part={part} /> : null}
+    </DetailDrawer>
   );
 }

@@ -906,60 +906,6 @@ export const SCOPED_WORKBENCH_CSS = `
 }
 
 
-.cry-rd-root .cs-sheet{
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 420px;
-  max-width: 92vw;
-  background: var(--card);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: var(--shadow-card);
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  transform: translate3d(440px, 0, 0);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  touch-action: pan-y;
-}
-
-.cry-rd-root .cs-sheet.is-visible{
-  visibility: visible;
-  pointer-events: auto;
-}
-
-.cry-rd-root .cs-sheet-grab{
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 16px;
-  cursor: ew-resize;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.cry-rd-root .cs-sheet-grab::after{
-  content: '';
-  width: 3.5px;
-  height: 36px;
-  border-radius: 99px;
-  background: var(--border);
-  opacity: 0.45;
-  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
-}
-
-.cry-rd-root .cs-sheet-grab:hover::after{
-  opacity: 0.9;
-  transform: scaleY(1.15);
-}
-
 .cry-rd-root .cs-sheet-head{
   padding: 6px 16px 14px 22px;
   border-bottom: 1px solid var(--border);
@@ -1065,31 +1011,6 @@ export const SCOPED_WORKBENCH_CSS = `
   white-space: nowrap;
 }
 
-.cry-rd-root .cs-sheet-body{
-  padding: 16px 20px 16px 22px;
-  overflow-y: auto;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  transition: opacity 140ms var(--ease-out);
-}
-
-.cry-rd-root .cs-sheet-body.is-swap{
-  animation: csFadeSwap 180ms var(--ease-out) both;
-}
-
-@keyframes csFadeSwap {
-  from {
-    opacity: 0.35;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .cry-rd-root .cs-alert{
   padding: 10px 12px;
   border-radius: var(--r-ctrl);
@@ -1145,15 +1066,6 @@ export const SCOPED_WORKBENCH_CSS = `
   gap: 8px;
   font-size: var(--t-sm);
   padding-top: 4px;
-}
-
-.cry-rd-root .cs-sheet-foot{
-  padding: 14px 20px 14px 22px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--background);
 }
 
 .cry-rd-root .cs-toast{
@@ -1729,20 +1641,11 @@ export const SCOPED_WORKBENCH_CSS = `
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
-  .cry-rd-root .cs-sheet{
-    transition: opacity 160ms ease !important;
-    transform: none !important;
-  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .cry-rd-root .ops-topbar{
     background: var(--background);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .cry-rd-root .cs-sheet{
-    background: var(--card);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
