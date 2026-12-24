@@ -15,7 +15,7 @@ form.lab-row { align-items: end; }
 .lab-star { color: var(--sw-warning); fill: currentColor; vertical-align: middle; }
 .lab-ledger button { scroll-margin-bottom: 90px; }
 :is(.lab-width, .sw-showcase):has(.sw-rc-bulk) { padding-bottom: 100px; }
-.lab-activity h3 { margin: 0 0 14px; font-size: 13px; font-weight: 600; }
+.lab-activity h3 { margin: 0 0 10px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--foreground, var(--sw-text)); }
 
 :is(.lab-width, .sw-showcase) .sw-stat-grid { gap: var(--sw-section-gap); }
 :is(.lab-width, .sw-showcase) .sw-stat-card { padding: var(--sw-card-toolbar-pad); }
@@ -114,7 +114,7 @@ form.lab-row { align-items: end; }
 .lab-content { container: lab-content / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sw-section-gap); }
 .lab-content:focus { outline: none; }
 .lab-content [id][tabindex="-1"] { scroll-margin-top: 16px; }
-.lab-content [id][tabindex="-1"]:focus { outline: 2px solid var(--sw-accent); outline-offset: 4px; border-radius: var(--radius); }
+.lab-content [id][tabindex="-1"]:not([role="dialog"]):not([role="alertdialog"]):not(.sw-modal):focus { outline: 2px solid var(--sw-accent); outline-offset: 4px; border-radius: var(--radius); }
 
 .lab-topnav {
   display: grid;

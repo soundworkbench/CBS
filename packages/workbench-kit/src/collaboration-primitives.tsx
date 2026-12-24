@@ -956,9 +956,9 @@ export function CommentThread({
                         {comment.authorName}
                       </span>
                       {comment.authorRole && (
-                        <StatusPill tone="neutral" className="sw-comment-role">
+                        <span className="sw-comment-role" data-slot="comment-role">
                           {comment.authorRole}
-                        </StatusPill>
+                        </span>
                       )}
                     </div>
                     <div className="sw-comment-time-row">

@@ -94,6 +94,7 @@ export const SheetContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content> & {
     side?: 'left' | 'right' | 'center' | 'top' | 'bottom'
     showCloseButton?: boolean
+    showOverlay?: boolean
     overlayClassName?: string
     /** Receives focus on closing when the opener has gone, e.g. with a deleted row. */
     returnFocus?: () => HTMLElement | null | undefined
@@ -105,6 +106,7 @@ export const SheetContent = React.forwardRef<
   title,
   side = 'right',
   showCloseButton = !title,
+  showOverlay = true,
   onOpenAutoFocus,
   onCloseAutoFocus,
   onInteractOutside,
@@ -121,7 +123,7 @@ export const SheetContent = React.forwardRef<
   const openedAt = React.useRef(0)
   return (
     <>
-      <SheetPrimitive.Overlay data-slot="sheet-overlay" className={cn('sw-overlay', overlayClassName)} />
+      {showOverlay && <SheetPrimitive.Overlay data-slot="sheet-overlay" className={cn('sw-overlay', overlayClassName)} />}
       <SheetPrimitive.Content
         ref={attach}
         data-slot={side === 'center' ? 'dialog-content' : 'sheet-content'}

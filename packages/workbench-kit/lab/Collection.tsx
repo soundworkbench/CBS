@@ -136,14 +136,13 @@ function initialDiscussion(item: Project): Discussion {
   ] }
 }
 
-function ProjectDetail({ item, discussion, onChange, target, onTargetChange, onSave }: {
+function ProjectDetail({ item, discussion, target, onTargetChange, onSave }: {
   /** The unsaved metric, or null when it is not being edited. */
   target: string | null
   onTargetChange: (target: string) => void
   onSave: (target: string) => void
   item: Project
   discussion: Discussion
-  onChange: (next: Discussion) => void
 }) {
   if (item.isGroup) {
     return <PropertyGrid title="分组概况" items={[
@@ -153,7 +152,7 @@ function ProjectDetail({ item, discussion, onChange, target, onTargetChange, onS
       { label: '总投入', value: `${item.headcount} 人`, tabular: true },
     ]} />
   }
-  const { draft, comments } = discussion
+  const { comments } = discussion
   return <div className="lab-stack">
     {target !== null && <form className="lab-row" onSubmit={event => {
       event.preventDefault()
@@ -183,12 +182,7 @@ function ProjectDetail({ item, discussion, onChange, target, onTargetChange, onS
     ]} />
     <section className="lab-activity">
       <h3>协作评论</h3>
-      <CommentThread comments={comments} defaultOrder="asc" currentUserId="qa" timeDisplay="absolute"
-        footer={<MentionComposer rows={2} candidates={colleagues} value={draft}
-          onChange={value => onChange({ ...discussion, draft: value })}
-          onSubmit={({ content, mentions }) => onChange({ draft: '', comments: [...comments, {
-            id: `post-${comments.length}`, authorId: 'qa', authorName: '陈默', createdAt: Date.now(), content, mentions,
-          }] })} />} />
+      <CommentThread comments={comments} defaultOrder="asc" currentUserId="qa" timeDisplay="absolute" />
     </section>
   </div>
 }
@@ -445,12 +439,43 @@ export function CollectionSample() {
             actions: <Button size="sm" variant="ghost" aria-label={`编辑${item.title}`}
               onClick={() => openProject(item.code, true)}>编辑</Button>,
           }))} /> }}
-      getDetailProps={item => ({
-        title: item.title,
-        description: item.revision,
-        status: item.isGroup ? undefined : statusPill(item),
-        dirty: !item.isGroup && draft !== null && draft.trim() !== item.target,
-      })}
+      getDetailProps={item => {
+        const discussion = discussions[item.code] ?? initialDiscussion(item)
+        return {
+          title: item.title,
+          description: item.revision,
+          status: item.isGroup ? undefined : statusPill(item),
+          dirty: !item.isGroup && draft !== null && draft.trim() !== item.target,
+          footer: item.isGroup ? undefined : (
+            <MentionComposer
+              rows={1}
+              candidates={colleagues}
+              value={discussion.draft}
+              onChange={value => setDiscussions(current => ({
+                ...current,
+                [item.code]: { ...(current[item.code] ?? initialDiscussion(item)), draft: value },
+              }))}
+              onSubmit={({ content, mentions }) => setDiscussions(current => {
+                const prev = current[item.code] ?? initialDiscussion(item)
+                return {
+                  ...current,
+                  [item.code]: {
+                    draft: '',
+                    comments: [...prev.comments, {
+                      id: `post-${prev.comments.length}`,
+                      authorId: 'qa',
+                      authorName: '陈默',
+                      createdAt: Date.now(),
+                      content,
+                      mentions,
+                    }],
+                  },
+                }
+              })}
+            />
+          ),
+        }
+      }}
       renderDetail={item =>
         <ProjectDetail key={item.code} item={item} discussion={discussions[item.code] ?? initialDiscussion(item)}
           target={draft} onTargetChange={setDraft}
@@ -458,8 +483,7 @@ export function CollectionSample() {
             setRecords(current => current.map(record => record.code === item.code
               ? { ...record, previous: { ...record.previous, target: record.target }, target } : record))
             setDraft(null)
-          }}
-          onChange={next => setDiscussions(current => ({ ...current, [item.code]: next }))} />}
+          }} />}
     />}
   </>
 }
