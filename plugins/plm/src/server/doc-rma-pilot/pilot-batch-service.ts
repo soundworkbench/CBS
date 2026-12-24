@@ -22,6 +22,7 @@ import {
   assertRecordStringsPiiFree,
   buildLockTxOpts,
   buildTxOpts,
+  detectContactPii,
   DocRmaPilotError,
   runInTransaction,
   sanitizePlainText,
@@ -30,19 +31,24 @@ import {
   type DocRmaPilotActor,
 } from './errors';
 
+// Reject blanks, booleans and null instead of coercing them to a plausible quantity.
+const quantity = z
+  .union([z.number(), z.string().trim().regex(/^-?\d+$/).transform(Number)])
+  .pipe(z.number().int().max(2_147_483_647));
+
 const PilotBatchUpsertSchema = z.object({
   id: z.coerce.number().int().positive().optional(),
   batch_code: z.string().trim().min(3, '请填写试制批次号').max(80),
   project_id: z.union([z.coerce.number().int().positive(), z.null()]).optional(),
   product_sap_code: z.string().trim().min(2, '请填写产品 SAP 料号').max(80),
   phase: z.enum(PILOT_PHASES),
-  planned_qty: z.coerce.number().int(),
-  built_qty: z.coerce.number().int(),
-  passed_qty: z.coerce.number().int(),
-  hw_rev: z.string().trim().max(64).optional().default(''),
-  fw_version: z.string().trim().max(64).optional().default(''),
-  status: z.enum(PILOT_BATCH_STATUSES).optional().default('planned'),
-  summary_notes: z.string().trim().max(4000).optional().default(''),
+  planned_qty: quantity,
+  built_qty: quantity,
+  passed_qty: quantity,
+  hw_rev: z.string().trim().max(64).optional(),
+  fw_version: z.string().trim().max(64).optional(),
+  status: z.enum(PILOT_BATCH_STATUSES).optional(),
+  summary_notes: z.string().trim().max(4000).optional(),
   owner_name: z.string().trim().max(120).optional(),
   expected_lock_version: z.coerce.number().int().positive().optional(),
 });
@@ -153,6 +159,51 @@ const PILOT_WRITE_FIELD_LABELS: Record<string, string> = {
   created_by_name: '创建角色',
 };
 
+const OPTIONAL_WRITE_FIELDS = [
+  'project_id', 'hw_rev', 'fw_version', 'status', 'summary_notes', 'owner_name',
+] as const;
+
+const AUDITED_FIELDS = [
+  'batch_code', 'product_sap_code', 'phase', 'planned_qty', 'built_qty', 'passed_qty', 'first_pass_yield',
+  ...OPTIONAL_WRITE_FIELDS,
+] as const;
+
+/** Records changed fields in the shared append-only ledger, in the same transaction as the edit. */
+async function auditPilotBatchUpdate(
+  db: Database,
+  transaction: unknown,
+  actor: DocRmaPilotActor,
+  before: PilotBatchRecord,
+  after: PilotBatchRecord,
+  nowIso: string,
+): Promise<void> {
+  const audit = db.getCollection('rd_access_audit_logs')?.model;
+  if (!audit) {
+    throw new DocRmaPilotError('AUDIT_COLLECTION_MISSING', 500, '审计台账尚未注册，拒绝修改试制批次');
+  }
+  const changed = AUDITED_FIELDS.filter((key) => before[key] !== after[key]);
+  // Rows written before the PII checks existed must not leak contact data into the ledger.
+  const snapshot = (row: PilotBatchRecord) => ({
+    id: row.id,
+    lock_version: row.lock_version,
+    ...Object.fromEntries(changed.map((key) => {
+      const value = row[key];
+      return [key, typeof value === 'string' && detectContactPii(value) ? '[已脱敏]' : value];
+    })),
+  });
+  await audit.create({
+    event_type: 'sensitive_action',
+    // Keep the decimal string so 64-bit user ids stay exact.
+    actor_user_id: actor.userId && /^\d+$/.test(actor.userId) ? actor.userId : null,
+    actor_role_label: 'PLM',
+    target_identifier: 'pilotBatchUpsert',
+    before_json: snapshot(before),
+    after_json: snapshot(after),
+    reason: `编辑试制批次 ${after.batch_code}`,
+    created_at: nowIso,
+  }, buildTxOpts(transaction));
+}
+
 export async function upsertPilotBatch(
   db: Database,
   input: unknown,
@@ -178,9 +229,9 @@ export async function upsertPilotBatch(
 
   const cleanSapCode = sanitizePlainText(data.product_sap_code);
   const cleanBatchCode = sanitizePlainText(data.batch_code).toUpperCase();
-  const cleanHwRev = sanitizePlainText(data.hw_rev);
-  const cleanFwVersion = sanitizePlainText(data.fw_version);
-  const cleanNotes = sanitizePlainText(data.summary_notes);
+  const cleanHwRev = sanitizePlainText(data.hw_rev ?? '');
+  const cleanFwVersion = sanitizePlainText(data.fw_version ?? '');
+  const cleanNotes = sanitizePlainText(data.summary_notes ?? '');
   const cleanOwner = sanitizePlainText(data.owner_name ?? '') || sanitizePlainText(actor.name);
   const cleanActorName = sanitizePlainText(actor.name);
 
@@ -194,7 +245,7 @@ export async function upsertPilotBatch(
     first_pass_yield: calculateFirstPassYield(data.passed_qty, data.built_qty),
     hw_rev: cleanHwRev,
     fw_version: cleanFwVersion,
-    status: data.status,
+    status: data.status ?? 'planned',
     summary_notes: cleanNotes,
     owner_name: cleanOwner,
   };
@@ -257,11 +308,23 @@ export async function upsertPilotBatch(
       );
     }
 
-    const updatePayload = {
+    if (cleanBatchCode !== existing.batch_code) {
+      const dup = await model.findOne({ where: { batch_code: cleanBatchCode }, ...buildLockTxOpts(tx) });
+      if (dup && Number(toPlain(dup).id) !== data.id) {
+        throw new DocRmaPilotError('DUPLICATE_PILOT_BATCH_CODE', 409, `试制批次号已存在：${cleanBatchCode}`);
+      }
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      batch_code: cleanBatchCode,
       ...sharedWritePayload,
       lock_version: currentLock + 1,
       updated_at: nowIso,
     };
+    // Creation defaults must not overwrite stored values that the caller left out.
+    for (const key of OPTIONAL_WRITE_FIELDS) {
+      if (data[key] === undefined) delete updatePayload[key];
+    }
     assertRecordStringsPiiFree(updatePayload, PILOT_WRITE_FIELD_LABELS);
     const updateRes = await model.update(updatePayload, {
       where: { id: data.id, lock_version: currentLock },
@@ -270,7 +333,9 @@ export async function upsertPilotBatch(
     assertCasAffectedOne(updateRes, `试制批次 ${existing.batch_code}`, currentLock);
 
     const refreshed = await model.findOne({ where: { id: data.id }, ...buildTxOpts(tx) });
-    return mapPilotBatchRow(toPlain(refreshed));
+    const updated = mapPilotBatchRow(toPlain(refreshed));
+    await auditPilotBatchUpdate(db, tx, actor, mapPilotBatchRow(existing), updated, nowIso);
+    return updated;
   });
 }
 

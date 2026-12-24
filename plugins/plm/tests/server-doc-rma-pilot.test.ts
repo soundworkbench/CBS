@@ -732,6 +732,132 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
     expect(trend.body.data.deltaFromFirst).toBe(18);
   });
 
+  describe('pilot batch editing', () => {
+    const member = { id: 7, nickname: '试产负责人' };
+    const batch = {
+      batch_code: 'EVT-EDIT-01',
+      project_id: 101,
+      product_sap_code: '7019991500',
+      phase: 'EVT',
+      planned_qty: 20,
+      built_qty: 10,
+      passed_qty: 8,
+      hw_rev: 'V1.0',
+      fw_version: 'v1.0.0',
+      status: 'testing',
+      summary_notes: '首轮',
+      owner_name: '试产负责人',
+    };
+
+    async function setup() {
+      const { db, tables } = createMockDb({
+        userRoles: [
+          { userId: 7, roleName: 'rd_member' },
+          { userId: 8, roleName: 'rd_viewer' },
+          { userId: 9, roleName: 'mcp_readonly' },
+        ],
+        projects: [{ id: 101 }],
+      });
+      db.collection({ name: 'rd_access_audit_logs' });
+      const actions = createDocRmaPilotActions({ db });
+      const save = (body: Record<string, unknown>, user = member) =>
+        runAction(actions, 'pilotBatchUpsert', { db, user, body });
+      const created = (await save(batch)).body.data;
+      return {
+        db, save, created,
+        rows: () => tables.get('rd_pilot_batches')!,
+        audits: () => tables.get('rd_access_audit_logs') ?? [],
+      };
+    }
+
+    it('updates every business field, recomputes FPY and audits the change', async () => {
+      const { save, created, audits } = await setup();
+      expect(audits()).toHaveLength(0);
+      const next = {
+        batch_code: 'dvt-edit-02',
+        project_id: null,
+        product_sap_code: '7019991600',
+        phase: 'DVT',
+        planned_qty: 30,
+        built_qty: 25,
+        passed_qty: 24,
+        hw_rev: 'V1.2',
+        fw_version: 'v1.4.0',
+        status: 'passed',
+        summary_notes: '返修后复测通过',
+        owner_name: '质量工程师',
+      };
+      const res = await save({ ...next, id: created.id, expected_lock_version: 1, first_pass_yield: 1 });
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({
+        ...next, batch_code: 'DVT-EDIT-02', id: created.id, first_pass_yield: 96, lock_version: 2,
+      });
+      expect(audits()).toHaveLength(1);
+      expect(audits()[0]).toMatchObject({
+        event_type: 'sensitive_action',
+        actor_user_id: '7',
+        target_identifier: 'pilotBatchUpsert',
+        before_json: { id: created.id, batch_code: 'EVT-EDIT-01', built_qty: 10, first_pass_yield: 80, status: 'testing' },
+        after_json: { id: created.id, batch_code: 'DVT-EDIT-02', built_qty: 25, first_pass_yield: 96, status: 'passed' },
+      });
+    });
+
+    it('keeps stored optional values that an update omits', async () => {
+      const { save, created } = await setup();
+      const { hw_rev, fw_version, status, summary_notes, owner_name, project_id, ...required } = batch;
+      const res = await save({ ...required, passed_qty: 9, id: created.id, expected_lock_version: 1 });
+      expect(res.body.data).toMatchObject({
+        hw_rev, fw_version, status, summary_notes, owner_name, project_id, first_pass_yield: 90,
+      });
+    });
+
+    it.each([
+      ['passed above built', { passed_qty: 11 }],
+      ['negative passed', { passed_qty: -1 }],
+      ['negative built', { built_qty: -1 }],
+      ['fraction', { built_qty: 9.5 }],
+      ['blank', { built_qty: '' }],
+      ['null', { passed_qty: null }],
+      ['above twice the plan', { planned_qty: 4 }],
+    ])('rejects %s without changing or auditing the batch', async (_name, patch) => {
+      const { save, created, rows, audits } = await setup();
+      const before = structuredClone(rows());
+      const res = await save({ ...batch, ...patch, id: created.id, expected_lock_version: 1 });
+      expect(res.status).toBe(400);
+      expect(rows()).toEqual(before);
+      expect(audits()).toHaveLength(0);
+    });
+
+    it.each([8, 9])('returns 403 for read-only user %s', async (id) => {
+      const { save, created, rows, audits } = await setup();
+      const before = structuredClone(rows());
+      const res = await save({ ...batch, passed_qty: 9, id: created.id, expected_lock_version: 1 }, { ...member, id });
+      expect(res.status).toBe(403);
+      expect(rows()).toEqual(before);
+      expect(audits()).toHaveLength(0);
+    });
+
+    it('rejects a batch code owned by another batch and a stale version', async () => {
+      const { save, created, audits } = await setup();
+      await save({ ...batch, batch_code: 'EVT-EDIT-99' });
+      const dup = await save({ ...batch, batch_code: 'evt-edit-99', id: created.id, expected_lock_version: 1 });
+      expect(dup.status).toBe(409);
+      expect(dup.body.error.code).toBe('DUPLICATE_PILOT_BATCH_CODE');
+      const stale = await save({ ...batch, id: created.id });
+      expect(stale.status).toBe(409);
+      expect(stale.body.error.code).toBe('OPTIMISTIC_LOCK_CONFLICT');
+      expect(audits()).toHaveLength(0);
+    });
+
+    it('keeps contact data from legacy rows out of the audit ledger', async () => {
+      const { save, created, rows, audits } = await setup();
+      rows()[0]!.owner_name = 'legacy@example.com';
+      const res = await save({ ...batch, id: created.id, expected_lock_version: 1 });
+      expect(res.status).toBe(200);
+      expect(audits()[0]!.before_json.owner_name).toBe('[已脱敏]');
+    });
+  });
+
   it('enforces file line budgets (<600 server, <550 client tsx) and zero antd imports', () => {
     const serverDir = path.resolve(__dirname, '../src/server/doc-rma-pilot');
     for (const file of fs.readdirSync(serverDir)) {

@@ -339,14 +339,14 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     expect(onToast).toHaveBeenCalledWith('已转化为统一研发问题：ISS-2026-001');
   });
 
-  async function renderPilot(role: string) {
+  async function renderPilot(role: string, onToast?: (msg: string) => void) {
     const { api } = makeMockApi();
     const roles = [role];
     const profile = { userId: '12', roles, ...computeWorkbenchCapabilities(roles, { rolesVerifiedFromDb: true }) };
     await act(async () => {
       root.render(
         <AccessControlProvider initialProfile={profile} skipInitialFetch>
-          <DocRmaPilotPanel api={api} initialTab="pilot_batches" />
+          <DocRmaPilotPanel api={api} initialTab="pilot_batches" onToast={onToast} />
         </AccessControlProvider>,
       );
     });
@@ -396,6 +396,143 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     const formErr = container.querySelector('[data-testid="pilot-form-error"]');
     expect(formErr?.textContent).toContain('不能大于实际试制数量');
     expect(api.upsertPilotBatch).not.toHaveBeenCalled();
+  });
+
+  const buttonByText = (text: string) =>
+    Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+  const field = (label: string) =>
+    container.querySelector<HTMLInputElement>(`[data-testid="pilot-batch-edit-form"] [aria-label="${label}"]`)!;
+  const drawer = () => container.querySelector('#detailSheet');
+
+  async function click(element: Element | undefined | null) {
+    expect(element).toBeTruthy();
+    await act(async () => {
+      (element as HTMLElement).click();
+    });
+  }
+
+  async function submitEdit() {
+    await act(async () => {
+      container.querySelector('[data-testid="pilot-batch-edit-form"]')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+  }
+
+  it('hides the pilot edit entry from rd_viewer while keeping the drawer readable', async () => {
+    await renderPilot('rd_viewer');
+    await click(buttonByText('EVT-1500-01'));
+    expect(drawer()?.textContent).toContain('EVT 首轮摸底通过');
+    expect(buttonByText('编辑')).toBeUndefined();
+  });
+
+  it('prefills the edit form, previews FPY, then refreshes list, KPI, trend and drawer after saving', async () => {
+    const onToast = vi.fn();
+    const api = await renderPilot('rd_member', onToast);
+    await click(buttonByText('EVT-1500-01'));
+    await click(buttonByText('编辑'));
+
+    expect(field('试制批次号').value).toBe('EVT-1500-01');
+    expect(field('试制产品 SAP 料号').value).toBe('7019991500');
+    expect(field('关联项目 ID').value).toBe('101');
+    expect(field('计划试制数').value).toBe('20');
+    expect(field('硬件版本').value).toBe('V1.0');
+    expect(field('固件版本').value).toBe('v1.0.0');
+    expect(field('试制责任角色').value).toBe('试产负责人');
+    expect(field('试制总结备注').value).toBe('EVT 首轮摸底通过');
+    expect(field('试制阶段').textContent).toContain('EVT');
+    expect(field('批次状态').textContent).toContain('通过');
+
+    setNativeValue(field('一次通过数'), '21');
+    await submitEdit();
+    expect(container.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('不能大于实际试制数量');
+    expect(api.upsertPilotBatch).not.toHaveBeenCalled();
+
+    setNativeValue(field('一次通过数'), '19');
+    setNativeValue(field('试制总结备注'), '返修后复测通过');
+    expect(container.querySelector('[data-testid="pilot-preview-fpy"]')?.textContent).toBe('95.0%');
+
+    const { pilotList, pilotTrend } = makeFixtures();
+    const saved = {
+      ...pilotList.rows[0]!, passed_qty: 19, first_pass_yield: 95, summary_notes: '返修后复测通过', lock_version: 2,
+    };
+    vi.mocked(api.upsertPilotBatch).mockResolvedValueOnce(saved);
+    vi.mocked(api.listPilotBatches).mockResolvedValueOnce({
+      ...pilotList,
+      rows: [saved, pilotList.rows[1]!],
+      summary: { ...pilotList.summary, totalPassed: 48, avgFirstPassYield: 96 },
+    });
+    vi.mocked(api.getPilotYieldTrend).mockResolvedValueOnce({
+      ...pilotTrend,
+      byPhase: pilotTrend.byPhase.map((p) => (p.phase === 'EVT' ? { ...p, totalPassed: 19, weightedYield: 95 } : p)),
+    });
+    await submitEdit();
+
+    expect(api.upsertPilotBatch).toHaveBeenCalledWith({
+      id: 21,
+      expected_lock_version: 1,
+      batch_code: 'EVT-1500-01',
+      project_id: 101,
+      product_sap_code: '7019991500',
+      phase: 'EVT',
+      planned_qty: 20,
+      built_qty: 20,
+      passed_qty: 19,
+      hw_rev: 'V1.0',
+      fw_version: 'v1.0.0',
+      status: 'passed',
+      owner_name: '试产负责人',
+      summary_notes: '返修后复测通过',
+    });
+    expect(container.querySelector('[data-testid="pilot-batch-edit-form"]')).toBeNull();
+    expect(drawer()?.textContent).toContain('20 / 20 / 19');
+    expect(drawer()?.textContent).toContain('返修后复测通过');
+    expect(container.querySelector('tbody tr')?.textContent).toContain('95.0%');
+    expect(container.querySelector('[data-testid="pilot-avg-fpy"]')?.textContent).toBe('96.0%');
+    expect(container.querySelector('[data-testid="pilot-yield-trend-card"]')?.textContent).toContain('19/20');
+    expect(onToast).toHaveBeenCalledWith('已保存试制批次 EVT-1500-01（FPY 95.0%）');
+  });
+
+  it('keeps the edit input and original lock version when another member saved first', async () => {
+    const api = await renderPilot('rd_member');
+    await click(buttonByText('EVT-1500-01'));
+    await click(buttonByText('编辑'));
+    setNativeValue(field('试制总结备注'), '我的备注');
+
+    const { pilotList } = makeFixtures();
+    vi.mocked(api.upsertPilotBatch).mockRejectedValue(
+      new DocRmaPilotApiError(409, 'OPTIMISTIC_LOCK_CONFLICT', '已被并发修改，请刷新后重试'),
+    );
+    vi.mocked(api.listPilotBatches).mockResolvedValue({
+      ...pilotList,
+      rows: [{ ...pilotList.rows[0]!, summary_notes: '他人备注', lock_version: 2 }, pilotList.rows[1]!],
+    });
+    await submitEdit();
+    await submitEdit();
+
+    expect(container.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('已被并发修改');
+    expect(field('试制总结备注').value).toBe('我的备注');
+    expect(vi.mocked(api.upsertPilotBatch).mock.calls.map(([input]) => input.expected_lock_version)).toEqual([1, 1]);
+
+    await click(buttonByText('取消'));
+    expect(drawer()?.textContent).toContain('他人备注');
+    await click(buttonByText('编辑'));
+    expect(field('试制总结备注').value).toBe('他人备注');
+  });
+
+  it('keeps an unsaved pilot edit open until it is canceled', async () => {
+    await renderPilot('rd_member');
+    await click(buttonByText('EVT-1500-01'));
+    await click(buttonByText('编辑'));
+    setNativeValue(field('试制总结备注'), '未保存');
+
+    await click(buttonByText('DVT-1500-01'));
+    expect(field('试制总结备注').value).toBe('未保存');
+    expect(container.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('请先保存或取消');
+
+    await click(buttonByText('取消'));
+    await click(buttonByText('DVT-1500-01'));
+    expect(container.querySelector('[data-testid="pilot-batch-edit-form"]')).toBeNull();
+    expect(drawer()?.textContent).toContain('DVT 良率爬坡达标');
   });
 
   it('unwraps API payloads and surfaces DocRmaPilotApiError cleanly via APIClientLike & fetch fallback', async () => {
