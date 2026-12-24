@@ -129,10 +129,13 @@ export function ProjectDetailPlanView({
   const [editStageKey, setEditStageKey] = useState<StageKey | null>(null);
   const [editPlannedEnd, setEditPlannedEnd] = useState('');
   const [editActualEnd, setEditActualEnd] = useState('');
+  const [editInitialPlannedEnd, setEditInitialPlannedEnd] = useState('');
+  const [editInitialActualEnd, setEditInitialActualEnd] = useState('');
   const [editReason, setEditReason] = useState('');
   const [editApproved, setEditApproved] = useState(false);
   const [editApprovalNote, setEditApprovalNote] = useState('');
   const [savingBaseline, setSavingBaseline] = useState(false);
+  const [refreshingBaseline, setRefreshingBaseline] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isConflict, setIsConflict] = useState(false);
 
@@ -272,9 +275,13 @@ export function ProjectDetailPlanView({
 
   const openEditBaseline = (stageKey: StageKey) => {
     const existing = stageBaselines.find((b) => b.stageKey === stageKey);
+    const initialPlanned = existing?.plannedEnd ?? '';
+    const initialActual = existing?.actualEnd ?? '';
     setEditStageKey(stageKey);
-    setEditPlannedEnd(existing?.plannedEnd ?? '');
-    setEditActualEnd(existing?.actualEnd ?? '');
+    setEditPlannedEnd(initialPlanned);
+    setEditActualEnd(initialActual);
+    setEditInitialPlannedEnd(initialPlanned);
+    setEditInitialActualEnd(initialActual);
     setEditReason('');
     setEditApproved(false);
     setEditApprovalNote('');
@@ -282,14 +289,48 @@ export function ProjectDetailPlanView({
     setIsConflict(false);
   };
 
+  const handleRefreshBaseline = async () => {
+    if (!editStageKey) return;
+    setRefreshingBaseline(true);
+    setSaveError(null);
+    try {
+      const latest = await fetchIpdStageBaseline(project.id);
+      setBaselineData(latest);
+      const latestStage = latest.stageBaselines.find((b) => b.stageKey === editStageKey);
+      const nextPlanned = latestStage?.plannedEnd ?? '';
+      const nextActual = latestStage?.actualEnd ?? '';
+      setEditPlannedEnd(nextPlanned);
+      setEditActualEnd(nextActual);
+      setEditInitialPlannedEnd(nextPlanned);
+      setEditInitialActualEnd(nextActual);
+      setIsConflict(false);
+      onToast?.('已刷新最新阶段基线，请确认日期后重新保存');
+    } catch (err: any) {
+      setSaveError(errorText(err, '刷新最新阶段基线失败'));
+    } finally {
+      setRefreshingBaseline(false);
+    }
+  };
+
   const handleSaveBaseline = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editStageKey) return;
+    if (!editStageKey || isConflict || refreshingBaseline) return;
     const trimmedReason = editReason.trim();
     if (!trimmedReason) {
       setSaveError('请填写基线变更原因');
       return;
     }
+    const normalizedPlanned = editPlannedEnd.trim() || null;
+    const normalizedActual = editActualEnd.trim() || null;
+    const initialPlanned = editInitialPlannedEnd.trim() || null;
+    const initialActual = editInitialActualEnd.trim() || null;
+    const plannedChanged = normalizedPlanned !== initialPlanned;
+    const actualChanged = normalizedActual !== initialActual;
+    if (!plannedChanged && !actualChanged) {
+      setSaveError('请至少修改计划完成时间或实际完成时间');
+      return;
+    }
+
     const trimmedApprovalNote = editApprovalNote.trim();
     const combinedReason =
       isCompanyGrade && trimmedApprovalNote
@@ -301,15 +342,16 @@ export function ProjectDetailPlanView({
     setSaveError(null);
     setIsConflict(false);
     try {
-      const res = await updateIpdStageBaseline({
+      const payload: Parameters<typeof updateIpdStageBaseline>[0] = {
         projectId: project.id,
         stageKey: editStageKey,
         expectedLockVersion,
         reason: combinedReason,
         approved: isCompanyGrade ? editApproved : false,
-        plannedEnd: editPlannedEnd.trim() || null,
-        actualEnd: editActualEnd.trim() || null,
-      });
+      };
+      if (plannedChanged) payload.plannedEnd = normalizedPlanned;
+      if (actualChanged) payload.actualEnd = normalizedActual;
+      const res = await updateIpdStageBaseline(payload);
       setBaselineData((prev) => ({
         projectId: res.projectId,
         lockVersion: res.lockVersion,
@@ -734,7 +776,7 @@ export function ProjectDetailPlanView({
       <Dialog
         open={Boolean(editStageKey)}
         onOpenChange={(next) => {
-          if (!next && !savingBaseline) setEditStageKey(null);
+          if (!next && !savingBaseline && !refreshingBaseline) setEditStageKey(null);
         }}
       >
         <DialogContent
@@ -838,13 +880,11 @@ export function ProjectDetailPlanView({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      void loadBaseline();
-                      setSaveError(null);
-                      setIsConflict(false);
-                    }}
+                    disabled={refreshingBaseline || savingBaseline}
+                    data-refresh-stage-baseline="true"
+                    onClick={() => void handleRefreshBaseline()}
                   >
-                    刷新最新
+                    {refreshingBaseline ? '刷新中…' : '刷新最新'}
                   </Button>
                 )}
               </div>
@@ -854,14 +894,14 @@ export function ProjectDetailPlanView({
               <Button
                 type="button"
                 variant="outline"
-                disabled={savingBaseline}
+                disabled={savingBaseline || refreshingBaseline}
                 onClick={() => setEditStageKey(null)}
               >
                 取消
               </Button>
               <Button
                 type="submit"
-                disabled={savingBaseline}
+                disabled={savingBaseline || refreshingBaseline || isConflict}
                 data-submit-stage-baseline="true"
               >
                 {savingBaseline ? '保存中…' : '保存基线'}

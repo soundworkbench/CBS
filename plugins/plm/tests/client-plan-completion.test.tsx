@@ -474,4 +474,169 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
     const drawerEl = changeItem.closest('[data-plan-audit-drawer="true"]') as HTMLElement;
     expect(within(drawerEl).getByText('公司级未经审批异常')).toBeTruthy();
   });
+
+  it('syncs form dates from server on 409 conflict refresh and omits untouched fields so concurrent actualEnd updates are preserved', async () => {
+    const initialSummary = buildSampleSummary();
+    const concurrentSummary = calculatePlanCompletionRate({
+      asOf: '2026-06-20',
+      scheduledStart: '2026-01-01',
+      stage: 'develop',
+      nodes: [
+        { nodeKey: 'node_1_13', status: 'passed', plannedEnd: '2026-01-20', actualEnd: '2026-01-20' },
+        { nodeKey: 'node_2_17', status: 'passed', plannedEnd: '2026-02-20', actualEnd: '2026-02-20' },
+        { nodeKey: 'node_3_22', status: 'passed', plannedEnd: '2026-04-01', actualEnd: '2026-04-15' },
+        { nodeKey: 'node_4_17', status: 'passed', plannedEnd: '2026-07-01', actualEnd: '2026-06-18' },
+        { nodeKey: 'node_5_24', status: 'not_started', plannedEnd: '2026-08-15', actualEnd: null },
+        { nodeKey: 'node_6_15', status: 'not_started', plannedEnd: '2026-09-30', actualEnd: null },
+      ],
+    });
+    const finalSummary = calculatePlanCompletionRate({
+      asOf: '2026-06-20',
+      scheduledStart: '2026-01-01',
+      stage: 'develop',
+      nodes: [
+        { nodeKey: 'node_1_13', status: 'passed', plannedEnd: '2026-01-20', actualEnd: '2026-01-20' },
+        { nodeKey: 'node_2_17', status: 'passed', plannedEnd: '2026-02-20', actualEnd: '2026-02-20' },
+        { nodeKey: 'node_3_22', status: 'passed', plannedEnd: '2026-04-01', actualEnd: '2026-04-15' },
+        { nodeKey: 'node_4_17', status: 'passed', plannedEnd: '2026-06-28', actualEnd: '2026-06-18' },
+        { nodeKey: 'node_5_24', status: 'not_started', plannedEnd: '2026-08-15', actualEnd: null },
+        { nodeKey: 'node_6_15', status: 'not_started', plannedEnd: '2026-09-30', actualEnd: null },
+      ],
+    });
+
+    const project = makePlanProject('PRJ-CONFLICT-1', '并发冲突保护项目', {
+      gradeLabel: '部门级',
+      summary: initialSummary,
+    });
+
+    const planSnapshot: RdSnapshotResponse = {
+      today: '2026-06-20',
+      fetchedAt: '2026-06-20T08:00:00.000Z',
+      sourceStatus: 'live',
+      projects: [project],
+      roadmap: [],
+      workflows: {
+        [project.id]: { stages: ['立项', '概念', '计划', '开发', '验证', '发布'], hidden_dummy: 0, nodes: [] },
+      },
+    };
+
+    let getCalls = 0;
+    const updatePayloads: any[] = [];
+    const baseApi = makeMockApiClient(vi.fn());
+    const api = {
+      request: vi.fn(async (cfg: { url: string; method?: string; params?: Record<string, unknown>; data?: any }) => {
+        if (cfg.url.includes('ipdStageBaselineGet')) {
+          getCalls += 1;
+          const activeSummary = getCalls === 1 ? initialSummary : concurrentSummary;
+          const activeVersion = getCalls === 1 ? 3 : 4;
+          return {
+            data: {
+              data: {
+                projectId: project.id,
+                lockVersion: activeVersion,
+                projectGradeLabel: '部门级',
+                planCompletionRate: activeSummary.rate,
+                warningLevel: activeSummary.warningLevel,
+                planCompletionSummary: activeSummary,
+                stageBaselines: activeSummary.stageBaselines,
+                changes: [],
+              },
+            },
+          };
+        }
+        if (cfg.url.includes('ipdStageBaselineUpdate')) {
+          updatePayloads.push(cfg.data);
+          if (updatePayloads.length === 1) {
+            const err: any = new Error('项目已更新，请刷新后重试');
+            err.response = { status: 409, data: { code: 'VERSION_CONFLICT', message: '项目已更新，请刷新后重试' } };
+            throw err;
+          }
+          return {
+            data: {
+              data: {
+                projectId: project.id,
+                lockVersion: 5,
+                projectGradeLabel: '部门级',
+                planCompletionRate: finalSummary.rate,
+                warningLevel: finalSummary.warningLevel,
+                planCompletionSummary: finalSummary,
+                stageBaselines: finalSummary.stageBaselines,
+                change: {
+                  id: 902,
+                  stageKey: cfg.data.stageKey,
+                  actorUserId: '101',
+                  actorRole: 'pmo',
+                  createdAt: '2026-06-20T09:05:00.000Z',
+                  reason: cfg.data.reason,
+                  approved: false,
+                  unapprovedChangeAnomaly: false,
+                  before: { stageKey: 'develop', nodeKey: 'node_4_17', plannedEnd: '2026-07-01', actualEnd: '2026-06-18', lockVersion: 4, planCompletionRate: concurrentSummary.rate, score: 100 },
+                  after: { stageKey: 'develop', nodeKey: 'node_4_17', plannedEnd: '2026-06-28', actualEnd: '2026-06-18', lockVersion: 5, planCompletionRate: finalSummary.rate, score: 100 },
+                },
+              },
+            },
+          };
+        }
+        return baseApi.request(cfg);
+      }),
+    };
+
+    injectAllWorkbenchApiClients(api as any);
+    setIpdApiClient(api as any);
+    setIpdOpsApiClient(api as any);
+
+    const { container } = render(
+      <div className="sw-workbench-root sw-rd-root cry-rd-root">
+        <ProjectDetailPage
+          projectId={project.id}
+          snapshot={planSnapshot}
+          apiClient={api as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />
+      </div>,
+    );
+
+    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    fireEvent.click(container.querySelector('[data-edit-stage-baseline="develop"]')!);
+    await screen.findByText('维护「开发」阶段基线');
+
+    const plannedInput = screen.getByLabelText('阶段计划完成时间') as HTMLInputElement;
+    const actualInput = screen.getByLabelText('阶段实际完成时间') as HTMLInputElement;
+    expect(plannedInput.value).toBe('2026-07-01');
+    expect(actualInput.value).toBe('');
+
+    // User A edits only plannedEnd and submits -> hits 409 because User B updated actualEnd to 2026-06-18
+    fireEvent.change(plannedInput, { target: { value: '2026-06-28' } });
+    fireEvent.change(screen.getByLabelText('阶段基线变更原因'), { target: { value: '开发阶段计划提前' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存基线' }));
+
+    await screen.findByRole('button', { name: '刷新最新' });
+    expect((screen.getByRole('button', { name: '保存基线' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Click 刷新最新 -> dialog inputs sync to latest server values (actualEnd = 2026-06-18, plannedEnd = 2026-07-01)
+    fireEvent.click(screen.getByRole('button', { name: '刷新最新' }));
+    await waitFor(() => {
+      expect(actualInput.value).toBe('2026-06-18');
+      expect(plannedInput.value).toBe('2026-07-01');
+    });
+
+    // User A re-applies plannedEnd and saves -> uses lockVersion 4 and does NOT overwrite or clear actualEnd
+    fireEvent.change(plannedInput, { target: { value: '2026-06-28' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存基线' }));
+
+    await waitFor(() => expect(updatePayloads).toHaveLength(2));
+    expect(updatePayloads[1]).toEqual({
+      projectId: project.id,
+      stageKey: 'develop',
+      expectedLockVersion: 4,
+      plannedEnd: '2026-06-28',
+      reason: '开发阶段计划提前',
+      approved: false,
+    });
+    expect('actualEnd' in updatePayloads[1]).toBe(false);
+  });
 });
