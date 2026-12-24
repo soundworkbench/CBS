@@ -617,15 +617,16 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
     await screen.findByRole('button', { name: '刷新最新' });
     expect((screen.getByRole('button', { name: '保存基线' }) as HTMLButtonElement).disabled).toBe(true);
 
-    // Click 刷新最新 -> dialog inputs sync to latest server values (actualEnd = 2026-06-18, plannedEnd = 2026-07-01)
+    // Click 刷新最新 -> untouched actualEnd syncs to latest server value (2026-06-18),
+    // while User A's dirty plannedEnd (2026-06-28) is preserved
     fireEvent.click(screen.getByRole('button', { name: '刷新最新' }));
     await waitFor(() => {
       expect(actualInput.value).toBe('2026-06-18');
-      expect(plannedInput.value).toBe('2026-07-01');
+      expect(plannedInput.value).toBe('2026-06-28');
     });
 
-    // User A re-applies plannedEnd and saves -> uses lockVersion 4 and does NOT overwrite or clear actualEnd
-    fireEvent.change(plannedInput, { target: { value: '2026-06-28' } });
+    // User A saves directly -> uses lockVersion 4 and sends partial patch (only plannedEnd),
+    // never overwriting or clearing User B's actualEnd
     fireEvent.click(screen.getByRole('button', { name: '保存基线' }));
 
     await waitFor(() => expect(updatePayloads).toHaveLength(2));

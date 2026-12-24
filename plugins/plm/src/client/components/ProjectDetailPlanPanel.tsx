@@ -131,6 +131,10 @@ export function ProjectDetailPlanView({
   const [editActualEnd, setEditActualEnd] = useState('');
   const [editInitialPlannedEnd, setEditInitialPlannedEnd] = useState('');
   const [editInitialActualEnd, setEditInitialActualEnd] = useState('');
+  const [editDirtyFields, setEditDirtyFields] = useState<{ plannedEnd: boolean; actualEnd: boolean }>({
+    plannedEnd: false,
+    actualEnd: false,
+  });
   const [editReason, setEditReason] = useState('');
   const [editApproved, setEditApproved] = useState(false);
   const [editApprovalNote, setEditApprovalNote] = useState('');
@@ -282,11 +286,32 @@ export function ProjectDetailPlanView({
     setEditActualEnd(initialActual);
     setEditInitialPlannedEnd(initialPlanned);
     setEditInitialActualEnd(initialActual);
+    setEditDirtyFields({ plannedEnd: false, actualEnd: false });
     setEditReason('');
     setEditApproved(false);
     setEditApprovalNote('');
     setSaveError(null);
     setIsConflict(false);
+  };
+
+  const handlePlannedEndChange = (value: string) => {
+    setEditPlannedEnd(value);
+    const normalizedNext = value.trim() || null;
+    const normalizedInitial = editInitialPlannedEnd.trim() || null;
+    setEditDirtyFields((prev) => ({
+      ...prev,
+      plannedEnd: normalizedNext !== normalizedInitial,
+    }));
+  };
+
+  const handleActualEndChange = (value: string) => {
+    setEditActualEnd(value);
+    const normalizedNext = value.trim() || null;
+    const normalizedInitial = editInitialActualEnd.trim() || null;
+    setEditDirtyFields((prev) => ({
+      ...prev,
+      actualEnd: normalizedNext !== normalizedInitial,
+    }));
   };
 
   const handleRefreshBaseline = async () => {
@@ -299,10 +324,18 @@ export function ProjectDetailPlanView({
       const latestStage = latest.stageBaselines.find((b) => b.stageKey === editStageKey);
       const nextPlanned = latestStage?.plannedEnd ?? '';
       const nextActual = latestStage?.actualEnd ?? '';
-      setEditPlannedEnd(nextPlanned);
-      setEditActualEnd(nextActual);
       setEditInitialPlannedEnd(nextPlanned);
       setEditInitialActualEnd(nextActual);
+      if (!editDirtyFields.plannedEnd) {
+        setEditPlannedEnd(nextPlanned);
+      }
+      if (!editDirtyFields.actualEnd) {
+        setEditActualEnd(nextActual);
+      }
+      setEditDirtyFields((prev) => ({
+        plannedEnd: prev.plannedEnd && (editPlannedEnd.trim() || null) !== (nextPlanned.trim() || null),
+        actualEnd: prev.actualEnd && (editActualEnd.trim() || null) !== (nextActual.trim() || null),
+      }));
       setIsConflict(false);
       onToast?.('已刷新最新阶段基线，请确认日期后重新保存');
     } catch (err: any) {
@@ -324,8 +357,8 @@ export function ProjectDetailPlanView({
     const normalizedActual = editActualEnd.trim() || null;
     const initialPlanned = editInitialPlannedEnd.trim() || null;
     const initialActual = editInitialActualEnd.trim() || null;
-    const plannedChanged = normalizedPlanned !== initialPlanned;
-    const actualChanged = normalizedActual !== initialActual;
+    const plannedChanged = editDirtyFields.plannedEnd && normalizedPlanned !== initialPlanned;
+    const actualChanged = editDirtyFields.actualEnd && normalizedActual !== initialActual;
     if (!plannedChanged && !actualChanged) {
       setSaveError('请至少修改计划完成时间或实际完成时间');
       return;
@@ -523,7 +556,7 @@ export function ProjectDetailPlanView({
         <Table aria-label="阶段计划主表">
           <TableHeader>
             <TableRow>
-              <TableHead scope="col">阶段 / 任务节点</TableHead>
+              <TableHead scope="col">计划项</TableHead>
               <TableHead scope="col">角色</TableHead>
               <TableHead scope="col">负责人</TableHead>
               <TableHead scope="col">状态</TableHead>
@@ -816,7 +849,7 @@ export function ProjectDetailPlanView({
                 type="date"
                 aria-label="阶段计划完成时间"
                 value={editPlannedEnd}
-                onChange={(e) => setEditPlannedEnd(e.target.value)}
+                onChange={(e) => handlePlannedEndChange(e.target.value)}
               />
             </label>
 
@@ -826,7 +859,7 @@ export function ProjectDetailPlanView({
                 type="date"
                 aria-label="阶段实际完成时间"
                 value={editActualEnd}
-                onChange={(e) => setEditActualEnd(e.target.value)}
+                onChange={(e) => handleActualEndChange(e.target.value)}
               />
             </label>
 
