@@ -20,7 +20,7 @@ import { available, conflictWriter, type Session } from './conflict-action';
 import { DirectDecision, type Decision } from './DirectDecision';
 import { propertyViews, type PropertyView } from './property-views';
 import { initialWalk, walkReducer } from './walk-reducer';
-import { componentsPath, type OntologyTab as Tab } from './route';
+import { designSystemPath, type OntologyTab as Tab } from './route';
 import { isRequestCancellation } from '@soundworkbench/workbench-kit/viewer';
 import {
   actionLabels,
@@ -140,13 +140,13 @@ export function OntologyWorkbenchApp(props: WorkbenchProps) {
       <WorkbenchPageShell>
         <WorkbenchPageHeader title={words.components} />
         <WorkbenchDataCard footer={
-          <a href={componentsPath} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
-            {chinese ? '打开设计组件' : 'Open design components'}
+          <a href={designSystemPath} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
+            {chinese ? '打开设计系统' : 'Open design system'}
           </a>
         }>
           <p className="p-4">{chinese
-            ? '组件示例和使用说明由网页版工作台提供。请在新标签页中打开查看。'
-            : 'Open the web workbench in a new tab to view component examples and usage notes.'}</p>
+            ? '设计系统规范与组件示例由网页版工作台提供。请在新标签页中打开查看。'
+            : 'Open the web workbench in a new tab to view the design system guidelines and component examples.'}</p>
         </WorkbenchDataCard>
       </WorkbenchPageShell>
     </section>;

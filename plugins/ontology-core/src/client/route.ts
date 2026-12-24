@@ -1,6 +1,8 @@
 export type OntologyTab = 'entities' | 'conflicts' | 'crosswalk' | 'drafts' | 'knowledge' | 'metrics' | 'audit' | 'components';
 
-export const componentsPath = '/platform/components';
+export const designSystemPath = '/platform/design-system';
+export const legacyComponentsPath = '/platform/components';
+export const componentsPath = designSystemPath;
 
 export type OntologyRootTab = 'entities' | 'conflicts';
 
@@ -9,8 +11,8 @@ export function entityIdForPathname(pathname: string) {
 }
 
 export function ontologyTabForPathname(pathname: string, defaultTab: OntologyRootTab = 'entities'): OntologyTab {
-  const normalized = pathname.replace(/\/+$/, '');
-  if (normalized === componentsPath) return 'components';
+  const normalized = pathname.split(/[?#]/, 1)[0]!.replace(/\/+$/, '');
+  if (normalized === designSystemPath || normalized === legacyComponentsPath) return 'components';
   if (normalized.endsWith('/crosswalk')) return 'crosswalk';
   if (normalized.endsWith('/drafts')) return 'drafts';
   if (normalized.endsWith('/knowledge')) return 'knowledge';
@@ -28,7 +30,7 @@ export function ontologyPathnameForTab(
 ): string | null {
   const base = /^\/(platform|ontology-workbench)(?:\/|$)/.exec(currentPathname)?.[1];
   if (!base) return null;
-  if (tab === 'components') return componentsPath;
+  if (tab === 'components') return designSystemPath;
   if (tab === defaultTab) return '/platform';
   if (tab === 'entities') return '/platform/entities';
   if (tab === 'conflicts') return '/platform/conflicts';

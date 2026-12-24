@@ -31,9 +31,15 @@ it('selects and preserves the registered view for direct links, trailing slashes
   expect(ontologyTabForPathname('/platform/audit/')).toBe('audit');
   expect(ontologyTabForPathname('/ontology-workbench/audit')).toBe('audit');
   expect(ontologyTabForPathname('/ontology-workbench/audit/')).toBe('audit');
+  expect(ontologyTabForPathname('/platform/design-system')).toBe('components');
+  expect(ontologyTabForPathname('/platform/design-system/')).toBe('components');
+  expect(ontologyTabForPathname('/platform/design-system?view=all')).toBe('components');
+  expect(ontologyTabForPathname('/platform/components')).toBe('components');
+  expect(ontologyTabForPathname('/platform/components/')).toBe('components');
+  expect(ontologyTabForPathname('/platform/components/?view=all')).toBe('components');
 
   // Tab switch URL sync round-trips cleanly so browser refresh lands on the active view
-  for (const tab of ['entities', 'conflicts', 'crosswalk', 'drafts', 'knowledge', 'metrics', 'audit'] as const) {
+  for (const tab of ['entities', 'conflicts', 'crosswalk', 'drafts', 'knowledge', 'metrics', 'audit', 'components'] as const) {
     const platformUrl = ontologyPathnameForTab('/platform', tab);
     expect(platformUrl).not.toBeNull();
     expect(ontologyTabForPathname(platformUrl!)).toBe(tab);
@@ -42,6 +48,7 @@ it('selects and preserves the registered view for direct links, trailing slashes
     expect(legacyUrl).not.toBeNull();
     expect(ontologyTabForPathname(legacyUrl!)).toBe(tab);
   }
+  expect(ontologyPathnameForTab('/platform', 'components')).toBe('/platform/design-system');
   expect(ontologyPathnameForTab('/platform', 'audit')).toBe('/platform/audit');
   expect(ontologyPathnameForTab('/custom-embed', 'audit')).toBeNull();
 });
@@ -59,22 +66,22 @@ it('registers platform in inset mode without duplicating shell pending counts', 
     '/platform/drafts',
     '/platform/knowledge',
     '/platform/metrics',
-    '/platform/components',
+    '/platform/design-system',
   ]);
   const zhRegistration = platformRegistration('zh-CN');
   expect(zhRegistration.menus).toHaveLength(7);
   expect(zhRegistration.menus[6]).toMatchObject({
     key: 'components',
-    label: '设计组件',
-    path: '/platform/components',
+    label: '设计系统',
+    path: '/platform/design-system',
     icon: 'layers',
   });
   const enRegistration = platformRegistration('en');
   expect(enRegistration.menus).toHaveLength(7);
   expect(enRegistration.menus[6]).toMatchObject({
     key: 'components',
-    label: 'Design components',
-    path: '/platform/components',
+    label: 'Design system',
+    path: '/platform/design-system',
     icon: 'layers',
   });
   expect(ontologyWorkbenchRegistration.settings).toEqual([
