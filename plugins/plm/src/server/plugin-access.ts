@@ -100,7 +100,7 @@ export const LOGGED_IN_ACTIONS = [
   'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
   'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
   'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete', 'ipdRiskConvertToTask',
-  'ipdWorkItemLinks', 'ipdWorkItemCloseCheck',
+  'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdWorkItemHistory', 'ipdIssueDueRemindersRun',
   'ipdTaskDeriveIssue', 'ipdRiskDeriveIssue', 'ipdIssueDeriveRisk', 'ipdWorkItemDeriveTask',
   'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
   // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
@@ -166,7 +166,7 @@ export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
   'ipdFormalReviewGet', 'ipdProjectTeamSave', 'ipdTrDecide', 'ipdFeishuCardSend',
   'ipdProjectRematch', 'ipdProjectRematchRollback', 'ipdReviewRolePolicySave', 'ipdReviewRolePolicyGet',
   'ipdTasksDelete', 'ipdIssuesDelete', 'ipdProjectDelete', 'ipdTasksCreate', 'ipdTasksUpdate',
-  'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition',
+  'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition', 'ipdWorkItemHistory', 'ipdIssueDueRemindersRun',
   'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
   'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
   'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',

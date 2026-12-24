@@ -1,4 +1,5 @@
 import { entityLinksDdl, rdIpdEntityLinksCollection } from './entity-link-schema';
+import { workItemDdl } from './work-item-schema';
 import { softDeleteFields, softDeleteDdl } from './soft-delete-schema';
 import { complaintDdl } from './complaint-schema';
 import { workItemTrackingFields } from '../meegle-writeback/schema';
@@ -498,6 +499,7 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
 
   ...softDeleteDdl,
   ...entityLinksDdl,
+  ...workItemDdl,
   // Additive nullable columns on rd_ipd_tasks
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "description" TEXT`,
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "progress" TEXT`,

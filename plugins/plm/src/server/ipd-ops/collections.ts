@@ -1,5 +1,6 @@
 import { softDeleteFields } from './soft-delete-schema';
 import { complaintColumns } from './complaint-schema';
+import { issueCollaborationFields } from './work-item-schema';
 import { echoFields, workItemTrackingFields } from '../meegle-writeback/schema';
 import { defineCollection } from '@nocobase/database';
 export {
@@ -297,6 +298,7 @@ export const rdIpdIssuesCollection = defineCollection({
   fields: [
     ...softDeleteFields(),
     ...complaintColumns,
+    ...issueCollaborationFields,
     ...workItemTrackingFields(),
     { name: 'priority', type: 'string', defaultValue: 'P1', allowNull: false,
       interface: 'input', uiSchema: { title: '优先级', type: 'string', readOnly: true } },

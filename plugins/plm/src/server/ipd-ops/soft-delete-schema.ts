@@ -18,6 +18,7 @@ export const auditGuardDdl = `DO $install$ BEGIN
      IF OLD.action = 'ecr_department_notice' THEN RAISE EXCEPTION 'immutable ECR department notice'; END IF;
      IF OLD.action IN ('project_deleted','ipd_task_deleted','ipd_issue_deleted','ipd_risk_deleted',
        'ipd_task_assignment','ipd_task_delivery') THEN RAISE EXCEPTION 'immutable deletion or assignment event'; END IF;
+     IF starts_with(OLD.action, 'work_item_') THEN RAISE EXCEPTION 'immutable work item history'; END IF;
      IF OLD.action IN ('plmEcrNodeSignoff','ecr_department_delivery') THEN RAISE EXCEPTION 'immutable ECR audit'; END IF;
      IF TG_OP='DELETE' THEN RETURN OLD; END IF;
      RETURN NEW;

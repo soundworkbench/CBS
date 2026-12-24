@@ -16,6 +16,7 @@ import { createIpdIssue, mapIssueRow } from './issues-service';
 import { resolvePerson } from './responsible-person';
 import { createIpdRisk, mapRiskRow } from './risks-service';
 import { createIpdTask, mapTaskRow } from './tasks-service';
+import { recordWorkItem } from './work-item-history';
 
 type Row = Record<string, any>;
 type Route = 'task:issue' | 'risk:issue' | 'issue:risk' | 'issue:task' | 'risk:task';
@@ -196,6 +197,7 @@ async function derive(db: Database, transaction: unknown, sourceType: IpdLinkEnt
   if (row.source_system !== 'meegle') await guardNativeCreate(db, transaction, sourceType, String(id));
   const result = await model.update(patch, { where: { id, lock_version: lockVersion }, transaction });
   if (Number(Array.isArray(result) ? result[0] : result) !== 1) throw versionConflict();
+  await recordWorkItem(db, transaction, sourceType, actor, row, { ...row, ...patch });
 
   const link = toPlain(await db.getCollection(ENTITY_LINKS)!.model.create({
     source_type: sourceType, source_id: id, target_type: target, target_id: created.id,

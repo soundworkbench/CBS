@@ -46,6 +46,9 @@ import { convertIpdRiskToTask } from './risk-conversion';
 import { createIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
 import { getIpdScheduleWeeklyLoad } from './schedule-service';
 import { createIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
+import { runIssueDueReminders } from './issue-due-reminders';
+import { getWorkItemHistory } from './work-item-history';
+import type { NotificationApp } from './work-item-notices';
 import {
   createIpdTimesheet,
   deleteIpdTimesheet,
@@ -63,7 +66,7 @@ export const IPD_WAVE2A_WRITE_ALLOWED_ROLES = plmDefaults['ipd.write'];
 async function requireIpdWave2aRole(
   ctx: ActionContext,
   db: Database,
-  action: 'ipd.read' | 'ipd.write' | 'ipd.timesheet.edit',
+  action: 'ipd.read' | 'ipd.write' | 'ipd.timesheet.edit' | 'ipd.admin',
   actionLabel: string,
   errorCode: 'FORBIDDEN_READ_ROLE' | 'FORBIDDEN_WRITE_ROLE',
 ) {
@@ -150,11 +153,24 @@ function resolveOptionalLockVersion(
 }
 
 export interface CreateIpdOpsActionsOptions {
+  app?: NotificationApp;
   createEcrHook?: IpdIssueEcrCreateHook;
 }
 
+function historyPage(ctx: ActionContext) {
+  const number = (key: string, fallback: number, max: number) => {
+    const raw = getQueryString(ctx, key);
+    const value = raw ? Number(raw) : fallback;
+    if (!Number.isInteger(value) || value < 0 || value > max) {
+      throw new IpdOpsServiceError('INVALID_PAGE', 400, '分页参数无效');
+    }
+    return value;
+  };
+  return { limit: Math.max(1, number('limit', 50, 200)), offset: number('offset', 0, 1_000_000) };
+}
+
 function createLinkActions(db: Database): Record<string, ResourcerActionHandler> {
-  const read = (load: typeof getWorkItemLinks | typeof checkUnclosedLinks): ResourcerActionHandler =>
+  const read = (load: (db: Database, type: IpdLinkEntityType, id: number, ctx: ActionContext) => Promise<unknown>): ResourcerActionHandler =>
     async (ctx, next) => {
       try {
         await requireIpdWave2aRole(ctx, db, 'ipd.read', '关联单查询', 'FORBIDDEN_READ_ROLE');
@@ -163,7 +179,7 @@ function createLinkActions(db: Database): Record<string, ResourcerActionHandler>
           throw new IpdOpsServiceError('INVALID_ENTITY_TYPE', 400, '记录类型须为 task、risk 或 issue');
         }
         const id = Number(getQueryString(ctx, 'entityId'));
-        sendJson(ctx, await load(db, type as IpdLinkEntityType, id));
+        sendJson(ctx, await load(db, type as IpdLinkEntityType, id, ctx));
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
       }
@@ -196,8 +212,9 @@ function createLinkActions(db: Database): Record<string, ResourcerActionHandler>
       await next();
     };
   return {
-    ipdWorkItemLinks: read(getWorkItemLinks),
-    ipdWorkItemCloseCheck: read(checkUnclosedLinks),
+    ipdWorkItemLinks: read((source, type, id) => getWorkItemLinks(source, type, id)),
+    ipdWorkItemCloseCheck: read((source, type, id) => checkUnclosedLinks(source, type, id)),
+    ipdWorkItemHistory: read((source, type, id, ctx) => getWorkItemHistory(source, type, id, historyPage(ctx))),
     ipdTaskDeriveIssue: derive('issue', 'task'),
     ipdRiskDeriveIssue: derive('issue', 'risk'),
     ipdIssueDeriveRisk: derive('risk', 'issue'),
@@ -260,7 +277,7 @@ export function createIpdOpsActions(
         const actor = getActorFromContext(ctx);
         const body = getRequestBody(ctx);
         const id = resolveEntityId(ctx, body);
-        const updated = await updateIpdTask(db, id, omitIdField(body), actor);
+        const updated = await updateIpdTask(db, id, omitIdField(body), actor, Date.now(), true);
         sendJson(ctx, updated);
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
@@ -317,6 +334,23 @@ export function createIpdOpsActions(
         const id = resolveEntityId(ctx, body);
         const updated = await updateIpdIssue(db, id, omitIdField(body), actor);
         sendJson(ctx, updated);
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    // Safe to repeat. The daily timer runs the same check.
+    ipdIssueDueRemindersRun: async (ctx, next) => {
+      try {
+        if (ctx.request?.method?.toUpperCase() !== 'POST') {
+          throw new IpdOpsServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST 提交');
+        }
+        await requireIpdWave2aRole(ctx, db, 'ipd.admin', '问题截止提醒检查', 'FORBIDDEN_WRITE_ROLE');
+        if (!options.app?.resourceManager) {
+          throw new IpdOpsServiceError('NOTICE_UNAVAILABLE', 503, '共享通知服务不可用');
+        }
+        sendJson(ctx, await runIssueDueReminders(db, options.app));
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
       }
