@@ -59,7 +59,7 @@ import { LeadDetailDrawer } from './components/LeadDetailDrawer';
 import { LeadDispositionDialog, LeadDispositionMenu, type LeadDispositionKind } from './components/LeadDisposition';
 import { LeadInsightsPanel, type DrilldownFilters } from './components/LeadInsightsPanel';
 import {
-  ACQUISITION_CHANNEL_OPTIONS,
+  channelOptions,
   canAdvanceLead,
   DATE_RANGE_OPTIONS,
   dispositionsFor,
@@ -768,9 +768,9 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const channelFilterOptions = useMemo(
     () => [
       { value: '', label: '全部渠道' },
-      ...ACQUISITION_CHANNEL_OPTIONS.map(item => ({ value: item.value, label: item.label })),
+      ...channelOptions(metadata?.leadChannels, true),
     ],
-    [],
+    [metadata?.leadChannels],
   );
 
   const kanbanColumns: StageKanbanColumn[] = metadata
@@ -1116,7 +1116,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                               <TableCell>
                                 <div className="sw-crm-cell-stack">
                                   <CellText truncate>
-                                    {formatTwoLevelChannel(lead.source, lead.channelCategory)}
+                                    {formatTwoLevelChannel(lead.source, lead.channelCategory, metadata.leadChannels)}
                                   </CellText>
                                   <span className="sw-crm-cell-sub">
                                     {formatProductLineLabel(lead.productLine)}
@@ -1185,7 +1185,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                       getCardProps={item => ({
                         code: item.leadCode,
                         title: item.company,
-                        subtitle: `${formatTwoLevelChannel(item.source, item.channelCategory)} · ${formatProductLineLabel(item.productLine)}`,
+                        subtitle: `${formatTwoLevelChannel(item.source, item.channelCategory, metadata.leadChannels)} · ${formatProductLineLabel(item.productLine)}`,
                         metric: `${item.score} 分`,
                         metricLabel: `${item.grade} 级`,
                         alerts: item.overdue ? [{ label: '超 48 工作小时', tone: 'danger' }] : undefined,
@@ -1245,6 +1245,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
 
               {insightsOpen && (
                 <LeadInsightsPanel
+                  channels={metadata.leadChannels}
                   analytics={analytics}
                   loading={analyticsLoading}
                   error={analyticsError}

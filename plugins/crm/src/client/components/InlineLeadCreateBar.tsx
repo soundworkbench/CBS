@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Input, Select, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { mediaLimits, mediaTypes, type MediaKind } from '../../shared/lead-media';
 import { normalizePhone, type LeadIntent } from '../../shared/lead-domain';
 import {
   asrExtractLead,
@@ -8,6 +9,7 @@ import {
   CrmApiError,
   makeEventKey,
   multimodalCaptureLead,
+  prefillLeadFromMedia,
   suggestLead,
   type DedupCheckResponse,
   type IntakeResponse,
@@ -16,13 +18,12 @@ import {
   type LeadSuggestionResponse,
 } from '../api';
 import {
-  ACQUISITION_CHANNEL_OPTIONS,
+  channelOptions,
   formatOwnerLabel,
   formatProductLineLabel,
   formatShortDate,
   formatTwoLevelChannel,
   resolveScopeLabel,
-  sanitizeAcquisitionSource,
 } from '../lead-helpers';
 
 type CreateMode = 'standard' | 'asr' | 'multimodal';
@@ -42,10 +43,14 @@ const INTENT_OPTIONS = [
   { value: 'low', label: '低意向' },
 ] as const;
 
-const CHANNEL_SELECT_OPTIONS = [
-  { value: '', label: '自动推导渠道' },
-  ...ACQUISITION_CHANNEL_OPTIONS.map(item => ({ value: item.value, label: item.label })),
-];
+function readMedia(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = reader.onabort = () => reject(new Error('无法读取素材'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function formatRecordingTimer(seconds: number): string {
   const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
@@ -70,6 +75,7 @@ export function InlineLeadCreateBar({
   // Collapsible "more options" (manual overrides)
   const [moreOpen, setMoreOpen] = useState(false);
   const [productLine, setProductLine] = useState(metadata.productLines[0] ?? '');
+  const manualLine = useRef(false);
   const [source, setSource] = useState('');
   const [intent, setIntent] = useState<string>('');
   const [nextFollowAt, setNextFollowAt] = useState('');
@@ -90,6 +96,11 @@ export function InlineLeadCreateBar({
   const [mediaText, setMediaText] = useState('');
   const [attachedImages, setAttachedImages] = useState<Array<{ id: string; name: string }>>([]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const [prefilling, setPrefilling] = useState<MediaKind | null>(null);
+  const [mediaNotice, setMediaNotice] = useState('');
+  const pendingMedia = useRef<AbortController | null>(null);
+  const recordingSession = useRef(0);
+  const activeChannels = channelOptions(metadata.leadChannels);
 
   // Real-time phone dedup state
   const [dedupState, setDedupState] = useState<{
@@ -129,6 +140,8 @@ export function InlineLeadCreateBar({
   // Cleanup active media stream on unmount
   useEffect(() => {
     return () => {
+      pendingMedia.current?.abort();
+      recordingSession.current++;
       try {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
           mediaRecorderRef.current.stop();
@@ -182,7 +195,7 @@ export function InlineLeadCreateBar({
   useEffect(() => {
     suggestAbortRef.current?.abort();
     const trimmed = requirementSummary.trim();
-    if (trimmed.length < 4 || writeDisabled) {
+    if (!trimmed || writeDisabled) {
       setSuggestState({ loading: false, data: null, error: null });
       return;
     }
@@ -229,21 +242,80 @@ export function InlineLeadCreateBar({
     ? existingLeads.find(item => item.company.trim().toLowerCase() === company.trim().toLowerCase())
     : undefined;
 
-  function handleSelectAudioFile(file: File | null | undefined) {
-    if (!file) return;
-    setAudioFileName(file.name);
-    setVoiceFallbackNotice(null);
-    if (!transcript.trim()) {
-      const text = `音视频文件「${file.name}」已载入，待核对语音转写需求`;
-      setTranscript(text);
-      if (!requirementSummary.trim()) {
-        setRequirementSummary(text);
+  function switchMode(next: CreateMode) {
+    if (next === mode) return;
+    pendingMedia.current?.abort();
+    pendingMedia.current = null;
+    recordingSession.current++;
+    if (mediaRecorderRef.current) handleStopRecording();
+    setRecording(false);
+    setPrefilling(null);
+    setMediaNotice('');
+    setMode(next);
+  }
+
+  async function prefill(files: readonly File[], mediaKind: MediaKind) {
+    if (writeDisabled || submitting || pendingMedia.current) return;
+    const controller = new AbortController();
+    pendingMedia.current = controller;
+    setPrefilling(mediaKind);
+    setMediaNotice('');
+    const notices = new Set<string>();
+    const hintText = mediaKind === 'image' ? mediaText : '';
+    try {
+      for (const file of files) {
+        const mimeType = file.type.split(';')[0].trim().toLowerCase();
+        if (!mediaTypes[mediaKind].includes(mimeType) || !file.size || file.size > mediaLimits[mediaKind]) {
+          notices.add(mediaKind === 'image' ? '请选择不超过 6 MiB 的 PNG、JPEG 或 WebP 图片。'
+            : '请选择不超过 15 MiB 的 MP3、MP4、M4A、WAV、WebM 或 OGG 音频。');
+          continue;
+        }
+        const dataBase64 = await readMedia(file);
+        if (controller.signal.aborted) return;
+        const result = await prefillLeadFromMedia({
+          mediaKind, mimeType, dataBase64, fileName: file.name,
+          ...(hintText.trim() ? { hintText: hintText.trim().slice(0, 2000) } : {}),
+        }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!result.ok) {
+          notices.add(result.message || '识别失败，请重试或手动补充客户信息。');
+          continue;
+        }
+        // Preserve manual edits, including edits made while a request was in flight.
+        if (result.companyName) setCompany(old => old || result.companyName);
+        if (result.contactName) setContactName(old => old || result.contactName);
+        if (result.phone) setPhone(old => old || result.phone);
+        if (result.requirementText) setRequirementSummary(old => old || result.requirementText);
+        if (mediaKind === 'audio') setTranscript(old => old || result.transcript || result.requirementText || '');
+        if (activeChannels.some(item => item.value === result.channelCode)) setSource(old => old || result.channelCode);
+        if (!manualLine.current && metadata.productLines.includes(result.productLine)) {
+          setProductLine(old => old === metadata.productLines[0] ? result.productLine : old);
+        }
+        for (const warning of result.warnings ?? []) notices.add(warning);
+        notices.add('识别完成，请核对预填信息。');
+      }
+    } catch {
+      notices.add('识别失败，请重试或手动补充客户信息。');
+    } finally {
+      if (!controller.signal.aborted) {
+        pendingMedia.current = null;
+        setMediaNotice([...notices].join(' '));
+        setPrefilling(null);
       }
     }
   }
 
+  function handleSelectAudioFile(file: File | null | undefined) {
+    if (audioInputRef.current) audioInputRef.current.value = '';
+    if (!file || prefilling || recording || writeDisabled || submitting) return;
+    setAudioFileName(file.name);
+    setVoiceFallbackNotice(null);
+    void prefill([file], 'audio');
+  }
+
   async function handleStartRecording() {
-    if (writeDisabled || submitting) return;
+    if (writeDisabled || submitting || prefilling || recording) return;
+    const session = ++recordingSession.current;
     setVoiceFallbackNotice(null);
     if (
       typeof window === 'undefined' ||
@@ -256,13 +328,29 @@ export function InlineLeadCreateBar({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      if (session !== recordingSession.current || pendingMedia.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = event => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach(track => track.stop());
+        if (session !== recordingSession.current) return;
+        setRecording(false);
+        const type = (recorder.mimeType || chunks[0]?.type || 'audio/webm').split(';')[0];
+        handleSelectAudioFile(new File(chunks, '现场录音.' + type.split('/')[1], { type }));
+      };
       mediaRecorderRef.current = recorder;
       setRecordingSeconds(0);
       setRecording(true);
       recorder.start();
     } catch {
+      mediaStreamRef.current?.getTracks().forEach(track => track.stop());
       setVoiceFallbackNotice('未获取到麦克风权限或设备不可用，已自动降级为拖放或选择音视频文件模式。');
       setRecording(false);
     }
@@ -275,25 +363,17 @@ export function InlineLeadCreateBar({
       }
       mediaStreamRef.current?.getTracks().forEach(track => track.stop());
     } catch {
-      // Ignore stop errors.
+      setRecording(false);
+      setVoiceFallbackNotice('录音结束失败，请重新录制或上传音频。');
     }
     mediaRecorderRef.current = null;
     mediaStreamRef.current = null;
-    setRecording(false);
-    const label = `现场录音（${formatRecordingTimer(recordingSeconds)}）`;
-    setAudioFileName(label);
-    if (!transcript.trim()) {
-      const recognized = `${label}已转写，请核对客户采购需求与跟进计划`;
-      setTranscript(recognized);
-      if (!requirementSummary.trim()) {
-        setRequirementSummary(recognized);
-      }
-    }
   }
 
-  function appendImageFiles(files: readonly File[]) {
-    const images = files.filter(f => f.type.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(f.name));
-    if (!images.length) return;
+  function appendImageFiles(images: readonly File[]) {
+    if (imageInputRef.current) imageInputRef.current.value = '';
+    if (!images.length || prefilling || writeDisabled || submitting) return;
+    void prefill(images, 'image');
     setAttachedImages(prev => [
       ...prev,
       ...images.map((file, idx) => ({
@@ -326,11 +406,10 @@ export function InlineLeadCreateBar({
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (writeDisabled || submitting) return;
+    if (writeDisabled || submitting || prefilling || recording) return;
     setSubmitError(null);
     setSubmitNotice(null);
 
-    const effectiveSource = source ? sanitizeAcquisitionSource(source) : undefined;
     const common = {
       eventKey: makeEventKey(mode === 'standard' ? 'create' : mode === 'asr' ? 'asr' : 'mm'),
       region: metadata.region,
@@ -338,7 +417,7 @@ export function InlineLeadCreateBar({
       company: company.trim() || undefined,
       contactName: contactName.trim() || undefined,
       phone: phone.trim() || undefined,
-      source: effectiveSource,
+      source: source || undefined,
       intent: (intent || undefined) as LeadIntent | undefined,
       nextFollowAt: nextFollowAt.trim() || undefined,
       requirementSummary: requirementSummary.trim() || undefined,
@@ -358,6 +437,10 @@ export function InlineLeadCreateBar({
         }
         result = await asrExtractLead({ ...common, transcript: effectiveTranscript });
       } else if (mode === 'multimodal') {
+        if (!mediaText.trim() && !requirementSummary.trim() && !common.company && !common.phone) {
+          setSubmitError('请先识别图片或手动填写客户信息');
+          return;
+        }
         const parts: Array<{ seq: number; type: 'text' | 'image' | 'voice'; text: string; reference?: string }> = [];
         const textBody = mediaText.trim() || requirementSummary.trim();
         if (textBody) {
@@ -387,12 +470,15 @@ export function InlineLeadCreateBar({
       setPhone('');
       setRequirementSummary('');
       setSource('');
+      manualLine.current = false;
+      setProductLine(metadata.productLines[0] ?? '');
       setIntent('');
       setNextFollowAt('');
       setProxyPurchase(false);
       setTerminalCompany('');
       setTranscript('');
       setAudioFileName(null);
+      setMediaNotice('');
       setMediaText('');
       setAttachedImages([]);
       setDedupState({ checking: false, phone: null, result: null, error: null });
@@ -436,7 +522,7 @@ export function InlineLeadCreateBar({
               size="sm"
               variant={mode === 'standard' ? 'secondary' : 'ghost'}
               disabled={writeDisabled}
-              onClick={() => setMode('standard')}
+              onClick={() => switchMode('standard')}
             >
               标准输入
             </Button>
@@ -444,7 +530,7 @@ export function InlineLeadCreateBar({
               size="sm"
               variant={mode === 'asr' ? 'secondary' : 'ghost'}
               disabled={writeDisabled}
-              onClick={() => setMode('asr')}
+              onClick={() => switchMode('asr')}
             >
               语音预填
             </Button>
@@ -452,7 +538,7 @@ export function InlineLeadCreateBar({
               size="sm"
               variant={mode === 'multimodal' ? 'secondary' : 'ghost'}
               disabled={writeDisabled}
-              onClick={() => setMode('multimodal')}
+              onClick={() => switchMode('multimodal')}
             >
               图文预填
             </Button>
@@ -504,7 +590,7 @@ export function InlineLeadCreateBar({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={writeDisabled || submitting}
+                  disabled={writeDisabled || submitting || Boolean(prefilling) || recording}
                   onClick={() => audioInputRef.current?.click()}
                 >
                   选择音视频文件
@@ -521,7 +607,7 @@ export function InlineLeadCreateBar({
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={writeDisabled || submitting}
+                    disabled={writeDisabled || submitting || Boolean(prefilling)}
                     onClick={() => void handleStartRecording()}
                   >
                     开口录音
@@ -590,7 +676,7 @@ export function InlineLeadCreateBar({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={writeDisabled || submitting}
+                  disabled={writeDisabled || submitting || Boolean(prefilling)}
                   onClick={() => imageInputRef.current?.click()}
                 >
                   选择图片/名片
@@ -604,6 +690,7 @@ export function InlineLeadCreateBar({
                     <span>{img.name}</span>
                     <button
                       type="button"
+                      disabled={Boolean(prefilling)}
                       aria-label={`移除 ${img.name}`}
                       onClick={() => setAttachedImages(prev => prev.filter(item => item.id !== img.id))}
                     >
@@ -625,6 +712,12 @@ export function InlineLeadCreateBar({
                 onChange={e => setMediaText(e.target.value)}
               />
             </div>
+          </div>
+        )}
+
+        {(prefilling || mediaNotice) && (
+          <div className="sw-crm-dedup-hint" role="status" aria-live="polite">
+            {prefilling === 'image' ? '正在识别图片内容…' : prefilling === 'audio' ? '正在转写并提取线索…' : mediaNotice}
           </div>
         )}
 
@@ -685,7 +778,7 @@ export function InlineLeadCreateBar({
             />
           </div>
 
-          <Button type="submit" variant="default" disabled={writeDisabled || submitting}>
+          <Button type="submit" variant="default" disabled={writeDisabled || submitting || Boolean(prefilling) || recording}>
             {submitting ? '提交中…' : '录入线索'}
           </Button>
         </div>
@@ -741,7 +834,7 @@ export function InlineLeadCreateBar({
                 <div className="sw-crm-suggest-meta">
                   <strong>AI 自动推导：</strong>
                   <span>产线：{formatProductLineLabel(suggestion.productLine)}</span>
-                  <span>获知渠道：{formatTwoLevelChannel(suggestion.source)}</span>
+                  <span>获知渠道：{formatTwoLevelChannel(suggestion.source, null, metadata.leadChannels)}</span>
                   <span className="sw-crm-num">
                     意向：{suggestion.grade} 级（{suggestion.score} 分）
                   </span>
@@ -783,7 +876,7 @@ export function InlineLeadCreateBar({
                 value={productLine}
                 options={productLineOptions}
                 disabled={writeDisabled || submitting}
-                onValueChange={setProductLine}
+                onValueChange={line => { manualLine.current = true; setProductLine(line); }}
               />
             </div>
 
@@ -794,7 +887,7 @@ export function InlineLeadCreateBar({
                 label="获知渠道"
                 name="source"
                 value={source}
-                options={CHANNEL_SELECT_OPTIONS}
+                options={[{ value: '', label: '自动推导渠道' }, ...activeChannels]}
                 disabled={writeDisabled || submitting}
                 onValueChange={setSource}
               />

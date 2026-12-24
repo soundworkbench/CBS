@@ -1,3 +1,4 @@
+import { channelItems, defaultChannels, type LeadChannels } from '../shared/lead-channels';
 import {
   addWorkdays, effectiveSource, hasContactData, PLACEHOLDER_COMPANY, REFERRAL_SOURCE, scoreLead,
   type LeadIntent, type WorkCalendar,
@@ -53,12 +54,24 @@ export function matchProductLine(text: string, lines: readonly string[]): string
   return [...lines].sort((a, b) => b.length - a.length).find(mentioned) ?? lines[0];
 }
 
-function ruleSource(text: string): string {
+export function suggestChannel(channels: LeadChannels, text: string, source?: string | null) {
+  const items = channelItems(channels);
+  const explicit = items.find(item => item.code === source) ?? items.find(item => item.label === source);
+  if (explicit) return explicit;
+  const group = (code: string) => items.find(item => item.groupCode === code);
+  if (source === REFERRAL_SOURCE) return group('referral');
+  const mentioned = items.find(item => text.includes(item.label) || text.includes(item.code)) ??
+    items.find(item => text.includes(item.groupLabel));
+  if (mentioned) return mentioned;
   const proxy = /代采|代购|代为采购/.test(text) && /(?<!不|未|没|没有|无)指定.{0,6}(?:品牌|型号|厂家)/u.test(text);
-  if (proxy || /(?:客户|朋友|同行|熟人)的?介绍|转介绍/.test(text)) return REFERRAL_SOURCE;
-  if (/展会|展台/.test(text)) return '展会';
-  if (/官网|网站/.test(text)) return '官网咨询';
-  return '主动录入';
+  if (proxy || /(?:客户|朋友|同行|熟人)的?介绍|转介绍/.test(text)) return group('referral');
+  if (/展会|展台|会展/.test(text)) return group('offline_event');
+  if (/官网|网站|在线咨询/.test(text)) return group('online_inquiry');
+  if (/人工智能|智能搜索/.test(text)) return group('ai_search');
+  if (/搜索|检索/.test(text)) return group('search_engine');
+  if (/社交|短视频/.test(text)) return group('social_media');
+  if (/电商|商城/.test(text)) return group('ecommerce');
+  return group('outbound') ?? group('other');
 }
 
 function ruleIntent(text: string): LeadIntent {
@@ -133,7 +146,7 @@ async function askAdvisor(advisor: LeadAdvisor, request: LeadAdvisorRequest, tim
 }
 
 export async function adviseLead(facts: LeadFacts, options: {
-  productLines: string[]; calendar: WorkCalendar; now: Date; advisor?: LeadAdvisor; timeoutMs?: number;
+  productLines: string[]; channels?: LeadChannels; calendar: WorkCalendar; now: Date; advisor?: LeadAdvisor; timeoutMs?: number;
 }) {
   const { requirementSummary, proxyPurchase, designatedBrand } = facts;
   const text = requirementSummary.normalize('NFKC');
@@ -144,18 +157,20 @@ export async function adviseLead(facts: LeadFacts, options: {
 
   const productLine = facts.productLine ?? reply?.productLine ?? matchProductLine(text, options.productLines);
   const intent = facts.intent ?? reply?.intent ?? ruleIntent(text);
-  const source = effectiveSource({
-    source: facts.source ?? reply?.source ?? ruleSource(text), proxyPurchase, designatedBrand,
-  });
+  const channels = options.channels ?? defaultChannels;
+  const requested = effectiveSource({ source: facts.source ?? reply?.source ?? '', proxyPurchase, designatedBrand });
+  const channel = suggestChannel(channels, text, requested);
+  // Preserve the original text contract until a catalog has been published.
+  const source = channels === defaultChannels ? requested || channel?.label || '主动录入' : channel?.code ?? '待确认渠道';
   // The follow-up date is always planned below, so the score already counts it.
   const { score, grade, factors } = scoreLead({
-    company: facts.company ?? PLACEHOLDER_COMPANY, phone: facts.phone, source, intent,
+    company: facts.company ?? PLACEHOLDER_COMPANY, phone: facts.phone, source: channel?.groupCode === 'referral' ? REFERRAL_SOURCE : source, intent,
     nextFollowAt: options.now.toISOString(), registryStatus: 'unverified',
   });
   const nextFollowAt = addWorkdays(options.now, grade === 'S' || grade === 'A' ? 1 : 3, options.calendar).toISOString();
   const { recommendedSolution, firstCallAdvice } = reply ?? ruleTexts(text, intent, proxyPurchase && !!designatedBrand);
   return {
-    productLine, source, intent, score, grade, factors, nextFollowAt, requirementSummary,
+    productLine, source, channelCode: channel?.code ?? null, intent, score, grade, factors, nextFollowAt, requirementSummary,
     recommendedSolution, firstCallAdvice, fallbackUsed: !reply,
   };
 }
