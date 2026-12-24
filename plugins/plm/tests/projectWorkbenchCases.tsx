@@ -239,8 +239,17 @@ export function projectWorkbenchCases() {
       />,
     );
     expect(container.querySelector('h1')?.textContent).toBe('阶段评审');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['评审流程', '评审要素']);
-    expect(container.querySelector('[data-slot="filter-bar"]')).toBeTruthy();
+    const viewsBar = container.querySelector('[data-slot="saved-views-bar"]');
+    expect(viewsBar).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.querySelector('table.sw-cv-table')).toBeTruthy();
+    const viewButtons = Array.from(viewsBar!.querySelectorAll<HTMLButtonElement>('.sw-rc-view-strip button'));
+    expect(viewButtons.map((b) => b.querySelector('span')?.textContent?.trim())).toEqual([
+      '评审流程',
+      '阻断待处理',
+      '评审要素',
+    ]);
     const stepper = container.querySelector('[data-slot="stage-stepper"]');
     expect(stepper).toBeTruthy();
     expect(stepper?.querySelectorAll('[data-slot="stage-stepper-item"]')).toHaveLength(6);
@@ -257,17 +266,25 @@ export function projectWorkbenchCases() {
     expect(onOpenProjectReview).toHaveBeenCalledTimes(1);
     expect(onOpenProjectReview).toHaveBeenCalledWith('PRJ-A', 'gate_dev');
 
-    const flowRow = container.querySelector<HTMLTableRowElement>('[data-review-flow-row="PRJ-A:gate_dev"]')!;
-    expect(flowRow.getAttribute('data-clickable')).toBe('true');
-    fireEvent.click(flowRow);
+    const flowRowCell = container.querySelector<HTMLElement>('[data-review-flow-row="PRJ-A:gate_dev"]')!;
+    fireEvent.click(flowRowCell.closest('tr')!);
+    const detailDrawer = document.querySelector('[data-review-detail-drawer="PRJ-A:gate_dev"]');
+    expect(detailDrawer).toBeTruthy();
+    const drawerJumpBtn = document.querySelector<HTMLButtonElement>('[data-action="drawer-open-project-review"]')!;
+    fireEvent.click(drawerJumpBtn);
     expect(onOpenProjectReview).toHaveBeenCalledTimes(2);
     expect(onOpenProjectReview).toHaveBeenLastCalledWith('PRJ-A', 'gate_dev');
 
-    fireEvent.click(screen.getByRole('tab', { name: '评审要素' }));
+    // Switch to 阻断待处理 preset via SavedViewsBar
+    fireEvent.click(viewButtons[1]!);
+    expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeTruthy();
+
+    // Switch to 评审要素 standard library view via SavedViewsBar
+    fireEvent.click(viewButtons[2]!);
     expect(container.textContent).toContain('市场需求包');
     expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
     expect(screen.getByText('硬件设计评审').closest('tr')?.textContent).toContain('原理图与 EBOM 基线冻结');
-    expect(container.querySelector('[data-slot="filter-bar"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索评审要素' }), { target: { value: '硬件设计' } });
     expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
     expect(container.textContent).not.toContain('市场需求包');
