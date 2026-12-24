@@ -1,6 +1,11 @@
 import * as React from 'react'
 import type { AgGridReactProps } from 'ag-grid-react'
+import type { FlatGridTreeRow } from './grid-tree'
 import { loadProvider } from './provider'
+
+export * from './grid-tree'
+
+export const GRID_TREE_INDENT_PX = 20
 
 export const gridLocaleZhCN: Record<string, string> = {
   loadingOoo: '加载中…', noRowsToShow: '暂无数据', noMatchingRows: '没有匹配的记录', noMatches: '没有匹配项',
@@ -20,23 +25,162 @@ export const gridLocaleZhCN: Record<string, string> = {
   ariaFilterColumn: '筛选列', ariaColumnSelectAll: '选择全部列', ariaSearch: '搜索',
 }
 
+export const workbenchGridThemeParams = {
+  browserColorScheme: 'inherit',
+  backgroundColor: 'var(--sw-surface)',
+  foregroundColor: 'var(--sw-text)',
+  accentColor: 'var(--sw-accent)',
+  borderColor: 'var(--sw-hairline, var(--sw-border))',
+  wrapperBorder: false,
+  wrapperBorderRadius: 0,
+  columnBorder: false,
+  headerColumnBorder: false,
+  rowBorder: { style: 'solid', width: 1, color: 'var(--sw-hairline, var(--sw-border))' },
+  rowHeight: 38,
+  headerHeight: 36,
+  fontSize: 13,
+  headerFontSize: 12,
+  headerFontWeight: 500,
+  headerBackgroundColor: 'var(--sw-muted-surface, var(--sw-surface))',
+  headerTextColor: 'var(--sw-muted-text)',
+  rowHoverColor: 'var(--sw-hover)',
+  selectedRowBackgroundColor: 'var(--sw-accent-soft, color-mix(in srgb, var(--sw-accent) 10%, transparent))',
+} as const
+
 export type WorkbenchDataGridProps<Row> = Omit<AgGridReactProps<Row>, 'theme' | 'modules'> & {
   label: string
   height?: React.CSSProperties['height']
+}
+
+export interface WorkbenchGridTreeCellProps<T = unknown> {
+  row: FlatGridTreeRow<T>
+  onToggle?: (id: string, row: FlatGridTreeRow<T>) => void
+  children?: React.ReactNode
+  indentPx?: number
+  className?: string
+}
+
+export interface CreateGridTreeCellRendererOptions<T> {
+  onToggle?: (id: string, row: FlatGridTreeRow<T>) => void
+  renderLabel?: (row: FlatGridTreeRow<T>) => React.ReactNode
+  indentPx?: number
+}
+
+export function getFlatGridTreeRowId<T>(params: { data: FlatGridTreeRow<T> }): string {
+  return params.data.id
+}
+
+export function WorkbenchGridTreeCell<T>({
+  row,
+  onToggle,
+  children,
+  indentPx = GRID_TREE_INDENT_PX,
+  className,
+}: WorkbenchGridTreeCellProps<T>) {
+  return (
+    <div
+      data-slot="grid-tree-cell"
+      data-depth={row.depth}
+      data-expanded={row.hasChildren ? String(row.isExpanded) : undefined}
+      className={className}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        minWidth: 0,
+        width: '100%',
+        paddingInlineStart: row.depth * indentPx,
+      }}
+    >
+      {row.hasChildren ? (
+        <button
+          type="button"
+          data-slot="grid-tree-toggle"
+          aria-expanded={row.isExpanded}
+          aria-label={row.isExpanded ? '收起子节点' : '展开子节点'}
+          onClick={event => {
+            event.stopPropagation()
+            onToggle?.(row.id, row)
+          }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: 18,
+            height: 18,
+            flexShrink: 0,
+            border: 'none',
+            background: 'transparent',
+            padding: 0,
+            cursor: 'pointer',
+            color: 'var(--sw-muted-text)',
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            fill="none"
+            style={{
+              transform: row.isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
+              transition: 'transform 120ms ease',
+            }}
+          >
+            <path
+              d="M4.25 2.5L7.75 6L4.25 9.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      ) : (
+        <span
+          aria-hidden="true"
+          data-slot="grid-tree-spacer"
+          style={{ display: 'inline-block', width: 18, height: 18, flexShrink: 0 }}
+        />
+      )}
+      <span
+        data-slot="grid-tree-label"
+        style={{
+          minWidth: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {children}
+      </span>
+    </div>
+  )
+}
+
+export function createGridTreeCellRenderer<T>(options: CreateGridTreeCellRendererOptions<T> = {}) {
+  const { onToggle, renderLabel, indentPx = GRID_TREE_INDENT_PX } = options
+  return function GridTreeCellRenderer(params: { data?: FlatGridTreeRow<T>; value?: unknown }) {
+    const row = params.data
+    if (!row) return null
+    const content = renderLabel
+      ? renderLabel(row)
+      : params.value != null
+        ? String(params.value)
+        : row.id
+    return (
+      <WorkbenchGridTreeCell row={row} onToggle={onToggle} indentPx={indentPx}>
+        {content}
+      </WorkbenchGridTreeCell>
+    )
+  }
 }
 
 const Grid = React.lazy(async () => {
   const [community, react] = await Promise.all([loadProvider('ag-grid-community'), loadProvider('ag-grid-react')])
   const { AgGridReact } = react
   const modules = [community.AllCommunityModule]
-  const theme = community.themeQuartz.withParams({
-    browserColorScheme: 'inherit',
-    backgroundColor: 'var(--sw-surface)', foregroundColor: 'var(--sw-text)',
-    accentColor: 'var(--sw-accent)', borderColor: 'var(--sw-border)',
-    headerBackgroundColor: 'var(--sw-muted-surface, var(--sw-surface))',
-    headerTextColor: 'var(--sw-muted-text)', rowHoverColor: 'var(--sw-hover)',
-    selectedRowBackgroundColor: 'var(--sw-accent-soft, var(--sw-hover))',
-  })
+  const theme = community.themeQuartz.withParams(workbenchGridThemeParams)
   return { default: function GridView({ localeText, ...props }: AgGridReactProps) {
     const locale = React.useMemo(() => localeText ? { ...gridLocaleZhCN, ...localeText } : gridLocaleZhCN, [localeText])
     return <AgGridReact {...props} modules={modules} theme={theme} localeText={locale} />
