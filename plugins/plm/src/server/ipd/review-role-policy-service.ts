@@ -14,6 +14,7 @@ import {
   type IpdRoleReviewerRef,
 } from '../../shared/ipd';
 import { CONFIG, HISTORY } from '../admin-config/collections';
+import { fillAccountIds } from './employee-directory-service';
 import {
   assertZeroPiiPayload,
   IpdServiceError,
@@ -312,18 +313,20 @@ export async function resolvePresetRoleReviewers(
       })).map(toPlainRow)
     : [];
 
+  const text = (value: unknown) => String(value ?? '').trim();
+  const team = await fillAccountIds(db, teamRows.map(row => ({
+    roleKey: text(row.role_key), roleName: text(row.role_name),
+    userId: text(row.user_id) || null, memberId: text(row.member_id) || null, displayName: text(row.display_name),
+  })), transaction);
+
   return nodeRoleKeys.map(roleKey => {
     const def = roleMap.get(roleKey);
     const roleName = def?.roleName ?? roleKey;
     const matched: IpdRoleReviewerRef[] = [];
     const seen = new Set<string>();
-    for (const row of teamRows) {
-      const rowRoleKey = String(row.role_key ?? '').trim();
-      const rowRoleName = String(row.role_name ?? '').trim();
-      if (rowRoleKey !== roleKey && rowRoleName !== roleName) continue;
-      const uid = row.user_id != null && String(row.user_id).trim() ? String(row.user_id).trim() : null;
-      const mid = row.member_id != null && String(row.member_id).trim() ? String(row.member_id).trim() : null;
-      const displayName = String(row.display_name ?? '').trim();
+    for (const member of team) {
+      if (member.roleKey !== roleKey && member.roleName !== roleName) continue;
+      const { userId: uid, memberId: mid, displayName } = member;
       const dedupeKey = uid ? `u:${uid}` : mid ? `m:${mid}` : `n:${displayName}`;
       if (!displayName || seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);

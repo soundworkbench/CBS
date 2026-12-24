@@ -1,7 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { personName } from '../../shared/ipd-ops/person';
 import { parseLocalEditedFields } from '../../shared/local-edit-fields';
-import { readEmployeeDirectory, sanitizeEmployeeDisplayName } from '../ipd/employee-directory-service';
+import { readEmployeeDirectory, readSelectableDirectory, sanitizeEmployeeDisplayName } from '../ipd/employee-directory-service';
 import { IpdOpsServiceError } from './errors';
 
 type Person = { name: string; userId: string | null; departmentName?: string };
@@ -50,7 +50,11 @@ export async function resolvePerson(db: Database, transaction: unknown, name?: s
   if (!authoritative && !departmentName && id && id === creator?.userId && (!clean || clean === creator.name)) {
     return { name: sanitizeEmployeeDisplayName(creator.name) ?? '', userId: id };
   }
-  const match = id ? byId.get(id) : byName.get(clean!.toLowerCase() + (departmentName ? ':' + departmentName : ''));
+  let match = id ? byId.get(id) : byName.get(clean!.toLowerCase() + (departmentName ? ':' + departmentName : ''));
+  // The picker can offer an account whose directory link is not synced yet. Accept that explicit choice.
+  if (id && !match && authoritative) {
+    match = (await readSelectableDirectory(db, transaction)).entries.find(person => person.userId === id);
+  }
   if (match && (!clean || clean.toLowerCase() === match.name.toLowerCase())
       && (!departmentName || departmentName === match.departmentName)) return match;
   // Older clients can submit a display name on hosts without a user directory.

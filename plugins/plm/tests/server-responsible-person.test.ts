@@ -88,6 +88,32 @@ describe('责任人目录与飞书同步', () => {
     }
   });
 
+  it('offers the account of a colleague whose directory link is not synced yet, and accepts that choice', async () => {
+    const { db } = fixture();
+    const row = (displayName: string, linkedUserId: string | null = null, active = true) =>
+      ({ displayName, departmentName: '测试组', active, linkedUserId });
+    const directory = [row('示例乙'), row('同名')];
+    db.sequelize = {
+      getDialect: () => 'postgres',
+      query: async (sql: string) => {
+        if (sql.includes('to_regclass')) return [[{ directory: 'rd_org_directory_members' }]];
+        return [sql.includes('FROM rd_org_directory_members') ? directory : []];
+      },
+    };
+    const item = { departmentName: '测试组', source: 'directory' };
+    const list = async () => (await listIpdEmployeeDirectory(db, { search: '示例乙' })).items;
+    expect(await list()).toEqual([{ name: '示例乙', userId: '2', ...item }]);
+    expect((await listIpdEmployeeDirectory(db, { search: '同名' })).items).toEqual([{ name: '同名', ...item }]);
+    const input = { assigneeName: '示例乙', assigneeDepartmentName: '测试组', assigneeUserId: '2' };
+    expect(await createIpdTask(db, { ...base, ...input }, actor)).toMatchObject(input);
+    // A bare name still cannot claim the account.
+    expect(await createIpdTask(db, { ...base, assigneeName: '示例乙' }, actor)).toMatchObject({ assigneeUserId: null });
+    for (const other of [row('示例乙', null, false), row('示例丁', '2')]) {
+      directory[2] = other;
+      expect(await list()).toEqual([{ name: '示例乙', ...item }]);
+    }
+  });
+
   it('keeps namesakes out of task, risk and issue projects after an unlinked employee is deactivated and synced again', async () => {
     const projects = ['P-T', 'P-R', 'P-I'].map(work_item_id => ({ work_item_id }));
     const { db, tasks, risks, issues } = fixture(projects);

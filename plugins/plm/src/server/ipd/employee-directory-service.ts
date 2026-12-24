@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
-import { activeDirectoryPeople } from '../plm/org-directory';
+import { userId as accountId } from '../../../../workbench-shell/src/shared/notifications';
+import { activeDirectoryPeople, directoryLinks } from '../plm/org-directory';
 import { personName } from '../../shared/ipd-ops/person';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { isPostgresDb } from '../sap-plm-service';
@@ -147,6 +148,93 @@ export async function readEmployeeDirectory(db: Database, transaction?: unknown)
   return { authoritative: true, entries };
 }
 
+const accountFields = ['status', 'disabled', 'isDisabled', 'is_disabled', 'active', 'isActive', 'is_active',
+  'isGuest', 'deletedAt', 'deleted_at'];
+
+/** Attributes to select so that `isEnabledAccount` can judge the row. */
+export function accountAttributes(model: Record<string, any>, ...fields: string[]) {
+  const known: object | undefined = model.rawAttributes;
+  return ['id', ...[...fields, ...accountFields].filter(key => !known || key in known)];
+}
+
+export function isEnabledAccount(user: Record<string, unknown>): boolean {
+  return !user.deletedAt && !user.deleted_at &&
+    ![user.disabled, user.isDisabled, user.is_disabled, user.isGuest].some(v => v === true || v === 1) &&
+    ![user.active, user.isActive, user.is_active].some(v => v === false || v === 0) &&
+    !['disabled', 'inactive', 'locked', 'suspended'].includes(String(user.status).trim().toLowerCase());
+}
+
+interface AccountRef { userId?: string | null; memberId?: string | null; displayName?: string }
+
+/**
+ * Finds accounts for people whose directory link has not been synced yet, such as after a first login.
+ * The directory holds no contact identifiers, so an unlinked member can only match by exact name.
+ * Namesakes, departed members and accounts linked to someone else never match.
+ */
+async function accountLookup(db: Database, transaction?: unknown) {
+  const model = db.getCollection?.('users')?.model;
+  const users: Record<string, unknown>[] = model
+    ? (await model.findAll({ attributes: accountAttributes(model, 'nickname'), transaction })).map(toPlainRow) : [];
+  const enabled = new Set<string>();
+  const idByName = new Map<string, string | null>();
+  for (const user of users) {
+    const id = accountId.safeParse(user.id);
+    if (!id.success || !isEnabledAccount(user)) continue;
+    enabled.add(id.data);
+    const name = sanitizeEmployeeDisplayName(user.nickname);
+    if (name) idByName.set(name, idByName.has(name) ? null : id.data);
+  }
+
+  const members = await directoryLinks(db, transaction);
+  const reserved = new Set(members.map(m => m.linkedUserId).filter(Boolean));
+  const membersByName = new Map<string, typeof members>();
+  for (const m of members) {
+    const namesakes = membersByName.get(m.displayName);
+    if (namesakes) namesakes.push(m);
+    else membersByName.set(m.displayName, [m]);
+  }
+  const unlinked = (name: string | null) => {
+    if (!name) return null;
+    const namesakes = membersByName.get(name) ?? [];
+    if (namesakes.length > 1 || namesakes.some(m => !m.active || m.linkedUserId)) return null;
+    const id = idByName.get(name);
+    return id && !reserved.has(id) ? id : null;
+  };
+  const resolve = ({ memberId, displayName }: AccountRef) => {
+    const name = sanitizeEmployeeDisplayName(displayName);
+    const namesakes = membersByName.get(name ?? '') ?? [];
+    const member = (memberId && members.find(m => m.memberKey === memberId))
+      || (namesakes.length === 1 ? namesakes[0] : null);
+    if (!member) return unlinked(name);
+    if (!member.active || (name && name !== member.displayName)) return null;
+    if (!member.linkedUserId) return unlinked(member.displayName);
+    return enabled.has(member.linkedUserId) ? member.linkedUserId : null;
+  };
+  return { unlinked, resolve };
+}
+
+/** Fills in missing account IDs. Refs that do not match exactly one enabled account stay unchanged. */
+export async function fillAccountIds<T extends AccountRef>(db: Database, refs: T[], transaction?: unknown): Promise<T[]> {
+  if (refs.every(ref => ref.userId)) return refs;
+  const { resolve } = await accountLookup(db, transaction);
+  return refs.map(ref => {
+    const userId = ref.userId ? null : resolve(ref);
+    return userId ? { ...ref, userId } : ref;
+  });
+}
+
+/**
+ * The directory as people pick from it. `readEmployeeDirectory` stays limited to confirmed links
+ * because it also decides project ownership and matches names from external syncs.
+ */
+export async function readSelectableDirectory(db: Database, transaction?: unknown) {
+  const directory = await readEmployeeDirectory(db, transaction);
+  if (!directory.authoritative || directory.entries.every(entry => entry.userId)) return directory;
+  const { unlinked } = await accountLookup(db, transaction);
+  return { ...directory, entries: directory.entries.map(entry =>
+    entry.userId ? entry : { ...entry, userId: unlinked(entry.name) }) };
+}
+
 async function readSyncedProjectMemberFallbackNames(db: Database): Promise<string[]> {
   const names: string[] = [];
 
@@ -212,7 +300,7 @@ export async function listIpdEmployeeDirectory(
   const search = typeof options.search === 'string' ? options.search.trim().toLowerCase() : '';
   const limit = Math.max(1, Math.min(1000, Number(options.limit ?? 100) || 100));
 
-  const { authoritative, entries: dirEntries } = await readEmployeeDirectory(db);
+  const { authoritative, entries: dirEntries } = await readSelectableDirectory(db);
   const seen = new Map<string, EmployeeDirectoryItem>();
   let source: EmployeeDirectoryResponse['source'] = 'empty';
 

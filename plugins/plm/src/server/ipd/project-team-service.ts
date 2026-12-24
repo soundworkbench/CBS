@@ -18,6 +18,7 @@ import {
   toIsoString,
   toPlainRow,
 } from './ipd-error';
+import { fillAccountIds } from './employee-directory-service';
 import { assertAuthenticatedNodeOperator } from './node-operator';
 import { getReviewRolePolicy, PROJECT_TEAM_COLLECTION } from './review-role-policy-service';
 
@@ -104,7 +105,7 @@ export async function getProjectTeam(
     where: { project_id: projectId },
     order: [['sort_order', 'ASC'], ['id', 'ASC']],
   })).map(toPlainRow);
-  const members = rows.map(mapTeamRow);
+  const members = await fillAccountIds(db, rows.map(mapTeamRow));
   return {
     projectId,
     members,
@@ -154,7 +155,8 @@ export async function saveProjectTeam(
     const now = new Date();
     const seen = new Set<string>();
     const toInsert: Record<string, unknown>[] = [];
-    rawMembers.forEach((m, index) => {
+    const linkedMembers = await fillAccountIds(db, rawMembers, transaction);
+    linkedMembers.forEach((m, index) => {
       const uid = m.userId ? String(m.userId).trim() : null;
       const mid = m.memberId ? String(m.memberId).trim() : null;
       const dedupeKey = `${m.roleKey}::${uid ? `u:${uid}` : mid ? `m:${mid}` : `n:${m.displayName}`}`;

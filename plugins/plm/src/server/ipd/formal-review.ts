@@ -29,6 +29,7 @@ import { archiveSlots, reviewTransaction } from './review-archive';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 import { assertUpstreamReviews, latestRound, rounds, signatures } from './formal-review-state';
 import { notifyReviewers, reviewMaterials, type NotificationApp } from './formal-review-materials';
+import { accountAttributes, fillAccountIds, isEnabledAccount } from './employee-directory-service';
 import { getReviewRolePolicy, resolvePresetRoleReviewers } from './review-role-policy-service';
 import { accountKeys, collectReviewerConflicts, reviewerConflictError, reviewerNames } from './reviewer-conflict';
 
@@ -223,19 +224,19 @@ async function reviewNode(db: Database, t: Target, transaction: unknown) {
   return context;
 }
 
-const accountFields = ['status', 'disabled', 'isDisabled', 'is_disabled', 'active', 'isActive', 'is_active',
-  'isGuest', 'deletedAt', 'deleted_at'];
-
 async function activeReviewerIds(db: Database, ids: string[], transaction?: unknown) {
   const model = requireCollection(db, 'users').model;
-  const attributes = ['id', ...accountFields.filter(key => !model.rawAttributes || key in model.rawAttributes)];
+  const attributes = accountAttributes(model);
   const users = (await model.findAll({ where: { id: accountKeys(ids) }, attributes, transaction })).map(toPlainRow);
-  return new Set(users.filter(user =>
-    !user.deletedAt && !user.deleted_at &&
-    ![user.disabled, user.isDisabled, user.is_disabled, user.isGuest].some(v => v === true || v === 1) &&
-    ![user.active, user.isActive, user.is_active].some(v => v === false || v === 0) &&
-    !['disabled', 'inactive', 'locked', 'suspended'].includes(String(user.status).trim().toLowerCase())
-  ).map(user => String(user.id)));
+  return new Set(users.filter(isEnabledAccount).map(user => String(user.id)));
+}
+
+// Teams saved before a colleague's first login hold no account ID. Look it up again on every start.
+async function linkRoleReviewers(db: Database, roles: z.infer<typeof startInput>['roleAssessments'], transaction: unknown) {
+  if (!roles) return roles;
+  const linked = await fillAccountIds(db, roles.flatMap(role => role.reviewers ?? []), transaction);
+  let next = 0;
+  return roles.map(role => ({ ...role, reviewers: role.reviewers?.map(() => linked[next++]) }));
 }
 
 async function validateReviewers(db: Database, assignments: z.infer<typeof startInput>['assignments'],
@@ -262,7 +263,7 @@ async function validateReviewers(db: Database, assignments: z.infer<typeof start
     const label = [...people.values()].map(({ name, roleNames }) =>
       name + (roleNames.size ? '（' + [...roleNames].join('、') + '）' : '')).join('、');
     throw new IpdServiceError('REVIEWER_UNAVAILABLE', 400,
-      '所选评审人「' + label + '」尚未开通工作台账号、未首次登录或账号已停用，请先启用账号并登录一次后再发起');
+      '所选评审人「' + label + '」尚未开通工作台账号、未首次登录或账号已停用，请先启用账号并登录一次后再发起；如有同名人员，请从通讯录重新选择');
   }
 }
 
@@ -344,7 +345,8 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
       const key = roundWhere(input, roundNo);
       const policy = await getReviewRolePolicy(db, transaction);
       const roleNameMap = new Map(policy.roles.map(r => [r.roleKey, r.roleName]));
-      const roleAssessments = normalizeRoleAssessments(input.roleAssessments, roleNameMap, true);
+      const roleAssessments = normalizeRoleAssessments(
+        await linkRoleReviewers(db, input.roleAssessments, transaction), roleNameMap, true);
       await validateReviewers(db, input.assignments, roleAssessments, transaction);
       const reviewStepStatus: IpdFormalReviewStepStatus = 'prereview';
       const snapshot = {
@@ -431,7 +433,8 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
     let roleAssessments: IpdRoleAssessment[] | undefined;
     if (input.roleAssessments !== undefined) {
       const roleNameMap = new Map(policy.roles.map(r => [r.roleKey, r.roleName]));
-      roleAssessments = normalizeRoleAssessments(input.roleAssessments, roleNameMap);
+      roleAssessments = normalizeRoleAssessments(
+        await linkRoleReviewers(db, input.roleAssessments, transaction), roleNameMap);
     }
     const conflictDisclosures = await collectReviewerConflicts(db, {
       sources: {
