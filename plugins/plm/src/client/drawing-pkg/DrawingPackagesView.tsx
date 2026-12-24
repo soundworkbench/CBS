@@ -389,6 +389,7 @@ export function DrawingPackagesView({
       label: '图纸包名称',
       primary: true,
       locked: true,
+      minWidth: 200,
       render: (pkg) => (
         <div
           className="rd-cell-clamp-2"
@@ -403,11 +404,17 @@ export function DrawingPackagesView({
     {
       key: 'product_code',
       label: '产品编码',
+      width: 112,
+      minWidth: 92,
+      maxWidth: 160,
       render: (pkg) => <span className="rd-col-nowrap">{pkg.product_code || '—'}</span>,
     },
     {
       key: 'craft_folders',
       label: '工艺子目录',
+      width: 200,
+      minWidth: 150,
+      maxWidth: 320,
       render: (pkg) => (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {pkg.craft_folders.slice(0, 4).map((folder) => (
@@ -424,6 +431,9 @@ export function DrawingPackagesView({
     {
       key: 'stage_stamp',
       label: '受控红章',
+      width: 108,
+      minWidth: 92,
+      maxWidth: 148,
       render: (pkg) => (
         <StatusPill tone="quiet">
           <Stamp size={12} aria-hidden />
@@ -434,6 +444,9 @@ export function DrawingPackagesView({
     {
       key: 'status',
       label: '流程状态',
+      width: 104,
+      minWidth: 88,
+      maxWidth: 140,
       render: (pkg) => (
         <span
           data-pkg-status={pkg.status}
@@ -448,6 +461,9 @@ export function DrawingPackagesView({
     {
       key: 'download_control',
       label: '下载控制',
+      width: 132,
+      minWidth: 112,
+      maxWidth: 172,
       render: (pkg) => {
         const lockBadge = getLockBadgeMeta(pkg);
         return (
@@ -468,6 +484,9 @@ export function DrawingPackagesView({
       key: 'file_count',
       label: '文件数',
       align: 'right',
+      width: 80,
+      minWidth: 68,
+      maxWidth: 112,
       render: (pkg) => (
         <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {pkg.file_count}
@@ -621,6 +640,7 @@ export function DrawingPackagesView({
         emptyTitle="当前筛选条件下暂无匹配的受控图纸包"
         emptyDescription="可切换左侧产品型号、调整筛选条件或新建受控图纸包"
         density="compact"
+        tableEngine="grid"
         actions={
           <Button
             size="sm"

@@ -216,6 +216,9 @@ export function PlmEcrBoard({
         primary: true,
         locked: true,
         sortKey: 'ecrNo',
+        width: 148,
+        minWidth: 120,
+        maxWidth: 200,
         render: (ecr) => (
           <span className="inline-flex flex-col items-start gap-1">
             <span className="plm-code" style={{ fontWeight: 600 }}>
@@ -228,6 +231,7 @@ export function PlmEcrBoard({
       {
         key: 'summary',
         label: '变更概要与关联产品',
+        minWidth: 240,
         render: (ecr) => (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
             <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -260,6 +264,9 @@ export function PlmEcrBoard({
         key: 'status',
         label: '状态',
         sortKey: 'status',
+        width: 112,
+        minWidth: 96,
+        maxWidth: 150,
         render: (ecr) => {
           const st = ECR_STATUS_META[ecr.status] ?? ECR_STATUS_META.draft;
           return <StatusPill tone={st.tone}>{st.label}</StatusPill>;
@@ -268,6 +275,9 @@ export function PlmEcrBoard({
       {
         key: 'progress',
         label: '会签进度',
+        width: 156,
+        minWidth: 136,
+        maxWidth: 220,
         render: (ecr) => {
           const prog = getReviewProgress(ecr);
           return (
@@ -302,6 +312,9 @@ export function PlmEcrBoard({
         key: 'cert',
         label: '涉及认证',
         align: 'center',
+        width: 96,
+        minWidth: 84,
+        maxWidth: 128,
         render: (ecr) =>
           ecr.involvesCertification ? (
             <StatusPill tone="danger">涉及认证</StatusPill>
@@ -313,6 +326,9 @@ export function PlmEcrBoard({
         key: 'notify',
         label: '通知状态',
         align: 'center',
+        width: 92,
+        minWidth: 84,
+        maxWidth: 124,
         render: (ecr) => {
           const isNotified = (ecr.notifyStatus ?? 'unnotified') === 'notified';
           return (
@@ -325,9 +341,16 @@ export function PlmEcrBoard({
       {
         key: 'applyDate',
         label: '申请日期',
+        align: 'right',
         sortKey: 'applyDate',
+        width: 108,
+        minWidth: 96,
+        maxWidth: 140,
         render: (ecr) => (
-          <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+          <span
+            className="rd-col-nowrap"
+            style={{ fontSize: 12, color: 'var(--sw-muted-text)', fontVariantNumeric: 'tabular-nums' }}
+          >
             {ecr.applyDate || ecr.createdAt.slice(0, 10)}
           </span>
         ),
@@ -336,6 +359,9 @@ export function PlmEcrBoard({
         key: 'actions',
         label: '操作',
         align: 'right',
+        width: 168,
+        minWidth: 150,
+        maxWidth: 220,
         render: (ecr) => (
           <div
             style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end' }}
@@ -440,6 +466,7 @@ export function PlmEcrBoard({
         columns={columns}
         pageSize={PAGE_SIZE}
         density="compact"
+        tableEngine="grid"
         activeId={selectedEcrNo}
         onActiveIdChange={(id) => {
           if (!id) return;
