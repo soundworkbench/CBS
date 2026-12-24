@@ -28,6 +28,7 @@ const pages = {
   standards: {
     label: '规范与能力',
     keywords: [
+      '设计系统', '令牌', '底座', '四层', '表面', '去套框', '铁律', '接入', 'cbs', 'token', 'tokens', 'untitled', 'ag-grid',
       '交互规范', '共享能力', '红线', '规范', '无障碍', '键盘', '间距', '焦点',
       '能力', '导出', '复用', '权限', '共享', 'a11y', 'standards', 'rules', 'guidelines', 'capabilities', 'shared',
     ],

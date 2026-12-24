@@ -26,7 +26,7 @@ function openLab(query: string) {
   render(<Lab />)
 }
 
-const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
+const nav = () => within(screen.getByRole('navigation', { name: '设计系统' }))
 const current = () => nav().getAllByRole('link', { current: 'page' }).map(link => link.textContent)
 const params = () => Object.fromEntries(new URLSearchParams(location.search))
 const go = (name: string) => {

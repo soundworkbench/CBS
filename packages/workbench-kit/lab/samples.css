@@ -425,3 +425,475 @@ form.lab-row { align-items: end; }
 @container lab-frame (max-width: 52rem) {
   .lab-rules > li { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* CBS Design System live handbook (loaded via showcase.css -> lab/samples.css) */
+.lab-ds-stack-grid,
+.lab-ds-layers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));
+  gap: 12px;
+}
+
+.lab-ds-card,
+.lab-ds-layer-card,
+.lab-ds-code-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--radius);
+  background: var(--sw-surface);
+  min-width: 0;
+}
+
+.lab-ds-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.lab-ds-card-head h3,
+.lab-ds-code-title h3 {
+  margin: 0;
+  font-size: var(--sw-fs-section, 14px);
+  line-height: var(--sw-lh-section, 20px);
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+.lab-ds-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.lab-ds-card-sub {
+  margin: 0;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-accent);
+  font-weight: 500;
+}
+
+.lab-ds-card-desc,
+.lab-ds-code-title p {
+  margin: 0;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
+  color: var(--sw-muted-text);
+}
+
+.lab-ds-layer-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.lab-ds-layer-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 76px;
+  padding: 12px 16px;
+  background: var(--sw-muted-surface);
+  border-bottom: 1px solid var(--sw-hairline, var(--sw-border));
+}
+
+.lab-ds-layer-surface {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: calc(var(--radius) - 2px);
+  box-sizing: border-box;
+}
+
+.lab-ds-layer-preview[data-layer="l0"] .lab-ds-layer-surface {
+  background: var(--sw-muted-surface);
+  border: 1px dashed var(--sw-border);
+}
+
+.lab-ds-layer-preview[data-layer="l1"] .lab-ds-layer-surface {
+  background: var(--sw-accent-soft);
+  border: 1px solid var(--sw-hairline, var(--sw-border));
+}
+
+.lab-ds-layer-preview[data-layer="l2"] .lab-ds-layer-surface {
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-border);
+}
+
+.lab-ds-layer-preview[data-layer="l3"] .lab-ds-layer-surface {
+  background: var(--sw-raised, var(--sw-surface));
+  border: 1px solid var(--sw-border);
+  box-shadow: var(--sw-shadow-popover);
+}
+
+.lab-ds-layer-tag {
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+.lab-ds-layer-sample-bar {
+  flex: 1;
+  max-width: 92px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sw-border);
+}
+
+.lab-ds-layer-meta {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px 14px;
+}
+
+.lab-ds-code-inline {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--sw-muted-surface);
+  color: var(--sw-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  overflow-wrap: anywhere;
+}
+
+.lab-ds-token-group {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.lab-ds-group-title {
+  margin: 0;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+.lab-ds-color-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 10px;
+}
+
+.lab-ds-color-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--radius);
+  background: var(--sw-surface);
+  min-width: 0;
+}
+
+.lab-ds-swatch {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid var(--sw-border);
+  box-sizing: border-box;
+}
+
+.lab-ds-token-info {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.lab-ds-token-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lab-ds-token-row strong,
+.lab-ds-type-meta strong,
+.lab-ds-kv-main strong {
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+.lab-ds-live-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-muted-text);
+  overflow-wrap: anywhere;
+}
+
+.lab-ds-token-usage {
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-muted-text);
+}
+
+.lab-ds-type-list,
+.lab-ds-kv-list {
+  display: grid;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--radius);
+  background: var(--sw-surface);
+  overflow: hidden;
+}
+
+.lab-ds-type-row {
+  display: grid;
+  grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--sw-hairline, var(--sw-border));
+}
+
+.lab-ds-type-row:last-child,
+.lab-ds-kv-row:last-child {
+  border-bottom: 0;
+}
+
+.lab-ds-type-meta {
+  display: grid;
+  gap: 2px;
+}
+
+.lab-ds-type-sample {
+  color: var(--sw-text);
+  font-weight: 500;
+  min-width: 0;
+}
+
+.lab-ds-type-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lab-ds-token-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@container lab-content (min-width: 52rem) {
+  .lab-ds-token-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.lab-ds-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--sw-hairline, var(--sw-border));
+}
+
+.lab-ds-kv-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lab-ds-kv-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lab-ds-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--sw-border);
+  border-radius: 6px;
+  background: var(--sw-surface);
+  color: var(--sw-muted-text);
+  font: inherit;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--sw-dur-fast, 140ms) var(--sw-ease-out),
+    border-color var(--sw-dur-fast, 140ms) var(--sw-ease-out),
+    color var(--sw-dur-fast, 140ms) var(--sw-ease-out);
+}
+
+.lab-ds-copy-btn:hover {
+  background: var(--sw-hover);
+  color: var(--sw-text);
+}
+
+.lab-ds-copy-btn:focus-visible {
+  outline: 2px solid var(--sw-accent);
+  outline-offset: 2px;
+}
+
+.lab-ds-copy-btn[data-copy-state="copied"] {
+  border-color: var(--sw-success);
+  color: var(--sw-success);
+}
+
+.lab-ds-copy-btn[data-copy-state="failed"] {
+  border-color: var(--sw-danger);
+  color: var(--sw-danger);
+}
+
+.lab-ds-sr-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.lab-ds-iron-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-ds-iron-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--radius);
+  background: var(--sw-surface);
+  min-width: 0;
+}
+
+.lab-ds-iron-code {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lab-ds-iron-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lab-ds-iron-body strong {
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+.lab-ds-iron-body p {
+  margin: 0;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
+  color: var(--sw-muted-text);
+}
+
+.lab-ds-integration-list {
+  display: grid;
+  gap: 12px;
+}
+
+.lab-ds-code-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.lab-ds-code-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.lab-ds-step-num {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--sw-accent-soft);
+  color: var(--sw-accent);
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  font-weight: 600;
+}
+
+.lab-ds-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--sw-hairline, var(--sw-border));
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--sw-muted-surface);
+  color: var(--sw-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: 18px;
+  overflow-x: auto;
+}
+
+@container lab-content (max-width: 44rem) {
+  .lab-ds-type-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lab-ds-kv-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-ds-copy-btn { transition: none; }
+}

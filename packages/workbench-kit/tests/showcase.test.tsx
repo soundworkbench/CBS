@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import * as React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -16,7 +18,7 @@ afterEach(() => {
   history.replaceState(null, '', '/')
 })
 
-const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
+const nav = () => within(screen.getByRole('navigation', { name: '设计系统' }))
 const current = () => nav().getAllByRole('link', { current: 'page' }).map(link => link.textContent)
 const go = (name: string) => {
   const existing = nav().queryByRole('link', { name })
@@ -34,7 +36,7 @@ it('renders the lazy entry and all nine consolidated components without errors',
   const errors = vi.spyOn(console, 'error')
   const Showcase = React.lazy(() => import('../src/showcase'))
   render(<React.Suspense fallback={null}><Showcase /></React.Suspense>)
-  expect(await screen.findByRole('heading', { name: '设计组件' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: '设计系统' })).toBeTruthy()
   expect(screen.queryByText('共享组件实验室')).toBeNull()
   // The host page already has a main landmark.
   expect(screen.queryByRole('main')).toBeNull()
@@ -44,10 +46,16 @@ it('renders the lazy entry and all nine consolidated components without errors',
   expect(screen.getByRole('list', { name: '里程碑记录' })).toBeTruthy()
 
   go('规范与能力')
+  expect(screen.getByRole('heading', { name: '开源技术底座与选型' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '四层表面去套框法则（L0–L3）' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '单点设计令牌（实时生效 · 一键复制）' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '8 条用户体验铁律' })).toBeTruthy()
+  expect(document.querySelectorAll('.lab-ds-iron-rules > li')).toHaveLength(8)
   expect(screen.getByText('体验红线')).toBeTruthy()
-  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(20)
+  expect(document.querySelectorAll('.lab-rules > li')).toHaveLength(13)
   expect(screen.getAllByText('复用入口')).toHaveLength(7)
   expect(screen.getAllByText('适用范围')).toHaveLength(7)
+  expect(screen.getByRole('heading', { name: '跨项目接入指南' })).toBeTruthy()
 
   go('数据视图')
   expect(within(screen.getByRole('group', { name: '项目视图' })).getAllByRole('button').map(view => view.textContent))
@@ -126,4 +134,55 @@ it('opens shared links, follows the back button and reacts to navigation by the 
   history.pushState(null, '', '/workspace')
   rerender(<DesignShowcaseView />)
   expect(current()).toEqual(['基础控件'])
+})
+
+it('reads live color tokens via getComputedStyle and reports clipboard success or failure honestly', async () => {
+  document.documentElement.style.setProperty('--sw-accent', 'rgb(18, 52, 86)')
+  try {
+    render(<DesignShowcaseView initialTab="standards" />)
+    await waitFor(() => {
+      expect(document.querySelector('[data-token-var="--sw-accent"]')?.textContent).toBe('rgb(18, 52, 86)')
+    })
+
+    const copyBtn = screen.getByRole('button', { name: '复制 --sw-accent' })
+
+    // Clipboard unavailable -> must report failure, never false-positive copied
+    const originalClipboard = navigator.clipboard
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    fireEvent.click(copyBtn)
+    await waitFor(() => expect(copyBtn.textContent).toContain('复制失败'))
+    expect(copyBtn.textContent).not.toContain('已复制')
+
+    // Clipboard rejects -> must report failure
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+      configurable: true,
+    })
+    fireEvent.click(copyBtn)
+    await waitFor(() => expect(copyBtn.textContent).toContain('复制失败'))
+    expect(copyBtn.textContent).not.toContain('已复制')
+
+    // Clipboard resolves -> reports copied
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    fireEvent.click(copyBtn)
+    await waitFor(() => expect(copyBtn.textContent).toContain('已复制'))
+    expect(writeText).toHaveBeenCalledWith('var(--sw-accent)')
+
+    Object.defineProperty(navigator, 'clipboard', { value: originalClipboard, configurable: true })
+  } finally {
+    document.documentElement.style.removeProperty('--sw-accent')
+  }
+})
+
+it('loads .lab-ds- styles through the showcase.css -> lab/samples.css chain', () => {
+  const showcaseCss = readFileSync(join(__dirname, '../src/showcase.css'), 'utf8')
+  const samplesCss = readFileSync(join(__dirname, '../lab/samples.css'), 'utf8')
+  expect(showcaseCss).toContain('@import "../lab/samples.css";')
+  expect(samplesCss).toContain('.lab-ds-')
+  expect(samplesCss).toContain('.lab-ds-copy-btn')
+  expect(samplesCss).toContain('.lab-ds-iron-rules')
 })
