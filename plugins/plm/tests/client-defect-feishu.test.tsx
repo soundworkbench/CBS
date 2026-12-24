@@ -176,7 +176,7 @@ describe('Wave 3 Lane D: UnifiedDefectBoard component', () => {
 
     expect(container.querySelector('[data-testid="defect-kpi-total"]')?.textContent).toContain('2');
     expect(container.querySelector('[data-testid="severity-dot-ISS-2026-001"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="defect-row-QIS-2026-001"]')?.textContent).toContain('ECR-2026-002');
+    expect(container.querySelector('[data-testid="defect-row-QIS-2026-001"]')?.closest('tr')?.textContent).toContain('ECR-2026-002');
 
     // Switch source filter -> triggers fetch with sourceOrigin: 'plm_dvt'
     const plmTab = container.querySelector('[data-testid="defect-origin-plm_dvt"]') as HTMLButtonElement;

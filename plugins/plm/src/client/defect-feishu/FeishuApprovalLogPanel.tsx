@@ -1,6 +1,7 @@
 import { errorText } from '../api/feedback';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Eye, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -32,8 +33,6 @@ import {
   INPUT_STYLE,
   KPI_BOX,
   SUCCESS_BANNER,
-  TD_CELL,
-  TH_CELL,
 } from './styles';
 
 export interface FeishuApprovalLogPanelProps {
@@ -144,6 +143,76 @@ export function FeishuApprovalLogPanel({
   };
 
   const items = data?.items ?? [];
+
+  const columns = useMemo<WorkbenchColumn<FeishuApprovalCardRecord>[]>(() => [
+    {
+      key: 'cardToken',
+      header: '卡片编号 / 关联单据',
+      cell: (card) => (
+        <div data-testid={`feishu-card-row-${card.cardToken}`}>
+          <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>{card.cardToken}</div>
+          <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 3 }}>
+            {FEISHU_APPROVAL_TARGET_LABELS[card.targetType]} · {card.targetId}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'title',
+      header: '标题与发送方式',
+      cell: (card) => (
+        <div>
+          <div style={{ fontWeight: 500 }}>{card.title}</div>
+          <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>
+            {deliveryLabels[card.deliveryMode]}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: '审批状态',
+      cell: (card) => {
+        const st = CARD_STATUS_BADGE[card.status];
+        return (
+          <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
+            {FEISHU_APPROVAL_STATUS_LABELS[card.status]}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'decision',
+      header: '审批结果',
+      cell: (card) => (
+        <div style={{ fontSize: 12, color: 'var(--foreground)' }}>
+          {card.decidedByName ? (
+            <div>
+              <div>审批人：{displayRoles(card.decidedByName)}</div>
+              {card.decisionComment && <div style={{ color: 'var(--muted-foreground)', marginTop: 2 }}>意见：{card.decisionComment}</div>}
+            </div>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>等待审批结果</span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      cell: (card) => (
+        <button
+          type="button"
+          data-testid={`feishu-preview-btn-${card.cardToken}`}
+          style={BTN_SECONDARY}
+          onClick={() => setPreviewCard({ record: card })}
+        >
+          <Eye size={12} />
+          预览卡片
+        </button>
+      ),
+    },
+  ], []);
 
   return (
     <div data-testid="feishu-approval-log-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14, color: 'var(--foreground)' }}>
@@ -290,70 +359,16 @@ export function FeishuApprovalLogPanel({
       )}
 
       <div style={{ ...CARD_BOX, padding: 0, overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead>
-            <tr style={{ background: 'var(--muted)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-              <th style={TH_CELL}>卡片编号 / 关联单据</th>
-              <th style={TH_CELL}>标题与发送方式</th>
-              <th style={TH_CELL}>审批状态</th>
-              <th style={TH_CELL}>审批结果</th>
-              <th style={TH_CELL}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 26, textAlign: 'center', color: 'var(--muted-foreground)' }}>正在加载飞书审批记录...</td></tr>
-            ) : items.length === 0 ? (
-              <tr><td colSpan={5} style={{ padding: 26, textAlign: 'center', color: 'var(--muted-foreground)' }}>暂无飞书审批卡片记录</td></tr>
-            ) : (
-              items.map((card) => {
-                const st = CARD_STATUS_BADGE[card.status];
-                return (
-                  <tr key={card.cardToken} data-testid={`feishu-card-row-${card.cardToken}`} style={{ borderBottom: '1px solid var(--muted)' }}>
-                    <td style={TD_CELL}>
-                      <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>{card.cardToken}</div>
-                      <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 3 }}>
-                        {FEISHU_APPROVAL_TARGET_LABELS[card.targetType]} · {card.targetId}
-                      </div>
-                    </td>
-                    <td style={TD_CELL}>
-                      <div style={{ fontWeight: 500 }}>{card.title}</div>
-                      <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>
-                        {deliveryLabels[card.deliveryMode]}
-                      </span>
-                    </td>
-                    <td style={TD_CELL}>
-                      <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
-                        {FEISHU_APPROVAL_STATUS_LABELS[card.status]}
-                      </span>
-                    </td>
-                    <td style={{ ...TD_CELL, fontSize: 12, color: 'var(--foreground)' }}>
-                      {card.decidedByName ? (
-                        <div>
-                          <div>审批人：{displayRoles(card.decidedByName)}</div>
-                          {card.decisionComment && <div style={{ color: 'var(--muted-foreground)', marginTop: 2 }}>意见：{card.decisionComment}</div>}
-                        </div>
-                      ) : (
-                        <span style={{ color: 'var(--muted-foreground)' }}>等待审批结果</span>
-                      )}
-                    </td>
-                    <td style={TD_CELL}>
-                      <button
-                        type="button"
-                        data-testid={`feishu-preview-btn-${card.cardToken}`}
-                        style={BTN_SECONDARY}
-                        onClick={() => setPreviewCard({ record: card })}
-                      >
-                        <Eye size={12} />
-                        预览卡片
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+        <WorkbenchDataTable
+          label="飞书审批记录"
+          rows={items}
+          columns={columns}
+          rowKey={(card) => card.cardToken}
+          loading={loading && items.length === 0}
+          toolbar={null}
+          pagination={null}
+          empty="暂无飞书审批卡片记录"
+        />
       </div>
     </div>
   );

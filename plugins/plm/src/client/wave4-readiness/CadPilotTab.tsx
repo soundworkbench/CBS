@@ -1,6 +1,7 @@
 import { errorText } from '../api/feedback';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Laptop,
@@ -128,6 +129,118 @@ export function CadPilotTab({
   };
 
   const rows = dashboard?.rows ?? [];
+
+  const columns = useMemo<WorkbenchColumn<CadPilotAgentRecord>[]>(() => [
+    {
+      key: 'agent',
+      header: '客户端编号 / 工位代号',
+      cell: (agent) => (
+        <div>
+          <div style={{ fontFamily: 'monospace', fontWeight: 600, color: TEXT_PRIMARY }}>
+            {agent.agent_code}
+          </div>
+          <div style={{ fontSize: 12, color: TEXT_MUTED }}>{agent.workstation_alias}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'cad_tool',
+      header: 'CAD 工具',
+      cell: (agent) => (
+        <span style={{ color: TEXT_PRIMARY }}>
+          {CAD_PILOT_TOOL_LABELS[agent.cad_tool] ?? '其他设计软件'}
+        </span>
+      ),
+    },
+    {
+      key: 'env',
+      header: '环境版本',
+      cell: (agent) => (
+        <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>
+          <div>操作系统：{agent.os_version || '—'}</div>
+          <div>软件：{agent.cad_version || '—'} · 插件：{agent.plugin_version || '—'}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: '状态 / 最近连接',
+      cell: (agent) => (
+        <div style={{ fontSize: 12 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: TEXT_PRIMARY }}>
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: CAD_STATUS_DOT_COLOR[agent.status],
+              }}
+            />
+            {statusLabels[agent.status] ?? '状态未知'}
+          </div>
+          <div style={{ color: TEXT_MUTED, marginTop: 2 }}>
+            最近连接：{formatShortDateTime(agent.last_heartbeat_at)} · 元器件库访问：
+            {agent.reported_db_view_ok ? '通过' : '未上报'} / 文件检入：
+            {agent.reported_checkin_smoke_ok ? '通过' : '未上报'}
+          </div>
+          <div style={{ color: TEXT_MUTED, marginTop: 2 }}>
+            验收人：{agent.verified_by_name ? displayRoles(agent.verified_by_name) : '待系统管理员或平台管理员复核'}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'verify',
+      header: '工位验收',
+      cell: (agent) => (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {dashboard?.permissions?.canVerifyCadPilot ? (
+            <>
+              <button
+                type="button"
+                disabled={busyId === agent.id}
+                onClick={() =>
+                  void handleToggle(agent, { db_view_verified: !agent.db_view_verified })
+                }
+                style={{
+                  ...BTN_SECONDARY_STYLE,
+                  borderColor: agent.db_view_verified ? 'var(--border)' : BORDER_SUBTLE,
+                  background: agent.db_view_verified ? 'var(--cs-success-bg)' : SURFACE_BASE,
+                  color: agent.db_view_verified ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
+                }}
+              >
+                {agent.db_view_verified ? '✓' : '○'} 可读取元器件库
+              </button>
+              <button
+                type="button"
+                disabled={busyId === agent.id}
+                onClick={() =>
+                  void handleToggle(agent, {
+                    checkin_smoke_passed: !agent.checkin_smoke_passed,
+                  })
+                }
+                style={{
+                  ...BTN_SECONDARY_STYLE,
+                  borderColor: agent.checkin_smoke_passed ? 'var(--border)' : BORDER_SUBTLE,
+                  background: agent.checkin_smoke_passed ? 'var(--cs-success-bg)' : SURFACE_BASE,
+                  color: agent.checkin_smoke_passed ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
+                }}
+              >
+                {agent.checkin_smoke_passed ? '✓' : '○'} 文件检入测试通过
+              </button>
+            </>
+          ) : (
+            <span
+              data-testid={`cad-verify-locked-${agent.id}`}
+              style={{ fontSize: 11, color: TEXT_MUTED }}
+            >
+              仅系统管理员或平台管理员可验收
+            </span>
+          )}
+        </div>
+      ),
+    },
+  ], [busyId, dashboard?.permissions?.canVerifyCadPilot, onToggleVerify]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -345,112 +458,16 @@ export function CadPilotTab({
 
       {/* Pilot Agent Ledger Table */}
       <div style={{ ...CARD_STYLE, padding: 0, overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead>
-            <tr style={{ background: SURFACE_MUTED, borderBottom: `1px solid ${BORDER_SUBTLE}`, textAlign: 'left' }}>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>客户端编号 / 工位代号</th>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>CAD 工具</th>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>环境版本</th>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>状态 / 最近连接</th>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>工位验收</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={5} style={{ padding: 24, textAlign: 'center', color: TEXT_MUTED }}>
-                  {loading ? '正在加载实机试点台账...' : '暂无已登记的 Windows 实机试点工位。'}
-                </td>
-              </tr>
-            ) : (
-              rows.map((agent) => (
-                <tr key={agent.id} style={{ borderBottom: `1px solid ${BORDER_SUBTLE}`, background: SURFACE_BASE }}>
-                  <td style={{ padding: '10px 12px' }}>
-                    <div style={{ fontFamily: 'monospace', fontWeight: 600, color: TEXT_PRIMARY }}>
-                      {agent.agent_code}
-                    </div>
-                    <div style={{ fontSize: 12, color: TEXT_MUTED }}>{agent.workstation_alias}</div>
-                  </td>
-                  <td style={{ padding: '10px 12px', color: TEXT_PRIMARY }}>
-                    {CAD_PILOT_TOOL_LABELS[agent.cad_tool] ?? '其他设计软件'}
-                  </td>
-                  <td style={{ padding: '10px 12px', fontSize: 12, color: TEXT_SECONDARY }}>
-                    <div>操作系统：{agent.os_version || '—'}</div>
-                    <div>软件：{agent.cad_version || '—'} · 插件：{agent.plugin_version || '—'}</div>
-                  </td>
-                  <td style={{ padding: '10px 12px', fontSize: 12 }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: TEXT_PRIMARY }}>
-                      <span
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          background: CAD_STATUS_DOT_COLOR[agent.status],
-                        }}
-                      />
-                      {statusLabels[agent.status] ?? '状态未知'}
-                    </div>
-                    <div style={{ color: TEXT_MUTED, marginTop: 2 }}>
-                      最近连接：{formatShortDateTime(agent.last_heartbeat_at)} · 元器件库访问：
-                      {agent.reported_db_view_ok ? '通过' : '未上报'} / 文件检入：
-                      {agent.reported_checkin_smoke_ok ? '通过' : '未上报'}
-                    </div>
-                    <div style={{ color: TEXT_MUTED, marginTop: 2 }}>
-                      验收人：{agent.verified_by_name ? displayRoles(agent.verified_by_name) : '待系统管理员或平台管理员复核'}
-                    </div>
-                  </td>
-                  <td style={{ padding: '10px 12px' }}>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                      {dashboard?.permissions?.canVerifyCadPilot ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busyId === agent.id}
-                            onClick={() =>
-                              void handleToggle(agent, { db_view_verified: !agent.db_view_verified })
-                            }
-                            style={{
-                              ...BTN_SECONDARY_STYLE,
-                              borderColor: agent.db_view_verified ? 'var(--border)' : BORDER_SUBTLE,
-                              background: agent.db_view_verified ? 'var(--cs-success-bg)' : SURFACE_BASE,
-                              color: agent.db_view_verified ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
-                            }}
-                          >
-                            {agent.db_view_verified ? '✓' : '○'} 可读取元器件库
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === agent.id}
-                            onClick={() =>
-                              void handleToggle(agent, {
-                                checkin_smoke_passed: !agent.checkin_smoke_passed,
-                              })
-                            }
-                            style={{
-                              ...BTN_SECONDARY_STYLE,
-                              borderColor: agent.checkin_smoke_passed ? 'var(--border)' : BORDER_SUBTLE,
-                              background: agent.checkin_smoke_passed ? 'var(--cs-success-bg)' : SURFACE_BASE,
-                              color: agent.checkin_smoke_passed ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
-                            }}
-                          >
-                            {agent.checkin_smoke_passed ? '✓' : '○'} 文件检入测试通过
-                          </button>
-                        </>
-                      ) : (
-                        <span
-                          data-testid={`cad-verify-locked-${agent.id}`}
-                          style={{ fontSize: 11, color: TEXT_MUTED }}
-                        >
-                          仅系统管理员或平台管理员可验收
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+        <WorkbenchDataTable
+          label="CAD 试点工位台账"
+          rows={rows}
+          columns={columns}
+          rowKey={(agent) => agent.id}
+          loading={loading && rows.length === 0}
+          toolbar={null}
+          pagination={null}
+          empty="暂无已登记的 Windows 实机试点工位。"
+        />
       </div>
 
       {/* Windows One-Click Diagnostic & Heartbeat Guide */}
