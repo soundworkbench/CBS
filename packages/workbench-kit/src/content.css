@@ -73,7 +73,18 @@
   width: 100%; text-align: start; border-collapse: collapse; font-size: var(--sw-fs-body, 13px); line-height: var(--sw-lh-body, 18px);
   color: var(--sw-text); background: var(--sw-surface); font-variant-numeric: tabular-nums;
 }
-.sw-table-frame :is(th, td) { box-sizing: border-box; padding: 4px 12px; text-align: start; vertical-align: middle; overflow-wrap: normal; word-break: normal; }
+.sw-table-frame :is(th, td) { box-sizing: border-box; padding: 4px 12px; vertical-align: middle; overflow-wrap: normal; word-break: normal; }
+.sw-table-frame :where(th, td):where(:not([align])) { text-align: start; }
+.sw-table-frame :is(th, td)[align="left"] { text-align: left; }
+.sw-table-frame :is(th, td)[align="center"] { text-align: center; }
+.sw-table-frame :is(th, td)[align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
+.sw-table-frame th > [data-slot="button"] { justify-content: flex-start; }
+.sw-table-frame th > [data-slot="button"][data-variant="ghost"] { padding-inline: 0; border-inline-width: 0; }
+.sw-table-frame th[align="center"] > [data-slot="button"] { justify-content: center; }
+.sw-table-frame th[align="right"] > [data-slot="button"] { justify-content: flex-end; }
+.sw-table-frame th[align="right"] > [data-slot="button"] > svg:last-child { order: -1; }
+.sw-table-frame th[data-hang-end]:not(:has(> [data-slot="button"]))::after { content: ""; margin-inline-end: -.55em; }
+.sw-table-frame th[data-hang-end] > [data-slot="button"] { margin-inline-end: -.55em; }
 /* Cell text only ever differs in figures, colour and where it ends. Size, weight and family are those of the row. */
 :is(.sw-cell-code, .sw-cell-text[data-truncate]) {
   display: block; min-width: 0; max-width: var(--sw-cell-max-width, 16rem);

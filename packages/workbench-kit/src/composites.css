@@ -1880,7 +1880,9 @@
 .sw-table-frame th[data-hang-end]:not(:has(> [data-slot="button"]))::after { content: ""; margin-inline-end: -.55em; }
 .sw-table-frame th[data-hang-end] > [data-slot="button"] { margin-inline-end: -.55em; }
 /* Sortable headers share the text edges of the cells. In numeric columns the icon leads. */
+.sw-table-frame th > [data-slot="button"] { justify-content: flex-start; }
 .sw-table-frame th > [data-slot="button"][data-variant="ghost"] { padding-inline: 0; border-inline-width: 0; }
+.sw-table-frame th[align="center"] > [data-slot="button"] { justify-content: center; }
 .sw-table-frame th[align="right"] > [data-slot="button"] { justify-content: flex-end; }
 .sw-table-frame th[align="right"] > [data-slot="button"] > svg:last-child { order: -1; }
 .sw-table-frame tfoot { border-top: 1px solid var(--sw-border); font-weight: 600; }
