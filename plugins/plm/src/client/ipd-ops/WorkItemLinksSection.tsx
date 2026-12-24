@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
-import { ArrowLeft, ExternalLink, GitBranchPlus } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Link2 } from 'lucide-react';
 import type {
   IpdDeriveResult,
   IpdLinkEntityType,
@@ -270,7 +270,7 @@ export function WorkItemLinksSection({
                 title={btn.title ?? (!hasValidProject ? '请先关联有效项目后再派生' : undefined)}
                 onClick={() => setDeriveTarget(btn.target)}
               >
-                <GitBranchPlus size={13} aria-hidden />
+                <Link2 size={13} aria-hidden />
                 {btn.label}
               </Button>
             ))}
