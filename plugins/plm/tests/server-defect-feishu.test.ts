@@ -22,6 +22,7 @@ import {
   syncUnifiedDefect,
 } from '../src/server/defect-feishu/index';
 import type { WorkbenchActor } from '../src/server/auth-helpers';
+import { createWave3Actions } from '../src/server/plugin-wave3-actions';
 
 const TEST_HMAC_SECRET = 'reference-wave3-defect-feishu-test-hmac-secret-64bytes-padding-ok!';
 const FIXED_NOW_MS = Date.parse('2026-12-10T10:00:00.000Z');
@@ -775,6 +776,32 @@ describe('Wave 3 Lane D: P0-2 Drawing Signoff, P0-3 Identity/OpenID/SoD, P1-2 EC
 });
 
 describe('Wave 3 Lane D: P1-1 Action RBAC (rd_builder/rd_member + Fail-Closed List & Callback)', () => {
+  it('accepts a signed approval through Wave 3 without a login session', async () => {
+    const db = createMockDb();
+    await seedUserWithRole(db, 205, 'CCB主席', 'pdt_manager');
+    await db.getCollection('rd_plm_ecrs').model.create({
+      ecr_no: 'ECR-W3-1', title: '散热变更', status: 'evaluating', applicant_user_id: '101',
+    });
+    const { card } = await dispatchFeishuApprovalCard(db, {
+      targetType: 'plm_ecr', targetId: 'ECR-W3-1', title: '散热变更', approverUserId: 205, requestedMode: 'dry_run',
+    }, ENGINEER_ACTOR, { env: {} });
+    const signed = signCallback({
+      cardToken: card.cardToken, decision: 'approve', actorUserId: 205, actorName: 'CCB主席',
+    }, Math.floor(Date.now() / 1000));
+    const ctx = makeActionCtx(db, {
+      rawBody: signed.rawBody,
+      headers: {
+        'x-feishu-timestamp': signed.timestamp,
+        'x-feishu-nonce': signed.nonce,
+        'x-feishu-signature': signed.signature,
+      },
+    });
+    const wave3 = createWave3Actions(db, { env: {}, hmacSecret: TEST_HMAC_SECRET });
+    await wave3.feishuApprovalCallback(ctx, async () => {});
+    expect(ctx.status).toBe(200);
+    expect(ctx.body.data.outcome).toBe('applied');
+  });
+
   it('supports live OIDC roles rd_builder/rd_member, blocks revoked 0-role users on list, and rejects missing HMAC secret/rawBody', async () => {
     const db = createMockDb();
     await seedUserWithRole(db, 401, '只读访客', 'viewer');

@@ -652,6 +652,21 @@ describe('@soundworkbench/plugin-plm Server CJS Runtime', () => {
     }
   });
 
+  it('rechecks Wave 3 list access after DB role revocation despite a stale session and cached reads', async () => {
+    const user = { id: 17, roles: ['rd_builder'] };
+    const lists = ['bomSubstitutesList', 'exGuardLocksList', 'bomSubstituteAuditsList', 'escalationLogsList'];
+    db._rolesUsers.push({ userId: user.id, roleName: 'rd_builder' });
+    for (const name of lists) {
+      expect((await app.invokeAction(name, { user })).status, name).toBe(200);
+    }
+    db._rolesUsers.pop();
+    for (const name of lists) {
+      expect(await app.invokeAction(name, { user }), name).toMatchObject({
+        status: 403, body: { code: 'FORBIDDEN_WORKBENCH_ROLE' },
+      });
+    }
+  });
+
   it('mounts the engineering modules in the built plugin under logged-in ACL only', async () => {
     const representatives = [
       ['rd_ipd_templates', 'ipdTemplates'],

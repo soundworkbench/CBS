@@ -1,4 +1,4 @@
-import { canPlmAction, plmRoles, type PlmPolicyAction } from '../rbac-policy';
+import { canPlmAction, plmConstraints, plmRoles, type PlmPolicyAction } from '../rbac-policy';
 import { listMentionCandidates } from '../access-control/member-service';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
@@ -76,7 +76,6 @@ async function resolveTrustedCollabActor(
   }
 
   const dbRoles = new Set<string>();
-  let hasDbRoleSource = false;
 
   const lookupDb = (ctx.db as Database | undefined) ?? db;
   const userIdCandidates: Array<string | number> = [rawId];
@@ -88,7 +87,6 @@ async function resolveTrustedCollabActor(
   try {
     const rolesUsersCol = lookupDb?.getCollection?.('rolesUsers');
     if (rolesUsersCol?.model && typeof rolesUsersCol.model.findAll === 'function') {
-      hasDbRoleSource = true;
       for (const uid of userIdCandidates) {
         const rows = await rolesUsersCol.model.findAll({ where: { userId: uid } });
         for (const r of rows) {
@@ -112,7 +110,6 @@ async function resolveTrustedCollabActor(
     } else if (typeof lookupDb?.getRepository === 'function') {
       const rolesUsersRepo = lookupDb.getRepository('rolesUsers');
       if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
-        hasDbRoleSource = true;
         for (const uid of userIdCandidates) {
           const rows = await rolesUsersRepo.find({ filter: { userId: uid } });
           if (Array.isArray(rows)) {
@@ -134,7 +131,6 @@ async function resolveTrustedCollabActor(
     try {
       const usersRepo = lookupDb.getRepository('users');
       if (usersRepo && typeof usersRepo.findOne === 'function') {
-        hasDbRoleSource = true;
         const userRec = await usersRepo.findOne({
           filterByTk: userIdCandidates[userIdCandidates.length - 1],
           appends: ['roles'],
@@ -149,9 +145,7 @@ async function resolveTrustedCollabActor(
     }
   }
 
-  const resolvedRoles = (
-    hasDbRoleSource ? Array.from(dbRoles) : normalizeRoleList((user as Record<string, unknown>).roles)
-  ).filter((r) => !GUEST_IDENTIFIERS.has(r.toLowerCase()));
+  const resolvedRoles = Array.from(dbRoles).filter((r) => !GUEST_IDENTIFIERS.has(r.toLowerCase()));
 
   return {
     userId: rawId,
@@ -275,7 +269,10 @@ export function createCollabOpsActions(
 
     escalationLogsList: async (ctx, next) => {
       try {
-        await resolveTrustedCollabActor(ctx, db);
+        const actor = await resolveTrustedCollabActor(ctx, db);
+        if (!actor.roles.some(role => plmConstraints.accounts.has(role.toLowerCase()))) {
+          throw new CollabOpsError('FORBIDDEN_WORKBENCH_ROLE', 403, '当前账号角色无权访问研发工作台受控资源');
+        }
         const result = await listEscalationLogs(
           db,
           {

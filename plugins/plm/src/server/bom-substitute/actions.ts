@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import { plmConstraints } from '../rbac-policy';
 import {
   BOM_SUBSTITUTE_EX_GUARD_ADMIN_ROLES,
   BOM_SUBSTITUTE_WRITE_ROLES,
@@ -161,6 +162,13 @@ async function requireAuthenticatedActor(
   };
 }
 
+async function requireWorkbenchReader(ctx: ActionContext, db: Database): Promise<void> {
+  const { roles } = await requireAuthenticatedActor(ctx, db);
+  if (!roles.some(role => plmConstraints.accounts.has(role.toLowerCase()))) {
+    throw new BomSubstituteServiceError('FORBIDDEN_WORKBENCH_ROLE', 403, '当前账号角色无权访问研发工作台受控资源');
+  }
+}
+
 function assertHasRole(
   roles: readonly string[],
   allowed: readonly string[],
@@ -210,7 +218,7 @@ export function createBomSubstituteActions(
   return {
     bomSubstitutesList: async (ctx, next) => {
       try {
-        await requireAuthenticatedActor(ctx, db);
+        await requireWorkbenchReader(ctx, db);
         const result = await listBomSubstitutes(db, {
           parent_sap_code:
             getQueryString(ctx, 'parent_sap_code') ?? getQueryString(ctx, 'parentSapCode'),
@@ -288,7 +296,7 @@ export function createBomSubstituteActions(
 
     exGuardLocksList: async (ctx, next) => {
       try {
-        await requireAuthenticatedActor(ctx, db);
+        await requireWorkbenchReader(ctx, db);
         const result = await listExGuardLocks(db, {
           parent_sap_code:
             getQueryString(ctx, 'parent_sap_code') ?? getQueryString(ctx, 'parentSapCode'),
@@ -323,7 +331,7 @@ export function createBomSubstituteActions(
 
     bomSubstituteAuditsList: async (ctx, next) => {
       try {
-        await requireAuthenticatedActor(ctx, db);
+        await requireWorkbenchReader(ctx, db);
         const result = await listBomSubstituteAudits(db, {
           parent_sap_code:
             getQueryString(ctx, 'parent_sap_code') ?? getQueryString(ctx, 'parentSapCode'),

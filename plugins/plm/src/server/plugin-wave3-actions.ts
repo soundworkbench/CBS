@@ -20,6 +20,8 @@ import {
   FIRMWARE_BOM_ACTION_NAMES,
 } from './firmware-bom/actions';
 import type { ResourcerActionHandler } from './plugin-action-helpers';
+import { wrapWave4ActionWithSessionGuard } from './plugin-wave4-actions';
+import { plmConstraints } from './rbac-policy';
 import {
   createPowerUxActions,
   POWER_UX_ACTION_NAMES,
@@ -79,7 +81,8 @@ export function createWave3Actions(
   if (options.fetchFn !== undefined) defectOptions.fetchFn = options.fetchFn;
   if (options.hmacSecret !== undefined) defectOptions.hmacSecret = options.hmacSecret;
 
-  return {
+  const db = 'db' in pluginOrDb ? pluginOrDb.db : pluginOrDb;
+  const actions: Record<string, ResourcerActionHandler> = {
     ...createWorkboxActions(pluginOrDb),
     ...createPowerUxActions(pluginOrDb),
     ...createCollabOpsActions(pluginOrDb, collabOptions),
@@ -87,4 +90,11 @@ export function createWave3Actions(
     ...createBomSubstituteActions(pluginOrDb),
     ...createFirmwareBomActions(pluginOrDb),
   };
+  // Public callbacks authenticate the signed request independently of the host session.
+  for (const name of WAVE3_LOGGED_IN_ACTION_NAMES) {
+    actions[name] = wrapWave4ActionWithSessionGuard(actions[name], db, {
+      allowedDbRoles: plmConstraints.accounts,
+    });
+  }
+  return actions;
 }
