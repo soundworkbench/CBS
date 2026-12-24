@@ -778,6 +778,22 @@
   white-space: nowrap;
 }
 
+.sw-crm-lead-intent-col {
+  min-width: 108px;
+  white-space: nowrap;
+}
+
+.sw-crm-lead-intent-score {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-crm-inline-link-btn {
+  height: auto;
+  padding: 0 4px;
+  font-size: 12px;
+}
+
 .sw-crm-clickable-row {
   cursor: pointer;
 }

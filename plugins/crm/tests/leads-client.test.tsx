@@ -219,6 +219,10 @@ describe('CRM LeadsPage frontend (1D enhanced)', () => {
     // Chinese labels resolved, zero raw English underscore codes in table
     expect(within(table).getByText('光学传感线')).toBeTruthy();
     expect(within(table).getByText('线上获客 / 官网咨询')).toBeTruthy();
+    const scoreText = within(table).getByText('A 级 · 80 分');
+    expect(scoreText.className).toContain('sw-crm-lead-intent-score');
+    expect(scoreText.className).toContain('sw-crm-nowrap');
+    expect(scoreText.closest('td')?.className).toContain('sw-crm-lead-intent-col');
     expect(within(table).queryByText(/line_alpha/)).toBeNull();
     expect(screen.getByText(/当前账号为只读权限/)).toBeTruthy();
     expect((screen.getByRole('button', { name: '+ 新建线索' }) as HTMLButtonElement).disabled).toBe(true);
@@ -1324,6 +1328,42 @@ describe('light lead drawer', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: '确认改派' }));
     expect(await within(drawer).findByText('已改派至示例同事。')).toBeTruthy();
     expect(reassign.mock.calls[0][0]).toMatchObject({ ownerId: '11', reason: '调整分工' });
+  });
+
+  it('keeps acquisition channel clean in view mode, expands editor on "修改渠道", and collapses after cancel or save', async () => {
+    const lead = makeLead({ source: '官网咨询', matchedAccount: null });
+    const update = vi.fn((body: Record<string, unknown>) => {
+      state.lead = { ...lead, source: String(body.source ?? lead.source), version: 2 };
+      return jsonResponse({ replayed: false, lead: state.lead });
+    });
+    const { drawer, state } = await openDrawer(lead, { handlers: { updateLead: update } });
+
+    // Default view mode: shows channel name + "修改渠道" button, no select or save button
+    expect(within(drawer).getByText('线上获客 / 官网咨询')).toBeTruthy();
+    expect(within(drawer).getByRole('button', { name: '修改渠道' })).toBeTruthy();
+    expect(within(drawer).queryByRole('combobox', { name: '修改获知渠道' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: '保存渠道' })).toBeNull();
+
+    // Expand and cancel -> collapses back to clean view mode
+    fireEvent.click(within(drawer).getByRole('button', { name: '修改渠道' }));
+    expect(within(drawer).getByRole('combobox', { name: '修改获知渠道' })).toBeTruthy();
+    expect((within(drawer).getByRole('button', { name: '保存渠道' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(drawer).getByRole('button', { name: '取消' }));
+    expect(within(drawer).queryByRole('combobox', { name: '修改获知渠道' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: '保存渠道' })).toBeNull();
+    expect(within(drawer).getByRole('button', { name: '修改渠道' })).toBeTruthy();
+
+    // Expand, select a new channel, save -> calls updateLead and auto-collapses to view mode
+    fireEvent.click(within(drawer).getByRole('button', { name: '修改渠道' }));
+    await choose('修改获知渠道', '客户推荐 / 客户介绍');
+    fireEvent.click(within(drawer).getByRole('button', { name: '保存渠道' }));
+    expect(await within(drawer).findByText('获知渠道已保存。')).toBeTruthy();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0]).toMatchObject({ leadId: lead.id, version: 1, source: 'referral_general' });
+    expect(within(drawer).getByText('客户推荐 / 客户介绍')).toBeTruthy();
+    expect(within(drawer).queryByRole('combobox', { name: '修改获知渠道' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: '保存渠道' })).toBeNull();
+    expect(within(drawer).getByRole('button', { name: '修改渠道' })).toBeTruthy();
   });
 });
 

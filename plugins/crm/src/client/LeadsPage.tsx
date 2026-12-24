@@ -1043,7 +1043,7 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
                             />
                           </TableHead>
                           <TableHead>客户与联系人</TableHead>
-                          <TableHead>AI 意向</TableHead>
+                          <TableHead className="sw-crm-lead-intent-col">AI 意向</TableHead>
                           <TableHead>需求与 AI 建议</TableHead>
                           <TableHead>渠道与产线</TableHead>
                           <TableHead>状态与负责人</TableHead>
@@ -1094,9 +1094,9 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
                                   </span>
                                 </div>
                               </TableCell>
-                              <TableCell>
+                              <TableCell className="sw-crm-lead-intent-col">
                                 <div className="sw-crm-cell-stack" title={factorTooltip || undefined}>
-                                  <span className="sw-crm-num">
+                                  <span className="sw-crm-num sw-crm-nowrap sw-crm-lead-intent-score">
                                     {lead.grade} 级 · {lead.score} 分
                                   </span>
                                   <span className="sw-crm-cell-sub">
