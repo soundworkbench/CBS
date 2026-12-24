@@ -80,7 +80,7 @@ export function accessAction(read: ActorReader): Handler {
 }
 
 const READS = ['leadGet', 'leadList', 'leadAnalytics', 'stageBoard'] as const;
-const WRITES = ['suggestLead', 'createLead', 'updateLead', 'asrExtract', 'multimodalCapture', 'callbackMerge',
+const WRITES = ['prefillLeadFromMedia', 'suggestLead', 'createLead', 'updateLead', 'asrExtract', 'multimodalCapture', 'callbackMerge',
   'registryVerify', 'dedupCheck', 'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal',
   'softDeleteLead', 'softDeleteLeads'] as const;
 
@@ -109,7 +109,7 @@ export function leadActions(read: ActorReader, service: LeadService,
     leadMetadata: action('GET', async ctx => {
       if (Object.keys(queryOf(ctx)).length) throw new LeadError(400, 'INVALID_QUERY');
       const actor = await currentActor(ctx, read);
-      const metadata = service.metadata(actor);
+      const metadata = await service.metadata(actor);
       const { capabilities } = metadata;
       const convertToDeal = capabilities.convertToDeal && (!canConvert || await canConvert(actor));
       return { ...metadata, capabilities: { ...capabilities, convertToDeal } };
