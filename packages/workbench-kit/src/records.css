@@ -1308,7 +1308,7 @@ button.sw-rc-related-row:focus-visible {
 }
 .sw-rc-detail-summary h2 { margin: 0 0 4px; color: var(--sw-text); font-size: 20px; line-height: 1.35; text-wrap: balance; }
 .sw-rc-highlight strong { font-size: 20px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.sw-rc-quick-actions [data-slot="button"] { flex: 1; gap: 4px; padding-inline: 6px; }
+.sw-rc-quick-actions [data-slot="button"] { flex: 1 1 auto; min-width: fit-content; gap: 4px; padding-inline: 8px; }
 .sw-rc-detail-summary summary, .sw-rc-panel-head h3 { margin: 0; font-size: var(--sw-fs-section, 14px); font-weight: 600; }
 .sw-rc-detail-summary summary { min-height: 32px; cursor: pointer; list-style: none; }
 .sw-rc-detail-summary summary::-webkit-details-marker { display: none; }
