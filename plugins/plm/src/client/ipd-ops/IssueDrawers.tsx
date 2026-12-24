@@ -643,7 +643,7 @@ export function IssueDetailDrawer({
                 style={PRIMARY_BTN_STYLE}
                 onClick={() => onSave(undefined, moving ? target : undefined)}
               >
-                {busy ? '保存中…' : moving ? '保存所属项目' : locked ? '保存本地变更' : '保存根因与信息'}
+                {busy ? '保存中…' : moving ? '保存所属项目' : locked ? (workbenchChanged ? '保存本地变更' : '保存责任人') : '保存根因与信息'}
               </button>
             )}
           </div>
