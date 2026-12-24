@@ -1,3 +1,5 @@
+import type { PoolService } from '../server/pool-service';
+import type { InsightDrill, PoolEvent, PoolReason, ReturnReason } from '../shared/pool-domain';
 import type {
   AccountGrade,
   AccountSegment,
@@ -374,8 +376,8 @@ async function parseErrorResponse(response: Response): Promise<CrmApiError> {
       message?: string;
     };
     const item = payload?.error ?? payload?.errors?.[0];
-    const code = String(item?.code ?? payload?.code ?? (item?.message && ERROR_MESSAGES[item.message] ? item.message : 'REQUEST_FAILED'));
     const rawMessage = item?.message ?? payload?.message;
+    const code = String(item?.code ?? payload?.code ?? (rawMessage && ERROR_MESSAGES[rawMessage] ? rawMessage : 'REQUEST_FAILED'));
     const message = ERROR_MESSAGES[code] ?? (rawMessage && ERROR_MESSAGES[rawMessage]) ?? rawMessage ?? defaultStatusMessage(response.status);
     return new CrmApiError(response.status, code, String(message));
   } catch {
@@ -1615,3 +1617,67 @@ export function nudgeBlocker(payload: {
     body: payload,
   });
 }
+
+// Only the types cross this boundary. All pool actions return JSON with ISO timestamps.
+type PoolActions = PoolService['actions'];
+type PoolResult<K extends keyof PoolActions> = Awaited<ReturnType<PoolActions[K]>>;
+export type PoolMetadata = PoolResult<'poolMetadata'>;
+export type PoolItem = PoolResult<'listPool'>['items'][number];
+type PoolPageQuery = { page?: number; pageSize?: number };
+export type PoolQuery = PoolPageQuery & {
+  region?: string; productLine?: string; grade?: AccountGrade; reason?: PoolReason; keyword?: string;
+};
+type PoolWrite = { accountId: string; version: number };
+
+const POOL_MESSAGES: Record<string, string> = {
+  RECENT_DEAL_PROTECTED: '最近 730 天内有成交，保护期内不能进入公海。',
+  OVERSEAS_ISOLATED: '海外客户或市场尚未确认，与国内公海隔离。',
+  OPEN_DEAL: '仍有在途商机，请先登记输赢或转交商机。',
+  LEDGER_INCOMPLETE: '成交日期缺失，请先核对上游记录。',
+  POOL_ALREADY_CLAIMED: '该客户已被认领，请刷新公海列表。',
+  POOL_NOT_AVAILABLE: '该客户已离开公海，请刷新列表。',
+  RETURN_OWNER_ONLY: '只有当前客户负责人可以退回公海。',
+  CLAIM_COOLDOWN: '退回后仍在冷却期，暂时不能再次认领。',
+  HOLDING_LIMIT: '持有客户数已达上限。',
+  MONTHLY_CLAIM_LIMIT: '本月认领额度已用完。',
+  POOL_ENTRY_PAUSED: '成交数据同步异常，已暂停进入公海。',
+  REASON_REQUIRED: '请选择退回原因。',
+  VERSION_CONFLICT: '客户状态已更新，请刷新后重试。',
+  OWNER_OUT_OF_SCOPE: '接收人不在该客户的产线或区域范围内。',
+  CRM_ACTION_DENIED: '当前账号无权执行此公海操作。',
+  CRM_ACCESS_DENIED: '当前账号无权访问该公海记录。',
+};
+
+async function poolRequest<K extends keyof PoolActions>(
+  action: K, query: Parameters<typeof buildQuery>[0], signal?: AbortSignal, body?: PoolWrite,
+): Promise<PoolResult<K>> {
+  try {
+    return await requestJson<PoolResult<K>>(`/api/crmWorkbench:${action}${buildQuery(query)}`,
+      body ? { method: 'POST', body } : { signal });
+  } catch (error) {
+    if (!(error instanceof CrmApiError)) throw error;
+    const { status, message } = error;
+    const code = Object.hasOwn(POOL_MESSAGES, message) ? message : error.code;
+    // PoolBlocked carries the actual deadline, remaining cooldown or quota in its sentence.
+    const sentence = /[\u4e00-\u9fff]/.test(message) && message !== defaultStatusMessage(status) &&
+      !Object.hasOwn(ERROR_MESSAGES, code) ? message : undefined;
+    const fallback = status === 403 ? '当前账号无权执行此公海操作。'
+      : status === 409 ? '客户已被认领或状态已变化，请刷新列表。'
+      : status === 400 ? '请检查筛选条件或提交内容。' : defaultStatusMessage(status);
+    throw new CrmApiError(status, code, sentence ?? POOL_MESSAGES[code] ?? ERROR_MESSAGES[code] ?? fallback);
+  }
+}
+
+export const poolMetadata = (signal?: AbortSignal) => poolRequest('poolMetadata', {}, signal);
+export const listPool = (query: PoolQuery = {}, signal?: AbortSignal) => poolRequest('listPool', query, signal);
+export const getPoolAccount = (accountId: string, signal?: AbortSignal) => poolRequest('getPoolAccount', { accountId }, signal);
+export const poolReminders = (signal?: AbortSignal) => poolRequest('poolReminders', {}, signal);
+export const poolAssignees = (accountId: string, signal?: AbortSignal) => poolRequest('poolAssignees', { accountId }, signal);
+export const poolInsights = (query: { from?: string; to?: string; drill?: InsightDrill } = {}, signal?: AbortSignal) =>
+  poolRequest('poolInsights', query, signal);
+export const listPoolEvents = (query: PoolPageQuery & { accountId?: string; action?: PoolEvent } = {}, signal?: AbortSignal) =>
+  poolRequest('listPoolEvents', query, signal);
+export const getPoolPolicy = (signal?: AbortSignal) => poolRequest('getPoolPolicy', {}, signal);
+export const claimPoolAccount = (body: PoolWrite) => poolRequest('claimPoolAccount', {}, undefined, body);
+export const returnToPool = (body: PoolWrite & { reason: ReturnReason }) => poolRequest('returnToPool', {}, undefined, body);
+export const assignPoolAccount = (body: PoolWrite & { ownerId: string }) => poolRequest('assignPoolAccount', {}, undefined, body);

@@ -21,6 +21,11 @@ const DeferredDealsPage = deferPanel<DealsPageProps>(async () => {
   return Comp;
 });
 
+const DeferredPoolPage = deferPanel<DealsPageProps>(
+  () => loadPluginChunk<typeof import('./DealsPage')>('deals').then(m => m.PoolPage),
+  '正在加载增量公海…',
+);
+
 function BlueprintRedirect({ redirect }: { redirect: () => void }) {
   useEffect(redirect, [redirect]);
   return <a href={CRM_BLUEPRINT_PATH}>查看系统蓝图</a>;
@@ -55,6 +60,8 @@ export default class CrmClient extends Plugin {
               <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
             ) : page.key === 'deals' ? (
               <DeferredDealsPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
+            ) : page.key === 'pool' ? (
+              <DeferredPoolPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
             ) : (
               <WorkbenchPage>
                 <PageHeader

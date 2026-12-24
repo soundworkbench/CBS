@@ -488,7 +488,7 @@ export function AccountContactsSection({
                     {known.map(channel => (
                       <div key={channel.label}>
                         <dt>{channel.label}</dt>
-                        <dd className="sw-crm-num">{channel.value}</dd>
+                        <dd className="sw-crm-num" style={channel.label === '手机' ? { whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } : undefined}>{channel.value}</dd>
                       </div>
                     ))}
                   </dl>

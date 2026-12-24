@@ -16,7 +16,7 @@ vi.mock('@soundworkbench/workbench-kit/chunk-loader', () => ({
   }),
 }));
 
-it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals workbenches while keeping remaining pages as placeholders with blueprint links', async () => {
+it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals and /crm/pool workbenches while keeping remaining pages as placeholders with blueprint links', async () => {
   const client = new CrmClient();
   const routes = new Map<string, React.ComponentType>();
   client.app = { router: { add: (_, { path, Component }) => { routes.set(path, Component); } } };
@@ -42,7 +42,12 @@ it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals workbenches whi
     expect(dealsHtml).not.toContain('尚未开放');
     expect(dealsHtml).toContain('正在加载商机工作台');
 
-    for (const path of ['/crm', '/crm/pool']) {
+    const PoolRoute = routes.get('/crm/pool')!;
+    const poolHtml = renderToStaticMarkup(<PoolRoute />);
+    expect(poolHtml).toContain('正在加载增量公海');
+    expect(poolHtml).not.toContain('尚未开放');
+
+    for (const path of ['/crm']) {
       const Page = routes.get(path)!;
       const html = renderToStaticMarkup(<Page />);
       expect(html).toMatch(/<button[^>]*>系统蓝图<\/button>/);

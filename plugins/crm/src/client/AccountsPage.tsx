@@ -311,6 +311,15 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
     setFullDetailAccountId(accountId);
   }
 
+  function afterReturn() {
+    setItems([]);
+    setTreeRoots([]);
+    setCheckedIds([]);
+    setCounts(undefined);
+    setPageNotice('客户已退回公海。');
+    setRefreshTick(n => n + 1);
+  }
+
   // Boot: load authorized metadata and access
   useEffect(() => {
     const controller = new AbortController();
@@ -651,6 +660,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
         <DeferredFullDetailPanel
           accountId={fullDetailAccountId}
           initialAccount={fullDetailInitial}
+          onReturned={afterReturn}
           readOnly={readOnly}
           canEdit={canEdit}
           onBack={() => {
@@ -1000,6 +1010,7 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
             open={Boolean(drawerAccountId)}
             accountId={drawerAccountId}
             summaryAccount={drawerSummary}
+            onReturned={afterReturn}
             allAccounts={items}
             readOnly={readOnly}
             canEdit={canEdit}

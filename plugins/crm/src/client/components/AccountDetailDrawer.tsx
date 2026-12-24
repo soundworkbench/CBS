@@ -45,6 +45,15 @@ import {
 import { formatProductLineLabel } from '../lead-helpers';
 import { AccountContactsSection } from './AccountContactsSection';
 
+import { loadPluginChunk } from '@soundworkbench/workbench-kit/chunk-loader';
+import { deferPanel } from '../deferPanel';
+import type { ReturnToPoolProps } from './ReturnToPoolDialog';
+
+const DeferredReturnDialog = deferPanel<ReturnToPoolProps>(
+  () => loadPluginChunk<typeof import('../DealsPage')>('deals').then(m => m.ReturnToPoolDialog),
+  '正在加载退回规则…',
+);
+
 const COLLAB_OPTIONS = COLLABORATION_LEVELS.map(level => ({
   value: level,
   label: COLLABORATION_LABELS[level],
@@ -64,6 +73,7 @@ export interface AccountDetailDrawerProps {
   onOpenFullDetail(accountId: string): void;
   onClose(): void;
   onMutated(): void;
+  onReturned?(): void;
 }
 
 export function AccountDetailDrawer({
@@ -80,7 +90,9 @@ export function AccountDetailDrawer({
   onOpenFullDetail,
   onClose,
   onMutated,
+  onReturned,
 }: AccountDetailDrawerProps) {
+  const [returnId, setReturnId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AccountDetailResponse | null>(null);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -104,6 +116,7 @@ export function AccountDetailDrawer({
   const seqRef = useRef(0);
 
   useEffect(() => {
+    setReturnId(null);
     if (!open || !accountId) {
       setDetail(null);
       setContacts([]);
@@ -113,6 +126,8 @@ export function AccountDetailDrawer({
       return;
     }
 
+    setDetail(prev => prev?.account.id === accountId ? prev : null);
+    setContacts([]);
     const seq = ++seqRef.current;
     const controller = new AbortController();
     setLoading(true);
@@ -141,7 +156,7 @@ export function AccountDetailDrawer({
     return () => controller.abort();
   }, [open, accountId, reloadTick]);
 
-  const activeAccount = detail?.account ?? summaryAccount;
+  const activeAccount = detail?.account.id === accountId ? detail.account : summaryAccount;
   const writeDisabled = readOnly || !canEdit;
 
   const mergeCandidates = allAccounts
@@ -262,6 +277,9 @@ export function AccountDetailDrawer({
         onOpenFullDetail={accountId ? () => onOpenFullDetail(accountId) : undefined}
         fullDetailLabel="完整详情"
         busy={collabBusy || mergeBusy}
+        footer={!writeDisabled && activeAccount && activeAccount.id === accountId && activeAccount.status !== 'merged' && !loadError && (
+          <Button variant="outline" disabled={loading} onClick={() => setReturnId(accountId)}>退回公海</Button>
+        )}
         size="lg"
         className="sw-crm-lead-drawer"
       >
@@ -475,6 +493,11 @@ export function AccountDetailDrawer({
           </div>
         ) : null}
       </DetailDrawer>
+
+      {open && returnId && returnId === accountId && activeAccount?.id === returnId && (
+        <DeferredReturnDialog key={returnId} account={activeAccount} onClose={() => setReturnId(null)}
+          onReturned={() => { setReturnId(null); onClose(); (onReturned ?? onMutated)(); }} />
+      )}
 
       <ConfirmDangerDialog
         open={mergeConfirmOpen}

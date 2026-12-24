@@ -44,6 +44,7 @@ import {
   PARTNER_KIND_LABELS,
 } from '../account-helpers';
 import { formatProductLineLabel, formatShortDate } from '../lead-helpers';
+import { ReturnToPoolDialog } from './ReturnToPoolDialog';
 import { AccountContactsSection } from './AccountContactsSection';
 
 const OWNERSHIP_OPTIONS = OWNERSHIP_TYPES.map(type => ({
@@ -105,6 +106,7 @@ export interface AccountFullDetailPanelProps {
   canEdit: boolean;
   onBack(): void;
   onMutated(updated?: AccountRecord): void;
+  onReturned?(): void;
 }
 
 export function AccountFullDetailPanel({
@@ -114,6 +116,7 @@ export function AccountFullDetailPanel({
   canEdit,
   onBack,
   onMutated,
+  onReturned,
 }: AccountFullDetailPanelProps) {
   const [detail, setDetail] = useState<AccountDetailResponse | null>(null);
   const [contacts, setContacts] = useState<ContactRecord[]>([]);
@@ -121,6 +124,7 @@ export function AccountFullDetailPanel({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
+  const [returnId, setReturnId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<EditDraft | null>(
     initialAccount ? draftFromAccount(initialAccount) : null,
@@ -443,6 +447,10 @@ export function AccountFullDetailPanel({
 
   return (
     <div className="sw-crm-full-detail-shell" data-slot="account-full-detail-panel">
+      {returnId === accountId && account.id === accountId && !writeDisabled && (
+        <ReturnToPoolDialog key={returnId} account={account} onClose={() => setReturnId(null)}
+          onReturned={() => { setReturnId(null); onBack(); (onReturned ?? onMutated)(); }} />
+      )}
       <RecordDetailLayout
         code={account.erpBpCode ? `ERP ${account.erpBpCode}` : ''}
         title={account.name}
@@ -460,18 +468,22 @@ export function AccountFullDetailPanel({
         backLabel="返回客户列表"
         actions={
           !writeDisabled ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setDraft(draftFromAccount(account));
-                setEditing(prev => !prev);
-                setEditError(null);
-              }}
-            >
-              {editing ? '取消编辑' : '编辑主档'}
-            </Button>
+            <div className="sw-crm-inline-row">
+              <Button variant="outline" size="sm" disabled={editing || loading || account.id !== accountId}
+                onClick={() => setReturnId(account.id)}>退回公海</Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDraft(draftFromAccount(account));
+                  setEditing(prev => !prev);
+                  setEditError(null);
+                }}
+              >
+                {editing ? '取消编辑' : '编辑主档'}
+              </Button>
+            </div>
           ) : (
             <StatusPill tone={ACCOUNT_STATUS_TONES[account.status]}>只读模式</StatusPill>
           )
