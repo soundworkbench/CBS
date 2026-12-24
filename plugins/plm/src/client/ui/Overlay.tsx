@@ -1,10 +1,11 @@
 import { Dialog, DialogTitle, Sheet } from '@soundworkbench/workbench-kit';
 import { Content } from '@radix-ui/react-dialog';
-import React, { createContext, useContext, useRef, type ComponentPropsWithoutRef } from 'react';
+import React, { useContext, useRef, type ComponentPropsWithoutRef } from 'react';
 import { createPortal } from 'react-dom';
+import { OverlayHostContext } from './overlayHost';
 import { OVERLAY_LAYER, requestOverlayDismiss, useOverlay } from './overlayStack';
 
-export const OverlayHostContext = createContext<HTMLElement | null>(null);
+export { OverlayHostContext };
 
 interface OverlayProps extends ComponentPropsWithoutRef<'div'> {
   onRequestClose: () => void;

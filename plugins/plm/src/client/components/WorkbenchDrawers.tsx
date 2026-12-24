@@ -10,11 +10,13 @@ import type {
   RdSnapshotResponse,
 } from '../../shared/types';
 import {
+  buildPackages,
   feishuProjectUrl,
   type ActivityPackage,
   type TechSelKind,
   type WaistKind,
 } from '../lib/ipd';
+import { isOverlayTop, requestOverlayDismiss } from '../ui/overlayStack';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import {
   buildProductSheetProps,
@@ -61,7 +63,8 @@ export interface BuildWorkbenchSheetArgs extends PlanningDrawerCallbacks {
   snapshot: RdSnapshotResponse | null;
   planning: PlanningBundleResponse | null;
   currentProject: RdProject | undefined;
-  currentFlowPackages: {
+  currentWorkflow?: RdSnapshotResponse['workflows'][string];
+  currentFlowPackages?: {
     pkgList: ActivityPackage[];
     pkgById: Record<string, ActivityPackage>;
   };
@@ -112,15 +115,16 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
 
   if (sheet.type === 'pkg') {
     if (currentProject?.id !== sheet.projectId) return empty;
-    const pkg = currentFlowPackages.pkgById[sheet.pkgId];
+    const resolvedFlowPackages = currentFlowPackages ?? (args.currentWorkflow ? buildPackages(args.currentWorkflow) : { pkgList: [], pkgById: {} as Record<string, ActivityPackage> });
+    const pkg = resolvedFlowPackages.pkgById[sheet.pkgId];
     if (!pkg) return empty;
     const focusedGate = pkg.isGate && pkg.nodes.find(n => n.k === sheet.focusKey);
     const ns = focusedGate ? [focusedGate] : pkg.nodes;
     const done = ns.filter((n) => n.s === 'finished').length;
     const suspectCnt = ns.filter((n) => n.sp === 1).length;
     const maxDelay = Math.max(0, ...ns.map((n) => n.dl));
-    const preIds = pkg.pre.filter((id) => Boolean(currentFlowPackages.pkgById[id])).slice(0, 4);
-    const nxtIds = pkg.nxt.filter((id) => Boolean(currentFlowPackages.pkgById[id])).slice(0, 4);
+    const preIds = pkg.pre.filter((id) => Boolean(resolvedFlowPackages.pkgById[id])).slice(0, 4);
+    const nxtIds = pkg.nxt.filter((id) => Boolean(resolvedFlowPackages.pkgById[id])).slice(0, 4);
 
     return {
       open: true,
@@ -244,7 +248,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
                         })
                       }
                     >
-                      前置 · {currentFlowPackages.pkgById[id]?.title}
+                      前置 · {resolvedFlowPackages.pkgById[id]?.title}
                     </button>
                   ))}
                   {nxtIds.map((id) => (
@@ -262,7 +266,7 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
                         })
                       }
                     >
-                      后续 · {currentFlowPackages.pkgById[id]?.title}
+                      后续 · {resolvedFlowPackages.pkgById[id]?.title}
                     </button>
                   ))}
                 </div>
@@ -344,11 +348,26 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
   return empty;
 }
 
+const SHEET_CLICK_KEEP_SELECTOR =
+  '#detailSheet, [data-ipd-drawer], [data-ipd-create-project], [data-cmdk-trigger], [data-command-palette], [role="dialog"], .rm-item, .rm-unsched-btn, .rm-m-card, .ipd-matrix td, [data-open-proj], .waist-node, .ptree-prod, .ttree-card, .ttree-plat, [data-plm-bom-row], [data-plm-part-row], [data-plm-ecn-card], [data-plm-ecr-card], [data-plm-new-ecn], [data-plm-drawer-trigger], #btnTopNewEcn, [data-plm-cad-row], [data-plm-vault-row], [data-plm-pkg-row], [data-plm-quality-row], [data-plm-cert-row], [data-plm-req-row], [data-cbb-row], [data-insight-row], [data-insight-new-btn]';
+
 export function WorkbenchSheet({ args, immediateClose, onRequestClose }: {
   args: BuildWorkbenchSheetArgs;
   immediateClose: boolean;
   onRequestClose: () => void;
 }) {
   const props = React.useMemo(() => buildWorkbenchSheetProps(args), [args]);
+  const sheetOpen = args.sheet.type !== 'none';
+  React.useEffect(() => {
+    if (!sheetOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      const sheet = document.getElementById('detailSheet');
+      if (!sheet || !isOverlayTop(sheet)) return;
+      if ((e.target as HTMLElement | null)?.closest(SHEET_CLICK_KEEP_SELECTOR)) return;
+      requestOverlayDismiss(sheet);
+    };
+    document.addEventListener('click', onDocClick);
+    return () => document.removeEventListener('click', onDocClick);
+  }, [sheetOpen]);
   return <DetailSheet {...props} immediateClose={immediateClose} onRequestClose={onRequestClose} />;
 }
