@@ -468,6 +468,14 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
 
     expect(container.querySelector('h1')?.textContent).toBe('创意需求');
     expect(container.textContent).not.toContain('保存当前筛选');
+    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+    const reqViewsBar = container.querySelector('[data-slot="saved-views-bar"]')!;
+    expect(reqViewsBar).toBeTruthy();
+    expect(container.querySelector('select')).toBeNull();
+    const reqViewLabels = Array.from(reqViewsBar.querySelectorAll<HTMLButtonElement>('.sw-rc-view-strip button'))
+      .map((b) => b.querySelector('span')?.textContent?.trim() ?? '');
+    expect(reqViewLabels).toEqual(['全部需求', '待评审', '进行中', '待验收', '已发布']);
+    expect(reqViewLabels.every((label) => label.length <= 5)).toBe(true);
     const reqHeaders = Array.from(container.querySelectorAll('table[aria-label="需求列表"] thead th')).map(
       (th) => th.textContent?.trim(),
     );
