@@ -21,10 +21,13 @@ interface MockGridProps {
   getRowClass?: unknown
   rowSelection?: unknown
   domLayout?: string
+  rowHeight?: number
+  headerHeight?: number
   onGridReady?: (event: { api: any }) => void
   onRowClicked?: (event: { data: any; event?: { target: EventTarget | null } }) => void
   onSortChanged?: (event: { api: any }) => void
   onSelectionChanged?: (event: { api: any }) => void
+  onColumnResized?: (event: any) => void
 }
 
 let lastGridProps: MockGridProps | null = null
@@ -459,5 +462,233 @@ describe('CollectionGridList & CollectionGridTree r2 regressions', () => {
     expect(css).toMatch(/\.sw-cv-grid\s+\.ag-header-cell-resize[\s\S]*?opacity:\s*0/)
     expect(css).toMatch(/\.sw-cv-grid\s+\.ag-header-cell:hover\s+\.ag-header-cell-resize[\s\S]*?opacity:\s*1/)
     expect(css).toMatch(/\.sw-cv-grid\s+\.ag-row\.sw-grid-row-active/)
+  })
+
+  it('maps width, minWidth, maxWidth, and pinned to ColDef without forcing flex on fixed-width columns', async () => {
+    installAgGridMock()
+    const customColumns: CollectionColumnOption<Item>[] = [
+      { key: 'title', label: '器件名称', primary: true, width: 220, minWidth: 160, maxWidth: 360, pinned: 'left' },
+      { key: 'status', label: '状态', width: 80 },
+      { key: 'budget', label: '预算', align: 'right', minWidth: 96, maxWidth: 180 },
+      { key: 'due', label: '操作', width: 96, pinned: 'right' },
+    ]
+
+    render(
+      <CollectionGridList<Item>
+        label="物料器件"
+        items={sampleItems}
+        getItemId={item => item.id}
+        columns={customColumns}
+        primaryKey="title"
+        sort={null}
+        sortKeys={[]}
+        onSortChange={vi.fn()}
+        selectable={false}
+        canOpen
+        activeId={null}
+        onOpen={vi.fn()}
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
+    expect(lastGridProps?.defaultColDef?.flex).toBeUndefined()
+
+    const defs = lastGridProps?.columnDefs ?? []
+    const [titleCol, statusCol, budgetCol, dueCol] = defs
+
+    expect(titleCol).toMatchObject({
+      colId: 'title',
+      width: 220,
+      minWidth: 160,
+      maxWidth: 360,
+      pinned: 'left',
+    })
+    expect(titleCol.flex).toBeUndefined()
+
+    // Narrow fixed-width column should not be clamped up to default 110px or forced into flex
+    expect(statusCol).toMatchObject({
+      colId: 'status',
+      width: 80,
+      minWidth: 80,
+    })
+    expect(statusCol.flex).toBeUndefined()
+
+    // Adaptive column without fixed width keeps flex while honoring minWidth/maxWidth
+    expect(budgetCol).toMatchObject({
+      colId: 'budget',
+      flex: 1,
+      minWidth: 96,
+      maxWidth: 180,
+    })
+    expect(budgetCol.width).toBeUndefined()
+
+    expect(dueCol).toMatchObject({
+      colId: 'due',
+      width: 96,
+      minWidth: 96,
+      pinned: 'right',
+    })
+    expect(dueCol.flex).toBeUndefined()
+  })
+
+  it('invokes onColumnResized only when finished === true with a valid column width', async () => {
+    installAgGridMock()
+    const onColumnResized = vi.fn()
+
+    render(
+      <CollectionView<Item>
+        label="物料"
+        items={sampleItems}
+        getItemId={item => item.id}
+        columns={sampleColumns}
+        tableEngine="grid"
+        onColumnResized={onColumnResized}
+      />,
+    )
+
+    expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
+    expect(typeof lastGridProps?.onColumnResized).toBe('function')
+
+    // Ignored while dragging (finished: false)
+    lastGridProps?.onColumnResized?.({
+      finished: false,
+      column: { getColId: () => 'title', getActualWidth: () => 260 },
+    })
+    expect(onColumnResized).not.toHaveBeenCalled()
+
+    // Ignored for invalid widths or missing column
+    lastGridProps?.onColumnResized?.({
+      finished: true,
+      column: { getColId: () => 'title', getActualWidth: () => 0 },
+    })
+    lastGridProps?.onColumnResized?.({
+      finished: true,
+      column: { getColId: () => 'title', getActualWidth: () => Number.NaN },
+    })
+    lastGridProps?.onColumnResized?.({
+      finished: true,
+      column: null,
+      columns: [],
+    })
+    expect(onColumnResized).not.toHaveBeenCalled()
+
+    // Fires when finished === true with valid colId and width
+    lastGridProps?.onColumnResized?.({
+      finished: true,
+      column: { getColId: () => 'title', getActualWidth: () => 284.4 },
+    })
+    expect(onColumnResized).toHaveBeenCalledTimes(1)
+    expect(onColumnResized).toHaveBeenCalledWith('title', 284)
+  })
+
+  it('applies density="compact" rowHeight/headerHeight and CSS rules while preserving standard mode defaults', async () => {
+    installAgGridMock()
+    const { container, rerender } = render(
+      <CollectionGridList<Item>
+        label="物料"
+        items={sampleItems}
+        getItemId={item => item.id}
+        columns={sampleColumns}
+        primaryKey="title"
+        sort={null}
+        sortKeys={[]}
+        onSortChange={vi.fn()}
+        selectable={false}
+        canOpen
+        activeId={null}
+        onOpen={vi.fn()}
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        density="compact"
+      />,
+    )
+
+    expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
+    const gridWrapper = container.querySelector('[data-slot="collection-grid-list"]')
+    expect(gridWrapper?.getAttribute('data-density')).toBe('compact')
+    expect(gridWrapper?.classList.contains('sw-cv-grid-compact')).toBe(true)
+    expect(lastGridProps?.rowHeight).toBe(32)
+    expect(lastGridProps?.headerHeight).toBe(32)
+
+    rerender(
+      <CollectionGridList<Item>
+        label="物料"
+        items={sampleItems}
+        getItemId={item => item.id}
+        columns={sampleColumns}
+        primaryKey="title"
+        sort={null}
+        sortKeys={[]}
+        onSortChange={vi.fn()}
+        selectable={false}
+        canOpen
+        activeId={null}
+        onOpen={vi.fn()}
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        density="comfortable"
+      />,
+    )
+
+    expect(gridWrapper?.classList.contains('sw-cv-grid-compact')).toBe(false)
+    expect(lastGridProps?.rowHeight).toBe(38)
+    expect(lastGridProps?.headerHeight).toBe(36)
+
+    const css = readFileSync(resolve(__dirname, '../src/collection-view.css'), 'utf8')
+    expect(css).toMatch(/\.sw-cv-grid-compact\s+\.ag-row[\s\S]*?min-height:\s*32px/)
+    expect(css).toMatch(/\.sw-cv-grid-compact\s+\.ag-cell-wrapper[\s\S]*?padding-block:\s*3px/)
+    expect(css).toMatch(/\.sw-cv-grid-compact\s+\.ag-header/)
+  })
+
+  it('wraps single-line text cells for flex ellipsis while keeping multi-line schedule cells unclipped', async () => {
+    installAgGridMock()
+    const longTitle = '高精度工业级多通道MEMS微压差传感器模组-RS485隔离输出版-2026批次'
+    const itemsWithLongText: Item[] = [
+      { id: 'RD-901', title: longTitle, status: '超长状态描述文本用于验证单行省略号生效', budget: 120, due: '2026-07-01' },
+    ]
+
+    const { container } = render(
+      <CollectionGridList<Item>
+        label="物料"
+        items={itemsWithLongText}
+        getItemId={item => item.id}
+        columns={sampleColumns}
+        primaryKey="title"
+        sort={null}
+        sortKeys={[]}
+        onSortChange={vi.fn()}
+        selectable={false}
+        canOpen
+        activeId={null}
+        onOpen={vi.fn()}
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
+
+    // Single-line text cells (including primary open button) are wrapped in .sw-cv-grid-cell-text
+    const titleCell = container.querySelector('[data-col="title"] .sw-cv-open .sw-cv-grid-cell-text')
+    expect(titleCell?.textContent).toBe(longTitle)
+    expect(titleCell?.getAttribute('title')).toBe(longTitle)
+
+    const statusCell = container.querySelector('[data-col="status"] .sw-cv-grid-cell-text')
+    expect(statusCell?.textContent).toBe('超长状态描述文本用于验证单行省略号生效')
+
+    // Multi-line JSX cell (two-line schedule) stays unwrapped so it wraps cleanly with autoHeight
+    const dueCell = container.querySelector('[data-col="due"]')
+    expect(dueCell?.getAttribute('data-auto-height')).toBe('true')
+    expect(dueCell?.querySelector('.lab-schedule')).toBeTruthy()
+    expect(dueCell?.querySelector('.sw-cv-grid-cell-text')).toBeNull()
+    expect(screen.getByText('2026-07-01')).toBeTruthy()
+    expect(screen.getByText('逾期 1 天')).toBeTruthy()
+
+    const css = readFileSync(resolve(__dirname, '../src/collection-view.css'), 'utf8')
+    expect(css).toMatch(
+      /\.sw-cv-grid-cell-text\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;/,
+    )
   })
 })
