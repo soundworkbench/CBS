@@ -31,7 +31,7 @@ const platformDomain: WorkbenchDomain = {
   basePath: '/platform',
   menus: [
     { key: 'overview', label: '底座总览', path: '/platform' },
-    { key: 'components', label: '设计组件', path: '/platform/components' },
+    { key: 'design-system', label: '设计系统', path: '/platform/design-system' },
   ],
 };
 
@@ -137,8 +137,10 @@ function isConsolidatedNavigation(navigation: ReturnType<typeof within>): boolea
   return Boolean(findGroupTab(navigation, '浏览与分析') ?? navigation.queryByText('浏览与分析'));
 }
 
+const SHOWCASE_NAV_NAME = /^(?:设计系统|设计组件)$/;
+
 function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
-  const navigation = within(getByRole('navigation', { name: '设计组件' }));
+  const navigation = within(getByRole('navigation', { name: SHOWCASE_NAV_NAME }));
   expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
   expect(navigation.getByRole('link', { name: '基础控件' })).toBeTruthy();
 
@@ -195,7 +197,7 @@ function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
   ]);
 }
 
-describe('DesignShowcaseRoute and /platform/components routing', () => {
+describe('DesignShowcaseRoute and /platform/design-system routing', () => {
   it('lists every component in the grouped navigation of DesignShowcaseRoute', () => {
     const { getByRole, container } = render(<DesignShowcaseRoute />);
 
@@ -203,24 +205,27 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
     expectNavigation(getByRole);
   });
 
-  it('declares /platform/components route before /platform/* in App.tsx', () => {
+  it('declares /platform/design-system and /platform/components routes before /platform/* in App.tsx', () => {
     const appSource = readFileSync(path.join(appRoot, 'src/App.tsx'), 'utf8');
-    const exactIndex = appSource.indexOf('<Route path="/platform/components"');
+    const designSystemIndex = appSource.indexOf('<Route path="/platform/design-system"');
+    const legacyIndex = appSource.indexOf('<Route path="/platform/components"');
     const wildcardIndex = appSource.indexOf('<Route path="/platform/*"');
 
-    expect(exactIndex).toBeGreaterThan(-1);
+    expect(designSystemIndex).toBeGreaterThan(-1);
+    expect(legacyIndex).toBeGreaterThan(-1);
     expect(wildcardIndex).toBeGreaterThan(-1);
-    expect(exactIndex).toBeLessThan(wildcardIndex);
+    expect(designSystemIndex).toBeLessThan(wildcardIndex);
+    expect(legacyIndex).toBeLessThan(wildcardIndex);
   });
 
-  it('mounts DesignShowcaseRoute inside WorkbenchShell when the viewer has platform domain access', async () => {
+  it('mounts DesignShowcaseRoute inside WorkbenchShell on /platform/design-system when the viewer has platform domain access', async () => {
     stubFetch({ session: makeSession([hubDomain, platformDomain]) });
     const client = new APIClient({ onUnauthorized: vi.fn() });
 
     const { getByRole, container } = render(
       <APIClientProvider client={client}>
         <CurrentUserProvider>
-          <MemoryRouter initialEntries={['/platform/components']}>
+          <MemoryRouter initialEntries={['/platform/design-system']}>
             <WorkbenchAppShell />
           </MemoryRouter>
         </CurrentUserProvider>
@@ -234,10 +239,10 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
     expectNavigation(getByRole);
   });
 
-  it('keeps the shell mounted while components are opened and the back button is used', async () => {
+  it('redirects /platform/components?page=... to /platform/design-system while preserving query params and hash', async () => {
     stubFetch({ session: makeSession([hubDomain, platformDomain]) });
     const client = new APIClient({ onUnauthorized: vi.fn() });
-    window.history.replaceState(null, '', '/platform/components?page=gantt');
+    window.history.replaceState(null, '', '/platform/components?page=gantt&ref=bookmark#top');
 
     const { findByRole, container } = render(
       <APIClientProvider client={client}>
@@ -249,7 +254,41 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
       </APIClientProvider>,
     );
 
-    const navigation = within(await findByRole('navigation', { name: '设计组件' }));
+    const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
+    const consolidated = isConsolidatedNavigation(navigation);
+    const expectedLabel = consolidated ? '数据视图' : '甘特时间轴';
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/platform/design-system');
+    });
+    expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
+    expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
+    expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe(expectedLabel);
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('page')).toBe(consolidated ? 'collection' : 'gantt');
+    if (consolidated) {
+      expect(params.get('view')).toBe('gantt');
+    }
+    expect(params.get('ref')).toBe('bookmark');
+    expect(window.location.hash).toBe('#top');
+  });
+
+  it('keeps the shell mounted while components are opened and the back button is used', async () => {
+    stubFetch({ session: makeSession([hubDomain, platformDomain]) });
+    const client = new APIClient({ onUnauthorized: vi.fn() });
+    window.history.replaceState(null, '', '/platform/design-system?page=gantt');
+
+    const { findByRole, container } = render(
+      <APIClientProvider client={client}>
+        <CurrentUserProvider>
+          <BrowserRouter>
+            <WorkbenchAppShell />
+          </BrowserRouter>
+        </CurrentUserProvider>
+      </APIClientProvider>,
+    );
+
+    const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
     const current = () => navigation.getByRole('link', { current: 'page' }).textContent;
     const view = container.querySelector('[data-sw-view="components"]');
     const consolidated = isConsolidatedNavigation(navigation);
@@ -282,11 +321,11 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
     expect(window.location.pathname + window.location.search).toBe(
       expectedUrl.pathname + expectedUrl.search,
     );
-    expect(expectedUrl.pathname).toBe('/platform/components');
+    expect(expectedUrl.pathname).toBe('/platform/design-system');
     expect(expectedUrl.searchParams.get('page')).toBeTruthy();
     if (!consolidated) {
       expect(window.location.pathname + window.location.search).toBe(
-        '/platform/components?page=blueprint',
+        '/platform/design-system?page=blueprint',
       );
     }
     if (historySteps === 1) {
@@ -298,44 +337,50 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
     expect(container.querySelector('[data-sw-view="components"]')).toBe(view);
   });
 
-  it('blocks /platform/components via WorkbenchShell when the viewer lacks platform domain access', async () => {
-    stubFetch({ session: makeSession([hubDomain]) });
-    const client = new APIClient({ onUnauthorized: vi.fn() });
+  it.each(['/platform/design-system', '/platform/components'])(
+    'blocks %s via WorkbenchShell when the viewer lacks platform domain access',
+    async (entryPath) => {
+      stubFetch({ session: makeSession([hubDomain]) });
+      const client = new APIClient({ onUnauthorized: vi.fn() });
 
-    const { container } = render(
-      <APIClientProvider client={client}>
-        <CurrentUserProvider>
-          <MemoryRouter initialEntries={['/platform/components']}>
-            <WorkbenchAppShell />
-          </MemoryRouter>
-        </CurrentUserProvider>
-      </APIClientProvider>,
-    );
+      const { container } = render(
+        <APIClientProvider client={client}>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={[entryPath]}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </APIClientProvider>,
+      );
 
-    await waitFor(() => {
-      expect(container.querySelector('.sw-access-denied')).toBeTruthy();
-    });
-    expect(container.querySelector('[data-sw-view="components"]')).toBeNull();
-  });
+      await waitFor(() => {
+        expect(container.querySelector('.sw-access-denied')).toBeTruthy();
+      });
+      expect(container.querySelector('[data-sw-view="components"]')).toBeNull();
+    },
+  );
 
-  it('redirects unauthenticated visitors on /platform/components to /signin without mounting showcase', async () => {
-    stubFetch({ authenticated: false });
-    const onUnauthorized = vi.fn();
-    const client = new APIClient({ onUnauthorized });
+  it.each(['/platform/design-system', '/platform/components'])(
+    'redirects unauthenticated visitors on %s to /signin without mounting showcase',
+    async (entryPath) => {
+      stubFetch({ authenticated: false });
+      const onUnauthorized = vi.fn();
+      const client = new APIClient({ onUnauthorized });
 
-    const { container } = render(
-      <APIClientProvider client={client}>
-        <CurrentUserProvider>
-          <MemoryRouter initialEntries={['/platform/components']}>
-            <WorkbenchAppShell />
-          </MemoryRouter>
-        </CurrentUserProvider>
-      </APIClientProvider>,
-    );
+      const { container } = render(
+        <APIClientProvider client={client}>
+          <CurrentUserProvider>
+            <MemoryRouter initialEntries={[entryPath]}>
+              <WorkbenchAppShell />
+            </MemoryRouter>
+          </CurrentUserProvider>
+        </APIClientProvider>,
+      );
 
-    await waitFor(() => {
-      expect(onUnauthorized).toHaveBeenCalled();
-    });
-    expect(container.querySelector('[data-sw-view="components"]')).toBeNull();
-  });
+      await waitFor(() => {
+        expect(onUnauthorized).toHaveBeenCalled();
+      });
+      expect(container.querySelector('[data-sw-view="components"]')).toBeNull();
+    },
+  );
 });

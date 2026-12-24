@@ -77,6 +77,11 @@ function OntologyLegacyRedirect() {
   return <Navigate to={`/platform${suffix}${location.search}${location.hash}`} replace />;
 }
 
+function DesignSystemLegacyRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/platform/design-system${location.search}${location.hash}`} replace />;
+}
+
 function PlmLegacyRedirect({ targetBasePath = '/plm' }: { targetBasePath?: string }) {
   const location = useLocation();
   const normalizedTarget = targetBasePath.replace(/\/+$/, '') || '/plm';
@@ -566,7 +571,8 @@ function AuthenticatedWorkbenchAppShell() {
         <Route path="/crm/blueprint/*" element={<Navigate to="/blueprint/crm" replace />} />
         <Route path="/crm" element={<CrmView />} />
         <Route path="/crm/*" element={<CrmView />} />
-        <Route path="/platform/components" element={<DesignShowcaseRoute />} />
+        <Route path="/platform/design-system" element={<DesignShowcaseRoute />} />
+        <Route path="/platform/components" element={<DesignSystemLegacyRedirect />} />
         <Route path="/platform/*" element={<PlatformView locale={runtimeConfig.locale} />} />
         <Route path="/ontology-workbench" element={<OntologyLegacyRedirect />} />
         <Route path="/ontology-workbench/*" element={<OntologyLegacyRedirect />} />
