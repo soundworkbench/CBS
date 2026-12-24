@@ -188,6 +188,27 @@ export const DEAL_COLLECTIONS = [
   }, [], 'pk_crm_deal_contacts', ['deal_id', 'contact_id']),
 ];
 
+// The customer itself stays in crm_accounts. While its record here is available, it has no owner there.
+export const POOL_COLLECTIONS = [
+  leadCollection('crm_pool_records', '公海状态', {
+    account_id: 'bigInt', status: 'string', reason: 'string', entered_at: 'date', entered_by: 'bigInt',
+    claimed_by: 'bigInt?', left_at: 'date?', version: 'integer', updated_at: 'date',
+  }, [
+    { name: 'idx_crm_pool_records_status_time', fields: ['status', 'entered_at'] },
+  ], 'pk_crm_pool_records', ['account_id']),
+  leadCollection('crm_pool_cooldowns', '公海再领冷却', {
+    account_id: 'bigInt', user_id: 'bigInt', claimable_at: 'date', created_at: 'date',
+  }, [], 'pk_crm_pool_cooldowns', ['account_id', 'user_id']),
+  leadCollection('crm_pool_events', '公海流转事件', {
+    event_key: 'string', action: 'string', account_id: 'bigInt', user_id: 'bigInt', actor_id: 'bigInt',
+    detail: 'jsonb', created_at: 'date',
+  }, [
+    { name: 'uq_crm_pool_events_key', fields: ['event_key'], unique: true },
+    { name: 'idx_crm_pool_events_action_time', fields: ['action', 'created_at'] },
+    { name: 'idx_crm_pool_events_user_time', fields: ['user_id', 'created_at'] },
+  ]),
+];
+
 const ADDED_COLUMNS = ['account_id', 'invalid_reason', 'void_reason', 'deleted_at', 'deleted_by',
   'contact_title', 'contact_im', 'contact_email'];
 
@@ -219,6 +240,24 @@ function buildDdlStatements(collections: CrmCollection[]) {
 export const buildLeadDdlStatements = () => buildDdlStatements(LEAD_COLLECTIONS);
 export const buildAccountDdlStatements = () => buildDdlStatements(ACCOUNT_COLLECTIONS);
 export const buildDealDdlStatements = () => buildDdlStatements(DEAL_COLLECTIONS);
+
+// Every key an ON CONFLICT may name. A primary key is backed by an index of the same name, so the statement only
+// does something where a table came without it.
+const uniqueKeys = (collections: CrmCollection[]) => collections.flatMap(({ name, pkName, pkFields, indexes }) =>
+  [...(pkFields ? [{ name: pkName, fields: pkFields }] : []), ...indexes.filter(index => index.unique)].map(index =>
+    'CREATE UNIQUE INDEX IF NOT EXISTS ' + index.name + ' ON ' + name + ' (' + index.fields.join(', ') + ')'));
+
+const POOL_EVENTS_TRIGGER = 'trg_crm_pool_events_append_only';
+
+export const buildPoolDdlStatements = () => [
+  ...buildDdlStatements(POOL_COLLECTIONS),
+  ...uniqueKeys(POOL_COLLECTIONS),
+  'CREATE OR REPLACE FUNCTION crm_pool_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ' +
+    "RAISE EXCEPTION 'Pool events are append only' USING ERRCODE = '42501'; END; $$",
+  // A trigger per statement also refuses a truncate and a statement that matches no row.
+  'CREATE OR REPLACE TRIGGER ' + POOL_EVENTS_TRIGGER + ' BEFORE UPDATE OR DELETE OR TRUNCATE ON crm_pool_events ' +
+    'FOR EACH STATEMENT EXECUTE FUNCTION crm_pool_events_append_only()',
+];
 
 // Startup guard. IF NOT EXISTS accepts any index of the same name, so compare the actual
 // definitions before serving writes that depend on them.
@@ -253,36 +292,44 @@ export const verifyLeadSchema = (db: Database) => verifySchema(db, LEAD_COLLECTI
 export const verifyAccountSchema = (db: Database) => verifySchema(db, ACCOUNT_COLLECTIONS, 'CRM_ACCOUNT_SCHEMA_INVALID');
 export const verifyDealSchema = (db: Database) => verifySchema(db, DEAL_COLLECTIONS, 'CRM_DEAL_SCHEMA_INVALID');
 
-const dealChecks = new WeakMap<object, Promise<void>>();
-
-// Runs before the first write of a process and outside of any business transaction. Every ON CONFLICT of a
-// deal relies on these keys, so a missing one is created and a different one of the same name stops the write.
-export async function ensureDealKeys(db: Database) {
-  let pending = dealChecks.get(db.sequelize);
-  if (!pending) {
-    pending = (async () => {
-      await db.sequelize.transaction(async transaction => {
-        for (const { name, indexes } of DEAL_COLLECTIONS) {
-          for (const index of indexes.filter(item => item.unique)) {
-            await db.sequelize.query('CREATE UNIQUE INDEX IF NOT EXISTS ' + index.name + ' ON ' + name +
-              ' (' + index.fields.join(', ') + ')', { transaction });
-          }
-        }
-      });
-      await verifyDealSchema(db);
-    })().catch(error => {
-      dealChecks.delete(db.sequelize);
-      throw error;
-    });
-    dealChecks.set(db.sequelize, pending);
-  }
-  await pending;
+export async function verifyPoolSchema(db: Database) {
+  await verifySchema(db, POOL_COLLECTIONS, 'CRM_POOL_SCHEMA_INVALID');
+  // Bits of tgtype: 2 before, 8 delete, 16 update, 32 truncate.
+  const [rows] = await db.sequelize.transaction(transaction => db.sequelize.query(
+    "SELECT tgname FROM pg_trigger WHERE tgrelid = 'crm_pool_events'::regclass AND tgname = '" + POOL_EVENTS_TRIGGER +
+      "' AND tgenabled IN ('O', 'A') AND (tgtype::int & 58) = 58", { transaction })) as [unknown[]];
+  if (rows.length !== 1) throw new Error('CRM_POOL_SCHEMA_INVALID: ' + POOL_EVENTS_TRIGGER);
 }
+
+// Runs before the first write of a process and outside of any business transaction. Every ON CONFLICT relies on
+// these keys, so a missing one is created and a different one of the same name stops the write.
+function keyGuard(collections: CrmCollection[], verify: (db: Database) => Promise<void>) {
+  const checks = new WeakMap<object, Promise<void>>();
+  return async function ensureKeys(db: Database) {
+    let pending = checks.get(db.sequelize);
+    if (!pending) {
+      pending = (async () => {
+        await db.sequelize.transaction(async transaction => {
+          for (const sql of uniqueKeys(collections)) await db.sequelize.query(sql, { transaction });
+        });
+        await verify(db);
+      })().catch(error => {
+        checks.delete(db.sequelize);
+        throw error;
+      });
+      checks.set(db.sequelize, pending);
+    }
+    await pending;
+  };
+}
+
+export const ensureDealKeys = keyGuard(DEAL_COLLECTIONS, verifyDealSchema);
+export const ensurePoolKeys = keyGuard(POOL_COLLECTIONS, verifyPoolSchema);
 
 export async function ensureCrmSchema(db: Database) {
   await db.sequelize.transaction(async transaction => {
     for (const sql of [...buildCrmDdlStatements(), ...buildLeadDdlStatements(), ...buildAccountDdlStatements(),
-      ...buildDealDdlStatements()]) {
+      ...buildDealDdlStatements(), ...buildPoolDdlStatements()]) {
       await db.sequelize.query(sql, { transaction });
     }
     const roles = db.getRepository('roles');

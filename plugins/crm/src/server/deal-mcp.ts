@@ -4,13 +4,13 @@ import type { ActorReader } from './access';
 import type { DealService } from './deal-service';
 import { LeadError, strictInput, type Input } from './lead-input';
 
-const id = { type: 'string', pattern: '^[1-9][0-9]{0,18}$' };
-const text = (maxLength: number) => ({ type: 'string', maxLength });
-const confirm = { type: 'boolean', description: '仅在使用者明确确认后传 true' };
-const schema = (properties: Record<string, unknown>, required: string[]) =>
+export const id = { type: 'string', pattern: '^[1-9][0-9]{0,18}$' };
+export const text = (maxLength: number) => ({ type: 'string', maxLength });
+export const confirm = { type: 'boolean', description: '仅在使用者明确确认后传 true' };
+export const schema = (properties: Record<string, unknown>, required: string[]) =>
   ({ type: 'object', properties, required, additionalProperties: false });
 
-function requireConfirm(input: Input) {
+export function requireConfirm(input: Input) {
   if (input.explicit_confirm !== true) throw new LeadError(409, 'CONFIRMATION_REQUIRED');
 }
 

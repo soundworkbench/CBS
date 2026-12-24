@@ -112,15 +112,20 @@ export class Binds {
 // Another transaction won a unique key. The caller rolls back and starts over from the committed state.
 export class WriteRace extends Error {}
 
+// A customer in the pool belongs to nobody. Its file and the leads behind it stay closed until somebody claims it.
+export const inPool = (accountId: string) =>
+  'EXISTS (SELECT 1 FROM crm_pool_records p WHERE p.account_id = ' + accountId + " AND p.status = 'available')";
+
 export type LeadView = 'personal' | 'management';
 const GLOBAL_ROLES = ['crm_admin', 'crm_mgmt', 'crm_product_lead'];
+export const seesAllRegions = (actor: CrmActor) => actor.roles.some(role => GLOBAL_ROLES.includes(role));
 
 // SQL counterpart of requireRecordAccess. The product line always applies, and roles only widen by OR.
 export function scopeFilter(actor: CrmActor, view: LeadView, binds: Binds): string {
   const line = 'product_line = ANY(' + binds.add(actor.productLines) + '::text[])';
   if (view === 'personal') return line + ' AND owner_id = ' + binds.add(actor.id) + '::bigint';
   if (!hasManagementView(actor)) throw new CrmDenied();
-  if (actor.roles.some(role => GLOBAL_ROLES.includes(role))) return line;
+  if (seesAllRegions(actor)) return line;
   const grants: string[] = [];
   const add = (sql: string) => { if (!grants.includes(sql)) grants.push(sql); };
   if (actor.roles.includes('crm_dept_head')) add('department = ' + binds.add(actor.department));
@@ -147,7 +152,7 @@ export interface LeadFilters {
 }
 
 export function whereLeads(actor: CrmActor, view: LeadView, filters: LeadFilters, binds: Binds) {
-  const parts = [scopeFilter(actor, view, binds), 'deleted_at IS NULL'];
+  const parts = [scopeFilter(actor, view, binds), 'deleted_at IS NULL', 'NOT ' + inPool('crm_leads.account_id')];
   // Voided records only show up when somebody asks for them.
   parts.push(filters.status ? 'status = ' + binds.add(filters.status) : "status <> 'voided'");
   if (filters.grade) parts.push('grade = ' + binds.add(filters.grade));
@@ -190,16 +195,17 @@ export function createLeadStore(db: Database) {
     run, transact,
 
     async byId(id: string, tx?: Tx, withDeleted = false): Promise<Lead> {
-      const [row] = await run('SELECT * FROM crm_leads WHERE id = $1::bigint' + (withDeleted ? '' : ' AND deleted_at IS NULL') +
-        (tx ? ' FOR UPDATE' : ''), [id], tx);
+      const [row] = await run('SELECT * FROM crm_leads WHERE id = $1::bigint AND NOT ' + inPool('crm_leads.account_id') +
+        (withDeleted ? '' : ' AND deleted_at IS NULL') + (tx ? ' FOR UPDATE' : ''), [id], tx);
       if (!row) throw new CrmDenied();
       return toLead(row);
     },
 
     async byPhone(phone: string, tx?: Tx) {
-      const [row] = await run('SELECT * FROM crm_leads WHERE phone_normalized = $1 AND deleted_at IS NULL' +
-        (tx ? ' FOR UPDATE' : ''), [phone], tx);
-      return row && toLead(row);
+      const [row] = await run('SELECT *, ' + inPool('crm_leads.account_id') + ' AS pooled FROM crm_leads WHERE phone_normalized = $1 ' +
+        'AND deleted_at IS NULL' + (tx ? ' FOR UPDATE' : ''), [phone], tx);
+      // Without a product line it is in nobody's scope. The number still counts as taken, but not by whom.
+      return row && toLead(row.pooled === true ? { ...row, product_line: '' } : row);
     },
 
     async event(field: 'event_key' | 'recording_id', key: string, tx?: Tx) {

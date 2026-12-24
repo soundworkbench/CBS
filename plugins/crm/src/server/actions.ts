@@ -9,11 +9,14 @@ import type { DealService } from './deal-service';
 import { LeadError } from './lead-input';
 import type { AccountService } from './account-service';
 import type { LeadService } from './lead-service';
-import { ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, LEAD_COLLECTIONS } from './schema';
+import { poolTools } from './pool-mcp';
+import type { PoolService } from './pool-service';
+import { PoolBlocked } from './pool-store';
+import { ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, LEAD_COLLECTIONS, POOL_COLLECTIONS } from './schema';
 
 export const RESOURCE = 'crmWorkbench';
-const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS]
-  .map(table => table.name));
+const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS,
+  ...POOL_COLLECTIONS].map(table => table.name));
 
 export const guardResources: Handler = async (ctx, next) => {
   const resource = ctx.action?.resourceName ?? '';
@@ -64,6 +67,11 @@ function action(method: 'GET' | 'POST', run: (ctx: ActionContext) => Promise<unk
     try {
       ctx.body = await run(ctx);
     } catch (error) {
+      if (error instanceof PoolBlocked) {
+        // The sentence is meant for the member. The code and the details travel with it for the page.
+        const fail = ctx.throw as (this: ActionContext, status: number, message: string, more: object) => never;
+        fail.call(ctx, error.status, error.message, { code: error.code, detail: error.detail });
+      }
       if (error instanceof CrmDenied || error instanceof LeadError) ctx.throw(error.status, error.code);
       throw error;
     }
@@ -93,6 +101,11 @@ const ACCOUNT_WRITES = ['checkAccountDedup', 'createAccount', 'updateAccount', '
 const DEAL_READS = ['dealMetadata', 'listDeals', 'dealBoard', 'getDeal', 'searchDeals', 'timeline'] as const;
 const DEAL_WRITES = ['createDeal', 'updateDeal', 'markDeal', 'setDealItems', 'setDealContacts', 'updateMilestone', 'advanceDeal',
   'reopenDeal', 'starDeal', 'addTimelineNote', 'createBlocker', 'nudgeBlocker'] as const;
+
+const POOL_READS = ['poolMetadata', 'listPool', 'getPoolAccount', 'poolReminders', 'poolAssignees', 'poolInsights', 'listPoolEvents',
+  'getPoolPolicy'] as const;
+const POOL_WRITES = ['claimPoolAccount', 'returnToPool', 'forcePoolEntry', 'assignPoolAccount', 'updatePoolPolicy',
+  'rollbackPoolPolicy'] as const;
 
 const queryOf = (ctx: ActionContext) => {
   const { previewUserId: _preview, ...input } = ctx.query ?? {};
@@ -142,7 +155,17 @@ export function dealActions(read: ActorReader, colleague: ColleagueReader,
   };
 }
 
-export function crmMcpProvider(read: ActorReader, deals?: Pick<DealService, 'actions' | 'settings'>): McpToolProvider {
+export function poolActions(read: ActorReader, { actions }: Pick<PoolService, 'actions'>): Record<string, Handler> {
+  return {
+    ...Object.fromEntries(POOL_READS.map(name => [name, action('GET', async ctx =>
+      actions[name](await currentActor(ctx, read), queryOf(ctx)))])),
+    ...Object.fromEntries(POOL_WRITES.map(name => [name, action('POST', async ctx =>
+      actions[name](await currentActor(ctx, read), bodyOf(ctx)))])),
+  };
+}
+
+export function crmMcpProvider(read: ActorReader, deals?: Pick<DealService, 'actions' | 'settings'>,
+  pool?: Pick<PoolService, 'actions' | 'authorize'>): McpToolProvider {
   return {
     domainId: 'crm', namespacePrefixes: ['crm_'],
     canAccess: actor => actor.roles.some(isCrmRole),
@@ -154,6 +177,6 @@ export function crmMcpProvider(read: ActorReader, deals?: Pick<DealService, 'act
         const { roles } = await read(actor.userId, actor.roles);
         return { roles };
       },
-    }, ...(deals ? dealTools(read, deals) : [])],
+    }, ...(deals ? dealTools(read, deals) : []), ...(pool ? poolTools(read, pool) : [])],
   };
 }

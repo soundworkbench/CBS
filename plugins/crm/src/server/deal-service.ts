@@ -8,7 +8,7 @@ import {
 import { CrmDenied, requireCreateScope, scopeKey, type ActorReader, type CrmActor } from './access';
 import { accountScope, createAccountStore, publicContact, toContact, type Account } from './account-store';
 import { createBlockerActions, type BlockerDependencies } from './deal-blockers';
-import { createDealSettings, dealHealth, type DealAction } from './deal-settings';
+import { createDealSettings, DEAL_ACTIONS, dealHealth, type DealAction } from './deal-settings';
 import {
   createDealStore, dealScope, deriveDeal, maskedDeal, publicDeal, toDeal, type Deal, type DealAttachment,
 } from './deal-store';
@@ -259,15 +259,21 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
 
   type Loaded = Awaited<ReturnType<typeof scopeOf>>;
   async function present(rows: Row[], { scope, config, calendar, now }: Loaded) {
-    const [accountOf, ownerNames] = await Promise.all([
-      accountNames(scope.actor, rows.map(row => String(row.account_id))),
+    const accountIds = rows.map(row => String(row.account_id));
+    const [accountOf, ownerNames, pooled] = await Promise.all([
+      accountNames(scope.actor, accountIds),
       people.names(rows.map(row => String(row.owner_id))),
+      run('SELECT account_id FROM crm_pool_records WHERE account_id = ANY($1::bigint[])', [accountIds]),
     ]);
+    const returned = new Set(pooled.map(row => String(row.account_id)));
     return rows.map(row => {
       const deal = toDeal(row);
+      const account = accountOf(deal.accountId);
+      // A closed deal stays with its owner after the customer went to the pool. The recordings behind it do not.
+      const attachments = account.masked && returned.has(deal.accountId) ? [] : deal.attachments;
       return {
-        ...publicDeal(deal), ownerName: ownerNames.get(deal.ownerId) ?? null,
-        account: accountOf(deal.accountId), starred: row.starred === true,
+        ...publicDeal({ ...deal, attachments }), ownerName: ownerNames.get(deal.ownerId) ?? null,
+        account, starred: row.starred === true,
         health: dealHealth(deal, now, calendar, config.health),
       };
     });
@@ -297,7 +303,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
         return {
           stages: DEAL_STAGES, transitions: DEAL_TRANSITIONS, controlLevels: CONTROL_LEVELS, priorityGrades: PRIORITY_GRADES,
           columns: DEAL_COLUMNS, settings: await settings.deal(), productLines: actor.productLines,
-          views: hasManagementView(scoped) ? ['personal', 'management'] : ['personal'], actions: await settings.granted(actor),
+          views: hasManagementView(scoped) ? ['personal', 'management'] : ['personal'], actions: await settings.granted(actor, DEAL_ACTIONS),
         };
       },
 

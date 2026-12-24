@@ -9,7 +9,7 @@ import type { CrmRole } from '../shared/roles';
 import { CrmDenied, requireWritable, type CrmActor, type SalesRecordScope } from './access';
 import { LeadError } from './lead-input';
 import { APPROVERS, EDITORS, STAGE_ROLES } from './lead-people';
-import { Binds, createLeadStore, hasManagementView, scopeFilter, type LeadView, type Row, type Tx } from './lead-store';
+import { Binds, createLeadStore, hasManagementView, inPool, scopeFilter, type LeadView, type Row, type Tx } from './lead-store';
 
 export interface Account extends SalesRecordScope, LedgerFacts {
   id: string;
@@ -108,14 +108,14 @@ export function accountScope(actor: CrmActor, level: AccessLevel, binds: Binds, 
       'crm_account_collaborators c WHERE c.account_id = crm_accounts.id AND c.user_id = ' + binds.add(actor.id) + '::bigint' +
       (level === 'write' ? " AND c.access_level = 'collaborate'" : '') + '))');
   }
-  return parts.length ? '(' + parts.join(' OR ') + ')' : 'FALSE';
+  return parts.length ? '((' + parts.join(' OR ') + ') AND NOT ' + inPool('crm_accounts.id') + ')' : 'FALSE';
 }
 
 export const plainName = (sql: string) => "lower(regexp_replace(" + sql + ", '\\s', '', 'g'))";
 
 export interface AuditEntry {
   action: string;
-  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export' | 'crm_lead' | 'crm_deal';
+  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export' | 'crm_lead' | 'crm_deal' | 'crm_pool_policy';
   targetId: string;
   before?: unknown;
   after?: unknown;
