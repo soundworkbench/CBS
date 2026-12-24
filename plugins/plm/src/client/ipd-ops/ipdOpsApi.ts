@@ -48,6 +48,7 @@ import type {
   IpdTimesheetUpdateInput,
   IpdUnclosedLinksResult,
   IpdWorkItemLinksResponse,
+  WorkItemHistoryResponse,
 } from '../../shared/ipd-ops/index';
 
 export class IpdOpsApiError extends Error {
@@ -68,6 +69,10 @@ let activeIpdOpsClient: APIClientLike | null = null;
 
 export function setIpdOpsApiClient(client: APIClientLike | null): void {
   activeIpdOpsClient = client;
+}
+
+export function getIpdOpsApiClient(): APIClientLike | null {
+  return activeIpdOpsClient;
 }
 
 function getAuthHeaders(): Record<string, string> {
@@ -484,6 +489,23 @@ export function fetchWorkItemCloseCheck(
     action: 'ipdWorkItemCloseCheck',
     method: 'GET',
     params: { entityType, entityId },
+  });
+}
+
+export function fetchWorkItemHistory(
+  entityType: IpdLinkEntityType,
+  entityId: number,
+  params?: { limit?: number; offset?: number },
+): Promise<WorkItemHistoryResponse> {
+  return requestIpdOps<WorkItemHistoryResponse>({
+    action: 'ipdWorkItemHistory',
+    method: 'GET',
+    params: {
+      entityType,
+      entityId,
+      ...(params?.limit !== undefined ? { limit: params.limit } : {}),
+      ...(params?.offset !== undefined ? { offset: params.offset } : {}),
+    },
   });
 }
 

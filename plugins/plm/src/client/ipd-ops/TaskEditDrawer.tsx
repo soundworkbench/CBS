@@ -4,7 +4,7 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { TaskRole } from './TaskRole';
 import { assigneeFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { FormField, FormSection } from '@soundworkbench/workbench-kit';
-import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Button } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -24,6 +24,7 @@ import {
   type IpdTaskType,
   type IpdTaskUpdateInput,
   type IpdWorkItemLinksResponse,
+  type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { isUnlinkedProjectId } from '../ui/formatFileSize';
 import { EntityCommentThread } from '../collab-ops/index';
@@ -36,6 +37,8 @@ import {
   RightDrawer,
   SECONDARY_BTN_STYLE,
 } from './sharedStyles';
+import { WorkItemAttachmentsSection } from './WorkItemAttachmentsSection';
+import { WorkItemHistorySection } from './WorkItemHistorySection';
 import { WorkItemLinksSection } from './WorkItemLinksSection';
 
 export interface TaskEditDrawerProps {
@@ -209,6 +212,9 @@ export function TaskEditDrawerBody({
   const [plannedEnd, setPlannedEnd] = useState(task.plannedEnd ?? '');
   const [overdueDismissed, setOverdueDismissed] = useState(false);
   const [externalDeriveTarget, setExternalDeriveTarget] = useState<IpdLinkEntityType | null>(null);
+  const [progressDocLinks, setProgressDocLinks] = useState<WorkItemDocLink[]>([]);
+  const [progressAttachmentIds, setProgressAttachmentIds] = useState<string[]>([]);
+  const [progressExtraError, setProgressExtraError] = useState<string | null>(null);
 
   useEffect(() => {
     setTitle(task.title);
@@ -222,6 +228,9 @@ export function TaskEditDrawerBody({
     setAssignee(null);
     setPlannedStart(task.plannedStart ?? '');
     setPlannedEnd(task.plannedEnd ?? '');
+    setProgressDocLinks([]);
+    setProgressAttachmentIds([]);
+    setProgressExtraError(null);
   }, [task]);
 
   useEffect(() => {
@@ -247,10 +256,21 @@ export function TaskEditDrawerBody({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (readOnly) return;
+    const textPatch = readTaskText(e.currentTarget, task);
+    const hasProgressExtras = progressDocLinks.length > 0 || progressAttachmentIds.length > 0;
+    const currentProgress = String(new FormData(e.currentTarget).get('progress') ?? '').trim();
+    if (hasProgressExtras && !currentProgress) {
+      setProgressExtraError('提交文档链接或图片附件时，请先填写任务进展');
+      return;
+    }
+    setProgressExtraError(null);
     await onSave(task.id, {
       ...(projectId && projectId !== task.projectId && { projectId }),
       title: title.trim(),
-      ...readTaskText(e.currentTarget, task),
+      ...textPatch,
+      ...(hasProgressExtras ? { progress: currentProgress } : {}),
+      ...(progressDocLinks.length > 0 ? { docLinks: progressDocLinks } : {}),
+      ...(progressAttachmentIds.length > 0 ? { attachmentIds: progressAttachmentIds } : {}),
       parentTaskId: parentId ? Number(parentId) : null,
       phase: phase.trim() || '开发',
       taskType,
@@ -464,7 +484,7 @@ export function TaskEditDrawerBody({
 
           <FormSection title="执行与排期" columns={2}>
             <TaskRole value={role} onChange={setRole} disabled={readOnly || submitting} />
-            <FormField label="执行人（责任人）">
+            <FormField label="执行人（责任人）" hint="创建或变更责任人后将自动发送飞书通知">
               <ResponsiblePersonPicker
                 label="任务责任人"
                 disabled={readOnly || submitting}
@@ -494,6 +514,24 @@ export function TaskEditDrawerBody({
 
           <FormSection title="描述与进展" columns={2}>
             <TaskTextFields key={task.id} task={task} />
+            <div style={{ gridColumn: '1 / -1' }}>
+              {progressExtraError ? (
+                <div data-task-progress-error="true" style={{ marginBottom: 8 }}>
+                  <Alert variant="destructive">{progressExtraError}</Alert>
+                </div>
+              ) : null}
+              <WorkItemAttachmentsSection
+                entityType="task"
+                entityId={task.id}
+                docLinks={progressDocLinks}
+                attachmentIds={progressAttachmentIds}
+                onDocLinksChange={setProgressDocLinks}
+                onAttachmentIdsChange={setProgressAttachmentIds}
+                readOnly={readOnly || submitting}
+                title="进展文档链接与图片附件"
+                hint="文档链接与图片附件将随本次「任务进展」提交并留痕至下方历史时间线"
+              />
+            </div>
           </FormSection>
         </fieldset>
 
@@ -540,6 +578,13 @@ export function TaskEditDrawerBody({
           onDerived={onDerived}
           onLinksLoaded={onLinksLoaded}
           onNavigatePath={onNavigatePath}
+        />
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <WorkItemHistorySection
+          entityType="task"
+          entityId={task.id}
+          refreshKey={task.lockVersion}
         />
       </div>
       <div style={{ marginTop: 12 }} data-drawer-comments="task">

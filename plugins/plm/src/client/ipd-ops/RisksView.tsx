@@ -48,6 +48,7 @@ import {
   useCollapsedGroups,
   type ListGroupBy,
 } from '../ui/listGrouping';
+import { IPD_OPS_TOKENS, NEUTRAL_BORDER } from './sharedStyles';
 import { useListPage } from '../ui/useListPage';
 import {
   convertIpdRiskToTaskApi,
@@ -122,6 +123,7 @@ export function RisksView({
   const hasDataRef = useRef(Boolean(initialData || initialCached));
   hasDataRef.current = Boolean(data);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [assignmentNotice, setAssignmentNotice] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [levelFilter, setLevelFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
@@ -312,6 +314,9 @@ export function RisksView({
         }
       }
       const updated = await onUpdateRisk(riskId, payload);
+      if (payload.ownerName && payload.ownerName !== editing?.ownerName) {
+        setAssignmentNotice(`已更新风险责任人并自动发送飞书指派通知（责任人：${payload.ownerName}）`);
+      }
       setPendingClose(null);
       setData(prev => prev && projectId && updated.projectId !== projectId
         ? { ...prev, total: prev.total - 1, items: prev.items.filter(x => x.id !== updated.id) }
@@ -354,6 +359,7 @@ export function RisksView({
     }
     setBusy(true);
     setDrawerError(null);
+    setAssignmentNotice(null);
     try {
       const created = await onCreateRisk({
         title: formTitle.trim(),
@@ -367,6 +373,9 @@ export function RisksView({
         ...(formOwner && ownerFields(formOwner)),
         dueDate: formDueDate || null,
       });
+      if (formOwner?.name?.trim()) {
+        setAssignmentNotice(`已登记风险并自动发送飞书指派通知（责任人：${formOwner.name.trim()}）`);
+      }
       setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
       invalidateSwr('ipd:risks');
       setDrawerOpen(false);
@@ -525,6 +534,31 @@ export function RisksView({
           </Button>
         )}
       />
+
+      {assignmentNotice ? (
+        <div
+          role="status"
+          data-assignment-notice="risk"
+          style={{
+            padding: '8px 12px',
+            marginBottom: 8,
+            border: NEUTRAL_BORDER,
+            borderRadius: 'var(--radius)',
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            color: IPD_OPS_TOKENS.textPrimary,
+            fontSize: 12.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span>{assignmentNotice}</span>
+          <button type="button" onClick={() => setAssignmentNotice(null)} style={{ border: 0, background: 'transparent', cursor: 'pointer', fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
+            关闭
+          </button>
+        </div>
+      ) : null}
 
       {errorMsg && <Alert variant="destructive" onRetry={loadList}>{errorMsg}</Alert>}
 
