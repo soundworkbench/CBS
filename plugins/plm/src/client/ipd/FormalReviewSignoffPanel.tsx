@@ -8,7 +8,7 @@ import {
   type AiPrereviewVerdict,
 } from '../../shared/ai-prereview/index';
 import { errorText } from '../api/feedback';
-import { FormalReviewStep4RoleSection } from './FormalReviewStep4RoleSection';
+import { FormalReviewStep4RoleSection, ReviewerConflictNotice } from './FormalReviewStep4RoleSection';
 import type {
   FormalReviewDetailResponse,
   FormalReviewItemRecord,
@@ -294,6 +294,8 @@ export function FormalReviewSignoffPanel({
           {noticeMsg}
         </div>
       )}
+
+      <ReviewerConflictNotice items={review.snapshot?.conflictDisclosures} />
 
       {showSignoff && hasRoleAssessments && (
         <FormalReviewStep4RoleSection

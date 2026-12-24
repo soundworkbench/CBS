@@ -205,6 +205,7 @@ export function FormalReviewFlowStepBody({
         disabled={nodeCompleted || roundPending || isReadonly}
         starting={startingReview}
         lastReceipt={lastReceipt}
+        conflictDisclosures={scopedReviewRound?.status === 'returned' ? undefined : scopedReviewRound?.snapshot?.conflictDisclosures}
         onAddReviewer={onAddRoleReviewer}
         onRemoveReviewer={onRemoveRoleReviewer}
         onStart={onStartFormalReview}

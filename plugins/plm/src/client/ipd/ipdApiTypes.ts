@@ -13,6 +13,8 @@ import type {
   IpdProjectTeamRoleGroup,
   IpdReviewRoleDef,
   IpdReviewRolePolicy,
+  IpdReviewerConflictDisclosure,
+  IpdReviewerConflictPolicy,
   IpdReviewTodoItem,
   IpdRoleAssessment,
   IpdRoleAssessmentDecision,
@@ -29,6 +31,8 @@ export type {
   IpdProjectTeamRoleGroup,
   IpdReviewRoleDef,
   IpdReviewRolePolicy,
+  IpdReviewerConflictDisclosure,
+  IpdReviewerConflictPolicy,
   IpdReviewTodoItem,
   IpdRoleAssessment,
   IpdRoleAssessmentDecision,
@@ -285,6 +289,7 @@ export interface SaveProjectTeamInput {
 export interface SaveReviewRolePolicyInput {
   roles: IpdReviewRoleDef[];
   nodePolicies: Record<ReviewNodeKey, string[]>;
+  reviewerConflictPolicy?: IpdReviewerConflictPolicy;
   expectedVersion?: number;
 }
 
@@ -357,6 +362,8 @@ export interface FormalReviewSnapshot {
   deliverables: FormalReviewSnapshotDeliverable[];
   criteria: FormalReviewSnapshotCriterion[];
   threshold: number;
+  reviewerConflictPolicy?: IpdReviewerConflictPolicy;
+  conflictDisclosures?: IpdReviewerConflictDisclosure[];
   roleAssessments?: IpdRoleAssessment[];
   overallDecision?: IpdFormalReviewOverallDecision;
   reviewTodos?: IpdReviewTodoItem[];

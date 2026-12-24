@@ -11,9 +11,10 @@ import {
   TableRow,
 } from '@soundworkbench/workbench-kit/patterns';
 import type { ReviewNodeKey } from '../../shared/ai-prereview/index';
-import type { IpdReviewRolePolicy } from '../../shared/ipd/reviewRoles';
+import type { IpdReviewerConflictPolicy, IpdReviewRolePolicy } from '../../shared/ipd/reviewRoles';
 import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
+import { RdSelect } from '../ui/RdSelect';
 
 export interface ReviewRolePolicyConfigSectionProps {
   busy: boolean;
@@ -36,6 +37,11 @@ const CORE_REVIEW_NODES: ReadonlyArray<CoreReviewNodeMeta> = [
   { code: 'node_4_17', nodeNo: '4.17', shortLabel: '验证立项', fullLabel: '4.17 验证立项（研发决策评审）' },
   { code: 'node_5_24', nodeNo: '5.24', shortLabel: '研发交付', fullLabel: '5.24 研发交付评审' },
   { code: 'node_6_15', nodeNo: '6.15', shortLabel: '推广立项', fullLabel: '6.15 推广立项（发布决策评审）' },
+];
+
+const CONFLICT_POLICY_OPTIONS: ReadonlyArray<{ value: IpdReviewerConflictPolicy; label: string }> = [
+  { value: 'allow_with_notice', label: '允许一人多岗兼任并留痕（默认）' },
+  { value: 'strict_block', label: '严格互斥硬拦截' },
 ];
 
 const ROLE_KEY_RE = /^[a-zA-Z0-9_.:-]+$/;
@@ -314,6 +320,7 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
         data: {
           roles: normalizedRoles,
           nodePolicies: policy.nodePolicies,
+          reviewerConflictPolicy: policy.reviewerConflictPolicy ?? 'allow_with_notice',
           expectedVersion: policy.version,
         },
       });
@@ -389,6 +396,25 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
         <p role="status" className="text-[13px]">
           {message}
         </p>
+      )}
+
+      {policy && (
+        <div className="rd-config-row">
+          <span className="text-[13px] font-medium">评审人职责冲突策略</span>
+          <RdSelect
+            aria-label="评审人职责冲突策略"
+            className="w-72"
+            value={policy.reviewerConflictPolicy ?? 'allow_with_notice'}
+            options={CONFLICT_POLICY_OPTIONS}
+            disabled={isDisabled}
+            onValueChange={(value) =>
+              setPolicy({ ...policy, reviewerConflictPolicy: value as IpdReviewerConflictPolicy })
+            }
+          />
+          <span className="text-[13px] text-muted-foreground">
+            适用于发起人、交付件绑定人和否决项自检人担任评审人，仅影响新发起的轮次；任何策略下都不允许代签。
+          </span>
+        </div>
       )}
 
       {loading ? (

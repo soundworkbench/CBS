@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { Send, Users, X } from 'lucide-react';
+import { ReviewerConflictNotice } from './FormalReviewStep4RoleSection';
 import type {
   FormalReviewNotificationsReceipt,
   IpdEmployeeDirectoryItem,
   IpdEmployeeDirectoryResponse,
+  IpdReviewerConflictDisclosure,
   IpdRoleReviewerRef,
 } from './ipdClientTypes.js';
 import { cardSurfaceStyle, IPD_TOKENS, subtleCardStyle } from './ipdStyles.js';
@@ -25,6 +27,7 @@ export interface FormalReviewStep3RoleSectionProps {
   disabled: boolean;
   starting: boolean;
   lastReceipt: FormalReviewNotificationsReceipt | null;
+  conflictDisclosures?: ReadonlyArray<IpdReviewerConflictDisclosure>;
   onAddReviewer: (roleKey: string, item: IpdEmployeeDirectoryItem) => void;
   onRemoveReviewer: (roleKey: string, reviewer: IpdRoleReviewerRef) => void;
   onStart: () => void;
@@ -47,6 +50,7 @@ export function FormalReviewStep3RoleSection({
   disabled,
   starting,
   lastReceipt,
+  conflictDisclosures,
   onAddReviewer,
   onRemoveReviewer,
   onStart,
@@ -173,6 +177,8 @@ export function FormalReviewStep3RoleSection({
           })}
         </div>
       )}
+
+      <ReviewerConflictNotice items={conflictDisclosures} />
 
       {lastReceipt && (
         <div role="status" data-testid="step3-notify-receipt" style={{ ...subtleCardStyle, padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>

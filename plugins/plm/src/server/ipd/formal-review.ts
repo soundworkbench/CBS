@@ -9,6 +9,8 @@ import type {
   IpdActor,
   IpdFormalReviewOverallDecision,
   IpdFormalReviewStepStatus,
+  IpdReviewerConflictDisclosure,
+  IpdReviewerConflictPolicy,
   IpdReviewTodoItem,
   IpdRoleAssessment,
   IpdRoleAssessmentDecision,
@@ -28,6 +30,7 @@ import { loadIpdTemplate } from './pmo-prereview-seed';
 import { assertUpstreamReviews, latestRound, rounds, signatures } from './formal-review-state';
 import { notifyReviewers, reviewMaterials, type NotificationApp } from './formal-review-materials';
 import { getReviewRolePolicy, resolvePresetRoleReviewers } from './review-role-policy-service';
+import { accountKeys, collectReviewerConflicts, reviewerConflictError, reviewerNames } from './reviewer-conflict';
 
 type Row = Record<string, unknown>;
 const target = z.object({ projectId: z.string().trim().min(1).max(120), nodeKey: z.enum(AI_PREREVIEW_STAGE_CODES) }).strict();
@@ -176,8 +179,23 @@ function conflict(): never {
   throw new IpdServiceError('VERSION_CONFLICT', 409, '节点、轮次或会签状态已变化，请刷新');
 }
 
-function invalid(): never {
-  throw new IpdServiceError('INVALID_INPUT', 400, '请核对评审节点、要素、审核人和版本');
+function invalid(message = '请核对评审节点、要素、审核人和版本'): never {
+  throw new IpdServiceError('INVALID_INPUT', 400, message);
+}
+
+// Name the role and person behind an invalid account so the initiator can fix that row.
+function invalidReviewers(raw: unknown, issues: z.ZodIssue[]): never {
+  const roles = (raw as { roleAssessments?: unknown }).roleAssessments;
+  const text = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 120) : '';
+  const labels = new Set<string>();
+  for (const { path } of issues) {
+    const role = path[0] === 'roleAssessments' && Array.isArray(roles) ? roles[Number(path[1])] : null;
+    const roleName = text(role?.roleName) || text(role?.roleKey);
+    const person = path[2] === 'reviewers' ? text(role?.reviewers?.[Number(path[3])]?.displayName) : '';
+    if (roleName) labels.add(person ? person + '（' + roleName + '）' : roleName);
+  }
+  invalid('请核对所选评审人的工作台账号，首次登录后再发起' +
+    (labels.size ? '：' + [...labels].join('、') : ''));
 }
 
 function forbidden(message = '仅允许已授权的本人参与评审'): never {
@@ -211,8 +229,7 @@ const accountFields = ['status', 'disabled', 'isDisabled', 'is_disabled', 'activ
 async function activeReviewerIds(db: Database, ids: string[], transaction?: unknown) {
   const model = requireCollection(db, 'users').model;
   const attributes = ['id', ...accountFields.filter(key => !model.rawAttributes || key in model.rawAttributes)];
-  const keys = [...ids, ...ids.map(Number).filter(Number.isSafeInteger)];
-  const users = (await model.findAll({ where: { id: keys }, attributes, transaction })).map(toPlainRow);
+  const users = (await model.findAll({ where: { id: accountKeys(ids) }, attributes, transaction })).map(toPlainRow);
   return new Set(users.filter(user =>
     !user.deletedAt && !user.deleted_at &&
     ![user.disabled, user.isDisabled, user.is_disabled, user.isGuest].some(v => v === true || v === 1) &&
@@ -222,21 +239,30 @@ async function activeReviewerIds(db: Database, ids: string[], transaction?: unkn
 }
 
 async function validateReviewers(db: Database, assignments: z.infer<typeof startInput>['assignments'],
-  roles: IpdRoleAssessment[] = [], transaction: unknown, excluded = new Set<string>()) {
+  roles: IpdRoleAssessment[] = [], transaction: unknown) {
   const refs = roles.flatMap(role => role.reviewers);
   const ids = new Set(assignments?.flatMap(a => a.reviewerUserIds));
   for (const role of roles) for (const id of role.reviewerIds) ids.add(id);
-  if (ids.size > 64) invalid();
-  if ([...ids].some(id => excluded.has(id))) {
-    forbidden('发起人、交付件绑定人和否决项自检人不能担任本轮评审人');
-  }
+  if (ids.size > 64) invalid('单轮评审人不能超过 64 人，请精简后再发起');
   const active = ids.size ? await activeReviewerIds(db, [...ids], transaction) : new Set<string>();
   const missing = [...ids].filter(id => !active.has(id));
   if (missing.length || refs.some(ref => !ref.userId)) {
-    const names = new Set(refs.filter(r => !r.userId || !active.has(r.userId)).map(r => r.displayName).filter(Boolean));
-    const label = names.size ? '「' + [...names].join('、') + '」' : '';
+    const names = await reviewerNames(db, missing, roles, transaction);
+    const people = new Map<string, { name: string; roleNames: Set<string> }>();
+    const add = (key: string, name: string, roleName?: string) => {
+      const person = people.get(key) ?? { name, roleNames: new Set<string>() };
+      if (roleName) person.roleNames.add(roleName);
+      people.set(key, person);
+    };
+    for (const id of missing) add(id, names.get(id)!);
+    for (const role of roles) for (const ref of role.reviewers) {
+      if (!ref.userId) add('name:' + ref.displayName, ref.displayName || '未命名评审人', role.roleName);
+      else if (names.has(ref.userId)) add(ref.userId, names.get(ref.userId)!, role.roleName);
+    }
+    const label = [...people.values()].map(({ name, roleNames }) =>
+      name + (roleNames.size ? '（' + [...roleNames].join('、') + '）' : '')).join('、');
     throw new IpdServiceError('REVIEWER_UNAVAILABLE', 400,
-      '所选评审人' + label + '尚未开通工作台账号、未首次登录或账号已停用，请先启用账号并登录一次后再发起');
+      '所选评审人「' + label + '」尚未开通工作台账号、未首次登录或账号已停用，请先启用账号并登录一次后再发起');
   }
 }
 
@@ -295,7 +321,7 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
   if (!parsed.success) {
     if (parsed.error.issues.some(issue => issue.path.some(key =>
       key === 'userId' || key === 'reviewerIds' || key === 'reviewerUserIds'))) {
-      throw new IpdServiceError('INVALID_INPUT', 400, '请核对所选评审人的工作台账号，首次登录后再发起');
+      invalidReviewers(raw, parsed.error.issues);
     }
     invalid();
   }
@@ -399,29 +425,45 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
     const documents = (await requireCollection(db, 'rd_node_deliverables').model.findAll({
       where: nodeWhere(input), order: [['id', 'ASC']], transaction,
     })).map(toPlainRow);
-    const excluded = new Set([initiator, ...documents.map(d => String(d.bound_by_user_id)),
-      ...checks.filter(c => c.isVeto).map(c => c.checkedBy)]);
+    const policy = await getReviewRolePolicy(db, transaction);
+    const { reviewerConflictPolicy } = policy;
 
     let roleAssessments: IpdRoleAssessment[] | undefined;
     if (input.roleAssessments !== undefined) {
-      const policy = await getReviewRolePolicy(db, transaction);
       const roleNameMap = new Map(policy.roles.map(r => [r.roleKey, r.roleName]));
       roleAssessments = normalizeRoleAssessments(input.roleAssessments, roleNameMap);
     }
-    await validateReviewers(db, input.assignments, roleAssessments, transaction, excluded);
+    const conflictDisclosures = await collectReviewerConflicts(db, {
+      sources: {
+        initiator: [initiator],
+        deliverable_uploader: documents.map(d => d.bound_by_user_id),
+        veto_checker: checks.filter(c => c.isVeto).map(c => c.checkedBy),
+      },
+      assignedIds: input.assignments?.flatMap(a => a.reviewerUserIds) ?? [],
+      roles: roleAssessments ?? [],
+    }, transaction);
+    if (conflictDisclosures.length && reviewerConflictPolicy === 'strict_block') {
+      throw reviewerConflictError(conflictDisclosures);
+    }
+    await validateReviewers(db, input.assignments, roleAssessments, transaction);
+    if (!checks.length) invalid('当前节点尚无评审要素，请先维护评审要素后再发起');
 
     let assignmentEntries = input.assignments;
     if (!assignmentEntries) {
-      if (!roleAssessments?.length) invalid();
+      if (!roleAssessments?.length) invalid('请至少为一个评审角色指定评审人');
       const aggregatedReviewerIds = Array.from(
         new Set(roleAssessments.flatMap(r => r.reviewerIds)),
       );
-      if (!aggregatedReviewerIds.length || !checks.length) invalid();
+      if (!aggregatedReviewerIds.length) {
+        invalid('以下评审角色尚未绑定评审人：' + roleAssessments.map(r => r.roleName).join('、') + '，请至少指定一位后再发起');
+      }
       assignmentEntries = checks.map(c => ({ itemKey: c.itemKey, reviewerUserIds: aggregatedReviewerIds }));
     }
 
     const assignments = new Map(assignmentEntries.map(a => [a.itemKey, new Set(a.reviewerUserIds)]));
-    if (!checks.length || assignments.size !== assignmentEntries.length || checks.length !== assignments.size) invalid();
+    const unassigned = checks.filter(c => !assignments.has(c.itemKey)).map(c => c.title);
+    if (unassigned.length) invalid('以下评审要素尚未指定评审人：' + unassigned.join('、'));
+    if (assignments.size !== assignmentEntries.length || checks.length !== assignments.size) invalid();
     const groups = new Map<string, number[]>();
     const items: Row[] = [];
     const criteria = checks.map(({ itemKey, title, isVeto }, index) => {
@@ -442,6 +484,8 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
       criteria,
       threshold: REVIEW_THRESHOLDS[input.nodeKey],
       archiveSlots: archiveSlots(specs),
+      reviewerConflictPolicy,
+      conflictDisclosures,
       ...(hasEnhancedFields ? {
         roleAssessments: roleAssessments ?? [],
         overallDecision: input.overallDecision ?? null,
@@ -458,6 +502,7 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
       {
         roundNo,
         signatures: items.length,
+        ...(conflictDisclosures.length ? { conflictDisclosures } : {}),
         ...(hasEnhancedFields ? { overallDecision: input.overallDecision ?? null, reviewStepStatus: 'signoff', reviewTodosCount: reviewTodos.length } : {}),
       },
       'pre_review',
@@ -523,6 +568,17 @@ export interface SignFormalReviewResult {
   nodeLockVersion: number;
 }
 
+type ConflictSnapshot = {
+  reviewerConflictPolicy?: IpdReviewerConflictPolicy;
+  conflictDisclosures?: IpdReviewerConflictDisclosure[];
+};
+
+// The policy saved with the round governs it, so later configuration changes cannot strand signers.
+// This only concerns the initiator's own assignment, which callers verify separately.
+function assertSelfReview(round: Row, reviewer: string, snapshot: ConflictSnapshot | null) {
+  if (round.initiator_id === reviewer && snapshot?.reviewerConflictPolicy !== 'allow_with_notice') forbidden();
+}
+
 // Check the exact assignment before accessing a node outside project scope.
 // The transaction rechecks ownership and pending status under the node lock.
 async function voteDatabase(db: Database, input: z.infer<typeof roleVoteInput> | z.infer<typeof itemReplyInput>,
@@ -560,8 +616,8 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
       const { project, node } = await reviewNode(db, input, transaction);
       const round = await latestRound(db, input.projectId, input.nodeKey, transaction);
       if (!round || round.round_no !== input.roundNo || round.status !== 'pending') conflict();
-      if (round.initiator_id === reviewer) forbidden();
-      const snapshot = parseJsonObject<Row & { roleAssessments?: IpdRoleAssessment[] }>(round.snapshot_json);
+      const snapshot = parseJsonObject<Row & ConflictSnapshot & { roleAssessments?: IpdRoleAssessment[] }>(round.snapshot_json);
+      assertSelfReview(round, reviewer, snapshot);
       if (!snapshot || !Array.isArray(snapshot.roleAssessments)) conflict();
       const targetRole = snapshot.roleAssessments.find(r => r.roleKey === input.roleKey);
       if (!targetRole) invalid();
@@ -620,7 +676,7 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
       if (round.initiator_id !== reviewer) {
         await requireReviewInitiator(db, project, actor, transaction);
       }
-      const snapshot = parseJsonObject<Row & {
+      const snapshot = parseJsonObject<Row & ConflictSnapshot & {
         criteria?: Criterion[];
         threshold?: number;
         archiveSlots?: ReturnType<typeof archiveSlots>;
@@ -666,7 +722,8 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
         if (closed !== 1) conflict();
         const slots = snapshot.archiveSlots ?? archiveSlots(reviewDeliverables(
           await loadIpdTemplate(db, projectTemplateKey(project)), node));
-        const archived = await archive(project, node, slots, { roundNo: input.roundNo, ...report });
+        const archived = await archive(project, node, slots,
+          { roundNo: input.roundNo, ...report, conflictDisclosures: snapshot.conflictDisclosures });
         const nodeLockVersion = await recordChange(
           db, input, node, project, actor, transaction,
           { roundNo: input.roundNo, concluded: true, overallDecision: 'pass', reviewStepStatus: 'summary', reviewTodosCount: reviewTodos.length, passed: true, archived },
@@ -738,7 +795,11 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
     const model = requireCollection(db, signatures).model;
     const where = { ...key, item_key: input.itemKey, reviewer_id: reviewer };
     const own = await model.findOne({ where, transaction });
-    if (!own || round.initiator_id === reviewer) forbidden();
+    if (!own) forbidden();
+    const snapshot = parseJsonObject<ConflictSnapshot & {
+      criteria: Criterion[]; threshold: number; archiveSlots?: ReturnType<typeof archiveSlots>;
+    }>(round.snapshot_json);
+    assertSelfReview(round, reviewer, snapshot);
     await requireActiveReviewer(db, reviewer, transaction);
     assertZeroPiiPayload(input.opinion, '整改意见');
     const [updated] = await model.update({
@@ -746,9 +807,6 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
     }, { where: { ...where, verdict: 'pending' }, transaction });
     if (updated !== 1) conflict();
     const votes = (await model.findAll({ where: key, order: [['id', 'ASC']], transaction })).map(toPlainRow);
-    const snapshot = parseJsonObject<{
-      criteria: Criterion[]; threshold: number; archiveSlots?: ReturnType<typeof archiveSlots>;
-    }>(round.snapshot_json);
     if (!snapshot) conflict();
     const report = summarizeReview(input.nodeKey, snapshot.criteria, votes, snapshot.threshold);
     let archived: Row[] = [];
@@ -760,7 +818,8 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
       if (closed !== 1) conflict();
       const slots = snapshot.archiveSlots ?? archiveSlots(reviewDeliverables(
         await loadIpdTemplate(db, projectTemplateKey(project)), node));
-      archived = await archive(project, node, slots, { roundNo: input.roundNo, ...report });
+      archived = await archive(project, node, slots,
+        { roundNo: input.roundNo, ...report, conflictDisclosures: snapshot.conflictDisclosures });
     }
     const nodeLockVersion = await recordChange(db, input, node, project, actor, transaction, {
       roundNo: input.roundNo, itemKey: input.itemKey, verdict: input.verdict, passed: report?.passed, archived,

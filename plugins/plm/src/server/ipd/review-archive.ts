@@ -1,6 +1,7 @@
 import type { Database } from '@nocobase/database';
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { verificationFields } from '../../shared/ipd/deliverableProgress';
+import { formatReviewerConflict, type IpdReviewerConflictDisclosure } from '../../shared/ipd/reviewRoles';
 import { removeFile, syncMarkdownAttachment } from './deliverable-attachments';
 import { buildLockTxOpts, IpdServiceError, requireCollection, runInTransaction, toPlainRow } from './ipd-error';
 import { reviewDeliverables, slotName } from './node-deliverables';
@@ -14,6 +15,7 @@ type Decision = {
   comment?: string;
   roleAssessments?: Array<{ roleName: string; decision: string }>;
   reviewTodos?: Array<{ text: string; owner?: string; dueDate?: string }>;
+  conflictDisclosures?: IpdReviewerConflictDisclosure[];
 };
 
 export function archiveSlots(specs: ReturnType<typeof reviewDeliverables>): Slot[] {
@@ -52,6 +54,10 @@ function markdown(name: string, project: Row, node: Row, decision: Decision) {
     for (const role of decision.roleAssessments) {
       lines.push('- ' + literal(role.roleName) + '：' + (roleDecisionLabels.get(role.decision) ?? literal(role.decision)));
     }
+  }
+  if (decision.conflictDisclosures?.length) {
+    lines.push('', '## 兼任留痕说明', '', '以下评审人在本轮兼任其他职责，仅可由本人签批：', '');
+    for (const item of decision.conflictDisclosures) lines.push('- ' + literal(formatReviewerConflict(item)));
   }
   if (decision.reviewTodos?.length) {
     lines.push('', '## 评审待办', '');
