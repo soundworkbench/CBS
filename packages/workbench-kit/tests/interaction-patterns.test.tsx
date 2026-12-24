@@ -716,3 +716,47 @@ it('stays open when the press that reopens it falls into the closing animation',
   finish()
   await waitFor(() => expect(document.activeElement).toBe(second))
 })
+
+it('measures --sw-drawer-scrollbar-w immediately on first open (open: false -> true) with Portal mount and updates on resize/content changes', async () => {
+  let clientWidth = 514
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.dataset?.slot === 'detail-drawer-main' ? 520 : 0
+  })
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.dataset?.slot === 'detail-drawer-main' ? clientWidth : 0
+  })
+
+  const { rerender } = render(
+    <DetailDrawer open={false} onOpenChange={() => {}} title="首次打开抽屉" recordKey="rec-1">
+      <p>初始正文</p>
+    </DetailDrawer>,
+  )
+  expect(document.querySelector('[data-slot="detail-drawer-main"]')).toBeNull()
+
+  rerender(
+    <DetailDrawer open onOpenChange={() => {}} title="首次打开抽屉" recordKey="rec-1">
+      <p>初始正文</p>
+    </DetailDrawer>,
+  )
+
+  const main = document.querySelector<HTMLElement>('[data-slot="detail-drawer-main"]')!
+  expect(main).toBeTruthy()
+  expect(main.style.getPropertyValue('--sw-drawer-scrollbar-w')).toBe('6px')
+
+  // Window resize recalculates scrollbar width
+  clientWidth = 520
+  fireEvent(window, new Event('resize'))
+  expect(main.style.getPropertyValue('--sw-drawer-scrollbar-w')).toBe('0px')
+
+  // Dynamic content mutation causing scrollbar to reappear recalculates scrollbar width
+  clientWidth = 514
+  rerender(
+    <DetailDrawer open onOpenChange={() => {}} title="首次打开抽屉" recordKey="rec-1">
+      <p>初始正文</p>
+      <p>异步加载的评论列表</p>
+    </DetailDrawer>,
+  )
+  await waitFor(() => {
+    expect(main.style.getPropertyValue('--sw-drawer-scrollbar-w')).toBe('6px')
+  })
+})
