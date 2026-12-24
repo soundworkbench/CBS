@@ -1,8 +1,9 @@
 import { errorText } from '../api/feedback';
 import { Checkbox, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
-import { numericCell, ScrollableTable, Skeleton } from '../ui/WorkbenchDensity';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import { numericCell, Skeleton } from '../ui/WorkbenchDensity';
 import { TabList } from '../ui/TabList';
-import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   PART_DETAIL_TABS,
   resolvePartDetailTab,
@@ -46,14 +47,37 @@ function readPartTabFromLocation(): string | undefined {
   }
 }
 
+interface IndexedDetailRow {
+  id: number;
+  cells: ReactNode[];
+}
+
 function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]; rows: ReactNode[][]; empty: string; numeric?: number[] }) {
+  const columnsKey = columns.join('\0');
+  const numericKey = numeric.join(',');
+  const tableColumns = useMemo<WorkbenchColumn<IndexedDetailRow>[]>(() => columns.map((column, index) => ({
+    key: `col-${index}`,
+    header: column,
+    align: numeric.includes(index) ? 'right' : undefined,
+    cell: (row) => {
+      const value = row.cells[index] ?? '—';
+      return numeric.includes(index) ? <span style={numericCell}>{value}</span> : value;
+    },
+  })), [columnsKey, numericKey]);
+  const indexedRows = useMemo<IndexedDetailRow[]>(() => rows.map((cells, id) => ({ id, cells })), [rows]);
   if (!rows.length) return <div style={s.empty}>{empty}</div>;
-  return <ScrollableTable label={columns.join("、")} style={s.tableWrap}><table style={s.table}>
-    <thead><tr>{columns.map((column, index) => <th key={column} scope="col" style={numeric.includes(index) ? { ...s.th, ...numericCell } : s.th}>{column}</th>)}</tr></thead>
-    <tbody>{rows.map((row, index) => <tr key={index}>
-      {row.map((cell, cellIndex) => <td key={cellIndex} style={numeric.includes(cellIndex) ? { ...s.td, ...numericCell } : s.td}>{cell ?? '—'}</td>)}
-    </tr>)}</tbody>
-  </table></ScrollableTable>;
+  return (
+    <div style={s.tableWrap}>
+      <WorkbenchDataTable<IndexedDetailRow>
+        label={columns.join('、')}
+        rows={indexedRows}
+        columns={tableColumns}
+        rowKey={(row) => row.id}
+        pagination={null}
+        empty={empty}
+      />
+    </div>
+  );
 }
 
 function LoadedPartDetail({

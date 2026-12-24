@@ -1,5 +1,6 @@
 import { errorText } from '../api/feedback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Download, FileSpreadsheet, Play, Upload, X } from 'lucide-react';
@@ -56,8 +57,68 @@ function previewValue(field: string, value: unknown) {
 }
 
 type WizardStep = 1 | 2 | 3;
+type BulkPreviewRow = BulkEnrichResult['previews'][number];
 
-const CELL_STYLE: React.CSSProperties = { padding: '7px 10px', borderBottom: BORDER_SUBTLE };
+const PREVIEW_COLUMNS: WorkbenchColumn<BulkPreviewRow>[] = [
+  {
+    key: 'rowIndex',
+    header: '行号',
+    cell: (row) => <span style={{ color: TEXT_MUTED, fontVariantNumeric: 'tabular-nums' }}>#{row.rowIndex}</span>,
+  },
+  {
+    key: 'sap_code',
+    header: 'SAP 料号',
+    cell: (row) => (
+      <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace', fontVariantNumeric: 'tabular-nums' }}>
+        {row.sap_code || '—'}
+      </span>
+    ),
+  },
+  {
+    key: 'status',
+    header: '状态',
+    cell: (row) => (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <StatusDot
+          color={
+            row.status === 'matched'
+              ? 'var(--cs-success-fg)'
+              : row.status === 'error'
+                ? 'var(--cs-danger-fg)'
+                : row.status === 'not_found'
+                  ? 'var(--cs-warning-fg)'
+                  : 'var(--muted-foreground)'
+          }
+        />
+        {row.status === 'matched'
+          ? '待更新'
+          : row.status === 'unchanged'
+            ? '无变更'
+            : row.status === 'not_found'
+              ? '未找到'
+              : '异常'}
+      </span>
+    ),
+  },
+  {
+    key: 'preview',
+    header: '变更预览',
+    cell: (row) => (
+      <span style={{ color: TEXT_SECONDARY }}>
+        {row.error
+          ? importMessage(row.error)
+          : row.diff.length > 0
+            ? row.diff
+                .map(
+                  (d) =>
+                    `${PLM_ENGINEERING_FIELD_LABELS[d.field as PlmEngineeringFieldKey] ?? '其他工程属性'}: ${previewValue(d.field, d.before)} → ${previewValue(d.field, d.after)}`,
+                )
+                .join('；')
+            : '数据一致'}
+      </span>
+    ),
+  },
+];
 
 export function PartBulkImportModal({
   open,
@@ -442,60 +503,14 @@ export function PartBulkImportModal({
 
             {dryRunResult.previews.length > 0 && (
               <div style={{ border: BORDER_SUBTLE, borderRadius: 8, overflow: 'hidden' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ backgroundColor: SURFACE_MUTED, textAlign: 'left', color: TEXT_MUTED }}>
-                      <th style={CELL_STYLE}>行号</th>
-                      <th style={CELL_STYLE}>SAP 料号</th>
-                      <th style={CELL_STYLE}>状态</th>
-                      <th style={CELL_STYLE}>变更预览</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dryRunResult.previews.slice(0, 30).map((row) => (
-                      <tr key={`${row.rowIndex}-${row.sap_code}`}>
-                        <td style={{ ...CELL_STYLE, color: TEXT_MUTED }}>#{row.rowIndex}</td>
-                        <td style={{ ...CELL_STYLE, fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}>
-                          {row.sap_code || '—'}
-                        </td>
-                        <td style={CELL_STYLE}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                            <StatusDot
-                              color={
-                                row.status === 'matched'
-                                  ? 'var(--cs-success-fg)'
-                                  : row.status === 'error'
-                                    ? 'var(--cs-danger-fg)'
-                                    : row.status === 'not_found'
-                                      ? 'var(--cs-warning-fg)'
-                                      : 'var(--muted-foreground)'
-                              }
-                            />
-                            {row.status === 'matched'
-                              ? '待更新'
-                              : row.status === 'unchanged'
-                                ? '无变更'
-                                : row.status === 'not_found'
-                                  ? '未找到'
-                                  : '异常'}
-                          </span>
-                        </td>
-                        <td style={{ ...CELL_STYLE, color: TEXT_SECONDARY }}>
-                          {row.error
-                            ? importMessage(row.error)
-                            : row.diff.length > 0
-                              ? row.diff
-                                  .map(
-                                    (d) =>
-                                      `${PLM_ENGINEERING_FIELD_LABELS[d.field as PlmEngineeringFieldKey] ?? '其他工程属性'}: ${previewValue(d.field, d.before)} → ${previewValue(d.field, d.after)}`,
-                                  )
-                                  .join('；')
-                              : '数据一致'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <WorkbenchDataTable<BulkPreviewRow>
+                  label="批量导入预检变更预览"
+                  rows={dryRunResult.previews.slice(0, 30)}
+                  columns={PREVIEW_COLUMNS}
+                  rowKey={(row) => `${row.rowIndex}-${row.sap_code}`}
+                  pagination={null}
+                  empty="暂无可预览的导入记录"
+                />
               </div>
             )}
 
