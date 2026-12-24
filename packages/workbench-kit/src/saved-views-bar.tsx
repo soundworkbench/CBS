@@ -103,7 +103,18 @@ export function SavedViewsBar<T>({
   const editable = !readOnly && !active.locked && custom.includes(active) ? active : undefined
 
   React.useEffect(() => {
-    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    const container = strip.current
+    const activeEl = container?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (!container || !activeEl) return
+    const cRect = container.getBoundingClientRect()
+    const eRect = activeEl.getBoundingClientRect()
+    if (cRect.width <= 0) return
+    if (eRect.left < cRect.left) {
+      container.scrollLeft = Math.max(0, container.scrollLeft + (eRect.left - cRect.left))
+    } else if (eRect.right > cRect.right) {
+      const delta = eRect.width > cRect.width ? eRect.left - cRect.left : eRect.right - cRect.right
+      container.scrollLeft = Math.max(0, container.scrollLeft + delta)
+    }
   }, [active.id])
 
   function setCustom(next: SavedView<T>[]) {

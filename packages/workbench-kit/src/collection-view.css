@@ -749,6 +749,7 @@
   cursor: pointer;
   touch-action: manipulation;
 }
+.sw-rc-view-strip button:first-child { padding-inline-start: 0; }
 .sw-rc-view-strip button > span:first-of-type {
   max-width: 14em;
   overflow: hidden;

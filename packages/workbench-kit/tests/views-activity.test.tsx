@@ -51,6 +51,61 @@ it('switches views with one tab stop, wraps arrow navigation and keeps presets i
   expect(screen.getByRole('button', { name: '看板' })).toBeTruthy()
 })
 
+it('scrolls only the strip horizontally to reveal the active view without calling scrollIntoView or scrolling ancestors', () => {
+  const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  const change = vi.fn()
+  const presets = [
+    { id: 'v1', label: '全部项目', value: 'all', isDefault: true },
+    { id: 'v2', label: '进行中', value: 'active' },
+    { id: 'v3', label: '已归档', value: 'archived' },
+  ] as const
+
+  const { container, rerender } = render(
+    <main className="sw-content">
+      <SavedViewsBar<string> label="项目视图" presets={presets} currentValue="all" activeId="v1" onChange={change} />
+    </main>,
+  )
+
+  const main = container.querySelector<HTMLElement>('main.sw-content')!
+  const strip = container.querySelector<HTMLDivElement>('.sw-rc-view-strip')!
+  const buttons = Array.from(strip.querySelectorAll('button'))
+  main.scrollTop = 0
+  strip.scrollLeft = 0
+
+  expect(scrollIntoView).not.toHaveBeenCalled()
+  expect(main.scrollTop).toBe(0)
+
+  const rect = (left: number, width: number): DOMRect => ({
+    x: left, y: 0, left, right: left + width, top: 0, bottom: 32, width, height: 32, toJSON: () => ({}),
+  })
+  vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue(rect(24, 200))
+  // v3 overflows to the right of the strip [24, 224]
+  vi.spyOn(buttons[2]!, 'getBoundingClientRect').mockReturnValue(rect(260, 80))
+
+  rerender(
+    <main className="sw-content">
+      <SavedViewsBar<string> label="项目视图" presets={presets} currentValue="archived" activeId="v3" onChange={change} />
+    </main>,
+  )
+
+  expect(scrollIntoView).not.toHaveBeenCalled()
+  expect(main.scrollTop).toBe(0)
+  expect(strip.scrollLeft).toBe(116) // (260 + 80) - (24 + 200)
+
+  // v1 is now off to the left of the strip
+  vi.spyOn(buttons[0]!, 'getBoundingClientRect').mockReturnValue(rect(-40, 80))
+
+  rerender(
+    <main className="sw-content">
+      <SavedViewsBar<string> label="项目视图" presets={presets} currentValue="all" activeId="v1" onChange={change} />
+    </main>,
+  )
+
+  expect(scrollIntoView).not.toHaveBeenCalled()
+  expect(main.scrollTop).toBe(0)
+  expect(strip.scrollLeft).toBe(52) // 116 + (-40 - 24)
+})
+
 it('validates, saves, renames and confirms removal of a session view', async () => {
   const user = userEvent.setup()
   const change = views()
