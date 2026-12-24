@@ -9,7 +9,7 @@ const read = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
 assert.deepEqual(read('package.json').workspaces, ['packages/*', 'plugins/*']);
 assert.deepEqual(read('package-lock.json').packages[''].workspaces, read('package.json').workspaces);
 export const allPlugins = readdirSync(path.join(root, 'plugins'), { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && entry.name !== 'node_modules')
+  .filter(entry => entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.'))
   .map(entry => 'plugins/' + entry.name).sort();
 for (const required of ['workbench-shell', 'ontology-core', 'auth-oidc']) {
   assert(allPlugins.includes('plugins/' + required), 'Missing required plugin: ' + required);
