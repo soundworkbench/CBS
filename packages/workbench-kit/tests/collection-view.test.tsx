@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   CollectionView, type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
-  type CollectionSavedView, type CollectionSort, type CollectionViewPreset, type CollectionViewProps,
+  type CollectionGanttProps, type CollectionSavedView, type CollectionSort, type CollectionViewPreset,
+  type CollectionViewProps,
 } from '../src'
 
 beforeEach(() => {
@@ -736,4 +737,111 @@ it('hides redundant toolbar count when views bar is unfiltered and shows filtere
   expect(status()).toBe('共 4 条')
   await user.type(screen.getByRole('searchbox'), '报告')
   expect(status()).toBe('筛选出 1 / 4 条')
+})
+
+const ganttConfig: CollectionGanttProps = {
+  rangeStart: '2026-02-15',
+  rangeEnd: '2026-03-20',
+  groups: [
+    { id: '光学', title: '光学组' },
+    { id: '传感', title: '传感组' },
+  ],
+  items: [
+    { id: 'T1', groupId: '光学', title: '校准光路', owner: '甲', start: '2026-02-20', end: '2026-03-02', statusLabel: '进行中', tone: 'info' },
+    { id: 'T2', groupId: '传感', title: '复核量程', owner: '乙', start: '2026-03-03', end: '2026-03-10', statusLabel: '待评审', tone: 'warning' },
+    { id: 'T3', groupId: '传感', title: '整理报告', owner: '甲', start: '2026-02-16', end: '2026-02-20', statusLabel: '已完成', tone: 'success' },
+    { id: 'T4', groupId: '光学', title: '更换探头', owner: '丙', start: '2026-03-01', end: '2026-03-05', statusLabel: '已暂停', tone: 'danger' },
+  ],
+  dependencies: [{ fromId: 'T1', toId: 'T2' }],
+}
+
+const ganttRow = (title: string) =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('.sw-rc-gantt-row'))
+    .find(row => row.querySelector('.sw-rc-gantt-name')?.textContent === title)
+
+const ganttRowNames = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('.sw-rc-gantt-row .sw-rc-gantt-name')).map(node => node.textContent)
+
+it('renders built-in lazy GanttTimeline, syncs search/filters, and opens DetailDrawer on item click', async () => {
+  const onSelectItem = vi.fn()
+  const { user } = setup({
+    modes: ['list', 'gantt'],
+    gantt: { ...ganttConfig, onSelectItem },
+    renderDetail: task => <p>详情 {task.id}</p>,
+  })
+  expect(document.querySelector('[data-slot="gantt-timeline"]')).toBeNull()
+
+  await user.click(screen.getByRole('radio', { name: '甘特图视图' }))
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="gantt-timeline"]')).toBeTruthy())
+  expect(ganttRowNames()).toEqual(['校准光路', '更换探头', '复核量程', '整理报告'])
+
+  // Clicking a gantt bar opens DetailDrawer and syncs selection state.
+  await user.click(ganttRow('校准光路')!)
+  expect(onSelectItem).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'T1', title: '校准光路' }))
+  expect(screen.getByText('详情 T1')).toBeTruthy()
+  expect(ganttRow('校准光路')!.getAttribute('aria-pressed')).toBe('true')
+
+  // Stepping inside DetailDrawer keeps GanttTimeline selection in sync.
+  fireEvent.keyDown(window, { key: 'ArrowDown' })
+  expect(screen.getByText('详情 T2')).toBeTruthy()
+  expect(ganttRow('复核量程')!.getAttribute('aria-pressed')).toBe('true')
+  expect(ganttRow('校准光路')!.getAttribute('aria-pressed')).toBe('false')
+
+  await user.click(button('关闭'))
+  expect(ganttRow('复核量程')!.getAttribute('aria-pressed')).toBe('false')
+
+  // Search filters GanttTimeline items.
+  await user.type(screen.getByRole('searchbox'), '探头')
+  expect(ganttRowNames()).toEqual(['更换探头'])
+  await user.click(button('清空搜索'))
+  expect(ganttRowNames()).toEqual(['校准光路', '更换探头', '复核量程', '整理报告'])
+
+  // Multi-dimensional facet filters narrow GanttTimeline items.
+  await user.click(button('状态'))
+  await user.click(screen.getByRole('option', { name: /进行中/ }))
+  await user.keyboard('{Escape}')
+  expect(ganttRowNames()).toEqual(['校准光路'])
+})
+
+it('handles loading, empty items, empty search results, and empty schedule in built-in gantt mode', async () => {
+  const { user, update } = setup({
+    modes: ['list', 'gantt'],
+    defaultDisplayMode: 'gantt',
+    gantt: ganttConfig,
+    loading: true,
+    loadingMessage: '加载排期中…',
+  })
+  expect(document.querySelector('[data-slot="record-collection-loading"]')?.textContent).toContain('加载排期中…')
+  expect(document.querySelector('[data-slot="gantt-timeline"]')).toBeNull()
+
+  update({ modes: ['list', 'gantt'], defaultDisplayMode: 'gantt', gantt: ganttConfig, items: [], loading: false, emptyTitle: '暂无任务排期' })
+  expect(screen.getByText('暂无任务排期')).toBeTruthy()
+  expect(document.querySelector('[data-slot="gantt-timeline"]')).toBeNull()
+
+  update({ modes: ['list', 'gantt'], defaultDisplayMode: 'gantt', gantt: ganttConfig, items: tasks, loading: false })
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="gantt-timeline"]')).toBeTruthy())
+  await user.type(screen.getByRole('searchbox'), '无此排期任务')
+  expect(screen.getByText('没有匹配的记录')).toBeTruthy()
+  await user.click(button('清除全部筛选'))
+  await vi.waitFor(() => expect(ganttRowNames()).toEqual(['校准光路', '更换探头', '复核量程', '整理报告']))
+
+  // Matched records exist, but none have schedule entries.
+  update({ modes: ['list', 'gantt'], defaultDisplayMode: 'gantt', gantt: { ...ganttConfig, items: [] }, items: tasks })
+  await vi.waitFor(() => expect(screen.getByText('暂无排期数据')).toBeTruthy())
+})
+
+it('prefers custom renderers.gantt over built-in gantt prop', async () => {
+  const customRenderer = vi.fn(() => <div data-testid="custom-gantt">自定义甘特</div>)
+  const { update } = setup({
+    modes: ['list', 'gantt'],
+    defaultDisplayMode: 'gantt',
+    gantt: ganttConfig,
+    renderers: { gantt: customRenderer },
+  })
+  expect(customRenderer).toHaveBeenCalled()
+  expect(screen.getByTestId('custom-gantt')).toBeTruthy()
+  expect(document.querySelector('[data-slot="gantt-timeline"]')).toBeNull()
+
+  update({ modes: ['list', 'gantt'], defaultDisplayMode: 'gantt', gantt: ganttConfig, renderers: undefined })
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="gantt-timeline"]')).toBeTruthy())
 })

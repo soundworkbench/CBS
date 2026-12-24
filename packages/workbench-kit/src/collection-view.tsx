@@ -6,6 +6,7 @@ import {
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
 import { WorkbenchPagination } from './content'
 import { Button, Checkbox, Input } from './controls'
+import type { GanttTimelineProps } from './gantt-timeline'
 import { HierarchyTreeTable, type HierarchyTreeNode, type HierarchyTreeTableProps } from './hierarchy-tree-table'
 import { Popover, PopoverContent, PopoverTrigger } from './interaction'
 import { BulkActionBar } from './record-controls'
@@ -31,6 +32,7 @@ import { cn } from './utils'
 /* -------------------------------------------------------------------------- */
 
 export type CollectionDisplayMode = 'list' | 'cards' | 'tree' | 'board' | 'gantt'
+export type CollectionGanttProps = Omit<GanttTimelineProps, 'selectedId' | 'onSelect'>
 export type CollectionValue = string | number | boolean | null | undefined
 export type CollectionFilterOption = WorkbenchFacetedFilterProps['options'][number]
 /** Selected option values by filter key. Ranges hold `[from, to]`, with an empty string for an open end. */
@@ -170,6 +172,8 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   /** Give each node the id `getItemId` returns for its data. Unmatched branches are pruned. */
   tree?: Omit<HierarchyTreeTableProps<T>, 'selectedId' | 'onSelect'>
   board?: Omit<StageKanbanBoardProps<T>, 'items' | 'getItemId' | 'getCardProps' | 'selectedId' | 'onSelectItem'>
+  /** Give each item the id `getItemId` returns for its record. Unmatched items are filtered out. */
+  gantt?: CollectionGanttProps
   /** Replaces the built-in presentation of a mode. */
   renderers?: Partial<Record<CollectionDisplayMode,
     (items: readonly T[], context: CollectionRenderContext<T>) => React.ReactNode>>
@@ -681,12 +685,16 @@ function CollectionTable<T>({ label, items, getItemId, primaryKey, sort, sortKey
 /*  CollectionView                                                            */
 /* -------------------------------------------------------------------------- */
 
+const LazyGanttTimeline = React.lazy(() =>
+  import('./gantt-timeline').then(mod => ({ default: mod.GanttTimeline })),
+)
+
 /** A complete collection page: views, query toolbar, records, bulk actions and a detail drawer. */
 export function CollectionView<T>(props: CollectionViewProps<T>) {
   const {
     label, items, getItemId, manual = false, totalCount, views = [], searchable = true,
     searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
-    columns, modes = ['list'], tree, board, renderers, pageSize, footer, bulkActions, actions, density, className,
+    columns, modes = ['list'], tree, board, gantt, renderers, pageSize, footer, bulkActions, actions, density, className,
     renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
     emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel,
     sidebarActive = !!sidebarActiveLabel, contextBar, contextKey, onClearAllFilters, searchMode,
@@ -883,6 +891,18 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const constrained = conditions > 0 || !!views.find(preset => preset.id === scope)?.matches
   const nodes = mode !== 'tree' || !tree ? [] : manual ? tree.nodes : pruneTree(tree.nodes,
     new Map(matched.map((item, index) => [getItemId(item), index])), !constrained, !!sorting)
+  const ganttRank = mode === 'gantt' && gantt && !manual
+    ? new Map(matched.map((item, index) => [getItemId(item), index]))
+    : undefined
+  const ganttItems = !gantt || mode !== 'gantt' ? []
+    : !ganttRank ? gantt.items
+      : (() => {
+        const filtered = gantt.items.filter(item => ganttRank.has(item.id))
+        return sorting ? [...filtered].sort((a, b) => ganttRank.get(a.id)! - ganttRank.get(b.id)!) : filtered
+      })()
+  const ganttDependencies = gantt?.dependencies && ganttRank && constrained
+    ? gantt.dependencies.filter(dep => ganttRank.has(dep.fromId) && ganttRank.has(dep.toId))
+    : gantt?.dependencies
   // The drawer steps through records in the order they appear. Folded rows of the tree are not on display.
   const ordered = mode === 'tree' && tree ? flatten(nodes)
     : mode === 'board' && board ? board.columns.flatMap(column => matched.filter(item => board.getColumnId(item) === column.id))
@@ -949,6 +969,24 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     if (mode === 'board' && board) {
       return <StageKanbanBoard aria-label={label} {...board} items={matched} getItemId={getItemId} getCardProps={cardProps}
         selectedId={activeId} onSelectItem={canOpen ? context.onOpen : undefined} />
+    }
+    if (mode === 'gantt' && gantt) {
+      return <React.Suspense fallback={
+        <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-gantt-loading" role="status" aria-busy="true">
+          <span>正在加载甘特图…</span>
+        </div>
+      }>
+        <LazyGanttTimeline
+          {...gantt}
+          items={ganttItems}
+          dependencies={ganttDependencies}
+          selectedItemId={canOpen ? activeId : gantt.selectedItemId}
+          onSelectItem={canOpen || gantt.onSelectItem ? item => {
+            if (canOpen) open(item.id)
+            gantt.onSelectItem?.(item)
+          } : undefined}
+        />
+      </React.Suspense>
     }
     if (mode === 'cards') {
       return <div className="sw-rc-grid">
