@@ -668,9 +668,16 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const { container } = render(<UnifiedIssuesView onFetchIssues={fetchSpy} />);
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(expect.objectContaining({ excludeRisk: true })));
     expect(container.querySelector('h1')?.textContent).toBe('问题缺陷');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual([
-      '全部', '软研缺陷', '研发问题', '客户投诉',
-    ]);
+    const collectionView = container.querySelector('[data-slot="collection-view"]')!;
+    expect(collectionView).toBeTruthy();
+    const viewsBar = container.querySelector('[data-slot="saved-views-bar"]')!;
+    expect(viewsBar).toBeTruthy();
+    expect(container.querySelector('select')).toBeNull();
+    expect(
+      Array.from(viewsBar.querySelectorAll<HTMLButtonElement>('.sw-rc-view-strip button')).map((b) =>
+        b.textContent?.trim(),
+      ),
+    ).toEqual(['全部', '软研缺陷', '研发问题', '客户投诉']);
     // Risk row is excluded
     expect(container.textContent).toContain('固件升级中断恢复失败');
     expect(container.textContent).not.toContain('历史风险条目');
@@ -693,20 +700,19 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(drawer.querySelectorAll('[data-slot="form-field"]').length).toBeGreaterThanOrEqual(4);
     expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBe('true');
 
-    // Close modal DetailDrawer before interacting with background FilterBar
+    // Close modal DetailDrawer before interacting with background CollectionView toolbar
     fireEvent.click(drawer.querySelector<HTMLButtonElement>('[aria-label="关闭抽屉"]')!);
     expect(container.querySelector('[data-ipd-ops-drawer="issue-detail"]')).toBeNull();
 
-    // FilterBar search & reset
-    const filterBar = container.querySelector('[data-slot="filter-bar"]')!;
-    expect(filterBar).toBeTruthy();
-    const searchInput = within(filterBar as HTMLElement).getByRole('searchbox');
+    // CollectionView search & reset
+    const toolbar = within(collectionView as HTMLElement).getByRole('search');
+    const searchInput = within(toolbar).getByRole('searchbox');
     fireEvent.change(searchInput, { target: { value: '固件' } });
-    const resetBtn = within(filterBar as HTMLElement).getByRole('button', { name: '重置' }) as HTMLButtonElement;
+    const resetBtn = within(toolbar).getByRole('button', { name: '重置' }) as HTMLButtonElement;
     expect(resetBtn.disabled).toBe(false);
     fireEvent.click(resetBtn);
     expect((searchInput as HTMLInputElement).value).toBe('');
-    expect(resetBtn.disabled).toBe(true);
+    expect(within(toolbar).queryByRole('button', { name: '重置' })).toBeNull();
   });
 
   it('TasksWbsView uses shared FilterBar, BulkActionBar (Esc clear + drawer avoidance), and FormSection/FormField in TaskEditDrawer', async () => {

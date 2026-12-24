@@ -1,22 +1,26 @@
+import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type CollectionViewPreset,
+} from '@soundworkbench/workbench-kit';
+import {
+  Button,
+  WorkbenchPageHeader,
+} from '@soundworkbench/workbench-kit/patterns';
+import { defaultHidden, headings, locked } from '../../shared/adminConfig';
 import { useDictionary, useEnabledDefault, useLedger } from '../admin-config/runtime';
 import { ownerFields, type Person } from './ResponsiblePersonPicker';
 import { canEdit } from './writeback';
-import { useVisibleColumns } from '../ui/tableFilters';
+import { savedChoices } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages, invalidateSwr } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { GroupBySelect, LIST_GROUP_OPTIONS, type ListGroupBy } from '../ui/listGrouping';
 import { pageSize, useIssueList } from './useIssueList';
-import {
-  Button,
-  WorkbenchDataCard,
-  WorkbenchFacetedFilter,
-  WorkbenchPageHeader,
-  WorkbenchTabs,
-} from '@soundworkbench/workbench-kit/patterns';
-import { FilterBar } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   IPD_ISSUE_SEVERITIES,
@@ -55,13 +59,11 @@ import {
   IssueDetailDrawer,
   type IssueProjectOption,
 } from './IssueDrawers';
-import {
-  CONTAINER_STYLE,
-  IPD_OPS_TOKENS,
-  NEUTRAL_BORDER,
-} from './sharedStyles';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
 import { extractUnclosedLinksError } from './workItemLinkHelpers';
+
+const ISSUE_LOCKED_KEYS = new Set(locked.issues);
+const ISSUE_DEFAULT_HIDDEN_KEYS = new Set(defaultHidden.issues);
 
 
 export type { IssueProjectOption };
@@ -130,6 +132,7 @@ export function UnifiedIssuesView({
 }: UnifiedIssuesViewProps) {
   useIpdWave2bStyles();
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
+  const [viewSyncKey, setViewSyncKey] = useState(0);
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const [complaint, setComplaint] = useState<number | 'new' | null>(null);
   const [rules, setRules] = useState(false);
@@ -140,9 +143,16 @@ export function UnifiedIssuesView({
     toggleSelectAll, facets, remote, currentPage, offset, rows, total, pagination,
   } = useIssueList(sourceTab, { projectId, projectOptions, initialData, onFetchIssues });
   const complaints = sourceTab === 'customer_complaint';
+  const selectSourceTab = (nextTab: IssuesHubSubTab, fromViewBar = false) => {
+    setLines([]);
+    setSourceTab(nextTab);
+    if (!fromViewBar) {
+      setViewSyncKey((k) => k + 1);
+    }
+  };
   useEffect(() => {
     if (complaintId && /^[1-9]\d*$/.test(complaintId) && Number.isSafeInteger(Number(complaintId))) {
-      setSourceTab('customer_complaint');
+      selectSourceTab('customer_complaint');
       setComplaint(Number(complaintId));
     }
   }, [complaintId]);
@@ -162,8 +172,7 @@ export function UnifiedIssuesView({
 
   const issueVisibility = useLedger('issues');
   const sources = useDictionary('issue_source');
-  const complaintVisibility = useVisibleColumns(complaintColumns);
-  const columns = complaints ? complaintVisibility : issueVisibility;
+  const [complaintColVisibility, setComplaintColVisibility] = useState<Record<string, boolean>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [newProjectId, setNewProjectId] = useState(projectId ?? '');
   const [newTitle, setNewTitle] = useState('');
@@ -389,128 +398,171 @@ export function UnifiedIssuesView({
     setSelectedIssue(null);
   };
 
-  const activeCount =
-    Number(Boolean(query.trim())) +
-    lines.length +
-    severityFilter.length +
-    statusFilter.length +
-    projectFilter.length;
+  const issueViews = useMemo<readonly CollectionViewPreset<IpdIssueRecord>[]>(() => [
+    { id: 'ALL', label: '全部' },
+    ...sources.choices([
+      { value: 'software_bug', label: '软研缺陷' },
+      { value: 'hardware_dvt', label: '研发问题' },
+      { value: 'customer_complaint', label: '客户投诉' },
+    ], 'customer_complaint')
+      .filter((o) => o.value !== 'risk')
+      .map((o) => ({ id: o.value as IssuesHubSubTab, label: o.label })),
+  ], [sources]);
+
+  const collectionFilters = useMemo<CollectionFilterDef<IpdIssueRecord>[]>(() => {
+    if (!complaints && !issueVisibility.filters) return [];
+    const defs: CollectionFilterDef<IpdIssueRecord>[] = [];
+    if (complaints) {
+      defs.push({
+        key: 'line',
+        label: '产品线',
+        pinned: true,
+        options: facets
+          ? Object.entries(facets.lines).map(([value, count]) => ({ value, label: value, count }))
+          : Array.from(new Set(tabItems.map((i) => i.productLine || '未分类')), (value) => ({
+            value,
+            label: value,
+            count: tabItems.filter((i) => (i.productLine || '未分类') === value).length,
+          })),
+      });
+    }
+    defs.push(
+      {
+        key: 'severity',
+        label: '严重等级',
+        pinned: true,
+        options: IPD_ISSUE_SEVERITIES.map((value) => ({
+          value,
+          label: IPD_ISSUE_SEVERITY_LABELS[value],
+          count: facets ? facets.severities[value] ?? 0 : tabItems.filter((i) => i.severity === value).length,
+        })),
+      },
+      {
+        key: 'status',
+        label: '状态',
+        pinned: true,
+        options: IPD_ISSUE_STATUSES.map((value) => ({
+          value,
+          label: IPD_ISSUE_STATUS_LABELS[value],
+          count: facets ? facets.statuses[value] ?? 0 : tabItems.filter((i) => i.status === value).length,
+        })),
+      },
+    );
+    if (!projectId && availableProjects.length > 0) {
+      defs.push({
+        key: 'project',
+        label: '项目',
+        pinned: true,
+        searchable: true,
+        options: availableProjects.map((p) => ({
+          value: p.projectId,
+          label: formatProjectDisplayName(p.projectId, p.projectName),
+          count: facets ? facets.projects[p.projectId] ?? 0 : tabItems.filter((i) => i.projectId === p.projectId).length,
+        })),
+      });
+    }
+    return defs;
+  }, [availableProjects, complaints, facets, issueVisibility.filters, projectId, tabItems]);
+
+  const collectionFilterValues: CollectionFilterValues = {
+    ...(complaints && lines.length ? { line: lines } : {}),
+    ...(severityFilter.length ? { severity: severityFilter } : {}),
+    ...(statusFilter.length ? { status: statusFilter } : {}),
+    ...(!projectId && projectFilter.length ? { project: projectFilter } : {}),
+  };
+
+  const handleCollectionFiltersChange = (next: CollectionFilterValues) => {
+    if (complaints) setLines([...(next.line ?? [])]);
+    setSeverityFilter(savedChoices(next.severity ?? [], IPD_ISSUE_SEVERITIES));
+    setStatusFilter(savedChoices(next.status ?? [], IPD_ISSUE_STATUSES));
+    if (!projectId) setProjectFilter([...(next.project ?? [])]);
+  };
+
+  const collectionColumns = useMemo<CollectionColumnOption<IpdIssueRecord>[]>(() => {
+    if (complaints) {
+      return [
+        { key: 'sequence', label: '序号', locked: true },
+        { key: 'title', label: '客诉内容', primary: true, locked: true },
+        ...Object.entries(complaintColumns).map(([key, label]) => ({ key, label })),
+      ];
+    }
+    return Object.entries(headings.issues).map(([key, label]) => ({
+      key,
+      label,
+      primary: key === 'title',
+      locked: ISSUE_LOCKED_KEYS.has(key),
+      defaultHidden: ISSUE_DEFAULT_HIDDEN_KEYS.has(key),
+    }));
+  }, [complaints]);
+
+  const visibleColumnKeys = useMemo(() => {
+    if (complaints) {
+      return collectionColumns
+        .filter((c) => c.locked || complaintColVisibility[c.key] !== false)
+        .map((c) => c.key);
+    }
+    return collectionColumns
+      .filter((c) => c.locked || issueVisibility.visibility[c.key] !== false)
+      .map((c) => c.key);
+  }, [collectionColumns, complaintColVisibility, complaints, issueVisibility.visibility]);
+
+  const handleVisibleColumnsChange = (keys: readonly string[]) => {
+    const keySet = new Set(keys);
+    const next: Record<string, boolean> = {};
+    for (const col of collectionColumns) {
+      next[col.key] = Boolean(col.locked) || keySet.has(col.key);
+    }
+    if (complaints) {
+      setComplaintColVisibility(next);
+    } else {
+      issueVisibility.change(next);
+    }
+  };
+
+  const isColumnVisible = (key: string) =>
+    complaints ? complaintColVisibility[key] !== false : issueVisibility.visible(key);
+
+  const complaintCreateEnabled = sources.items?.find((o) => o.option_code === 'customer_complaint')?.enabled !== false;
+  const tableItems = remote && currentPage?.offset !== offset ? [] : rows;
+
+  const primaryActions = !readOnly ? (
+    complaints ? (
+      <>
+        {showRule && <Button variant="outline" size="sm" onClick={() => setRules(true)}>每日提醒规则</Button>}
+        {complaintCreateEnabled && (
+          <Button size="sm" onClick={() => setComplaint('new')}>
+            <Plus size={14} aria-hidden />
+            登记客户投诉
+          </Button>
+        )}
+      </>
+    ) : (
+      <Button
+        className="cs-btn--primary"
+        size={projectId ? 'sm' : undefined}
+        data-action="open-new-issue"
+        onClick={() => {
+          setDrawerError(null);
+          setCreateOpen(true);
+        }}
+      >
+        <Plus size={14} aria-hidden />
+        登记问题
+      </Button>
+    )
+  ) : undefined;
 
   return (
-    <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="unified-issues">
+    <section className="rd-ipd-page" data-ipd-ops-view="unified-issues">
       {!projectId && (
         <WorkbenchPageHeader
           title="问题缺陷"
-          actions={!readOnly && !complaints && (
-            <Button
-              className="cs-btn--primary"
-              data-action="open-new-issue"
-              onClick={() => {
-                setDrawerError(null);
-                setCreateOpen(true);
-              }}
-            >
-              <Plus size={14} aria-hidden />
-              登记问题
-            </Button>
-          )}
+          actions={primaryActions}
         />
       )}
 
-      <div className="rd-seg-row">
-        <WorkbenchTabs<IssuesHubSubTab>
-          label="问题来源分类"
-          value={sourceTab}
-          onChange={tab => { setLines([]); setSourceTab(tab); }}
-          items={[
-            { key: 'ALL', label: '全部' },
-            ...sources.choices([
-              { value: 'software_bug', label: '软研缺陷' },
-              { value: 'hardware_dvt', label: '研发问题' },
-              { value: 'customer_complaint', label: '客户投诉' },
-            ], 'customer_complaint').filter(o => o.value !== 'risk')
-              .map(o => ({ key: o.value as IssuesHubSubTab, label: o.label })),
-          ]}
-        />
-        {complaints && !readOnly && <>
-          {showRule && <Button variant="outline" size="sm" onClick={() => setRules(true)}>每日提醒规则</Button>}
-          {sources.items?.find(o => o.option_code === 'customer_complaint')?.enabled !== false &&
-            <Button size="sm" onClick={() => setComplaint('new')}><Plus size={14} />登记客户投诉</Button>}
-        </>}
-        {!complaints && projectId && !readOnly && (
-          <Button
-            className="cs-btn--primary"
-            size="sm"
-            data-action="open-new-issue"
-            onClick={() => {
-              setDrawerError(null);
-              setCreateOpen(true);
-            }}
-          >
-            <Plus size={14} aria-hidden />
-            登记问题
-          </Button>
-        )}
-      </div>
-
-      <WorkbenchDataCard
-        className="rd-list-card border-border"
-        toolbar={
-          <div className="rd-filterbar-row">
-            <FilterBar
-              search={query}
-              searchLabel="搜索问题"
-              placeholder="搜索编号、标题、产品编码…"
-              onSearchChange={setQuery}
-              filters={(complaints || issueVisibility.filters) ? <>
-                {complaints && <WorkbenchFacetedFilter title="产品线" value={lines} onChange={setLines}
-                  options={facets ? Object.entries(facets.lines).map(([value, count]) => ({ value, label: value, count }))
-                    : Array.from(new Set(tabItems.map(i => i.productLine || '未分类')), value => ({
-                    value, label: value, count: tabItems.filter(i => (i.productLine || '未分类') === value).length,
-                  }))} />}
-                <WorkbenchFacetedFilter
-                  title="严重等级"
-                  value={severityFilter}
-                  onChange={setSeverityFilter}
-                  options={IPD_ISSUE_SEVERITIES.map(value => ({
-                    value,
-                    label: IPD_ISSUE_SEVERITY_LABELS[value],
-                    count: facets ? facets.severities[value] ?? 0 : tabItems.filter(i => i.severity === value).length,
-                  }))}
-                />
-                <WorkbenchFacetedFilter
-                  title="状态"
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  options={IPD_ISSUE_STATUSES.map(value => ({
-                    value,
-                    label: IPD_ISSUE_STATUS_LABELS[value],
-                    count: facets ? facets.statuses[value] ?? 0 : tabItems.filter(i => i.status === value).length,
-                  }))}
-                />
-                {!projectId && availableProjects.length > 0 && (
-                  <WorkbenchFacetedFilter
-                    title="项目"
-                    value={projectFilter}
-                    onChange={setProjectFilter}
-                    options={availableProjects.map(p => ({
-                      value: p.projectId,
-                      label: formatProjectDisplayName(p.projectId, p.projectName),
-                      count: facets ? facets.projects[p.projectId] ?? 0 : tabItems.filter(i => i.projectId === p.projectId).length,
-                    }))}
-                  />
-                )}
-                <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
-              </> : undefined}
-              activeCount={activeCount}
-              onReset={resetFilters}
-            />
-            {columns.toggle}
-          </div>
-        }
-      >
-
-        {!readOnly && !complaints && <BulkActionBar
+      {!readOnly && !complaints && (
+        <BulkActionBar
           entityType="issues"
           selectedIds={Array.from(selectedIds)}
           drawerOpen={Boolean(selectedIssue || createOpen || complaint || rules)}
@@ -519,47 +571,76 @@ export function UnifiedIssuesView({
             setSelectedIds(new Set());
             if (!initialData) void loadIssues();
           }}
-        />}
-
-        {errorMsg ? (
-          <div
-            role="alert"
-            style={{
-              padding: '10px 12px',
-              border: NEUTRAL_BORDER,
-              borderRadius: 'var(--radius)',
-              background: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
-              color: IPD_OPS_TOKENS.danger,
-              fontSize: 12.5,
-            }}
-          >
-            {errorMsg}
-          </div>
-        ) : null}
-
-        <IpdIssuesTable
-          complaints={complaints}
-          readOnly={readOnly || complaints}
-          groupBy={groupBy}
-          visible={columns.visible} ledger={issueVisibility}
-          loading={loading}
-          offset={offset}
-          items={remote && currentPage?.offset !== offset ? [] : rows}
-          projectOptions={availableProjects}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-          onToggleSelectAll={toggleSelectAll}
-          onOpenDetail={openDetail}
         />
+      )}
 
-        <LedgerFooter
-          summary={`共 ${total} 条${complaints ? '客诉' : '问题'}${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
-          pagination={<>
-            {complaints && <span>共 {Math.max(1, Math.ceil(total / pageSize))} 页</span>}
-            {pagination}
-          </>}
-        />
-      </WorkbenchDataCard>
+      <CollectionView<IpdIssueRecord>
+        key={viewSyncKey}
+        label="问题"
+        manual
+        items={tableItems}
+        totalCount={total}
+        getItemId={(issue) => String(issue.id)}
+        views={issueViews}
+        defaultViewId={sourceTab}
+        savedViews={[]}
+        onViewChange={(view) => {
+          const nextTab = (view.value.scope ?? view.id) as IssuesHubSubTab;
+          if (nextTab !== sourceTab) {
+            selectSourceTab(nextTab, true);
+          }
+        }}
+        searchable
+        searchPlaceholder="搜索编号、标题、产品编码…"
+        search={query}
+        onSearchChange={setQuery}
+        filters={collectionFilters}
+        filterValues={collectionFilterValues}
+        onFilterValuesChange={handleCollectionFiltersChange}
+        onClearAllFilters={resetFilters}
+        columns={collectionColumns}
+        visibleColumns={visibleColumnKeys}
+        onVisibleColumnsChange={handleVisibleColumnsChange}
+        loading={loading && !tableItems.length}
+        loadingMessage={complaints ? '正在加载客诉列表…' : '正在加载问题列表…'}
+        error={errorMsg || undefined}
+        onRetry={() => void loadIssues()}
+        emptyTitle="当前筛选条件下暂无匹配问题记录"
+        actions={
+          <>
+            <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
+            {projectId ? primaryActions : null}
+          </>
+        }
+        renderers={{
+          list: () => (
+            <IpdIssuesTable
+              complaints={complaints}
+              readOnly={readOnly || complaints}
+              groupBy={groupBy}
+              visible={isColumnVisible}
+              ledger={issueVisibility}
+              loading={loading}
+              offset={offset}
+              items={tableItems}
+              projectOptions={availableProjects}
+              selectedIds={selectedIds}
+              onToggleSelect={toggleSelect}
+              onToggleSelectAll={toggleSelectAll}
+              onOpenDetail={openDetail}
+            />
+          ),
+        }}
+        footer={
+          <LedgerFooter
+            summary={`共 ${total} 条${complaints ? '客诉' : '问题'}${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
+            pagination={<>
+              {complaints && <span>共 {Math.max(1, Math.ceil(total / pageSize))} 页</span>}
+              {pagination}
+            </>}
+          />
+        }
+      />
 
       {rules && showRule && !readOnly && <ComplaintRuleDrawer onClose={() => setRules(false)} />}
       {complaint && <ComplaintDrawer key={complaint} id={complaint} projectId={projectId} projects={availableProjects}
@@ -594,7 +675,7 @@ export function UnifiedIssuesView({
         onSourceTypeChange={value => {
           if (value !== 'customer_complaint') return setNewSource(value);
           setCreateOpen(false);
-          setSourceTab(value);
+          selectSourceTab(value);
           setComplaint('new');
         }}
         onSeverityChange={setNewSeverity}
