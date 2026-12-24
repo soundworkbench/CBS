@@ -1,7 +1,32 @@
 import * as React from 'react'
-import { ChevronRight, Plus } from 'lucide-react'
-import { renderRecordStatus, type RecordStatusValue } from './collection-primitives'
+import { Plus } from 'lucide-react'
+import { renderRecordStatus, type RecordStatusSpec, type RecordStatusValue } from './collection-primitives'
 import { cn } from './utils'
+
+function isRecordStatusSpec(value: RecordStatusValue): value is RecordStatusSpec {
+  return (
+    typeof value === 'object'
+    && value !== null
+    && !React.isValidElement(value)
+    && 'label' in value
+  )
+}
+
+function renderRelatedStatus(status: RecordStatusValue): React.ReactNode {
+  if (status == null) return null
+  if (isRecordStatusSpec(status)) {
+    return (
+      <span
+        className="sw-rc-status-dot"
+        data-slot="related-record-status"
+        data-tone={status.tone ?? 'neutral'}
+      >
+        {status.label}
+      </span>
+    )
+  }
+  return renderRecordStatus(status)
+}
 
 export interface RelatedRecordItem {
   id: string
@@ -71,14 +96,14 @@ export function RelatedRecordsSection({
               <>
                 <div className="sw-rc-related-row-main">
                   <div className="sw-rc-related-row-top">
+                    <span className="sw-rc-related-row-title" data-slot="related-record-title">
+                      {item.title}
+                    </span>
                     {item.code != null && (
                       <span className="sw-rc-code" data-slot="related-record-code">
                         {item.code}
                       </span>
                     )}
-                    <span className="sw-rc-related-row-title" data-slot="related-record-title">
-                      {item.title}
-                    </span>
                   </div>
                   {item.meta != null && (
                     <span className="sw-rc-related-row-meta" data-slot="related-record-meta">
@@ -86,10 +111,9 @@ export function RelatedRecordsSection({
                     </span>
                   )}
                 </div>
-                {(item.status != null || item.onClick) && (
+                {item.status != null && (
                   <div className="sw-rc-related-row-end">
-                    {item.status != null && renderRecordStatus(item.status)}
-                    {item.onClick && <ChevronRight size={14} aria-hidden />}
+                    {renderRelatedStatus(item.status)}
                   </div>
                 )}
               </>

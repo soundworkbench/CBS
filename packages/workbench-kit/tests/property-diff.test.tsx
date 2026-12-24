@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import * as React from 'react'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { FieldDiffList, PropertyGrid } from '../src'
@@ -82,4 +84,9 @@ it('marks old and new values, identifies additions and removals, and handles emp
   expect(screen.getByRole('status').textContent).toBe('暂无字段变更')
   rerender(<FieldDiffList entries={[]} emptyText="暂无记录" />)
   expect(screen.getByRole('status').textContent).toBe('暂无记录')
+
+  const css = readFileSync(path.resolve(__dirname, '../src/records.css'), 'utf8')
+  expect(css).toMatch(/\.sw-rc-diffs\s*\{[^}]*font-size:\s*12px;/s)
+  expect(css).toMatch(/\.sw-rc-diffs > ul\s*\{[^}]*border-block:\s*0;/s)
+  expect(css).toMatch(/\.sw-rc-properties > dl\s*\{[^}]*border-block:\s*0;/s)
 })

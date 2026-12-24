@@ -307,7 +307,7 @@ export function MentionComposer({
   maxLength,
   submitting = false,
   disabled = false,
-  rows = 3,
+  rows = 1,
   autoFocus = false,
   placeholder,
   submitLabel,
@@ -393,6 +393,15 @@ export function MentionComposer({
     },
     [controlledMentions, onChange, onMentionsChange],
   )
+
+  useIsomorphicLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    if (el.scrollHeight > 0) {
+      el.style.height = `${Math.min(el.scrollHeight, 88)}px`
+    }
+  }, [value])
 
   useIsomorphicLayoutEffect(() => {
     const pending = pendingSelectionRef.current
@@ -529,105 +538,130 @@ export function MentionComposer({
   return (
     <div
       data-slot="mention-composer"
+      data-compact={rows === 1 ? 'true' : undefined}
       data-submitting={isSubmitting ? 'true' : undefined}
       data-over-limit={isOverLimit ? 'true' : undefined}
       className={cn('sw-mention-composer', className)}
     >
-      <div className="sw-mention-input-wrap">
-        <textarea
-          ref={textareaRef}
-          autoComplete="off"
-          aria-autocomplete="list"
-          data-slot="mention-textarea"
-          className="sw-mention-textarea"
-          value={value}
-          rows={rows}
-          autoFocus={autoFocus}
-          disabled={disabled || isSubmitting}
-          placeholder={placeholder ?? copy.placeholder}
-          aria-label={ariaLabel ?? copy.composerLabel}
-          aria-expanded={popoverOpen}
-          aria-controls={popoverOpen ? listboxId : undefined}
-          aria-activedescendant={
-            activeCandidate ? `${listboxId}-opt-${activeCandidate.id}` : undefined
-          }
-          aria-invalid={isOverLimit ? 'true' : undefined}
-          aria-describedby={maxLength != null ? `${listboxId}-count` : undefined}
-          onChange={handleTextChange}
-          onKeyDown={handleKeyDown}
-          onClick={handleCaretSync}
-          onKeyUp={event => {
-            if (
-              event.key === 'ArrowLeft' ||
-              event.key === 'ArrowRight' ||
-              event.key === 'Home' ||
-              event.key === 'End'
-            ) {
-              handleCaretSync(event)
+      <div className="sw-mention-row">
+        <div className="sw-mention-input-wrap">
+          <textarea
+            ref={textareaRef}
+            autoComplete="off"
+            aria-autocomplete="list"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            data-slot="mention-textarea"
+            className="sw-mention-textarea"
+            value={value}
+            rows={rows}
+            autoFocus={autoFocus}
+            disabled={disabled || isSubmitting}
+            placeholder={placeholder ?? copy.placeholder}
+            aria-label={ariaLabel ?? copy.composerLabel}
+            aria-expanded={popoverOpen}
+            aria-controls={popoverOpen ? listboxId : undefined}
+            aria-activedescendant={
+              activeCandidate ? `${listboxId}-opt-${activeCandidate.id}` : undefined
             }
-          }}
-        />
+            aria-invalid={isOverLimit ? 'true' : undefined}
+            aria-describedby={maxLength != null ? `${listboxId}-count` : undefined}
+            onChange={handleTextChange}
+            onKeyDown={handleKeyDown}
+            onClick={handleCaretSync}
+            onKeyUp={event => {
+              if (
+                event.key === 'ArrowLeft' ||
+                event.key === 'ArrowRight' ||
+                event.key === 'Home' ||
+                event.key === 'End'
+              ) {
+                handleCaretSync(event)
+              }
+            }}
+          />
 
-        {popoverOpen && (
-          <div
-            id={listboxId}
-            role="listbox"
-            aria-label={copy.mentionListLabel}
-            data-slot="mention-popover"
-            className="sw-mention-popover"
-          >
-            {filteredCandidates.length === 0 ? (
-              <div className="sw-mention-empty" data-slot="mention-empty">
-                {copy.emptyCandidates}
-              </div>
-            ) : (
-              filteredCandidates.map((candidate, index) => {
-                const isActive = index === activeIndex
-                return (
-                  <button
-                    key={candidate.id}
-                    ref={isActive ? selectedOption : undefined}
-                    tabIndex={-1}
-                    id={`${listboxId}-opt-${candidate.id}`}
-                    type="button"
-                    role="option"
-                    aria-selected={isActive}
-                    data-slot="mention-option"
-                    data-active={isActive ? 'true' : undefined}
-                    className={cn('sw-mention-option', isActive && 'sw-mention-option-active')}
-                    onMouseDown={event => {
-                      event.preventDefault()
-                    }}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => selectCandidate(candidate)}
-                  >
-                    <span className="sw-mention-option-avatar" aria-hidden="true">
-                      {getAvatarInitial(candidate.name)}
-                    </span>
-                    <span className="sw-mention-option-main">
-                      <span className="sw-mention-option-name">{candidate.name}</span>
-                      {(candidate.role || candidate.department) && (
-                        <span className="sw-mention-option-meta">
-                          {[candidate.role, candidate.department].filter(Boolean).join(' · ')}
-                        </span>
-                      )}
-                    </span>
-                    {isActive && <Check className="sw-mention-check" size={15} aria-hidden />}
-                  </button>
-                )
-              })
-            )}
+          {popoverOpen && (
+            <div
+              id={listboxId}
+              role="listbox"
+              aria-label={copy.mentionListLabel}
+              data-slot="mention-popover"
+              className="sw-mention-popover"
+            >
+              {filteredCandidates.length === 0 ? (
+                <div className="sw-mention-empty" data-slot="mention-empty">
+                  {copy.emptyCandidates}
+                </div>
+              ) : (
+                filteredCandidates.map((candidate, index) => {
+                  const isActive = index === activeIndex
+                  return (
+                    <button
+                      key={candidate.id}
+                      ref={isActive ? selectedOption : undefined}
+                      tabIndex={-1}
+                      id={`${listboxId}-opt-${candidate.id}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      data-slot="mention-option"
+                      data-active={isActive ? 'true' : undefined}
+                      className={cn('sw-mention-option', isActive && 'sw-mention-option-active')}
+                      onMouseDown={event => {
+                        event.preventDefault()
+                      }}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => selectCandidate(candidate)}
+                    >
+                      <span className="sw-mention-option-avatar" aria-hidden="true">
+                        {getAvatarInitial(candidate.name)}
+                      </span>
+                      <span className="sw-mention-option-main">
+                        <span className="sw-mention-option-name">{candidate.name}</span>
+                        {(candidate.role || candidate.department) && (
+                          <span className="sw-mention-option-meta">
+                            {[candidate.role, candidate.department].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </span>
+                      {isActive && <Check className="sw-mention-check" size={15} aria-hidden />}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          )}
+        </div>
+
+        {onSubmit && (
+          <div className="sw-mention-inline-ops">
+            <Button
+              size="sm"
+              variant="default"
+              data-slot="mention-submit"
+              title={copy.shortcutHint}
+              disabled={!canSubmit}
+              aria-busy={isSubmitting ? 'true' : undefined}
+              onClick={() => void handleSubmit()}
+            >
+              {isSubmitting ? (
+                <Loader2 size={14} aria-hidden className="sw-fallback-spinner" />
+              ) : (
+                <Send size={13} aria-hidden />
+              )}
+              <span>{isSubmitting ? copy.submitting : (submitLabel ?? copy.submit)}</span>
+            </Button>
           </div>
         )}
       </div>
 
-      <div className="sw-mention-footer" data-slot="mention-footer">
-        <div className="sw-mention-hints">
-          <span className="sw-mention-hint">
-            <CornerDownLeft size={13} aria-hidden />
-            <span>{copy.shortcutHint}</span>
-          </span>
-          {maxLength != null && (
+      {maxLength != null && (
+        <div className="sw-mention-footer" data-slot="mention-footer">
+          <div className="sw-mention-hints">
+            <span className="sw-mention-hint">
+              <CornerDownLeft size={12} aria-hidden />
+              <span>{copy.shortcutHint}</span>
+            </span>
             <span
               data-slot="mention-char-count"
               id={`${listboxId}-count`}
@@ -637,27 +671,9 @@ export function MentionComposer({
               {charCount} / {maxLength}
               {isOverLimit ? ` (${copy.characterLimitExceeded})` : ''}
             </span>
-          )}
+          </div>
         </div>
-
-        {onSubmit && (
-          <Button
-            size="sm"
-            variant="default"
-            data-slot="mention-submit"
-            disabled={!canSubmit}
-            aria-busy={isSubmitting ? 'true' : undefined}
-            onClick={() => void handleSubmit()}
-          >
-            {isSubmitting ? (
-              <Loader2 size={14} aria-hidden className="sw-fallback-spinner" />
-            ) : (
-              <Send size={14} aria-hidden />
-            )}
-            <span>{isSubmitting ? copy.submitting : (submitLabel ?? copy.submit)}</span>
-          </Button>
-        )}
-      </div>
+      )}
     </div>
   )
 }

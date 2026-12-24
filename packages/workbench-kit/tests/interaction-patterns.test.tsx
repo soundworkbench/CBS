@@ -124,7 +124,7 @@ it('renders DetailDrawer Plan A floating chrome (without header step buttons), i
   expect(chrome.contains(title)).toBe(false)
   expect(header.contains(title)).toBe(true)
   expect(chrome.querySelector('[data-slot="detail-drawer-code"]')?.textContent).toBe('ECO-2026-018')
-  expect(chrome.querySelector('[data-slot="detail-drawer-status"]')?.textContent).toContain('评审中')
+  expect(header.querySelector('[data-slot="detail-drawer-status"]')?.textContent).toContain('评审中')
 
   // Header step buttons (^ 1 / 10 v) are intentionally omitted by default
   expect(chrome.querySelector('[data-slot="detail-drawer-steps"]')).toBeNull()
@@ -443,33 +443,41 @@ it('ignores the helpers of a record that is no longer open', async () => {
   expect(screen.queryByText('详情 B')).toBeNull()
 })
 
-it('omits header step controls by default while arrow keys step and stop at either end, and enforces Plan A + A2 CSS contract', () => {
+it('omits header step controls by default while arrow keys step and stop at either end, and enforces Impeccable v2 CSS contract', () => {
   const css = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
   const interactionCss = readFileSync(path.resolve(__dirname, '../src/interaction.css'), 'utf8')
+  const recordsCss = readFileSync(path.resolve(__dirname, '../src/records.css'), 'utf8')
 
-  // Plan A width tokens, floating desktop card, mobile flush fallback and 12% light / 28% dark veil
+  // Width tokens (default 520px sm, md 600px, lg 720px, split 760px), floating L3 card (no border, layered shadow), 12% light / 36% dark veil
   expect(css).toContain('--sw-drawer-width-sm: 520px;')
   expect(css).toContain('--sw-drawer-width-md: 600px;')
   expect(css).toContain('--sw-drawer-width-lg: 720px;')
+  expect(css).toContain('--sw-drawer-width-split: 760px;')
+  expect(css).toContain('--sw-drawer-pad-x: 24px;')
+  expect(css).toContain('--sw-drawer-indent: 14px;')
   expect(css).toContain('--sw-detail-drawer-backdrop: color-mix(in srgb, var(--sw-text) 12%, transparent);')
-  expect(css).toContain('--sw-detail-drawer-backdrop: hsl(0 0% 0% / 28%);')
+  expect(css).toContain('--sw-detail-drawer-backdrop: hsl(0 0% 0% / 36%);')
   expect(interactionCss).toContain('color-mix(in srgb, var(--sw-text) 12%, transparent)')
-  expect(css).toMatch(/@media\s*\(min-width:\s*768px\)\s*\{[\s\S]*\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*top:\s*10px;[^}]*right:\s*10px;[^}]*bottom:\s*10px;[^}]*left:\s*auto;[^}]*height:\s*auto;[^}]*border-radius:\s*12px;/s)
+  expect(css).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer:is\(:focus,\s*:focus-visible\)/)
+  expect(css).toMatch(/@media\s*\(min-width:\s*768px\)\s*\{[\s\S]*\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*top:\s*10px;[^}]*right:\s*10px;[^}]*bottom:\s*10px;[^}]*left:\s*auto;[^}]*height:\s*auto;[^}]*border-radius:\s*12px;[^}]*border:\s*0;/s)
   expect(css).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*inset:\s*0;[^}]*border-radius:\s*0;/s)
 
-  // 42px chrome, header rhythm, A2 pure-white body, 3x12px accent bar, indented hairline, muted property grid, sticky footer
-  expect(css).toMatch(/\.sw-detail-drawer-chrome\s*\{[^}]*height:\s*42px;[^}]*border-bottom:\s*1px solid color-mix\(in srgb, var\(--sw-border\) 65%, transparent\);/s)
-  expect(css).toMatch(/\.sw-detail-drawer-header\s*\{[^}]*padding:\s*12px 20px 13px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-title\s*\{[^}]*font-size:\s*17px;[^}]*letter-spacing:\s*-0\.01em;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-description\s*\{[^}]*font-size:\s*12px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-body\s*\{[^}]*padding:\s*14px 20px 20px;[^}]*background:\s*var\(--sw-surface\);/s)
-  expect(css).toContain('border-top: 1px solid color-mix(in srgb, var(--sw-border) 65%, transparent);')
-  expect(css).toMatch(/::before\s*\{[^}]*width:\s*3px;[^}]*height:\s*12px;[^}]*border-radius:\s*2px;[^}]*background:\s*color-mix\(in srgb, var\(--sw-accent\) 78%, transparent\);/s)
-  expect(css).toMatch(/\.sw-detail-drawer-body\s+:is\(\[data-slot="property-grid"\],\s*\.sw-prop-grid\)\s*\{[^}]*background:\s*var\(--sw-muted-surface\);[^}]*border-radius:\s*8px;[^}]*padding:\s*12px 14px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-footer\s*\{[^}]*flex:\s*none;[^}]*padding:\s*10px 18px 12px;[^}]*border-top:\s*1px solid var\(--sw-border\);[^}]*background:\s*var\(--sw-surface\);/s)
+  // 44px sticky chrome, 4-level typography (20px L1, 13px desc, 14px L2 without 3px purple bar), +14px L3 indent, transparent PropertyGrid, docked footer
+  expect(css).toMatch(/\.sw-detail-drawer-chrome\s*\{[^}]*height:\s*44px;[^}]*border-bottom:\s*1px solid transparent;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-chrome\[data-stuck="true"\]\s*\{[^}]*border-bottom-color:\s*var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-title\s*\{[^}]*font-size:\s*20px;[^}]*line-height:\s*28px;[^}]*font-weight:\s*650;[^}]*letter-spacing:\s*-0\.02em;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-description\s*\{[^}]*font-size:\s*13px;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s*\{[^}]*padding:\s*6px var\(--sw-drawer-pad-x,\s*24px\) 24px;[^}]*background:\s*var\(--sw-surface\);/s)
+  expect(css).not.toMatch(/::before\s*\{[^}]*width:\s*3px;[^}]*height:\s*12px;/)
+  expect(css).toMatch(/\[data-slot="property-grid"\],\s*\.sw-prop-grid\)\s*\{[^}]*background:\s*transparent;[^}]*border-radius:\s*0;[^}]*padding:\s*0;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-footer\s*\{[^}]*flex:\s*none;[^}]*padding:\s*10px var\(--sw-drawer-pad-x,\s*24px\) 14px;/s)
+  expect(recordsCss).toMatch(/\.sw-rc-status-dot\s*\{/)
+  expect(recordsCss).toMatch(/\.sw-rc-properties > dl > div\s*\{[^}]*grid-template-columns:\s*var\(--sw-prop-label-w,\s*60px\) minmax\(0,\s*1fr\);/s)
 
   render(<Records initial="A" />)
   const drawer = screen.getByRole('dialog')
+  expect(drawer.dataset.size).toBe('sm')
+  expect(drawer.dataset.layout).toBe('single')
   expect(drawer.querySelector('[data-slot="detail-drawer-steps"]')).toBeNull()
   expect(drawer.querySelector('.sw-detail-drawer-steps')).toBeNull()
   expect(drawer.textContent).not.toContain('1 / 3')
@@ -482,6 +490,93 @@ it('omits header step controls by default while arrow keys step and stop at eith
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     expect(title()).toBe(`记录 ${id}`)
   }
+})
+
+it('fuses the hero title into the top chrome bar on scroll and resets when switching records', () => {
+  const { rerender } = render(
+    <DetailDrawer open onOpenChange={() => {}} recordKey="r-1" code="RD-101" contextLabel="研发项目" title="激光测距模块">
+      <div style={{ height: 800 }}>详情内容</div>
+    </DetailDrawer>,
+  )
+  const chrome = document.querySelector<HTMLElement>('[data-slot="detail-drawer-chrome"]')!
+  const body = document.querySelector<HTMLElement>('[data-slot="detail-drawer-body"]')!
+
+  expect(chrome.dataset.stuck).toBeUndefined()
+  expect(chrome.querySelector('[data-slot="detail-drawer-stuck-title"]')).toBeNull()
+  expect(chrome.querySelector('[data-slot="detail-drawer-context"]')?.textContent).toBe('研发项目')
+
+  body.scrollTop = 64
+  fireEvent.scroll(body)
+  expect(chrome.dataset.stuck).toBe('true')
+  expect(chrome.querySelector('[data-slot="detail-drawer-context"]')).toBeNull()
+  expect(chrome.querySelector('[data-slot="detail-drawer-stuck-title"]')?.textContent).toBe('激光测距模块')
+
+  body.scrollTop = 10
+  fireEvent.scroll(body)
+  expect(chrome.dataset.stuck).toBeUndefined()
+  expect(chrome.querySelector('[data-slot="detail-drawer-stuck-title"]')).toBeNull()
+
+  body.scrollTop = 80
+  fireEvent.scroll(body)
+  expect(chrome.dataset.stuck).toBe('true')
+
+  rerender(
+    <DetailDrawer open onOpenChange={() => {}} recordKey="r-2" code="RD-102" title="微压差变送器">
+      <div style={{ height: 800 }}>详情内容</div>
+    </DetailDrawer>,
+  )
+  expect(document.querySelector<HTMLElement>('[data-slot="detail-drawer-chrome"]')!.dataset.stuck).toBeUndefined()
+  expect(document.querySelector('[data-slot="detail-drawer-stuck-title"]')).toBeNull()
+})
+
+it('supports 760px split two-column layout with right sideContent rail', () => {
+  render(
+    <DetailDrawer
+      open
+      onOpenChange={() => {}}
+      title="激光测距模块"
+      sideContent={<div data-testid="side-rail">基本信息侧栏</div>}
+    >
+      <div data-testid="main-stream">协作动态主栏</div>
+    </DetailDrawer>,
+  )
+
+  const drawer = document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')!
+  expect(drawer.dataset.layout).toBe('split')
+  const side = drawer.querySelector<HTMLElement>('[data-slot="detail-drawer-side"]')!
+  expect(side).toBeTruthy()
+  expect(within(side).getByTestId('side-rail').textContent).toBe('基本信息侧栏')
+  expect(within(drawer.querySelector('[data-slot="detail-drawer-main"]')!).getByTestId('main-stream')).toBeTruthy()
+})
+
+it('supports nonModal follow-along mode without backdrop veil and without intercepting left table clicks', async () => {
+  const user = userEvent.setup()
+  const onOpenChange = vi.fn()
+  const onRowClick = vi.fn()
+
+  render(
+    <div>
+      <button type="button" onClick={onRowClick}>表格行 A</button>
+      <DetailDrawer
+        open
+        nonModal
+        onOpenChange={onOpenChange}
+        code="RD-101"
+        title="无遮罩审阅抽屉"
+      >
+        <p>跟随审阅内容</p>
+      </DetailDrawer>
+    </div>,
+  )
+
+  const drawer = document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')!
+  expect(drawer.dataset.nonModal).toBe('true')
+  expect(document.querySelector('[data-slot="sheet-overlay"]')).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: '表格行 A' }))
+  expect(onRowClick).toHaveBeenCalledOnce()
+  expect(onOpenChange).not.toHaveBeenCalledWith(false)
+  expect(screen.getByText('跟随审阅内容')).toBeTruthy()
 })
 
 it('returns to the element that opened it each time, including the trigger of a menu', async () => {

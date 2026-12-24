@@ -447,5 +447,24 @@ it('adheres to semantic CSS variables and v2 standard gates without raw confirm/
   expect(css).toContain('.sw-comment-thread')
   expect(css).toContain('.sw-activity-timeline')
   expect(css).toContain('.sw-activity-marker')
+  expect(css).toMatch(/\.sw-comment-card\[data-reply\]\s*\{[^}]*margin-inline-start:\s*16px;[^}]*border-inline-start:\s*1\.5px solid/s)
+  expect(css).toMatch(/\.sw-comment-avatar\s*\{\s*display:\s*none;\s*\}/)
   expect(css).not.toMatch(/--cs-/)
+})
+
+it('renders MentionComposer as a compact single-line auto-grow composer by default', () => {
+  render(
+    <MentionComposer
+      value=""
+      candidates={CANDIDATES}
+      onChange={() => {}}
+      onSubmit={() => {}}
+    />,
+  )
+  const composer = document.querySelector<HTMLElement>('[data-slot="mention-composer"]')!
+  const textarea = screen.getByRole('textbox', { name: '评论输入框' }) as HTMLTextAreaElement
+  expect(composer.dataset.compact).toBe('true')
+  expect(textarea.rows).toBe(1)
+  expect(textarea.getAttribute('aria-keyshortcuts')).toBe('Control+Enter Meta+Enter')
+  expect(document.querySelector('[data-slot="mention-footer"]')).toBeNull()
 })

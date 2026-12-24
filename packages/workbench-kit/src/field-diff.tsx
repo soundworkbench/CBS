@@ -39,7 +39,7 @@ export function FieldDiffList({ title, actor, timestamp, emptyText = '暂无字�
               <li key={id ?? `${field}-${index}`} data-slot="field-diff-entry" data-kind={change}>
                 <span className="sw-rc-diff-field">{field}</span>
                 {hasBefore ? <del>{before}</del> : <span>—</span>}
-                <ArrowRight size={14} role="img" aria-label={changeLabels[change]} />
+                <ArrowRight size={12} className="sw-rc-diff-arrow" role="img" aria-label={changeLabels[change]} />
                 {hasAfter ? <ins>{after}</ins> : <span>—</span>}
               </li>
             )

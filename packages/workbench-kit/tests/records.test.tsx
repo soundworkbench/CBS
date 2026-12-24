@@ -488,7 +488,11 @@ it('renders RelatedRecordsSection items, shortcut action, item click and empty s
   expect(screen.getByText('关联报价单')).toBeTruthy()
   expect(screen.getByText('2')).toBeTruthy()
   expect(screen.getByText('QT-2026-019')).toBeTruthy()
-  expect(screen.getByText('审批中').getAttribute('data-tone')).toBe('warn')
+  const statusEl = screen.getByText('审批中')
+  expect(statusEl.getAttribute('data-tone')).toBe('warn')
+  expect(statusEl.classList.contains('sw-rc-status-dot')).toBe(true)
+  const clickableRow = screen.getByRole('button', { name: /标准版报价单 V2/ })
+  expect(clickableRow.querySelector('.sw-rc-related-row-end svg')).toBeNull()
 
   await user.click(screen.getByRole('button', { name: '新建报价' }))
   expect(onAction).toHaveBeenCalledOnce()
