@@ -18,7 +18,7 @@ import {
   resolveStageDates,
   resolveWarningLevel,
   warningLevelMeta,
-} from './PlanCompletionAuditDrawer';
+} from './planFormatters';
 
 function reviewColumns(open: OpenProject, flow: ProjectFlow) {
   const stages = flowStages(flow);

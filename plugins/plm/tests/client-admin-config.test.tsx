@@ -54,7 +54,7 @@ it('previews visibility and order and sends the current version with a save', as
   fireEvent.click(screen.getByLabelText('显示产品线'));
   expect(preview.queryByText('产品线')).toBeNull();
   fireEvent.click(screen.getByLabelText('下移项目类别'));
-  expect(preview.getAllByRole('columnheader').slice(0, 3).map(h => h.textContent)).toEqual(['项目', '阶段', '项目类别']);
+  expect(preview.getAllByRole('columnheader').slice(0, 4).map(h => h.textContent)).toEqual(['项目', '项目等级', '阶段', '项目类别']);
   fireEvent.click(screen.getByText('保存为全员默认'));
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
     url: 'plmWorkbench:adminConfigChange', method: 'POST', data: expect.objectContaining({ module: 'projects', version: 5 }),

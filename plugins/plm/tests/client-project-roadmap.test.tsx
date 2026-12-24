@@ -236,7 +236,7 @@ it.each(flowCases)('keeps %s headers, filter and column options in sync even wit
   const { container } = render(<ProjectsView {...viewProps()} ovTpl="ALL" />);
   const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
   const standard = headers();
-  const core = standard.slice(0, 6);
+  const core = standard.slice(0, 11);
   const selectFlow = (label: string) => {
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-filter="flow"]')!);
     const opt = screen.getByRole('option', { name: new RegExp(`^${label}`) });
@@ -298,7 +298,7 @@ it('uses template keys and labels, keeps shared filters and drops incompatible o
   expect(container.querySelectorAll('[data-stage-header]')).toHaveLength(7);
   selectFlow('软研');
   for (const row of container.querySelectorAll<HTMLTableRowElement>('tbody tr')) {
-    expect(Array.from(row.cells, cell => cell.textContent).slice(7)).toEqual(['已通过', '进行中', '不适用', '未开始', '—']);
+    expect(Array.from(row.cells, cell => cell.textContent).slice(12)).toEqual(['已通过', '进行中', '不适用', '未开始', '—']);
     expect(row.querySelector('.rd-review')?.getAttribute('data-tone')).toBe('ok');
     expect(row.querySelector('.rd-review > *')).toBeNull();
   }
@@ -473,7 +473,19 @@ it('keeps seven stage summaries across presets and folds old PVT gates into pilo
     projects={[project, { ...project, id: 'other', ln: '', source: 'meegle' }]}
     workflows={{ [project.id]: { ...workflows[project.id], nodes: gates } }} />);
   const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
-  const core = ['项目', '产品线', '项目状态', '阶段', '负责人', '计划发布与延期'];
+  const core = [
+    '项目',
+    '产品线',
+    '项目等级',
+    '项目状态',
+    '阶段',
+    '负责人',
+    '计划完成率',
+    '预警等级',
+    '阶段计划完成日',
+    '阶段实际完成日',
+    '计划发布与延期',
+  ];
   expect(headers()).toEqual([...core, '立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP', '预审']);
   const [first, second] = container.querySelectorAll('tbody tr');
   expect(first!.children[1]!.textContent).toBe(project.n);

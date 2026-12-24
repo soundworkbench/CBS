@@ -15,10 +15,11 @@ import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns, useProjectLedger } from './ProjectsListPanel';
-import {
-  PLAN_STAGE_OPTIONS,
-  PlanCompletionAuditDrawer,
-} from './PlanCompletionAuditDrawer';
+import { PLAN_STAGE_OPTIONS } from './planFormatters';
+
+const LazyPlanCompletionAuditDrawer = React.lazy(async () => ({
+  default: (await import('./PlanCompletionAuditDrawer')).PlanCompletionAuditDrawer,
+}));
 import type { StageKey } from '../../shared/ipd/planCompletionRate';
 import { RdSelect } from '../ui/RdSelect';
 import {
@@ -531,11 +532,15 @@ export function ProjectsView(props: ProjectsViewProps) {
           </div>
         ) : undefined}
       />
-      <PlanCompletionAuditDrawer
-        open={Boolean(state.auditProject)}
-        project={state.auditProject}
-        onClose={() => state.setAuditProject(null)}
-      />
+      {state.auditProject ? (
+        <React.Suspense fallback={null}>
+          <LazyPlanCompletionAuditDrawer
+            open
+            project={state.auditProject}
+            onClose={() => state.setAuditProject(null)}
+          />
+        </React.Suspense>
+      ) : null}
     </>
   );
 }

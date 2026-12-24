@@ -38,11 +38,14 @@ import { buildNodeHierarchy, mapNodeToDetailStageKey } from './projectDetailMode
 import {
   formatPlanRate,
   PLAN_STAGE_LABELS,
-  PlanCompletionAuditDrawer,
   resolveProjectGradeLabel,
   resolveWarningLevel,
   warningLevelMeta,
-} from './PlanCompletionAuditDrawer';
+} from './planFormatters';
+
+const LazyPlanCompletionAuditDrawer = React.lazy(async () => ({
+  default: (await import('./PlanCompletionAuditDrawer')).PlanCompletionAuditDrawer,
+}));
 
 export type PlanFilterScope = 'all' | 'mkt_plan' | 'eng_plan' | 'decision_review';
 
@@ -822,13 +825,17 @@ export function ProjectDetailPlanView({
       </div>
 
       {/* Shared Plan Completion Audit & Change History Drawer */}
-      <PlanCompletionAuditDrawer
-        open={auditDrawer.open}
-        project={project}
-        initialTab={auditDrawer.tab}
-        baselineData={baselineData}
-        onClose={() => setAuditDrawer((prev) => ({ ...prev, open: false }))}
-      />
+      {auditDrawer.open ? (
+        <React.Suspense fallback={null}>
+          <LazyPlanCompletionAuditDrawer
+            open
+            project={project}
+            initialTab={auditDrawer.tab}
+            baselineData={baselineData}
+            onClose={() => setAuditDrawer((prev) => ({ ...prev, open: false }))}
+          />
+        </React.Suspense>
+      ) : null}
 
       {/* Stage Baseline Manual Edit Dialog */}
       <Dialog
