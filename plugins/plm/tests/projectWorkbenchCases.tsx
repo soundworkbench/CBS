@@ -542,7 +542,7 @@ export function projectWorkbenchCases() {
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
-    fireEvent.click(screen.getByRole('tab', { name: '软研缺陷' }));
+    fireEvent.click(screen.getByRole('button', { name: '软研缺陷' }));
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     fireEvent.click(screen.getByRole('checkbox', { name: '选择问题 ISS-S-0' }));
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: 'ISS-S-0' } });

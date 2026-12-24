@@ -8,7 +8,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  WorkbenchDataTable,
   type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import React, { useMemo } from 'react';
@@ -205,69 +204,70 @@ export function IpdIssuesTable({
   }, [groupBy, items, projectLines, projectNames]);
 
   return (
-    <div data-ipd-ops-table="issues" onClick={event => {
+    <div data-ipd-ops-table="issues" className="rd-ledger-table-wrap" onClick={event => {
       const target = event.target as Element;
       if (target.closest('button, input, [role="checkbox"], [data-list-group-header]') || (!readOnly && target.closest('td:first-child'))) return;
       target.closest('tr')?.querySelector<HTMLButtonElement>('[data-issue-row]')?.click();
     }}>
-      {groupedItems ? (
-        <div className="rd-ledger-table-wrap">
-          <Table className="rd-ledger-table" aria-label={complaints ? '客诉列表' : '问题列表'} aria-busy={loading && !items.length}>
-            <TableHeader>
-              <TableRow>
+      <Table className="rd-ledger-table" aria-label={complaints ? '客诉列表' : '问题列表'} aria-busy={loading && !items.length}>
+        <TableHeader>
+          <TableRow>
+            {activeColumns.map((col) => (
+              <TableHead key={col.key}>{col.header}</TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {loading && !items.length ? (
+            <TableRow>
+              <TableCell colSpan={activeColumns.length} className="rd-empty-cell">正在加载…</TableCell>
+            </TableRow>
+          ) : items.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={activeColumns.length} className="rd-empty-cell">当前筛选条件下暂无匹配问题记录</TableCell>
+            </TableRow>
+          ) : groupedItems ? (
+            groupedItems.map((group) => {
+              const isCollapsed = collapsedGroups.has(group.key);
+              return (
+                <React.Fragment key={group.key}>
+                  <ListGroupHeaderRow
+                    colSpan={activeColumns.length}
+                    groupKey={group.key}
+                    label={group.label}
+                    count={group.items.length}
+                    collapsed={isCollapsed}
+                    onToggle={toggleGroup}
+                  />
+                  {!isCollapsed && group.items.map((issue) => (
+                    <TableRow
+                      key={issue.id}
+                      data-selected={selectedIds.has(issue.id)}
+                      data-clickable="true"
+                    >
+                      {activeColumns.map((col) => (
+                        <TableCell key={col.key}>{col.cell(issue)}</TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </React.Fragment>
+              );
+            })
+          ) : (
+            items.map((issue) => (
+              <TableRow
+                key={issue.id}
+                data-selected={selectedIds.has(issue.id)}
+                data-clickable="true"
+              >
                 {activeColumns.map((col) => (
-                  <TableHead key={col.key}>{col.header}</TableHead>
+                  <TableCell key={col.key}>{col.cell(issue)}</TableCell>
                 ))}
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading && !items.length ? (
-                <TableRow>
-                  <TableCell colSpan={activeColumns.length} className="rd-empty-cell">正在加载…</TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={activeColumns.length} className="rd-empty-cell">当前筛选条件下暂无匹配问题记录</TableCell>
-                </TableRow>
-              ) : (
-                groupedItems.map((group) => {
-                  const isCollapsed = collapsedGroups.has(group.key);
-                  return (
-                    <React.Fragment key={group.key}>
-                      <ListGroupHeaderRow
-                        colSpan={activeColumns.length}
-                        groupKey={group.key}
-                        label={group.label}
-                        count={group.items.length}
-                        collapsed={isCollapsed}
-                        onToggle={toggleGroup}
-                      />
-                      {!isCollapsed && group.items.map((issue) => (
-                        <TableRow
-                          key={issue.id}
-                          data-selected={selectedIds.has(issue.id)}
-                          data-clickable="true"
-                        >
-                          {activeColumns.map((col) => (
-                            <TableCell key={col.key}>{col.cell(issue)}</TableCell>
-                          ))}
-                        </TableRow>
-                      ))}
-                    </React.Fragment>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      ) : (
-        <WorkbenchDataTable<IpdIssueRecord>
-          label={complaints ? '客诉列表' : '问题列表'} rows={items} rowKey={issue => issue.id} pagination={null}
-          loading={loading && !items.length} empty="当前筛选条件下暂无匹配问题记录"
-          selected={issue => selectedIds.has(issue.id)}
-          columns={activeColumns}
-        />
-      )}
+            ))
+          )}
+        </TableBody>
+      </Table>
     </div>
   );
 }
