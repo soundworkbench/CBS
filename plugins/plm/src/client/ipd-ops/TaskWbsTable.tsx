@@ -1,5 +1,4 @@
 import { type LedgerView, useDictionary } from '../admin-config/runtime';
-import { personName } from '../../shared/ipd-ops/person';
 import {
   Button,
   Checkbox,
@@ -22,7 +21,9 @@ import {
 } from '../../shared/ipd-ops/index';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import {
+  cleanOwnerDisplayName,
   groupItems,
+  groupItemsByOwner,
   ListGroupHeaderRow,
   useCollapsedGroups,
   type ListGroupBy,
@@ -303,7 +304,10 @@ const taskColumns: TaskColumnSpec[] = [
   {
     id: 'ownerName',
     header: '责任人',
-    render: ({ node }) => <div className="rd-col-nowrap">{personName(node.assigneeName) || '待分配'}</div>,
+    render: ({ node }) => {
+      const ext = node as IpdTaskTreeNode & { ownerName?: string | null };
+      return <div className="rd-col-nowrap">{cleanOwnerDisplayName(node.assigneeName) || cleanOwnerDisplayName(ext.ownerName) || '待分配'}</div>;
+    },
   },
   {
     id: 'ownerRole',
@@ -482,7 +486,19 @@ export function TaskWbsTable({
     if (groupBy === 'project') {
       return groupItems(data, (row) => (row.node.projectId ? row.projectName : ''), '未关联项目');
     }
-    return groupItems(data, (row) => personName(row.node.assigneeName), '待分配');
+    return groupItemsByOwner(
+      data,
+      (row) => {
+        const node = row.node as IpdTaskTreeNode & { ownerUserId?: string | null; ownerName?: string | null };
+        return {
+          userId: node.assigneeUserId,
+          name: node.assigneeName,
+          fallbackUserId: node.ownerUserId,
+          fallbackName: node.ownerName,
+        };
+      },
+      '待分配',
+    );
   }, [data, groupBy, projectLines]);
 
   const renderTaskRow = (row: TaskRow) => (

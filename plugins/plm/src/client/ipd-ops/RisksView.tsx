@@ -39,6 +39,7 @@ import { formatProjectDisplayName, isUnlinkedProjectId } from '../ui/formatFileS
 import {
   GroupBySelect,
   groupItems,
+  groupItemsByOwner,
   LIST_GROUP_OPTIONS,
   ListGroupHeaderRow,
   useCollapsedGroups,
@@ -361,7 +362,7 @@ export function RisksView({
     if (groupBy === 'project') {
       return groupItems(rows, (item) => (item.projectId ? projectLabelFor(item.projectId, projectMap) : ''), '未关联项目');
     }
-    return groupItems(rows, (item) => personName(item.ownerName), '待分配');
+    return groupItemsByOwner(rows, (item) => ({ userId: item.ownerUserId, name: item.ownerName }), '待分配');
   }, [groupBy, projectLineMap, projectMap, rows]);
 
   const eligible = (risk: IpdRiskRecord) => !readOnly && risk.status !== 'closed'

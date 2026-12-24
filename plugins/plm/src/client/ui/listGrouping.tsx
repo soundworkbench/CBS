@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { TableCell, TableRow } from '@soundworkbench/workbench-kit/patterns';
+import { personName } from '../../shared/ipd-ops/person';
 import { RdSelect } from './RdSelect';
 
 export type ListGroupBy = 'none' | 'productLine' | 'project' | 'owner';
@@ -10,6 +11,132 @@ export interface ListGroup<T> {
   key: string;
   label: string;
   items: T[];
+}
+
+export interface OwnerGroupInput {
+  userId?: string | null;
+  name?: string | null;
+  fallbackUserId?: string | null;
+  fallbackName?: string | null;
+}
+
+const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
+const PAREN_SUFFIX_RE = /\s*(?:\([^)]*\)|\[[^\]]*\]|【[^】]*】)\s*/g;
+const EMP_CODE_SUFFIX_RE = /\s*[-–—/]\s*(?:[A-Za-z]{0,4}\d{2,})\s*$/g;
+const CJK_INNER_SPACE_RE = /([\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu;
+
+function normalizeOwnerUserId(value: unknown): string {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  return String(value).normalize('NFKC').replace(ZERO_WIDTH_RE, '').trim();
+}
+
+export function cleanOwnerDisplayName(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const normalized = value
+    .normalize('NFKC')
+    .replace(ZERO_WIDTH_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return '';
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const part of normalized.split(/[,，、;；]+/)) {
+    const cleaned = part
+      .replace(PAREN_SUFFIX_RE, ' ')
+      .replace(EMP_CODE_SUFFIX_RE, '')
+      .replace(/\s+/g, ' ')
+      .replace(CJK_INNER_SPACE_RE, '$1')
+      .trim();
+    const valid = personName(cleaned);
+    if (!valid) continue;
+    const key = valid.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      names.push(valid);
+    }
+  }
+  return names.join('、');
+}
+
+export function groupItemsByOwner<T>(
+  items: readonly T[],
+  getOwner: (item: T) => OwnerGroupInput,
+  fallback = '待分配',
+): ListGroup<T>[] {
+  const resolved = items.map((item) => {
+    const owner = getOwner(item);
+    const rawUserId = normalizeOwnerUserId(owner.userId) || normalizeOwnerUserId(owner.fallbackUserId);
+    const userIdKey = rawUserId.toLowerCase();
+    const displayName = cleanOwnerDisplayName(owner.name) || cleanOwnerDisplayName(owner.fallbackName);
+    const nameKey = displayName.toLowerCase();
+    return { item, rawUserId, userIdKey, displayName, nameKey };
+  });
+
+  const userIdToName = new Map<string, string>();
+  const nameToUserIds = new Map<string, Set<string>>();
+  for (const entry of resolved) {
+    if (entry.userIdKey && entry.displayName) {
+      if (!userIdToName.has(entry.userIdKey)) {
+        userIdToName.set(entry.userIdKey, entry.displayName);
+      }
+      let set = nameToUserIds.get(entry.nameKey);
+      if (!set) {
+        set = new Set<string>();
+        nameToUserIds.set(entry.nameKey, set);
+      }
+      set.add(entry.userIdKey);
+    }
+  }
+
+  const buckets = new Map<string, { id: string; label: string; items: T[] }>();
+  const fallbackItems: T[] = [];
+
+  for (const entry of resolved) {
+    if (!entry.userIdKey && !entry.nameKey) {
+      fallbackItems.push(entry.item);
+      continue;
+    }
+
+    let bucketId: string;
+    let bucketLabel: string;
+    if (entry.userIdKey) {
+      bucketId = `uid:${entry.userIdKey}`;
+      bucketLabel = userIdToName.get(entry.userIdKey) || entry.rawUserId;
+    } else {
+      const matchedUids = nameToUserIds.get(entry.nameKey);
+      if (matchedUids && matchedUids.size === 1) {
+        const [onlyUid] = matchedUids;
+        bucketId = `uid:${onlyUid}`;
+        bucketLabel = userIdToName.get(onlyUid) || entry.displayName;
+      } else {
+        bucketId = `name:${entry.nameKey}`;
+        bucketLabel = entry.displayName;
+      }
+    }
+
+    const existing = buckets.get(bucketId);
+    if (existing) {
+      existing.items.push(entry.item);
+    } else {
+      buckets.set(bucketId, { id: bucketId, label: bucketLabel, items: [entry.item] });
+    }
+  }
+
+  const labelCounts = new Map<string, number>();
+  for (const bucket of buckets.values()) {
+    labelCounts.set(bucket.label, (labelCounts.get(bucket.label) ?? 0) + 1);
+  }
+
+  const groups: ListGroup<T>[] = Array.from(buckets.values()).map((bucket) => ({
+    key: (labelCounts.get(bucket.label) ?? 0) > 1 ? bucket.id : bucket.label,
+    label: bucket.label,
+    items: bucket.items,
+  }));
+
+  if (fallbackItems.length > 0) {
+    groups.push({ key: fallback, label: fallback, items: fallbackItems });
+  }
+  return groups;
 }
 
 export const LIST_GROUP_OPTIONS: ReadonlyArray<{ value: ListGroupBy; label: string }> = [

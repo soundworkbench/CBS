@@ -68,7 +68,7 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
     priority: (raw.priority || 'P1') as IpdTaskPriority,
     status: (raw.status || 'todo') as IpdTaskStatus,
     ownerRole: String(raw.owner_role ?? ''),
-    assigneeName: String(raw.assignee_name ?? ''),
+    assigneeName: String(raw.assignee_name || raw.owner_name || ''),
     assigneeDepartmentName: raw.assignee_department_name ?? undefined,
     plannedStart: raw.planned_start ? String(raw.planned_start) : null,
     plannedEnd: raw.planned_end ? String(raw.planned_end) : null,
@@ -81,7 +81,11 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
       raw.logged_hours !== null && raw.logged_hours !== undefined && Number.isFinite(Number(raw.logged_hours))
         ? Number(raw.logged_hours)
         : null,
-    assigneeUserId: raw.assignee_user_id ? String(raw.assignee_user_id) : null,
+    assigneeUserId: raw.assignee_user_id
+      ? String(raw.assignee_user_id)
+      : raw.owner_user_id
+        ? String(raw.owner_user_id)
+        : null,
     requirementId: raw.requirement_id ? String(raw.requirement_id) : null,
     sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
     externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,

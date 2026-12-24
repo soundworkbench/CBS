@@ -25,6 +25,7 @@ import {
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import {
   groupItems,
+  groupItemsByOwner,
   ListGroupHeaderRow,
   useCollapsedGroups,
   type ListGroupBy,
@@ -200,7 +201,7 @@ export function IpdIssuesTable({
         '未关联项目',
       );
     }
-    return groupItems(items, (issue) => personName(issue.ownerName), '待分配');
+    return groupItemsByOwner(items, (issue) => ({ userId: issue.ownerUserId, name: issue.ownerName }), '待分配');
   }, [groupBy, items, projectLines, projectNames]);
 
   return (

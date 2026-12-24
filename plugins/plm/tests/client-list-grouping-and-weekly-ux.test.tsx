@@ -10,6 +10,7 @@ import {
 } from '../src/client/components/WeeklyBoardTable';
 import { TasksWbsView, UnifiedIssuesView } from '../src/client/ipd-ops/index';
 import { RisksView } from '../src/client/ipd-ops/RisksView';
+import { cleanOwnerDisplayName, groupItemsByOwner } from '../src/client/ui/listGrouping';
 import type {
   IpdIssueListResponse,
   IpdIssueRecord,
@@ -324,6 +325,131 @@ describe('研发任务 / 项目风险 / 问题缺陷列表分组', () => {
 
     fireEvent.click(screen.getByText('弱光对焦漂移'));
     expect(screen.getAllByText(/ISS-302/).length).toBeGreaterThan(0);
+  });
+
+  it('研发任务按负责人分组时，同一人的多形态字段（userId/空格/全半角/括号工号/大小写/owner回退）归一化到单一分组', async () => {
+    const baseTask: IpdTaskRecord = {
+      id: 1,
+      taskCode: 'TSK-201',
+      parentTaskId: null,
+      projectId: 'PRJ-A1',
+      phase: '开发',
+      title: '任务 1',
+      taskType: 'dev',
+      priority: 'P1',
+      status: 'in_progress',
+      ownerRole: '研发工程师',
+      assigneeName: '张祎杨',
+      assigneeUserId: 'u-100',
+      plannedStart: '2026-12-01',
+      plannedEnd: '2026-12-20',
+      actualEnd: null,
+      lockVersion: 1,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    };
+    const t1: IpdTaskRecord = { ...baseTask, id: 501, taskCode: 'TSK-501', title: '任务A-标准账号' };
+    const t2: IpdTaskRecord = {
+      ...baseTask,
+      id: 502,
+      taskCode: 'TSK-502',
+      title: '任务B-无userId含全角空格与工号',
+      assigneeUserId: null,
+      assigneeName: ' 张\u3000祎杨 (E001) ',
+    };
+    const t3: IpdTaskRecord = {
+      ...baseTask,
+      id: 503,
+      taskCode: 'TSK-503',
+      title: '任务C-仅大写userId',
+      assigneeUserId: 'U-100',
+      assigneeName: '',
+    };
+    const t4 = {
+      ...baseTask,
+      id: 504,
+      taskCode: 'TSK-504',
+      title: '任务D-来自ownerName回退',
+      assigneeUserId: null,
+      assigneeName: '',
+      ownerName: '张 祎 杨（声学研发部）',
+    } as IpdTaskRecord;
+    const t5: IpdTaskRecord = {
+      ...baseTask,
+      id: 505,
+      taskCode: 'TSK-505',
+      title: '任务E-英文名标准',
+      assigneeUserId: null,
+      assigneeName: 'Alice Chen',
+    };
+    const t6: IpdTaskRecord = {
+      ...baseTask,
+      id: 506,
+      taskCode: 'TSK-506',
+      title: '任务F-英文名小写多空格带工号',
+      assigneeUserId: null,
+      assigneeName: '  alice   chen - E009 ',
+    };
+    const t7: IpdTaskRecord = {
+      ...baseTask,
+      id: 507,
+      taskCode: 'TSK-507',
+      title: '任务G-仅历史岗位待分配',
+      assigneeUserId: null,
+      assigneeName: '结构工程师',
+    };
+
+    const flat = [t1, t2, t3, t4, t5, t6, t7];
+    render(
+      <TasksWbsView
+        initialData={{
+          total: flat.length,
+          summary: { total: flat.length, todo: 0, inProgress: flat.length, blocked: 0, done: 0, cancelled: 0 },
+          flat,
+          tree: flat.map((t) => ({ ...t, depth: 0, children: [], rollupHint: null })),
+        }}
+        projectOptions={PROJECT_OPTIONS}
+        userRoles={['rd_manager']}
+      />,
+    );
+
+    const groupSelect = screen.getByRole('combobox', { name: '分组' });
+    await chooseOption(groupSelect, 'owner');
+
+    const headers = Array.from(document.querySelectorAll('[data-list-group-header]'));
+    expect(headers).toHaveLength(3);
+
+    const zyyHeader = document.querySelector('[data-list-group-header="张祎杨"]');
+    expect(zyyHeader).toBeTruthy();
+    expect(zyyHeader?.querySelector('[data-group-count]')?.getAttribute('data-group-count')).toBe('4');
+
+    const aliceHeader = document.querySelector('[data-list-group-header="Alice Chen"]');
+    expect(aliceHeader).toBeTruthy();
+    expect(aliceHeader?.querySelector('[data-group-count]')?.getAttribute('data-group-count')).toBe('2');
+
+    const unassignedHeader = document.querySelector('[data-list-group-header="待分配"]');
+    expect(unassignedHeader).toBeTruthy();
+    expect(unassignedHeader?.querySelector('[data-group-count]')?.getAttribute('data-group-count')).toBe('1');
+  });
+
+  it('cleanOwnerDisplayName 与 groupItemsByOwner 正确处理去重、零宽字符及同名不同 userId 隔离', () => {
+    expect(cleanOwnerDisplayName('张祎杨、张祎杨(E01)')).toBe('张祎杨');
+    expect(cleanOwnerDisplayName('\u200B张\u3000祎杨【研发】')).toBe('张祎杨');
+    expect(cleanOwnerDisplayName('研发工程师（声学）')).toBe('');
+
+    const groups = groupItemsByOwner(
+      [
+        { id: 1, uid: 'u-1', name: '张工' },
+        { id: 2, uid: 'u-2', name: '张工' },
+        { id: 3, uid: 'u-1', name: '张 工 (E01)' },
+      ],
+      (item) => ({ userId: item.uid, name: item.name }),
+      '待分配',
+    );
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.items.map((x) => x.id)).toEqual([1, 3]);
+    expect(groups[1]!.items.map((x) => x.id)).toEqual([2]);
+    expect(groups[0]!.key).not.toBe(groups[1]!.key);
   });
 });
 
