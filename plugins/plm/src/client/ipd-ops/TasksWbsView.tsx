@@ -24,6 +24,7 @@ import { Plus } from 'lucide-react';
 import {
   IPD_TASK_PRIORITIES,
   IPD_TASK_PRIORITY_LABELS,
+  IPD_TASK_SORT_OPTIONS,
   IPD_TASK_STATUSES,
   IPD_TASK_STATUS_LABELS,
   type IpdDeriveResult,
@@ -117,9 +118,10 @@ export function TasksWbsView({
   const {
     data, setData, loadTasks, loading, errorMsg, availableProjects, scopeTab, handleScopeTabChange,
     autoFallbackHint, scopeFlat, query, setQuery, statusFilter, setStatusFilter, priorityFilter,
-    setPriorityFilter, lineFilter, changeLines, lineOptions, projectFilter, setProjectFilter,
-    hasActiveFilters, resetFilters, selectedIds, setSelectedIds, toggleSelect, toggleSelectAll,
-    collapsedIds, toggleExpand, visibleRows, filteredFlat, filteredTree, matchedCount, pagination,
+    setPriorityFilter, phaseFilter, setPhaseFilter, phaseOptions, lineFilter, changeLines, lineOptions,
+    projectFilter, setProjectFilter, sortBy, setSortBy, hasActiveFilters, resetFilters, selectedIds,
+    setSelectedIds, toggleSelect, toggleSelectAll, collapsedIds, toggleExpand, visibleRows,
+    filteredFlat, filteredTree, matchedCount, pagination,
   } = useTaskList({
     readOnly, projectId, currentUserId, userRoles, projectOptions, initialData,
     initialTaskCode, onFetchTasks,
@@ -393,6 +395,12 @@ export function TasksWbsView({
           count: scopeFlat.filter((t) => t.priority === value).length,
         })),
       },
+      {
+        key: 'phase',
+        label: '项目阶段',
+        pinned: true,
+        options: phaseOptions,
+      },
     ];
     if (createRequest === undefined) {
       defs.push({
@@ -415,11 +423,12 @@ export function TasksWbsView({
       });
     }
     return defs;
-  }, [availableProjects, createRequest, lineOptions, projectId, scopeFlat]);
+  }, [availableProjects, createRequest, lineOptions, phaseOptions, projectId, scopeFlat]);
 
   const collectionFilterValues: CollectionFilterValues = {
     ...(statusFilter.length ? { status: statusFilter } : {}),
     ...(priorityFilter.length ? { priority: priorityFilter } : {}),
+    ...(phaseFilter.length ? { phase: phaseFilter } : {}),
     ...(lineFilter.length ? { line: lineFilter } : {}),
     ...(projectFilter.length ? { project: projectFilter } : {}),
   };
@@ -427,6 +436,7 @@ export function TasksWbsView({
   const handleCollectionFiltersChange = (next: CollectionFilterValues) => {
     setStatusFilter([...(next.status ?? [])]);
     setPriorityFilter([...(next.priority ?? [])]);
+    setPhaseFilter([...(next.phase ?? [])]);
     const nextLines = [...(next.line ?? [])];
     if (JSON.stringify(nextLines) !== JSON.stringify(lineFilter)) {
       changeLines(nextLines);
@@ -613,6 +623,7 @@ export function TasksWbsView({
         actions={
           viewMode === 'list' ? (
             <>
+              <GroupBySelect label="排序" value={sortBy} onChange={setSortBy} options={IPD_TASK_SORT_OPTIONS} />
               <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
               <Button
                 size="sm"

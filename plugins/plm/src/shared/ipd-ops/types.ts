@@ -201,6 +201,7 @@ export interface IpdTaskListFilter {
   sourceSystem?: 'native' | 'meegle' | 'ALL';
   externalItemType?: string;
   q?: string;
+  sortBy?: 'recent' | 'due_asc' | 'updated_desc' | 'created_desc';
 }
 
 // 2. Unified Issues / Defects / Complaints (rd_ipd_issues)

@@ -193,6 +193,43 @@ describe('Unified WBS Tasks Service (rd_ipd_tasks)', () => {
     });
     expect(res.deletedIds.sort((a, b) => a - b)).toEqual([p.id, c.id]);
   });
+
+  it('defaults listIpdTasks to recent-first ordering and supports sortBy modes & phase filter', async () => {
+    const db = createMockDb();
+    const oldDone = await createIpdTask(
+      db,
+      { projectId: 'PRJ-SORT', phase: '立项', title: '历史已完成任务', status: 'done', plannedEnd: '2025-01-10' },
+      HW_ACTOR,
+      Date.parse('2025-01-01T00:00:00.000Z'),
+    );
+    const laterDue = await createIpdTask(
+      db,
+      { projectId: 'PRJ-SORT', phase: '验证', title: '较晚截止任务', status: 'todo', plannedEnd: '2027-01-20' },
+      HW_ACTOR,
+      Date.parse('2026-12-10T00:00:00.000Z'),
+    );
+    const soonerDue = await createIpdTask(
+      db,
+      { projectId: 'PRJ-SORT', phase: '开发', title: '近期紧急任务', status: 'in_progress', plannedEnd: '2026-12-20' },
+      SW_ACTOR,
+      Date.parse('2026-12-15T00:00:00.000Z'),
+    );
+    const undated = await createIpdTask(
+      db,
+      { projectId: 'PRJ-SORT', phase: '开发', title: '无截止日新任务', status: 'todo' },
+      SW_ACTOR,
+      Date.parse('2026-12-24T00:00:00.000Z'),
+    );
+
+    const recentList = await listIpdTasks(db, { projectId: 'PRJ-SORT' });
+    expect(recentList.tree.map((t) => t.id)).toEqual([soonerDue.id, laterDue.id, undated.id, oldDone.id]);
+
+    const dueAscList = await listIpdTasks(db, { projectId: 'PRJ-SORT', sortBy: 'due_asc' });
+    expect(dueAscList.tree.map((t) => t.id)).toEqual([oldDone.id, soonerDue.id, laterDue.id, undated.id]);
+
+    const phaseFiltered = await listIpdTasks(db, { projectId: 'PRJ-SORT', phase: '开发' });
+    expect(phaseFiltered.tree.map((t) => t.id)).toEqual([soonerDue.id, undated.id]);
+  });
 });
 
 describe('Unified Issues / Defects / Complaints Service (rd_ipd_issues)', () => {

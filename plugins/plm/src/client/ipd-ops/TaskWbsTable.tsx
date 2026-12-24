@@ -12,6 +12,7 @@ import {
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
+  computeTaskOverdueDays,
   IPD_TASK_PRIORITY_LABELS,
   IPD_TASK_STATUS_LABELS,
   IPD_TASK_TYPE_LABELS,
@@ -282,8 +283,15 @@ const taskColumns: TaskColumnSpec[] = [
   },
   {
     id: 'phase',
-    header: '阶段',
-    render: ({ node }) => <span className="rd-col-nowrap">{node.phase || '—'}</span>,
+    header: '项目阶段',
+    render: ({ node }) => {
+      const label = node.phase?.trim();
+      return label ? (
+        <span className="rd-col-nowrap" title={label} data-task-phase={node.taskCode}>{label}</span>
+      ) : (
+        <span className="cs-muted">—</span>
+      );
+    },
   },
   {
     id: 'priority',
@@ -350,10 +358,34 @@ const taskColumns: TaskColumnSpec[] = [
   },
   {
     id: 'dates',
-    header: '计划起止',
-    render: ({ node }) => (
-      <span className="rd-col-nowrap">{node.plannedStart || '—'} ~ {node.plannedEnd || '—'}</span>
-    ),
+    header: '任务时间',
+    render: ({ node }) => {
+      const start = node.plannedStart?.trim() || '';
+      const end = node.plannedEnd?.trim() || '';
+      if (!start && !end) return <span className="cs-muted">—</span>;
+      const label = start && end
+        ? (start === end ? end : `${start} – ${end}`)
+        : end ? `截止 ${end}` : `${start} 起`;
+      const isClosed = node.status === 'done' || node.status === 'cancelled';
+      const overdueDays = !isClosed
+        ? (typeof node.overdueDays === 'number' && node.overdueDays > 0
+            ? node.overdueDays
+            : computeTaskOverdueDays(node.status, end))
+        : 0;
+      const isOverdue = overdueDays > 0;
+      return (
+        <span
+          className="rd-col-nowrap"
+          data-task-time={node.taskCode}
+          data-task-time-overdue={isOverdue ? 'true' : undefined}
+          style={isOverdue ? { color: IPD_OPS_TOKENS.danger, fontWeight: 500 } : undefined}
+          title={isOverdue ? `${label}（已逾期 ${overdueDays} 天）` : label}
+        >
+          {label}
+          {isOverdue ? `（已逾期 ${overdueDays} 天）` : null}
+        </span>
+      );
+    },
   },
   {
     id: 'actions',

@@ -12,9 +12,9 @@ import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  IPD_TASK_STATUS_LABELS, MEEGLE_TASK_PRIORITIES, IpdTaskCreateSchema, IpdTaskUpdateSchema, isValidCalendarDate,
+  IPD_TASK_STATUS_LABELS, MEEGLE_TASK_PRIORITIES, IpdTaskCreateSchema, IpdTaskUpdateSchema, isIpdTaskSortMode, isValidCalendarDate, sortIpdTasks,
   type IpdTaskListFilter, type IpdTaskListResponse, type IpdTaskPriority, type IpdTaskRecord,
-  type IpdTaskRollupHint, type IpdTaskStatus, type IpdTaskSummary, type IpdTaskTreeNode, type IpdTaskType,
+  type IpdTaskRollupHint, type IpdTaskSortMode, type IpdTaskStatus, type IpdTaskSummary, type IpdTaskTreeNode, type IpdTaskType,
 } from '../../shared/ipd-ops/index';
 import type { WorkbenchActor } from '../auth-helpers';
 import { buildLocalEditTrackingPatch, parseLocalEditedFields, RD_TASK_EDITABLE_COLUMNS } from '../../shared/local-edit-fields';
@@ -169,7 +169,7 @@ export function computeRollupHint(
   };
 }
 
-export function buildWbsTaskTree(tasks: IpdTaskRecord[]): IpdTaskTreeNode[] {
+export function buildWbsTaskTree(tasks: IpdTaskRecord[], sortBy?: IpdTaskSortMode): IpdTaskTreeNode[] {
   const byId = new Map<number, IpdTaskRecord>(tasks.map((t) => [t.id, t]));
   const childrenMap = new Map<number, IpdTaskRecord[]>();
   const roots: IpdTaskRecord[] = [];
@@ -182,6 +182,7 @@ export function buildWbsTaskTree(tasks: IpdTaskRecord[]): IpdTaskTreeNode[] {
       roots.push(t);
     }
   }
+  const orderedRoots = sortBy ? sortIpdTasks(roots, sortBy) : roots;
 
   const ancestry = new Set<number>();
   const buildNode = (task: IpdTaskRecord, depth: number): IpdTaskTreeNode => {
@@ -205,7 +206,7 @@ export function buildWbsTaskTree(tasks: IpdTaskRecord[]): IpdTaskTreeNode[] {
     };
   };
 
-  return roots.map((r) => buildNode(r, 0));
+  return orderedRoots.map((r) => buildNode(r, 0));
 }
 
 function summarizeTasks(tasks: IpdTaskRecord[]): IpdTaskSummary {
@@ -256,12 +257,13 @@ export async function listIpdTasks(
   const all = rows.filter(r => !toPlain(r).deleted_at).map((r: any) => mapTaskRow(toPlain(r)));
 
   const filtered = all.filter(matches);
+  const sortBy: IpdTaskSortMode = isIpdTaskSortMode(filter.sortBy) ? filter.sortBy : 'recent';
 
   return {
     total: filtered.length,
     summary: summarizeTasks(filtered),
-    flat: filtered,
-    tree: buildWbsTaskTree(filtered),
+    flat: sortIpdTasks(filtered, sortBy),
+    tree: buildWbsTaskTree(filtered, sortBy),
   };
 }
 

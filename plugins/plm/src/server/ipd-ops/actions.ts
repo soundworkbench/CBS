@@ -208,6 +208,7 @@ export function createIpdOpsActions(
               sourceSystem: getQueryString(ctx, 'sourceSystem') as any,
               externalItemType: getQueryString(ctx, 'externalItemType'),
               q: getQueryString(ctx, 'q'),
+              sortBy: getQueryString(ctx, 'sortBy') as any,
             },
             actor,
           ),
