@@ -140,13 +140,19 @@ const layoutTokens = [
   { cssVar: '--sw-page-pad-x', label: '页面水平内边距', fallback: '20px', usage: '工作台主内容区左右安全边距' },
 ] as const
 
-const motionTokens = [
+const motionTokens: readonly {
+  cssVar: string
+  label: string
+  fallback: string
+  summary?: string
+  usage: string
+}[] = [
   { cssVar: '--radius', label: '基础圆角', fallback: '0.625rem', usage: '卡片、容器与派生 sm/md/lg 圆角基准' },
   { cssVar: '--sw-dur-fast', label: '微交互时长', fallback: '140ms', usage: '悬停、页签切换与胶囊高亮过渡' },
   { cssVar: '--sw-dur-base', label: '面板过渡时长', fallback: '200ms', usage: '抽屉、浮层与展开收起动效' },
   { cssVar: '--sw-ease-out', label: '缓出曲线', fallback: 'cubic-bezier(0.22, 1, 0.36, 1)', usage: '自然减速停止，响应减少动态效果设置' },
-  { cssVar: '--sw-shadow-popover', label: 'L3 悬浮投影', fallback: '分层投影变量', usage: '仅用于弹窗、抽屉与下拉菜单悬浮层' },
-] as const
+  { cssVar: '--sw-shadow-popover', label: 'L3 悬浮投影', fallback: '分层柔和投影', summary: '分层柔和投影', usage: '仅用于弹窗、抽屉与下拉菜单悬浮层' },
+]
 
 const ironRules = [
   {
@@ -289,9 +295,13 @@ const integrationSteps = [
   {
     key: 'install',
     step: '01',
-    title: '安装设计系统包',
-    description: '适用于非 CBS、非 NocoBase 的独立 React 18/19 Web 应用，直接引入纯前端组件与样式令牌。',
-    code: 'npm install @soundworkbench/workbench-kit react react-dom',
+    title: '引入仓内私有共享包',
+    description: '当前包为仓内私有共享包（未发布至公开 npm），适用于非 CBS、非 NocoBase 的独立 React 18/19 Web 应用；同仓支持 Monorepo workspace 直接引用，跨仓项目请通过 git 依赖或私有制品库引入。',
+    code: `// 1) Monorepo 同仓直接通过 workspace 引用（package.json）
+"@soundworkbench/workbench-kit": "workspace:*"
+
+// 2) 跨仓项目通过 git 依赖或私有制品库引入
+// npm install --registry=<私有制品库地址> @soundworkbench/workbench-kit react react-dom`,
   },
   {
     key: 'styles',
@@ -326,9 +336,9 @@ export function StandaloneApp() {
         <WorkbenchPageHeader
           title="独立应用"
           description="复用 CBS 统一令牌与活组件"
-          actions={<Button variant="primary">新建记录</Button>}
+          actions={<Button>新建记录</Button>}
         />
-        <StatusPill tone="success">已就绪</StatusPill>
+        <StatusPill tone="ok">已就绪</StatusPill>
       </WorkbenchPage>
     </div>
   )
@@ -549,38 +559,45 @@ export function Standards() {
         <div className="lab-ds-token-group">
           <h3 className="lab-ds-group-title">控件高度与布局间距</h3>
           <div className="lab-ds-kv-list">
-            {layoutTokens.map(token => (
-              <div key={token.cssVar} className="lab-ds-kv-row">
-                <div className="lab-ds-kv-main">
-                  <strong>{token.label}</strong>
-                  <code className="lab-ds-code-inline">{token.cssVar}</code>
-                  <span className="lab-ds-token-usage">{token.usage}</span>
+            {layoutTokens.map(token => {
+              const liveValue = liveVars[token.cssVar] || token.fallback
+              return (
+                <div key={token.cssVar} className="lab-ds-kv-row">
+                  <div className="lab-ds-kv-main">
+                    <strong>{token.label}</strong>
+                    <code className="lab-ds-code-inline">{token.cssVar}</code>
+                    <span className="lab-ds-token-usage">{token.usage}</span>
+                  </div>
+                  <div className="lab-ds-kv-end">
+                    <span className="lab-ds-live-val lab-ds-kv-value" title={liveValue}>{liveValue}</span>
+                    {renderCopyButton(`layout:${token.cssVar}`, `var(${token.cssVar})`, `复制 ${token.cssVar}`)}
+                  </div>
                 </div>
-                <div className="lab-ds-kv-end">
-                  <span className="lab-ds-live-val">{liveVars[token.cssVar] || token.fallback}</span>
-                  {renderCopyButton(`layout:${token.cssVar}`, `var(${token.cssVar})`, `复制 ${token.cssVar}`)}
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
 
         <div className="lab-ds-token-group">
           <h3 className="lab-ds-group-title">圆角、动效与悬浮阴影</h3>
           <div className="lab-ds-kv-list">
-            {motionTokens.map(token => (
-              <div key={token.cssVar} className="lab-ds-kv-row">
-                <div className="lab-ds-kv-main">
-                  <strong>{token.label}</strong>
-                  <code className="lab-ds-code-inline">{token.cssVar}</code>
-                  <span className="lab-ds-token-usage">{token.usage}</span>
+            {motionTokens.map(token => {
+              const liveValue = liveVars[token.cssVar] || token.fallback
+              const displayValue = token.summary ?? liveValue
+              return (
+                <div key={token.cssVar} className="lab-ds-kv-row">
+                  <div className="lab-ds-kv-main">
+                    <strong>{token.label}</strong>
+                    <code className="lab-ds-code-inline">{token.cssVar}</code>
+                    <span className="lab-ds-token-usage">{token.usage}</span>
+                  </div>
+                  <div className="lab-ds-kv-end">
+                    <span className="lab-ds-live-val lab-ds-kv-value" title={liveValue}>{displayValue}</span>
+                    {renderCopyButton(`motion:${token.cssVar}`, `var(${token.cssVar})`, `复制 ${token.cssVar}`)}
+                  </div>
                 </div>
-                <div className="lab-ds-kv-end">
-                  <span className="lab-ds-live-val">{liveVars[token.cssVar] || token.fallback}</span>
-                  {renderCopyButton(`motion:${token.cssVar}`, `var(${token.cssVar})`, `复制 ${token.cssVar}`)}
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       </div>
