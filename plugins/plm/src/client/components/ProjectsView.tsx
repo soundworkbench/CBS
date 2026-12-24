@@ -1,5 +1,5 @@
 import { useDictionary } from '../admin-config/runtime';
-import { WeeklyBoard } from './WeeklyBoard';
+import { useWeeklyBoardController } from './WeeklyBoard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CollectionView,
@@ -509,6 +509,13 @@ export function ProjectsWeeklyView(props: ProjectsWeeklyViewProps) {
     renderProjectDetail, getProjectDetailProps,
   } = props;
   const state = useProjectsCollection(props, false);
+  const weekly = useWeeklyBoardController({
+    rows: state.sortedVisible,
+    filterKey: state.filterKey,
+    open: state.safeOpen,
+    canWrite,
+    refresh: onWeeklySaved,
+  });
 
   return (
     <>
@@ -531,6 +538,10 @@ export function ProjectsWeeklyView(props: ProjectsWeeklyViewProps) {
         sortOptions={state.sortOptions}
         sort={state.sort}
         onSortChange={state.setSort}
+        columns={weekly.columns}
+        visibleColumns={weekly.visibleColumns}
+        onVisibleColumnsChange={weekly.onVisibleColumnsChange}
+        actions={weekly.toolbarActions}
         loading={loading}
         loadingMessage={loadingMessage}
         error={error}
@@ -543,15 +554,7 @@ export function ProjectsWeeklyView(props: ProjectsWeeklyViewProps) {
           : undefined}
         getDetailProps={getProjectDetailProps}
         renderers={{
-          list: () => (
-            <WeeklyBoard
-              rows={state.sortedVisible}
-              filterKey={state.filterKey}
-              open={state.safeOpen}
-              canWrite={canWrite}
-              refresh={onWeeklySaved}
-            />
-          ),
+          list: () => weekly.content,
         }}
       />
     </>

@@ -8,7 +8,7 @@ const IPD_WAVE2B_CSS = `
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 20px 24px 28px;
+  padding: 20px 24px;
   box-sizing: border-box;
   min-width: 0;
 }
@@ -16,7 +16,7 @@ const IPD_WAVE2B_CSS = `
   padding: 0;
 }
 .sw-rd-root [data-ipd-view="risks"] {
-  padding: 16px 16px 24px;
+  padding: 20px 24px;
   font-size: 13px;
 }
 .sw-rd-root .rd-pd-subview-pad [data-ipd-view="risks"] {
@@ -106,7 +106,6 @@ const IPD_WAVE2B_CSS = `
 }
 .sw-rd-root .rd-ledger-table-wrap {
   width: 100%;
-  overflow-x: auto;
 }
 .sw-rd-root .rd-ledger-table {
   width: 100%;

@@ -16,7 +16,7 @@ import {
 import { TimesheetHeading } from '../components/WorkbenchPage';
 import { useDraft } from '../hooks/useDraft';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
   DEFAULT_TIMESHEET_DEPARTMENTS, IPD_TIMESHEET_CATEGORIES, IPD_TIMESHEET_CATEGORY_LABELS,
   IPD_TIMESHEET_ONSITE_LABELS, IPD_TIMESHEET_ONSITE_TYPES, IPD_TIMESHEET_WORK_TYPES,
@@ -129,7 +129,6 @@ function UserTimesheet({
   const [listFailed, setListFailed] = useState(false);
   const [loading, setLoading] = useState(!initialList && !warmTimesheet);
   const [submitting, setSubmitting] = useState(false);
-  const [exportingCsv, setExportingCsv] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState<IpdTimesheetRecord | null>(null);
@@ -363,34 +362,6 @@ function UserTimesheet({
     }
   };
 
-  const handleHeaderExportCsv = async () => {
-    if (!apiClient || exportingCsv) return;
-    setExportingCsv(true);
-    setErrorMsg(null);
-    try {
-      const month = localTodayIsoDate().slice(0, 7);
-      const response = await apiClient.request<string>({
-        url: 'plmWorkbench:ipdTimesheetExport',
-        method: 'get',
-        params: { month },
-        responseType: 'text',
-        signal: viewer?.signal,
-      });
-      if (typeof response.data !== 'string' || !response.data.trimStart().startsWith('"月份",')) {
-        throw new Error('未收到有效的月度核算表');
-      }
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(new Blob(['\uFEFF', response.data.trimStart()], { type: 'text/csv;charset=utf-8' }));
-      link.download = `月度核算表-${month}.csv`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    } catch (err) {
-      setErrorMsg(errorText(err, '导出月度核算表失败'));
-    } finally {
-      setExportingCsv(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly || submitting) return;
@@ -554,20 +525,7 @@ function UserTimesheet({
           refreshSummary();
         }} />}
       {!fixedProjectId && (
-        <TimesheetHeading title="研发工时" description="">
-          {apiClient && currentUserId && (
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={exportingCsv}
-              iconStart={<Download size={14} />}
-              data-action="export-timesheet-csv"
-              onClick={() => void handleHeaderExportCsv()}
-            >
-              导出 CSV
-            </Button>
-          )}
-        </TimesheetHeading>
+        <TimesheetHeading title="研发工时" description="">{null}</TimesheetHeading>
       )}
 
       <div className="rd-seg-row">
@@ -588,9 +546,9 @@ function UserTimesheet({
       {viewTab === 'monthly' ? (
         <div className="space-y-6" data-timesheet-tab="monthly">
           <Tabs value={period} onValueChange={handlePeriodChange}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 600 }}>周期工时分布</span>
-              <TabsList aria-label="工时周期" data-variant="pill">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>周期工时分布</span>
+              <TabsList aria-label="工时周期" data-variant="pill" style={{ flexShrink: 0 }}>
                 <TabsTrigger value="week" data-period-tab="week" disabled={submitting || deleting}>本周</TabsTrigger>
                 <TabsTrigger value="month" data-period-tab="month" disabled={submitting || deleting}>本月</TabsTrigger>
               </TabsList>

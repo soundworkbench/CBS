@@ -34,7 +34,7 @@ import {
   type SemanticTone,
 } from './sharedStyles';
 
-const TREE_BASE_LEFT = 10;
+const TREE_BASE_LEFT = 12;
 const TREE_INDENT_STEP = 22;
 const TREE_TOGGLE_SIZE = 20;
 
@@ -200,7 +200,9 @@ const taskColumns: TaskColumnSpec[] = [
       const hasChildren = node.children.length > 0;
       const depth = Math.max(0, node.depth);
       const contentPadLeft =
-        TREE_BASE_LEFT + depth * TREE_INDENT_STEP + (hasChildren ? 0 : TREE_TOGGLE_SIZE + 6);
+        depth === 0
+          ? TREE_BASE_LEFT
+          : TREE_BASE_LEFT + depth * TREE_INDENT_STEP + (hasChildren ? 0 : TREE_TOGGLE_SIZE + 6);
       return (
         <div data-task-row={node.taskCode} style={{ position: 'relative' }}>
           <div className="tree-content" style={{ paddingLeft: `${contentPadLeft}px` }}>
@@ -528,7 +530,7 @@ export function TaskWbsTable({
               </TableHead>
             )}
             {visibleColumns.map((col) => (
-              <TableHead key={col.id}>
+              <TableHead key={col.id} data-col={col.id}>
                 {typeof col.header === 'function' ? (col.header as () => React.ReactNode)() : col.header}
               </TableHead>
             ))}

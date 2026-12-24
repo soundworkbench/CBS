@@ -3,12 +3,13 @@ const baseOverrides = `
 .cry-rd-root .rd-review { width:100%; justify-content:center; }
 .cry-rd-root .rd-project-list { min-width:0; }
 .cry-rd-root .rd-project-list :is(th,td):not(.sw-table-empty) { white-space:nowrap; overflow-wrap:normal; }
+.cry-rd-root .rd-project-list :is(th,td):not(.sw-table-empty):not(.rd-col-check) { padding-inline:10px; }
 .cry-rd-root .rd-project-list :is(th,td):has(.rd-product-line) { min-width:112px; }
+.cry-rd-root .rd-project-list th > [data-slot="button"][data-variant="ghost"] { justify-content:flex-start; text-align:left; }
 .cry-rd-root .rd-project-list .rd-row-link { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
 .cry-rd-root .rd-ai-alert { color:var(--destructive); }
-.cry-rd-root .rd-weekly-toolbar { display:flex; align-items:center; gap:8px; padding:8px 14px; white-space:nowrap; overflow-x:auto; }
-.cry-rd-root .rd-weekly-toolbar > * { flex-shrink:0; }
-.cry-rd-root .rd-weekly-filter { margin-inline-start:auto; flex:0 0 132px; }
+.cry-rd-root .rd-weekly-actions { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.cry-rd-root .rd-weekly-filter { flex:0 0 132px; }
 .cry-rd-root .rd-weekly-sheet .sw-tabs { margin-block:20px 16px; }
 .cry-rd-root .rd-weekly-sheet form label { display:grid; gap:6px; }
 .cry-rd-root .rd-weekly-history { display:grid; gap:16px; }
