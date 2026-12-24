@@ -456,6 +456,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       swapKey: JSON.stringify(['plm-baseline', bom.id, bom.bomKey, bom.plant, activeDrawer.mode]),
       title: activeDrawer.mode === 'freeze' ? '冻结 BOM 阶段基线' : 'BOM 基线双版本红线对比',
       subtitle: `${bom.productName} (${bom.material || bom.id})`,
+      width: 760,
       body: (
         <PlmBaselineDiffDrawer
           productId={bom.id}

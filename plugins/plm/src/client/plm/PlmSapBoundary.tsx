@@ -143,12 +143,7 @@ export function PlmSapBoundary({
       {/* Sub-tab toggle: SAP Boundary Dry-Run | Wave 4 Readiness Workbench */}
       <div
         className="plm-bar plm-bar--subhead"
-        style={{
-          padding: '8px 14px',
-          background: 'var(--card)',
-          border: '1px solid var(--border)',
-          borderRadius: 10,
-        }}
+        style={{ padding: '4px 0' }}
       >
         <div className="plm-bar-left">
           <TabList className="cs-tabs-pill" aria-label="SAP 边界子视图">
@@ -236,7 +231,7 @@ export function PlmSapBoundary({
       </div>
 
       {/* Section 1: Interactive SAP ERP Dry-Run & Release Queue */}
-      <section className="cs-sheet-panel cs-enter">
+      <section className="cs-enter min-w-0">
         <div className="plm-sap-section-head">
           <div className="plm-sap-section-title">SAP ERP 预检与抛转队列</div>
           <div className="plm-sap-controls">
@@ -372,7 +367,7 @@ export function PlmSapBoundary({
       </section>
 
       {/* Section 2: Compact 4-System Boundary Architecture Grid */}
-      <section className="cs-sheet-panel cs-enter" data-plm-boundaries="true">
+      <section className="cs-enter min-w-0" data-plm-boundaries="true">
         <div className="plm-sap-section-head">
           <div className="plm-sap-section-title">四系统单一数据源边界（飞书项目 · PLM · SAP ERP · 鼎捷 MES）</div>
         </div>
