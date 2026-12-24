@@ -585,20 +585,24 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
 
     // Click customer name to enter Batch 7B 3-column cockpit
     fireEvent.click(screen.getByRole('button', { name: '示例声学研究院' }));
-    await screen.findByText('基本信息');
-    expect(screen.queryByText('AI 10 秒近况速览')).toBeNull();
+    await screen.findByText('核心属性');
+    expect(screen.getByText('AI 10 秒近况速览')).toBeTruthy();
     expect(screen.queryByText('静态主档与原地编辑')).toBeNull();
-    expect(screen.getByText('ERP 历史订单与近 180 天应收')).toBeTruthy();
+    expect(screen.getByText('在跟商机')).toBeTruthy();
+    expect(screen.getByText('三层签约主体与代采路径')).toBeTruthy();
     expect(screen.getByText('示例系统集成')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /全部动态/ })).toBeTruthy();
 
-    // Edit master profile -> hit VERSION_CONFLICT -> auto rollback with friendly Chinese prompt
-    fireEvent.click(screen.getByRole('button', { name: '编辑主档' }));
+    // Edit master profile via "更多" -> "编辑主档" -> hit VERSION_CONFLICT -> auto rollback with friendly Chinese prompt
+    const moreBtn = screen.getByRole('button', { name: '更多操作' });
+    fireEvent.keyDown(moreBtn, { key: 'Enter' });
+    const moreMenu = await screen.findByRole('menu');
+    fireEvent.click(within(moreMenu).getByRole('menuitem', { name: '编辑主档' }));
     fireEvent.change(screen.getByLabelText('客户名称'), { target: { value: '我的本地修改' } });
     fireEvent.click(screen.getByRole('button', { name: '保存主档' }));
 
     await screen.findByText(/该客户档案已被他人更新，已自动回滚为最新数据/);
-    expect(screen.getByText('示例声学研究院（他人已改）')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '示例声学研究院（他人已改）' })).toBeTruthy();
 
     // Verify parseContactCardText helper directly
     const parsed = parseContactCardText(`示例联系人 声学总监 ${makePhone(777)} ${mail('parsed')} 微信: parsed_im`);
@@ -623,7 +627,7 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts/201?previewUserId=5');
     try {
       render(<AccountsPage onOpenBlueprint={() => {}} />);
-      await screen.findByText('基本信息');
+      await screen.findByText('核心属性');
       expect(requested.some(url => url.includes(':getAccount') && url.includes('accountId=201'))).toBe(true);
       fireEvent.click(screen.getByRole('button', { name: /返回/ }));
       expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
@@ -995,17 +999,17 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts?previewUserId=5');
     render(<AccountsPage onOpenBlueprint={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: '示例声学研究院' }));
-    await screen.findByText('基本信息');
+    await screen.findByText('核心属性');
     expect(window.location.pathname).toBe('/crm/accounts/201');
     expect(window.location.search).toContain('previewUserId=5');
     expect(document.body.textContent).not.toMatch(/未填写|AC-000201/);
     window.history.back();
     expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
     expect(window.location.pathname).toBe('/crm/accounts');
-    expect(screen.queryByText('基本信息')).toBeNull();
+    expect(screen.queryByText('核心属性')).toBeNull();
   });
 
-  it('omits boilerplate AI summary when healthy, shows single-column basic info with parent jump link and single-badge timeline', async () => {
+  it('renders 3-column panorama with wide AI summary + ask, inline core properties, quick follow-up, 5-tab single-badge timeline, open deals 5-step bar, and parent jump', async () => {
     const childAccount = makeAccount({
       id: '201',
       name: '示例声学研究院',
@@ -1029,13 +1033,13 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       bgName: null,
       buName: null,
       lastFollowAt: daysAgo(20),
-      erpSummary: { ...makeAccount().erpSummary, poolLocks: [] },
+      erpSummary: { ...makeAccount().erpSummary, poolLocks: [], receivable180d: undefined },
     });
 
     const requested: string[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         requested.push(url);
         if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
@@ -1051,7 +1055,14 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
             account: childAccount,
             parent: { id: '100', name: '示例声学集团', masked: false },
             collaborators: [],
-            partners: [],
+            partners: [
+              {
+                partnerId: '501',
+                kind: 'integrator',
+                notes: '核心集成商',
+                partner: { id: '501', name: '示例集成伙伴', masked: false },
+              },
+            ],
           });
         }
         if (url.includes(':listContacts')) {
@@ -1061,6 +1072,92 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
             items: url.includes('accountId=100') ? [] : [makeContact()],
           });
         }
+        if (url.includes(':listDeals')) {
+          return jsonResponse({
+            view: 'personal',
+            page: 1,
+            pageSize: 20,
+            total: 1,
+            items: [
+              {
+                id: '601',
+                dealCode: 'OP-601',
+                name: '产线声学测试升级项目',
+                accountId: '201',
+                sourceLeadId: null,
+                ownerId: '10',
+                ownerName: '示例销售',
+                department: '华东大区',
+                team: '一组',
+                region: 'cn-east',
+                productLine: 'line_alpha',
+                amount: 1_280_000,
+                weightedAmount: 512_000,
+                stage: 'solution',
+                probability: 40,
+                expectedEndDate: '2026-12-30T00:00:00.000Z',
+                stageEnteredAt: daysAgo(4),
+                nextAction: '确认治具交期',
+                nextActionDueAt: null,
+                controlLevel: 'department',
+                priorityGrade: 'A',
+                isKeyDeal: true,
+                strategicTags: [],
+                milestones: [],
+                attachments: [],
+                aiScore: 82,
+                aiScoreFactors: [],
+                requirementSummary: null,
+                winLossReason: null,
+                reviewSummary: null,
+                contractAmount: null,
+                orderNo: null,
+                closedAt: null,
+                version: 1,
+                createdBy: '10',
+                createdAt: daysAgo(10),
+                updatedAt: daysAgo(1),
+                health: { stageWorkdays: 4, stagnant: false, closing: true },
+                openBlockerCount: 1,
+              },
+            ],
+          });
+        }
+        if (url.includes(':timeline')) {
+          return jsonResponse({
+            accountId: '201',
+            items: [
+              {
+                eventKey: 'wp:wpd_test',
+                source: 'note',
+                kind: 'wp_followup',
+                dealId: null,
+                actorId: '10',
+                actorName: '示例销售',
+                at: new Date().toISOString(),
+                note: '工作伙伴留痕：已完成报价沟通。',
+                followupId: '9001',
+                canUndo: true,
+              },
+            ],
+          });
+        }
+        if (url.includes(':askAccountAi')) {
+          return jsonResponse({
+            accountId: '201',
+            answer: '当前有 1 笔在途商机与 1 项未决卡点，处于 730 天保护期内。',
+            source: 'local',
+            sourcesCount: 4,
+            generatedAt: new Date().toISOString(),
+          });
+        }
+        if (url.includes(':addTimelineNote')) {
+          const body = init?.body ? JSON.parse(String(init.body)) : {};
+          return jsonResponse({ accountId: '201', eventKey: body.eventKey ?? 'k1', replayed: false });
+        }
+        if (url.includes(':undoPartnerFollowup')) {
+          return jsonResponse({ status: 'undone', followup_id: '9001', draft_id: 'wpd_test' });
+        }
         return jsonResponse({});
       }),
     );
@@ -1068,21 +1165,39 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts/201');
     try {
       render(<AccountsPage onOpenBlueprint={() => {}} />);
-      await screen.findByText('基本信息');
+      await screen.findByText('核心属性');
 
-      // 1. No boilerplate AI summary and no risk block when account is healthy
-      expect(screen.queryByText('AI 10 秒近况速览')).toBeNull();
-      expect(document.querySelector('[data-slot="full-detail-risk-insight"]')).toBeNull();
+      // 1. Wide AI 10-second summary lives in middle column with evidence toggle & ask bar
+      const aiPanel = document.querySelector('[data-slot="account-ai-summary"]') as HTMLElement;
+      expect(aiPanel).toBeTruthy();
+      expect(within(aiPanel).getByText('AI 10 秒近况速览')).toBeTruthy();
+      fireEvent.click(within(aiPanel).getByRole('button', { name: /依据来源/ }));
+      expect(document.querySelector('[data-slot="account-ai-evidence"]')).toBeTruthy();
 
-      // 2. Single-column basic info with all 6 expected rows (legalEntityName differs from name)
+      fireEvent.change(within(aiPanel).getByLabelText('向 AI 追问该客户'), { target: { value: '未决卡点' } });
+      fireEvent.click(within(aiPanel).getByRole('button', { name: '提问' }));
+      await screen.findByText(/当前有 1 笔在途商机与 1 项未决卡点/);
+
+      // 2. Quick follow-up writes to timeline with sole primary button
+      const followupBox = document.querySelector('[data-slot="account-quick-followup"]') as HTMLElement;
+      const primaryBtn = within(followupBox).getByRole('button', { name: '记入时间轴' });
+      expect(primaryBtn.getAttribute('data-variant')).toBe('default');
+      fireEvent.change(within(followupBox).getByLabelText('快捷记跟进'), { target: { value: '客户已确认二期预算' } });
+      fireEvent.click(primaryBtn);
+      await screen.findByText('已记入统一时间轴并刷新末次跟进时间。');
+
+      // 3. Single-column core properties with inline edit & parent jump link
       const basicInfo = document.querySelector('[data-slot="account-basic-info"]') as HTMLElement;
       expect(basicInfo).toBeTruthy();
       expect(basicInfo.classList.contains('sw-crm-kv-grid')).toBe(false);
       expect([...basicInfo.querySelectorAll('dt')].map(el => el.textContent)).toEqual([
+        '客户分级',
         '上级集团',
         '所属组织',
         '股权与产线',
         '负责人',
+        '付款账期',
+        '核心适配产线',
         '末次跟进',
         '签约法人',
       ]);
@@ -1091,19 +1206,35 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       expect(within(basicInfo).getByText('示例销售')).toBeTruthy();
       expect(within(basicInfo).getByText('示例声学研究所有限公司')).toBeTruthy();
 
-      // 3. Middle timeline renders exactly 1 semantic badge per entry, no duplicate status badge
+      // 4. Right column: Open Deals with 5-step mini stage bar & 3-tier entity tree
+      const dealsSection = document.querySelector('[data-slot="account-open-deals-section"]') as HTMLElement;
+      expect(dealsSection).toBeTruthy();
+      const dealLink = within(dealsSection).getByRole('link', { name: '产线声学测试升级项目' });
+      expect(dealLink.getAttribute('href')).toBe('/crm/deals/601');
+      expect(within(dealsSection).getByText('¥128万')).toBeTruthy();
+      expect(within(dealsSection).getByText('方案技术 · 停留 4 天')).toBeTruthy();
+      expect([...dealsSection.querySelectorAll('.sw-crm-stage-mini-step')].map(el => el.textContent)).toEqual([
+        '初步', '需求', '方案', '样机', '商务',
+      ]);
+
+      const treeSection = document.querySelector('[data-slot="account-entity-tree-section"]') as HTMLElement;
+      expect(treeSection).toBeTruthy();
+      expect(within(treeSection).getByText('示例集成伙伴')).toBeTruthy();
+
+      // 5. Middle timeline: 5 tabs, 1 semantic badge per card, and 30-min undo link
+      for (const tabLabel of ['全部动态', '客户跟进', '工作伙伴留痕', '商机推进', '外部订单']) {
+        expect(screen.getByRole('tab', { name: new RegExp(tabLabel) })).toBeTruthy();
+      }
       const timeline = document.querySelector('[data-slot="timeline-list"]') as HTMLElement;
       expect(timeline).toBeTruthy();
       expect(timeline.querySelectorAll('.sw-rc-event-status')).toHaveLength(0);
-      const tags = [...timeline.querySelectorAll('.sw-rc-tag')].map(el => el.textContent);
-      expect(tags).toContain('客户跟进');
-      expect(tags).toContain('联系人变更');
-      expect(tags).toContain('客户建档');
       for (const li of [...timeline.querySelectorAll('li')]) {
         expect(li.querySelectorAll('.sw-rc-tag')).toHaveLength(1);
       }
+      fireEvent.click(within(timeline).getByRole('button', { name: '30 分钟内撤回' }));
+      await screen.findByText(/已撤回该条工作伙伴留痕/);
 
-      // 4. Clicking parent group link navigates straight to parent group panorama
+      // 6. Clicking parent group link navigates straight to parent group panorama
       const parentLink = within(basicInfo).getByRole('link', { name: '示例声学集团 →' });
       expect(parentLink.getAttribute('href')).toBe('/crm/accounts/100');
       fireEvent.click(parentLink);

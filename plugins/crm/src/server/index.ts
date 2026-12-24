@@ -9,7 +9,7 @@ import { createActorReader, createColleagueReader, readGrants, userId } from './
 import { createUnionReader, createUnionResolver } from './account-people';
 import { createAccountService } from './account-service';
 import {
-  accessAction, accountActions, crmMcpProvider, dealActions, guardResources, leadActions, poolActions, RESOURCE,
+  accessAction, accountActions, crmMcpProvider, dealActions, guardResources, leadActions, partnerUiActions, poolActions, RESOURCE,
 } from './actions';
 import { createDealMonitor } from './deal-monitor';
 import { createDealService } from './deal-service';
@@ -120,7 +120,7 @@ export default class CrmServer extends Plugin {
     }, { tag: 'crm-role-recovery', after: 'auth', before: 'setCurrentRole' });
     const actions = {
       access: accessAction(read), ...leadActions(read, leads, deals.canConvert), ...accountActions(read, accounts),
-      ...dealActions(read, colleague, deals), ...poolActions(read, pool),
+      ...dealActions(read, colleague, deals), ...poolActions(read, pool), ...partnerUiActions(read, partner, accounts),
     };
     this.app.resourceManager.define({ name: RESOURCE, only: Object.keys(actions), actions });
     this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');

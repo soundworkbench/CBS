@@ -17,6 +17,7 @@ import type {
   AccountTreeNode,
   AccountTreeRoot,
   ContactRecord,
+  DealTimelineEntry,
 } from './api';
 import { formatDateTime, formatProductLineLabel, formatShortDate, type PillTone } from './lead-helpers';
 
@@ -461,42 +462,111 @@ export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): Hier
 }
 
 export interface AccountTimelineEntry extends TimelineItem {
-  category: 'follow' | 'deal' | 'relation';
+  category: 'follow' | 'partner' | 'deal' | 'erp' | 'relation';
   fullText: string;
+  followupId?: string | null;
+  canUndo?: boolean;
 }
+
+const DEAL_EVENT_LABELS: Record<string, string> = {
+  create: '创建商机',
+  update: '更新商机',
+  stage: '推进商机阶段',
+  reopen: '特批重启商机',
+  mark: '调整重点标记',
+  items: '更新产品明细',
+  contacts: '关联联系人',
+  milestone: '更新推进节点',
+  blocker_create: '挂起跨部门卡点',
+  blocker_nudge: '催办跨部门卡点',
+  blocker_resolve: '解决跨部门卡点',
+};
 
 export function buildAccountTimeline(
   account: AccountRecord,
   detail: AccountDetailResponse | null,
   contacts: readonly ContactRecord[],
+  serverEntries: readonly DealTimelineEntry[] = [],
 ): AccountTimelineEntry[] {
   const entries: AccountTimelineEntry[] = [];
+  const seenNoteTexts = new Set<string>();
+
+  for (const item of serverEntries) {
+    const actor = item.actorId === '0' ? '系统' : item.actorName?.trim() || '团队成员';
+    if (item.source === 'note') {
+      const isPartner = Boolean(item.followupId) || item.eventKey.startsWith('wp:') || item.kind === 'wp_followup';
+      const text = item.note?.trim() || (isPartner ? '工作伙伴留痕' : '登记了一次客户跟进。');
+      seenNoteTexts.add(text);
+      entries.push({
+        id: `srv-${item.eventKey}`,
+        category: isPartner ? 'partner' : 'follow',
+        status: 'comment',
+        actor,
+        role: isPartner ? '工作伙伴留痕' : '客户跟进',
+        time: formatDateTime(item.at),
+        dateTime: item.at,
+        detail: text,
+        fullText: text,
+        followupId: item.followupId ?? null,
+        canUndo: Boolean(item.canUndo && item.followupId),
+      });
+    } else if (item.source === 'deal') {
+      const label = DEAL_EVENT_LABELS[item.kind] ?? '商机推进';
+      const text = item.note ? `${label}：${item.note}` : label;
+      entries.push({
+        id: `srv-${item.eventKey}`,
+        category: 'deal',
+        status: item.kind === 'blocker_create' ? 'pending' : item.kind === 'blocker_resolve' ? 'approved' : 'info',
+        actor,
+        role: '商机推进',
+        time: formatDateTime(item.at),
+        dateTime: item.at,
+        detail: text,
+        fullText: text,
+      });
+    } else if (item.source === 'lead') {
+      const text = item.note?.trim() || '线索转化与跟进流转';
+      entries.push({
+        id: `srv-${item.eventKey}`,
+        category: 'follow',
+        status: 'info',
+        actor,
+        role: '客户跟进',
+        time: formatDateTime(item.at),
+        dateTime: item.at,
+        detail: text,
+        fullText: text,
+      });
+    }
+  }
 
   if (account.lastFollowAt) {
     const text = account.lastNote?.trim() || '登记了一次客户跟进。';
-    entries.push({
-      id: `follow-${account.id}`,
-      category: 'follow',
-      status: 'comment',
-      // Not every note comes from the owner.
-      actor: account.lastNote ? account.lastNoteBy?.trim() || '团队成员' : formatAccountOwner(account),
-      role: '客户跟进',
-      time: formatDateTime(account.lastFollowAt),
-      dateTime: account.lastFollowAt,
-      detail: text,
-      fullText: text,
-    });
+    const hasServerNote = serverEntries.some(e => e.source === 'note');
+    if (!hasServerNote && !seenNoteTexts.has(text)) {
+      entries.push({
+        id: `follow-${account.id}`,
+        category: 'follow',
+        status: 'comment',
+        actor: account.lastNote ? account.lastNoteBy?.trim() || '团队成员' : formatAccountOwner(account),
+        role: '客户跟进',
+        time: formatDateTime(account.lastFollowAt),
+        dateTime: account.lastFollowAt,
+        detail: text,
+        fullText: text,
+      });
+    }
   }
 
   if (account.erpSummary.lastDealAt || account.erpSummary.historicalDealAmount > 0) {
     const dealTime = account.erpSummary.lastDealAt ?? account.updatedAt;
-    const text = `ERP 实账同步：累计历史成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}，${formatOpenDeals(account)}${account.erpSummary.hasOverseasDeal ? '（含海外成交保护）' : ''}。`;
+    const text = `外部 ERP 实账同步：累计历史成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}，${formatOpenDeals(account)}${account.erpSummary.hasOverseasDeal ? '（含海外成交保护）' : ''}。`;
     entries.push({
-      id: `deal-${account.id}`,
-      category: 'deal',
+      id: `erp-${account.id}`,
+      category: 'erp',
       status: 'approved',
       actor: 'ERP 实账引擎',
-      role: '成交实账',
+      role: '外部订单',
       time: formatDateTime(dealTime),
       dateTime: dealTime,
       detail: text,
@@ -548,4 +618,141 @@ export function buildAccountTimeline(
   });
 
   return entries.sort((a, b) => Date.parse(b.dateTime ?? '') - Date.parse(a.dateTime ?? ''));
+}
+
+export interface EntityTreePathItem {
+  id: string;
+  accountId: string | null;
+  name: string;
+  depth: 0 | 1 | 2;
+  tag: string;
+  tone: PillTone;
+  isCurrent: boolean;
+  masked: boolean;
+}
+
+export function buildAccountEntityTree(
+  account: AccountRecord,
+  detail: AccountDetailResponse | null,
+  roots: readonly AccountTreeRoot[],
+): EntityTreePathItem[] {
+  const items: EntityTreePathItem[] = [];
+  const seenAccountIds = new Set<string>();
+
+  const pushNode = (item: EntityTreePathItem) => {
+    if (item.accountId) {
+      if (seenAccountIds.has(item.accountId)) return;
+      seenAccountIds.add(item.accountId);
+    }
+    items.push(item);
+  };
+
+  if (roots.length > 0) {
+    for (const root of roots) {
+      const rootLeaf = root.accounts[0] ?? null;
+      const rootId = root.masked ? null : (root.id ?? rootLeaf?.id ?? null);
+      const isGroup = root.level === 'group' || root.children.length > 0;
+      pushNode({
+        id: `tree-root-${rootId ?? root.name ?? items.length}`,
+        accountId: rootId,
+        name: root.masked ? '跨区集团（已脱敏）' : (root.name ?? rootLeaf?.name ?? '未命名集团'),
+        depth: 0,
+        tag: isGroup ? '母集团' : rootLeaf?.isolation ? ISOLATION_LABELS[rootLeaf.isolation] : '签约法人',
+        tone: isGroup ? 'info' : rootLeaf?.isolation ? 'warn' : 'neutral',
+        isCurrent: Boolean(rootId && rootId === account.id),
+        masked: root.masked,
+      });
+
+      const visit = (node: AccountTreeNode, depth: 1 | 2) => {
+        if (node.level === 'bg' || node.level === 'bu') {
+          if (node.name && node.accounts.length === 0) {
+            pushNode({
+              id: `tree-org-${node.level}-${node.name}-${items.length}`,
+              accountId: null,
+              name: node.name,
+              depth,
+              tag: '终端事业部',
+              tone: 'neutral',
+              isCurrent: false,
+              masked: false,
+            });
+          }
+        }
+        for (const leaf of node.accounts) {
+          const leafTag = leaf.isolation
+            ? ISOLATION_LABELS[leaf.isolation]
+            : node.level === 'bu' || node.level === 'bg'
+              ? '终端事业部'
+              : '签约法人';
+          pushNode({
+            id: `tree-leaf-${leaf.id}`,
+            accountId: leaf.id,
+            name: leaf.name,
+            depth,
+            tag: leafTag,
+            tone: leaf.isolation ? 'warn' : leaf.id === account.id ? 'info' : 'neutral',
+            isCurrent: leaf.id === account.id,
+            masked: false,
+          });
+        }
+        for (const child of node.children) {
+          visit(child, depth === 1 ? 2 : 2);
+        }
+      };
+
+      for (const child of root.children) {
+        visit(child, 1);
+      }
+    }
+  } else {
+    if (detail?.parent) {
+      pushNode({
+        id: `fallback-parent-${detail.parent.id}`,
+        accountId: detail.parent.masked ? null : detail.parent.id,
+        name: detail.parent.masked ? '跨区集团（已脱敏）' : (detail.parent.name?.trim() || '母集团'),
+        depth: 0,
+        tag: '母集团',
+        tone: 'info',
+        isCurrent: false,
+        masked: detail.parent.masked,
+      });
+    }
+    pushNode({
+      id: `fallback-self-${account.id}`,
+      accountId: account.id,
+      name: account.name,
+      depth: detail?.parent ? 1 : 0,
+      tag: account.isGroup ? '母集团' : account.isolation ? ISOLATION_LABELS[account.isolation] : '签约法人',
+      tone: account.isolation ? 'warn' : 'info',
+      isCurrent: true,
+      masked: false,
+    });
+    if (account.buName || account.bgName) {
+      pushNode({
+        id: `fallback-org-${account.id}`,
+        accountId: null,
+        name: [account.bgName, account.buName].filter(Boolean).join(' / '),
+        depth: detail?.parent ? 2 : 1,
+        tag: '终端事业部',
+        tone: 'neutral',
+        isCurrent: false,
+        masked: false,
+      });
+    }
+  }
+
+  for (const link of detail?.partners ?? []) {
+    pushNode({
+      id: `partner-${link.partnerId}-${link.kind}`,
+      accountId: link.partner.masked ? null : link.partnerId,
+      name: link.partner.masked ? '受限合作方（已脱敏）' : (link.partner.name?.trim() || '未命名合作方'),
+      depth: 2,
+      tag: link.kind === 'integrator' ? '集成商' : '代理商',
+      tone: 'info',
+      isCurrent: false,
+      masked: link.partner.masked,
+    });
+  }
+
+  return items;
 }

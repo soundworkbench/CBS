@@ -168,6 +168,26 @@ export function poolActions(read: ActorReader, { actions }: Pick<PoolService, 'a
   };
 }
 
+export function partnerUiActions(
+  read: ActorReader,
+  partner: PartnerService,
+  accounts: Pick<AccountService, 'askAccountAi'>,
+): Record<string, Handler> {
+  return {
+    askAccountAi: action('POST', async ctx =>
+      accounts.askAccountAi(await currentActor(ctx, read), bodyOf(ctx))),
+    undoPartnerFollowup: action('POST', async ctx => {
+      const actor = await currentActor(ctx, read);
+      const raw = bodyOf(ctx);
+      const input = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+      return partner.undo(
+        { userId: actor.id, roles: actor.roles, clientId: 'workbench-ui' },
+        { followup_id: input.followupId ?? input.followup_id },
+      );
+    }),
+  };
+}
+
 export function crmMcpProvider(read: ActorReader, deals?: Pick<DealService, 'actions' | 'settings'>,
   pool?: Pick<PoolService, 'actions' | 'authorize'>, partner?: PartnerService): McpToolProvider {
   return {

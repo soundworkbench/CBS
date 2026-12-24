@@ -768,4 +768,19 @@ describe('HTTP actions', () => {
     const contacts = await service.listContacts(sales, { accountId: created.account.id });
     expect(contacts.items[0].createdByName).toBe('示例负责人');
   });
+
+  it('answers askAccountAi from permission-scoped structured facts without 500 when AI gateway is unconfigured', async () => {
+    const sales = await actor(4);
+    const foreign = await actor(7);
+    const created = await service.createAccount(sales, { name: '示例追问客户' });
+    await service.createContact(sales, { accountId: created.account.id, name: '示例对接人' });
+
+    const reply = await service.askAccountAi(sales, { accountId: created.account.id, question: '账期与历史成交如何？' });
+    expect(reply.accountId).toBe(created.account.id);
+    expect(reply.source).toBe('local');
+    expect(reply.answer).toContain('历史');
+    expect(reply.sourcesCount).toBeGreaterThanOrEqual(2);
+
+    await expect(service.askAccountAi(foreign, { accountId: created.account.id, question: '历史成交' })).rejects.toMatchObject({ status: 403 });
+  });
 });
