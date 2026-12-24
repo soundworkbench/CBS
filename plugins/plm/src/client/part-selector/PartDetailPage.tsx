@@ -1,5 +1,5 @@
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Button, Checkbox, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { RecordDetailLayout, type RecordDetailTab } from '@soundworkbench/workbench-kit';
 import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { ensureKitRecordsStyles, numericCell, Skeleton } from '../ui/WorkbenchDensity';
@@ -14,7 +14,7 @@ import {
 import { formatTierPrices, operatingTemperature, PartCompareModal } from './PartCompareModal';
 import { FileCover, PartFilePreview } from './PartFilePreview';
 import { partDetailHash, partSelectorApi, type PartSelectorApi } from './partSelectorApi';
-import { buttonStyle, partSelectorColors as c, partStyles as s } from './partSelectorStyles';
+import { partSelectorColors as c, partStyles as s } from './partSelectorStyles';
 import { usePartComparison, type PartComparison } from './usePartComparison';
 
 export interface PartDetailPageProps {
@@ -81,6 +81,7 @@ function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]
 }
 
 const PART_DETAIL_TAB_IDS = ['spec-docs', 'where-used', 'avl-ecn', 'quality'] as const;
+const DETAIL_SECTION_TITLE: React.CSSProperties = { margin: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.4 };
 
 function PartDetailContent({
   sapCode, api, comparison, backLabel = '返回物料台账', onBack, onOpenPart, onStartReplacement, onEditEngineering, onOpenVault, refreshRevision, initialTab,
@@ -205,7 +206,7 @@ function PartDetailContent({
       </div>
     ) : (
       <div role="alert" style={s.error}>
-        {error} <button type="button" onClick={() => setRetry((value) => value + 1)} style={buttonStyle()}>重试</button>
+        {error} <Button size="sm" variant="outline" onClick={() => setRetry((value) => value + 1)}>重试</Button>
       </div>
     );
 
@@ -218,7 +219,7 @@ function PartDetailContent({
     ) : <p style={s.muted}>暂无关联信息</p>;
 
     return (
-      <div style={s.shell} aria-busy={loading}>
+      <section style={{ minWidth: 0, minHeight: '100%' }} aria-busy={loading}>
         <RecordDetailLayout
           code={sapCode}
           title={loading ? '正在加载物料详情…' : '物料详情暂不可用'}
@@ -228,7 +229,7 @@ function PartDetailContent({
           composer={fallbackComposer}
           related={fallbackRelated}
         />
-      </div>
+      </section>
     );
   }
 
@@ -236,8 +237,8 @@ function PartDetailContent({
   const specs = part.parameters.length ? <>
     {canFindSimilar && <div style={{ ...s.spread, padding: '12px' }}>
       <span>选择 1–6 个参数查找同封装替代料 · 已选 {picked.length}/6</span>
-      <button type="button" disabled={!picked.length || similarBusy} style={buttonStyle(true, !picked.length || similarBusy)}
-        onClick={() => void findSimilar()}>{similarBusy ? '正在查找…' : '找库内同参数替代料'}</button>
+      <Button size="sm" disabled={!picked.length || similarBusy}
+        onClick={() => void findSimilar()}>{similarBusy ? '正在查找…' : '找库内同参数替代料'}</Button>
     </div>}
     <DetailTable columns={['选择', '参数', '规格值']} empty="暂无结构化规格"
       rows={part.parameters.map(({ key, label, value, displayOnly }) => [
@@ -247,7 +248,7 @@ function PartDetailContent({
       ])} />
     {similarError && <p role="alert" style={s.error}>{similarError}</p>}
     {similar && <section aria-label="库内替代结果">
-      <h3 style={{ ...s.sectionTitle, padding: '12px 12px 4px' }}>库内替代结果</h3>
+      <h3 style={{ ...DETAIL_SECTION_TITLE, padding: '12px 12px 4px' }}>库内替代结果</h3>
       <DetailTable numeric={[4]} columns={['SAP 料号', '型号 / 名称', '封装', '优选', '整机引用']}
         rows={similar.map((candidate) => [
           openPart(candidate.sapCode), candidate.mpn || candidate.name, candidate.packageCode,
@@ -256,15 +257,15 @@ function PartDetailContent({
     </section>}
   </> : <div style={{ ...s.spread, padding: '12px 15px' }}>
     <p style={{ ...s.muted, margin: 0 }}>暂无结构化规格。请由物料工程师在物料主数据中维护参数，再查找同参数替代料。</p>
-    {onEditEngineering && <button type="button" style={buttonStyle()}
-      data-plm-drawer-trigger onClick={() => onEditEngineering(part.sapCode)}>工程主数据补录</button>}
+    {onEditEngineering && <Button size="sm" variant="outline"
+      data-plm-drawer-trigger onClick={() => onEditEngineering(part.sapCode)}>工程主数据补录</Button>}
   </div>;
 
   const documents = <DetailTable columns={['图档', '类别', '版本', '操作']} empty="暂无可查看的受控图档"
     rows={detail.files.map((file) => [
       file.name, ({ pdf: 'PDF', step: '3D STEP', image: '图片', other: '图档' })[file.media],
-      file.version, file.media === 'other' ? '电子仓查看' : <button type="button" style={buttonStyle()}
-        onClick={() => setPreview(file)}>预览</button>,
+      file.version, file.media === 'other' ? '电子仓查看' : <Button size="sm" variant="outline"
+        onClick={() => setPreview(file)}>预览</Button>,
     ])} />;
   const specsAndDocs = (
     <div>
@@ -274,7 +275,7 @@ function PartDetailContent({
         aria-label="参数规格"
         data-part-detail-section="specs"
       >
-        <h3 style={{ ...s.sectionTitle, padding: '12px 12px 4px' }}>参数规格</h3>
+        <h3 style={{ ...DETAIL_SECTION_TITLE, padding: '12px 12px 4px' }}>参数规格</h3>
         {specs}
       </section>
       <section
@@ -284,7 +285,7 @@ function PartDetailContent({
         data-part-detail-section="docs"
         style={{ borderTop: `1px solid ${c.border}` }}
       >
-        <h3 style={{ ...s.sectionTitle, padding: '12px 12px 4px' }}>规格书图档</h3>
+        <h3 style={{ ...DETAIL_SECTION_TITLE, padding: '12px 12px 4px' }}>规格书图档</h3>
         {documents}
       </section>
     </div>
@@ -294,18 +295,18 @@ function PartDetailContent({
       row.exLocked ? <strong style={s.error}>防护禁替</strong> : '—',
     ])} />;
   const avl = <>
-    <h3 style={{ ...s.sectionTitle, padding: '12px' }}>二供 AVL</h3>
+    <h3 style={{ ...DETAIL_SECTION_TITLE, padding: '12px' }}>二供 AVL</h3>
     <DetailTable columns={['供应商', 'MPN', '状态', '核验编号']} empty="暂无二供记录"
       rows={detail.avl.map((row) => [row.supplier, row.mpn, row.status, row.ref])} />
-    <h3 style={{ ...s.sectionTitle, padding: '12px' }}>关联 ECN</h3>
+    <h3 style={{ ...DETAIL_SECTION_TITLE, padding: '12px' }}>关联 ECN</h3>
     <DetailTable columns={['ECN 编号', '状态']} empty="暂无关联变更"
       rows={detail.changes.map((row) => [row.ref, row.status])} />
   </>;
   const quality = <>
-    <h3 style={{ ...s.sectionTitle, padding: '12px' }}>合规证书</h3>
+    <h3 style={{ ...DETAIL_SECTION_TITLE, padding: '12px' }}>合规证书</h3>
     <DetailTable columns={['证书编号', '类别', '状态', '到期日期']} empty="暂无关联证书"
       rows={detail.compliance.map((row) => [row.ref, row.type, row.status, row.expiresAt])} />
-    <h3 style={{ ...s.sectionTitle, padding: '12px' }}>RMA 摘要</h3>
+    <h3 style={{ ...DETAIL_SECTION_TITLE, padding: '12px' }}>RMA 摘要</h3>
     <DetailTable columns={['记录编号', '关联物料', '原因类别', '严重度', '状态']} empty="暂无关联 RMA"
       rows={detail.rma.map((row) => [row.ref, row.productSapCode, row.category, row.severity, row.status])} />
   </>;
@@ -316,7 +317,7 @@ function PartDetailContent({
       title: '关键属性',
       content: (
         <section aria-label="物料信息">
-          <dl style={s.infoGrid}>
+          <dl style={{ ...s.infoGrid, margin: 0 }}>
             {Object.entries({
               品牌: part.manufacturer, MPN: part.mpn, 封装: part.packageCode, 优选等级: part.preferredGrade,
               工作温区: operatingTemperature(part),
@@ -336,16 +337,16 @@ function PartDetailContent({
           {(image || datasheet || step) && <section aria-label="物料图档">
             {image && <FileCover file={image} onPreview={() => setPreview(image)} />}
             <div style={s.row}>
-              {datasheet && <button type="button" style={buttonStyle()}
-                onClick={() => setPreview(datasheet)}>规格书 PDF</button>}
-              {step && <button type="button" style={buttonStyle()}
-                onClick={() => setPreview(step)}>3D STEP 预览</button>}
+              {datasheet && <Button size="sm" variant="outline"
+                onClick={() => setPreview(datasheet)}>规格书 PDF</Button>}
+              {step && <Button size="sm" variant="outline"
+                onClick={() => setPreview(step)}>3D STEP 预览</Button>}
             </div>
           </section>}
           {!image && <div style={{ ...s.spread, marginTop: 8 }}>
             <p style={{ ...s.muted, margin: 0 }}>暂无封装图。可在受控图档中补录。</p>
-            {onOpenVault && <button type="button" style={buttonStyle()}
-              onClick={() => onOpenVault(part.sapCode)}>前往受控图档</button>}
+            {onOpenVault && <Button size="sm" variant="outline"
+              onClick={() => onOpenVault(part.sapCode)}>前往受控图档</Button>}
           </div>}
         </>
       ),
@@ -354,21 +355,21 @@ function PartDetailContent({
 
   const decisionActions = (
     <>
-      <button type="button" style={buttonStyle()} onClick={() => void copy(hash, '分享链接')}>复制分享链接</button>
-      <button type="button" style={buttonStyle(false, compare.unavailable(part))} disabled={compare.unavailable(part)}
+      <Button size="sm" variant="outline" onClick={() => void copy(hash, '分享链接')}>复制分享链接</Button>
+      <Button size="sm" variant="outline" disabled={compare.unavailable(part)}
         aria-pressed={compare.selected(part)} onClick={() => compare.toggle(part)}>
         {compare.selected(part) ? '已在对比' : '加入对比'}
-      </button>
-      {(canFindSimilar || (onStartReplacement && !detail.exLocked)) && <button type="button" style={buttonStyle(true)} onClick={() => {
+      </Button>
+      {(canFindSimilar || (onStartReplacement && !detail.exLocked)) && <Button size="sm" onClick={() => {
         if (onStartReplacement && !detail.exLocked) onStartReplacement(part);
         else {
           setTab(0);
           specsSectionRef.current?.focus({ preventScroll: true });
         }
-      }}>{detail.exLocked ? '查找替代' : '发起替代'}</button>}
-      <button type="button" style={buttonStyle(false, !detail.ecadKey)} disabled={!detail.ecadKey}
-        onClick={() => void copy(detail.ecadKey, ' ECAD 键')}>复制 ECAD 键</button>
-      {compare.parts.length >= 2 && <button type="button" style={buttonStyle()} onClick={() => setComparing(true)}>查看对比</button>}
+      }}>{detail.exLocked ? '查找替代' : '发起替代'}</Button>}
+      <Button size="sm" variant="outline" disabled={!detail.ecadKey}
+        onClick={() => void copy(detail.ecadKey, ' ECAD 键')}>复制 ECAD 键</Button>
+      {compare.parts.length >= 2 && <Button size="sm" variant="outline" onClick={() => setComparing(true)}>查看对比</Button>}
     </>
   );
 
@@ -381,7 +382,7 @@ function PartDetailContent({
 
   const relatedRail = (
     <section style={{ display: 'grid', gap: 10 }}>
-      <h3 style={s.sectionTitle}>工程决策卡</h3>
+      <h3 style={DETAIL_SECTION_TITLE}>工程决策卡</h3>
       <div style={s.spread}><span style={s.muted}>整机引用</span><strong>{part.reuseCount} 台</strong></div>
       <div style={s.spread}><span style={s.muted}>合格供应</span><strong>{qualifiedAvlCount} 家</strong></div>
       {detail.exLocked && <p role="status" style={s.notice}>命中防护禁替护栏，替代引入须走受控变更评审。</p>}
@@ -402,12 +403,12 @@ function PartDetailContent({
   const alertCount = (detail.exLocked ? 1 : 0) + detail.rma.filter((item) => item.status === 'open').length;
 
   return (
-    <div style={s.shell} aria-busy={false}>
+    <section style={{ minWidth: 0, minHeight: '100%' }} aria-busy={false}>
       <RecordDetailLayout
         code={part.sapCode}
         title={part.name || part.mpn || part.sapCode}
         subtitle={[part.manufacturer, part.mpn, part.packageCode].filter(Boolean).join(' · ') || undefined}
-        status={part.lifecycle ? <span style={s.pill}>{part.lifecycle}</span> : undefined}
+        status={part.lifecycle ? <StatusPill tone="info">{part.lifecycle}</StatusPill> : undefined}
         metric={`${part.reuseCount} 台引用 · ${qualifiedAvlCount} 家二供`}
         actions={decisionActions}
         onBack={handleBack}
@@ -425,7 +426,7 @@ function PartDetailContent({
       />
       {preview && <PartFilePreview file={preview} sapCode={part.sapCode} onClose={() => setPreview(null)} />}
       {comparing && <PartCompareModal parts={compare.parts} onClose={() => setComparing(false)} />}
-    </div>
+    </section>
   );
 }
 

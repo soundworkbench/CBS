@@ -170,16 +170,18 @@
 }
 
 .sw-rd-root .rd-pd-kpis {
-  display: flex;
-  align-items: stretch;
-  gap: 12px;
-  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .sw-rd-root .rd-pd-kpi {
-  min-width: 124px;
+  min-width: 0;
+  width: 100%;
   box-sizing: border-box;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--background);
