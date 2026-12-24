@@ -37,6 +37,7 @@ import {
   type IpdIssueUpdateInput,
   type IpdWorkItemLink,
   type IpdWorkItemLinksResponse,
+  type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
 import {
@@ -174,6 +175,8 @@ export function UnifiedIssuesView({
   const [detailTitle, setDetailTitle] = useState('');
   const [newSeverity, setNewSeverity] = useState<IpdIssueSeverity>('S1');
   const [newProductCode, setNewProductCode] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
+  const [newDocLinks, setNewDocLinks] = useState<WorkItemDocLink[]>([]);
   const [newReproSteps, setNewReproSteps] = useState('');
   const [newOwner, setNewOwner] = useState<Person>({ name: '' });
 
@@ -181,7 +184,11 @@ export function UnifiedIssuesView({
   const [detailRootCause, setDetailRootCause] = useState('');
   const [detailReproSteps, setDetailReproSteps] = useState('');
   const [detailSeverity, setDetailSeverity] = useState<IpdIssueSeverity>('S1');
+  const [detailDueDate, setDetailDueDate] = useState('');
+  const [detailDocLinks, setDetailDocLinks] = useState<WorkItemDocLink[]>([]);
+  const [detailAttachmentIds, setDetailAttachmentIds] = useState<string[]>([]);
   const [detailOwner, setDetailOwner] = useState<Person | null>(null);
+  const [assignmentNotice, setAssignmentNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [linkRelations, setLinkRelations] = useState<Map<number, '衍生自' | '已派生'>>(new Map());
   const [pendingClose, setPendingClose] = useState<{
@@ -219,6 +226,9 @@ export function UnifiedIssuesView({
     setDetailTitle(issue.title);
     setDetailPriority(issue.priority ?? 'P1');
     setDetailSeverity(issue.severity);
+    setDetailDueDate(issue.dueDate ?? '');
+    setDetailDocLinks(issue.docLinks ?? []);
+    setDetailAttachmentIds(issue.attachmentIds ?? []);
     setDetailOwner(null);
     setDrawerError(null);
     setDrawerConflict(false);
@@ -231,6 +241,9 @@ export function UnifiedIssuesView({
     setDetailTitle(updated.title);
     setDetailPriority(updated.priority ?? 'P1');
     setDetailSeverity(updated.severity);
+    setDetailDueDate(updated.dueDate ?? '');
+    setDetailDocLinks(updated.docLinks ?? []);
+    setDetailAttachmentIds(updated.attachmentIds ?? []);
     setDetailOwner(null);
     setData((prev) => {
       if (!prev) return prev;
@@ -253,6 +266,7 @@ export function UnifiedIssuesView({
 
     setBusy(true);
     setDrawerError(null);
+    setAssignmentNotice(null);
     try {
       const created = await onCreateIssue({
         projectId: targetProjectId,
@@ -262,12 +276,19 @@ export function UnifiedIssuesView({
         productCode: newProductCode.trim(),
         title: newTitle.trim(),
         reproSteps: newReproSteps.trim(),
+        ...(newDueDate ? { dueDate: newDueDate } : {}),
+        ...(newDocLinks.length > 0 ? { docLinks: newDocLinks } : {}),
         ...(newOwner.name && newSource !== 'customer_complaint' && ownerFields(newOwner)),
       });
+      if (newOwner.name && newSource !== 'customer_complaint') {
+        setAssignmentNotice(`已登记问题并自动发送飞书指派通知（责任人：${newOwner.name}）`);
+      }
       setCreateOpen(false);
       setNewTitle('');
       setNewOwner({ name: '' });
       setNewProductCode('');
+      setNewDueDate('');
+      setNewDocLinks([]);
       setNewReproSteps('');
       if (initialData) {
         setData((prev) => rebuildIssueListResponse([created, ...(prev?.items ?? [])], prev?.createOptions));
@@ -317,6 +338,9 @@ export function UnifiedIssuesView({
         }
       }
       const synced = selectedIssue.sourceSystem === 'meegle';
+      const dueDateChanged = detailDueDate !== (selectedIssue.dueDate ?? '');
+      const docLinksChanged = JSON.stringify(detailDocLinks) !== JSON.stringify(selectedIssue.docLinks ?? []);
+      const attachmentIdsChanged = JSON.stringify(detailAttachmentIds) !== JSON.stringify(selectedIssue.attachmentIds ?? []);
       const updated = await onUpdateIssue(selectedIssue.id, {
         ...(target ? { projectId: target } : !synced || (selectedIssue.writebackEnabled && selectedIssue.externalItemType !== '11') ? {
           rootCause: detailRootCause,
@@ -325,11 +349,17 @@ export function UnifiedIssuesView({
           ...(canEdit(selectedIssue, 'severity') && { severity: detailSeverity }),
         } : {}),
         ...(!target && canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
+        ...(!target && dueDateChanged ? { dueDate: detailDueDate || null } : {}),
+        ...(!target && docLinksChanged ? { docLinks: detailDocLinks } : {}),
+        ...(!target && attachmentIdsChanged ? { attachmentIds: detailAttachmentIds } : {}),
         ...(detailOwner && selectedIssue.sourceType !== 'customer_complaint' && ownerFields(detailOwner)),
         ...(!synced && nextStatus ? { status: nextStatus } : {}),
         ...(forceClose ? { forceClose: true } : {}),
         lockVersion: selectedIssue.lockVersion,
       });
+      if (detailOwner?.name && detailOwner.name !== selectedIssue.ownerName) {
+        setAssignmentNotice(`已更新责任人并自动发送飞书指派通知（责任人：${detailOwner.name}）`);
+      }
       setPendingClose(null);
       applyLocalIssueUpdate(updated);
       if (target && projectId && target !== projectId) {
@@ -521,6 +551,31 @@ export function UnifiedIssuesView({
           }}
         />}
 
+        {assignmentNotice ? (
+          <div
+            role="status"
+            data-assignment-notice="issue"
+            style={{
+              padding: '8px 12px',
+              margin: '0 0 8px',
+              border: NEUTRAL_BORDER,
+              borderRadius: 'var(--radius)',
+              background: IPD_OPS_TOKENS.surfaceMuted,
+              color: IPD_OPS_TOKENS.textPrimary,
+              fontSize: 12.5,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <span>{assignmentNotice}</span>
+            <button type="button" onClick={() => setAssignmentNotice(null)} style={{ border: 0, background: 'transparent', cursor: 'pointer', fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
+              关闭
+            </button>
+          </div>
+        ) : null}
+
         {errorMsg ? (
           <div
             role="alert"
@@ -585,6 +640,8 @@ export function UnifiedIssuesView({
         priority={createPriority} onPriorityChange={setNewPriority}
         severity={createSeverity}
         productCode={newProductCode}
+        dueDate={newDueDate}
+        docLinks={newDocLinks}
         reproSteps={newReproSteps}
         owner={newOwner}
         busy={busy}
@@ -599,6 +656,8 @@ export function UnifiedIssuesView({
         }}
         onSeverityChange={setNewSeverity}
         onProductCodeChange={setNewProductCode}
+        onDueDateChange={setNewDueDate}
+        onDocLinksChange={setNewDocLinks}
         onReproStepsChange={setNewReproSteps}
         onOwnerChange={setNewOwner}
         onClose={() => setCreateOpen(false)}
@@ -616,6 +675,9 @@ export function UnifiedIssuesView({
         title={detailTitle} onTitleChange={setDetailTitle}
         priority={detailPriority} onPriorityChange={setDetailPriority}
         severity={detailSeverity}
+        dueDate={detailDueDate}
+        docLinks={detailDocLinks}
+        attachmentIds={detailAttachmentIds}
         ownerChanged={detailOwner !== null}
         owner={detailOwner ?? { name: selectedIssue?.ownerName ?? '', userId: selectedIssue?.ownerUserId,
           departmentName: selectedIssue?.ownerDepartmentName }}
@@ -625,6 +687,9 @@ export function UnifiedIssuesView({
         onRootCauseChange={setDetailRootCause}
         onReproStepsChange={setDetailReproSteps}
         onSeverityChange={setDetailSeverity}
+        onDueDateChange={setDetailDueDate}
+        onDocLinksChange={setDetailDocLinks}
+        onAttachmentIdsChange={setDetailAttachmentIds}
         onOwnerChange={setDetailOwner}
         onSave={(nextStatus, target) => void handleSaveDetail(nextStatus, target)}
         onDelete={() => selectedIssue && void removeIssue(selectedIssue).catch(err =>

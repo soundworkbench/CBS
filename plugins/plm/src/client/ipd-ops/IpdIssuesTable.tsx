@@ -153,7 +153,21 @@ export function IpdIssuesTable({
   );
   const allSelected = items.length > 0 && items.every((it) => selectedIds.has(it.id));
 
-  const activeColumns: WorkbenchColumn<IpdIssueRecord>[] = complaints
+  const dueDateColumn: WorkbenchColumn<IpdIssueRecord> = {
+    key: 'dueDate',
+    header: '截止日期',
+    cell: issue => (
+      <span
+        className="rd-col-nowrap"
+        title={issue.dueDate ? '截止前 3 天自动提醒项目经理与负责人' : undefined}
+        data-issue-due-date={issue.dueDate ?? ''}
+      >
+        {issue.dueDate || '—'}
+      </span>
+    ),
+  };
+
+  const orderedIssueColumns = complaints
     ? complaintTableColumns(items, offset, onOpenDetail).filter(c => visible(c.key))
     : ledger.order(([
       {
@@ -188,6 +202,18 @@ export function IpdIssuesTable({
         ? <span className="rd-col-nowrap"><SemanticPill label={issue.linkedEcrNo} tone="info" /></span>
         : <span className="cs-muted rd-col-nowrap">未转变更</span> },
     ] satisfies WorkbenchColumn<IpdIssueRecord>[]).filter(c => (!readOnly || c.key !== 'select') && visible(c.key)));
+
+  const activeColumns: WorkbenchColumn<IpdIssueRecord>[] = complaints
+    ? orderedIssueColumns
+    : (() => {
+        const ownerIdx = orderedIssueColumns.findIndex(c => c.key === 'ownerName');
+        if (ownerIdx < 0) return [...orderedIssueColumns, dueDateColumn];
+        return [
+          ...orderedIssueColumns.slice(0, ownerIdx + 1),
+          dueDateColumn,
+          ...orderedIssueColumns.slice(ownerIdx + 1),
+        ];
+      })();
 
   const groupedItems = useMemo(() => {
     if (groupBy === 'none') return null;

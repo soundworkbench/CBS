@@ -46,7 +46,7 @@ import {
   updateIpdTaskApi,
 } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
-import { CONTAINER_STYLE } from './sharedStyles';
+import { CONTAINER_STYLE, IPD_OPS_TOKENS, NEUTRAL_BORDER } from './sharedStyles';
 import { readTaskText } from './TaskTextFields';
 import { TaskEditDrawerBody } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
@@ -165,6 +165,7 @@ export function TasksWbsView({
   const [inlineOwner, setInlineOwner] = useState<Person>({ name: '' });
   const [submitting, setSubmitting] = useState(false);
   const [editingTask, setEditingTask] = useState<IpdTaskRecord | null>(null);
+  const [assignmentNotice, setAssignmentNotice] = useState<string | null>(null);
   const [linkRelations, setLinkRelations] = useState<Map<number, '衍生自' | '已派生'>>(new Map());
   const [pendingClose, setPendingClose] = useState<{
     taskId: number;
@@ -219,6 +220,7 @@ export function TasksWbsView({
 
     setSubmitting(true);
     setCreateError(null);
+    setAssignmentNotice(null);
     try {
       const created = await onCreateTask({
         projectId: targetProjectId,
@@ -231,6 +233,9 @@ export function TasksWbsView({
         ownerRole: role,
         ...assigneeFields(inlineOwner),
       });
+      if (inlineOwner.name?.trim()) {
+        setAssignmentNotice(`已创建任务并自动发送飞书指派通知（责任人：${inlineOwner.name.trim()}）`);
+      }
       setInlineTitle('');
       setInlineOwner({ name: '' }); setRole('研发工程师');
       setInlineParentTask(null);
@@ -279,6 +284,9 @@ export function TasksWbsView({
         }
       }
       const updated = await onUpdateTask(taskId, input);
+      if (input.assigneeName && input.assigneeName !== editingTask?.assigneeName) {
+        setAssignmentNotice(`已更新责任人并自动发送飞书指派通知（责任人：${input.assigneeName}）`);
+      }
       setPendingClose(null);
       setDrawerDirty(false);
       setEditingTask(null);
@@ -550,6 +558,31 @@ export function TasksWbsView({
           }}
           onSubmit={handleInlineCreate}
         />
+      ) : null}
+
+      {assignmentNotice ? (
+        <div
+          role="status"
+          data-assignment-notice="task"
+          style={{
+            padding: '8px 12px',
+            marginBottom: 8,
+            border: NEUTRAL_BORDER,
+            borderRadius: 'var(--radius)',
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            color: IPD_OPS_TOKENS.textPrimary,
+            fontSize: 12.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span>{assignmentNotice}</span>
+          <button type="button" onClick={() => setAssignmentNotice(null)} style={{ border: 0, background: 'transparent', cursor: 'pointer', fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
+            关闭
+          </button>
+        </div>
       ) : null}
 
       <CollectionView<IpdTaskRecord>
