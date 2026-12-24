@@ -112,14 +112,14 @@ const CERT_PREVIEW_COLUMNS: readonly WorkbenchColumn<CertImportRow>[] = [
     cell: (r) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>#{r.rowIndex}</span>,
   },
   {
-    key: 'cert',
-    header: '证书编号 / 类型',
-    cell: (r) => (
-      <div>
-        <div style={{ fontWeight: 500 }}>{r.certNo || '—'}</div>
-        <div style={{ color: WAVE2_TOKENS.textSecondary }}>{r.certType || '—'}</div>
-      </div>
-    ),
+    key: 'certNo',
+    header: '证书编号',
+    cell: (r) => <span style={{ fontWeight: 500 }}>{r.certNo || '—'}</span>,
+  },
+  {
+    key: 'certType',
+    header: '类型',
+    cell: (r) => <span style={{ color: WAVE2_TOKENS.textSecondary }}>{r.certType || '—'}</span>,
   },
   {
     key: 'material',
@@ -172,23 +172,29 @@ const AVL_PREVIEW_COLUMNS: readonly WorkbenchColumn<AvlImportRow>[] = [
     cell: (r) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>#{r.rowIndex}</span>,
   },
   {
-    key: 'sapVendor',
-    header: 'SAP 料号 / 供应商',
-    cell: (r) => (
-      <div>
-        <div style={{ fontWeight: 500 }}>{r.sapCode || '—'}</div>
-        <div style={{ color: WAVE2_TOKENS.textSecondary }}>{r.vendor || '—'}</div>
-      </div>
-    ),
+    key: 'sapCode',
+    header: 'SAP 料号',
+    cell: (r) => <span style={{ fontWeight: 500 }}>{r.sapCode || '—'}</span>,
   },
   {
-    key: 'roleMpnStatus',
-    header: '等级 / MPN / 状态',
-    cell: (r) => (
-      <span>
-        {r.role ? `${r.role}供` : '—'} · {r.mpn || '无 MPN'} · {r.status || '—'}
-      </span>
-    ),
+    key: 'vendor',
+    header: '供应商',
+    cell: (r) => <span style={{ color: WAVE2_TOKENS.textSecondary }}>{r.vendor || '—'}</span>,
+  },
+  {
+    key: 'role',
+    header: '等级',
+    cell: (r) => <span>{r.role ? `${r.role}供` : '—'}</span>,
+  },
+  {
+    key: 'mpn',
+    header: 'MPN',
+    cell: (r) => <span>{r.mpn || '无 MPN'}</span>,
+  },
+  {
+    key: 'status',
+    header: '状态',
+    cell: (r) => <span>{r.status || '—'}</span>,
   },
   {
     key: 'action',
