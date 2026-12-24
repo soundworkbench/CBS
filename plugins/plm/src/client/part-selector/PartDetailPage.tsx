@@ -82,6 +82,7 @@ function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]
 
 const PART_DETAIL_TAB_IDS = ['spec-docs', 'where-used', 'avl-ecn', 'quality'] as const;
 const DETAIL_SECTION_TITLE: React.CSSProperties = { margin: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.4 };
+const ACTION_BUTTON_STYLE: React.CSSProperties = { width: '100%', minWidth: 0, justifyContent: 'center' };
 
 function PartDetailContent({
   sapCode, api, comparison, backLabel = '返回物料台账', onBack, onOpenPart, onStartReplacement, onEditEngineering, onOpenVault, refreshRevision, initialTab,
@@ -354,23 +355,26 @@ function PartDetailContent({
   ];
 
   const decisionActions = (
-    <>
-      <Button size="sm" variant="outline" onClick={() => void copy(hash, '分享链接')}>复制分享链接</Button>
-      <Button size="sm" variant="outline" disabled={compare.unavailable(part)}
+    <div
+      data-part-detail-actions="true"
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, width: '100%' }}
+    >
+      <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} onClick={() => void copy(hash, '分享链接')}>复制分享链接</Button>
+      <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} disabled={compare.unavailable(part)}
         aria-pressed={compare.selected(part)} onClick={() => compare.toggle(part)}>
         {compare.selected(part) ? '已在对比' : '加入对比'}
       </Button>
-      {(canFindSimilar || (onStartReplacement && !detail.exLocked)) && <Button size="sm" onClick={() => {
+      {(canFindSimilar || (onStartReplacement && !detail.exLocked)) && <Button size="sm" style={ACTION_BUTTON_STYLE} onClick={() => {
         if (onStartReplacement && !detail.exLocked) onStartReplacement(part);
         else {
           setTab(0);
           specsSectionRef.current?.focus({ preventScroll: true });
         }
       }}>{detail.exLocked ? '查找替代' : '发起替代'}</Button>}
-      <Button size="sm" variant="outline" disabled={!detail.ecadKey}
+      <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} disabled={!detail.ecadKey}
         onClick={() => void copy(detail.ecadKey, ' ECAD 键')}>复制 ECAD 键</Button>
-      {compare.parts.length >= 2 && <Button size="sm" variant="outline" onClick={() => setComparing(true)}>查看对比</Button>}
-    </>
+      {compare.parts.length >= 2 && <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} onClick={() => setComparing(true)}>查看对比</Button>}
+    </div>
   );
 
   const detailTabs: RecordDetailTab[] = [
