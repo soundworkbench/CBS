@@ -255,8 +255,8 @@ function ProjectDetail(props: ProjectDetailPageProps) {
       id: 'project-kpis',
       title: '关键指标',
       content: (
-        <div className="rd-pd-kpis">
-          <div className="rd-pd-kpi" data-kpi="critical-defects">
+        <div className="rd-pd-kpis min-w-0">
+          <div className="rd-pd-kpi min-w-0" data-kpi="critical-defects">
             <span className="rd-pd-kpi-label">未结严重缺陷</span>
             <span
               className="rd-pd-kpi-value"
@@ -266,7 +266,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
               {criticalOpenCount ?? '—'}
             </span>
           </div>
-          <div className="rd-pd-kpi" data-kpi="total-hours">
+          <div className="rd-pd-kpi min-w-0" data-kpi="total-hours">
             <span className="rd-pd-kpi-label">{hoursScope === 'self' ? '本人累计工时' : '累计工时'}</span>
             <span className="rd-pd-kpi-value" title={totalHours === null ? '工时数据加载失败' : undefined}>
               {totalHours == null ? '—' : `${totalHours} h`}

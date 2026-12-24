@@ -22,7 +22,6 @@ import {
   fetchPreResearchDocuments,
   fetchPreResearchOverview,
   formatBytesCompact,
-  getPreResearchCategoryPriority,
   mapPreResearchCategoryLabel,
   PRE_RESEARCH_DOMAIN_LABELS,
   sortPreResearchDocuments,
@@ -34,34 +33,18 @@ import {
 import { DocQuickDrawer, IsolationInfoPopover, TopicQuickDrawer } from './PreResearchDrawers';
 import { PreResearchTopicDetailPage } from './PreResearchTopicDetailPage';
 import { PreResearchDocReaderPage } from './PreResearchDocReaderPage';
+import { PreResearchReviewsPatentsTab } from './PreResearchReviewsPatentsTab';
+import {
+  buildPreResearchDocTree,
+  DOC_FORMAT_FILTERS,
+  DOMAIN_FILTERS,
+  matchDocFormat,
+  PRE_RESEARCH_TABS,
+  type DocFormatFilter,
+  type PreResearchMainTab,
+} from './preResearchWorkspaceModel';
 
-export type PreResearchMainTab = 'topics' | 'docs' | 'reviews_patents';
-
-const PRE_RESEARCH_TABS: ReadonlyArray<{ key: PreResearchMainTab; label: string }> = [
-  { key: 'topics', label: '预研课题' },
-  { key: 'docs', label: '资料总库' },
-  { key: 'reviews_patents', label: '评审与专利' },
-];
-
-const DOMAIN_FILTERS: readonly PreResearchDomainKey[] = ['all', 'chip', 'sensor', 'system'];
-
-type DocFormatFilter = 'all' | 'html' | 'md' | 'archive' | 'other';
-
-const DOC_FORMAT_FILTERS: ReadonlyArray<{ key: DocFormatFilter; label: string }> = [
-  { key: 'all', label: '全部格式' },
-  { key: 'html', label: 'HTML' },
-  { key: 'md', label: 'Markdown' },
-  { key: 'archive', label: '工程归档' },
-  { key: 'other', label: '其他' },
-];
-
-function matchDocFormat(doc: PreResearchDocumentItem, filter: DocFormatFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'html') return doc.isInlineHtml || doc.format === 'html';
-  if (filter === 'md') return doc.format === 'md' || doc.format === 'markdown';
-  if (filter === 'archive') return doc.isBinary;
-  return !doc.isInlineHtml && doc.format !== 'html' && doc.format !== 'md' && doc.format !== 'markdown' && !doc.isBinary;
-}
+export type { PreResearchMainTab };
 
 export interface PreResearchWorkspaceProps {
   apiClient?: APIClientLike | null;
@@ -177,8 +160,6 @@ function AuthorizedWorkspace({
   const [docFormatFilter, setDocFormatFilter] = useState<DocFormatFilter>('all');
   const [docQuery, setDocQuery] = useState('');
   const [previewDoc, setPreviewDoc] = useState<PreResearchDocumentItem | null>(null);
-
-  // Tab 3 filters
   const [patentTopicFilter, setPatentTopicFilter] = useState<string>('ALL');
 
   const openTopicPage = useCallback(
@@ -290,33 +271,12 @@ function AuthorizedWorkspace({
     );
   }, [overview.topics, rawDocuments]);
 
-  const docTree = useMemo(() => {
-    const map = new Map<
-      string,
-      { topicKey: string; topicTitle: string; count: number; categories: Map<string, number> }
-    >();
-    for (const doc of documents) {
-      const key = doc.topicKey || 'ungrouped';
-      const entry = map.get(key) ?? {
-        topicKey: key,
-        topicTitle: doc.topicTitle || key,
-        count: 0,
-        categories: new Map<string, number>(),
-      };
-      entry.count += 1;
-      const cat = mapPreResearchCategoryLabel(doc.category);
-      entry.categories.set(cat, (entry.categories.get(cat) ?? 0) + 1);
-      map.set(key, entry);
-    }
-    return Array.from(map.values()).map((entry) => ({
-      ...entry,
-      categories: new Map(
-        Array.from(entry.categories.entries()).sort(
-          ([a], [b]) => getPreResearchCategoryPriority(a) - getPreResearchCategoryPriority(b),
-        ),
-      ),
-    }));
-  }, [documents]);
+  const docTree = useMemo(() => buildPreResearchDocTree(documents), [documents]);
+
+  const filteredPatents = useMemo(() => {
+    if (patentTopicFilter === 'ALL') return overview.patents;
+    return overview.patents.filter((p) => p.topicKey === patentTopicFilter);
+  }, [overview.patents, patentTopicFilter]);
 
   const filteredDocuments = useMemo(() => {
     const q = docQuery.trim().toLowerCase();
@@ -333,11 +293,6 @@ function AuthorizedWorkspace({
       );
     });
   }, [documents, selectedTreeTopic, selectedTreeCategory, docFormatFilter, docQuery]);
-
-  const filteredPatents = useMemo(() => {
-    if (patentTopicFilter === 'ALL') return overview.patents;
-    return overview.patents.filter((p) => p.topicKey === patentTopicFilter);
-  }, [overview.patents, patentTopicFilter]);
 
   if (activeDocKey) {
     return (
@@ -476,9 +431,13 @@ function AuthorizedWorkspace({
             <div className="pr-cards-grid" data-pr-topics-cards="true">
               {filteredTopics.map((topic) => (
                 <article key={topic.topicKey} className="pr-card" data-pr-topic-card={topic.topicKey}>
-                  <div className="pr-card-top">
-                    <h2 className="pr-card-title">{topic.title}</h2>
-                    <span className="pr-status-dot-wrap">
+                  <div className="pr-card-top min-w-0 gap-2" style={{ minWidth: 0, gap: 8 }}>
+                    <h2 className="pr-card-title min-w-0" style={{ minWidth: 0, flex: '1 1 auto' }}>{topic.title}</h2>
+                    <span
+                      className="pr-status-dot-wrap max-w-[45%] truncate"
+                      title={topic.statusLabel}
+                      style={{ maxWidth: '45%', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0 }}
+                    >
                       <span
                         className={`pr-status-dot ${
                           topic.statusTone === 'warn'
@@ -488,7 +447,9 @@ function AuthorizedWorkspace({
                               : ''
                         }`}
                       />
-                      {topic.statusLabel}
+                      <span className="truncate" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                        {topic.statusLabel}
+                      </span>
                     </span>
                   </div>
 
@@ -772,112 +733,32 @@ function AuthorizedWorkspace({
 
       {/* 页签 3 · 评审与专利 */}
       {activeTab === 'reviews_patents' && (
-        <div data-pr-panel="reviews_patents">
-          <div className="pr-section-card">
-            <div className="pr-section-head">
-              <h2 className="pr-section-title">多席独立盲审与红队收敛台账</h2>
-              <span className="pr-crumb-text">共 {overview.reviews.length} 条记录</span>
-            </div>
-            {overview.reviews.length === 0 ? (
-              <div className="pr-positioning">暂无盲审收敛记录。</div>
-            ) : (
-              <div className="pr-grid-table" role="grid" aria-label="多席盲审与红队收敛台账">
-                <div className="pr-grid-head pr-grid-reviews" role="row">
-                  <div role="columnheader">评审议题与课题</div>
-                  <div role="columnheader">席位信息</div>
-                  <div role="columnheader">收敛结论</div>
-                  <div role="columnheader">红队收敛摘要</div>
-                  <div role="columnheader">操作</div>
-                </div>
-                {overview.reviews.map((rev) => (
-                  <div key={rev.id} className="pr-grid-row pr-grid-reviews" role="row">
-                    <div role="gridcell">
-                      <div style={{ fontWeight: 500 }}>{rev.title}</div>
-                      {rev.topicTitle && <div className="pr-crumb-text">{rev.topicTitle}</div>}
-                    </div>
-                    <div role="gridcell">{rev.panelLabel || rev.reviewedAt || '多席独立盲审'}</div>
-                    <div role="gridcell">
-                      <span className={`pr-tag ${rev.verdictTone === 'ok' ? 'pr-tag--ok' : rev.verdictTone === 'warn' ? 'pr-tag--warn' : 'pr-tag--info'}`}>
-                        {rev.verdict}
-                      </span>
-                    </div>
-                    <div role="gridcell">{rev.summary}</div>
-                    <div role="gridcell">
-                      {rev.docKey ? (
-                        <button
-                          type="button"
-                          className="pr-btn pr-btn--sm"
-                          data-pr-review-open-doc={rev.docKey}
-                          onClick={() => openDocPage(rev.docKey!)}
-                        >
-                          查原卷
-                        </button>
-                      ) : '—'}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="pr-section-card">
-            <div className="pr-section-head">
-              <h2 className="pr-section-title">核心专利卡位与防规避总览</h2>
-              <div className="pr-filter-group" role="group" aria-label="按课题筛选专利">
+        <PreResearchReviewsPatentsTab
+          overview={overview}
+          filteredPatents={filteredPatents}
+          patentFilterBar={
+            <div className="pr-filter-group" role="group" aria-label="按课题筛选专利">
+              <button
+                type="button"
+                className={`pr-pill ${patentTopicFilter === 'ALL' ? 'pr-pill--active' : ''}`}
+                onClick={() => setPatentTopicFilter('ALL')}
+              >
+                全部课题
+              </button>
+              {overview.topics.map((t) => (
                 <button
+                  key={t.topicKey}
                   type="button"
-                  className={`pr-pill ${patentTopicFilter === 'ALL' ? 'pr-pill--active' : ''}`}
-                  onClick={() => setPatentTopicFilter('ALL')}
+                  className={`pr-pill ${patentTopicFilter === t.topicKey ? 'pr-pill--active' : ''}`}
+                  onClick={() => setPatentTopicFilter(t.topicKey)}
                 >
-                  全部课题
+                  {t.title}
                 </button>
-                {overview.topics.map((t) => (
-                  <button
-                    key={t.topicKey}
-                    type="button"
-                    className={`pr-pill ${patentTopicFilter === t.topicKey ? 'pr-pill--active' : ''}`}
-                    onClick={() => setPatentTopicFilter(t.topicKey)}
-                  >
-                    {t.title}
-                  </button>
-                ))}
-              </div>
+              ))}
             </div>
-            {filteredPatents.length === 0 ? (
-              <div className="pr-positioning">当前筛选条件下暂无专利卡位记录。</div>
-            ) : (
-              <div className="pr-patent-grid">
-                {filteredPatents.map((pat) => (
-                  <div key={pat.id} className="pr-patent-card">
-                    <div className="pr-card-top">
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{pat.title}</div>
-                      <span className="pr-tag pr-tag--brand">{pat.status || '已卡位'}</span>
-                    </div>
-                    <div className="pr-crumb-text">
-                      {pat.code ? `${pat.code} · ` : ''}{pat.topicTitle || pat.topicKey}
-                    </div>
-                    {pat.filingWindow && <div className="pr-positioning">申请窗口：{pat.filingWindow}</div>}
-                    {pat.ftoSummary && <div className="pr-positioning">实施分析：{pat.ftoSummary}</div>}
-                    {pat.claimFocus && <div className="pr-positioning">卡位焦点：{pat.claimFocus}</div>}
-                    {pat.avoidanceNote && <div className="pr-positioning">防规避要点：{pat.avoidanceNote}</div>}
-                    {pat.docKey && (
-                      <div style={{ marginTop: 4 }}>
-                        <button
-                          type="button"
-                          className="pr-btn pr-btn--sm"
-                          data-pr-patent-open-doc={pat.docKey}
-                          onClick={() => openDocPage(pat.docKey!)}
-                        >
-                          查看交底原件
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+          }
+          onOpenDoc={openDocPage}
+        />
       )}
 
       <TopicQuickDrawer
