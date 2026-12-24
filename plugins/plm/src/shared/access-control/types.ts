@@ -7,7 +7,7 @@ import {
   rdFinancialViewRoles,
   rdGovernanceRoles,
   standardWorkbenchRoles,
-} from './roles';
+} from './roles-core';
 
 export { rdGovernanceRoles };
 
