@@ -564,9 +564,10 @@ test('CBS allowances cannot transfer between files, literals or styles, and dupl
     assert.equal(checkCbsGovernance(client, changed, baseline).length, 1);
     assert.equal(checkCbsGovernance(client + '.ts', source, baseline).length, 1);
   }
-  const ceilings = { 'hardcoded-role-array': 834, 'hardcoded-product-lines': 35, 'bare-14px-body': 51,
+  assert.deepEqual(cbsBaseline['hardcoded-product-lines'], {});
+  const ceilings = { 'hardcoded-role-array': 34, 'hardcoded-product-lines': 0, 'bare-14px-body': 51,
     'wide-page-padding': 0, 'fixed-short-box': 7,
-    'custom-filter-toolbar': 546, 'custom-fixed-drawer': 19, 'custom-indent-tree': 2 };
+    'custom-filter-toolbar': 539, 'custom-fixed-drawer': 19, 'custom-indent-tree': 2 };
   for (const [rule, files] of Object.entries(cbsBaseline)) {
     const counts = Object.values(files).flatMap(entries => Object.values(entries));
     assert.ok(counts.every(count => Number.isSafeInteger(count) && count > 0));
