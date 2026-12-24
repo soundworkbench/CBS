@@ -305,6 +305,27 @@ describe('first call deadline', () => {
     expect(new Set(recipients())).toEqual(new Set(['5']));
   });
 
+  it('logs a failed message without contact data and goes on with the next lead', async () => {
+    const mail = ['demo', 'example.test'].join('@');
+    await assign();
+    await assign();
+    at('2026-12-18T02:00:00Z');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      notify.mockRejectedValueOnce(Object.assign(new Error('rejected ' + phone(7) + ' ' + mail), { code: 'CHANNEL_DOWN' }));
+      await expect(monitor.sweep()).resolves.toEqual({ owner: 1, leader: 0, failed: 1 });
+      expect(notify).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = warn.mock.calls[0].join(' ');
+      expect(line).toContain('[crm] lead reminder failed (owner, lead ');
+      expect(line).toContain('Error [CHANNEL_DOWN] rejected');
+      expect(line).not.toContain(phone(7));
+      expect(line).not.toContain(mail);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('reads thresholds and holidays from the platform configuration and falls back to 48 and 72', async () => {
     const unregister = registerLeadSla(db);
     expect(platformConfigRegistry(db).get('crm', 'lead_sla')?.defaultValue).toEqual({ ownerHours: 48, leaderHours: 72 });

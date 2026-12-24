@@ -20,51 +20,52 @@ export const GTM_SUB_TAB_LABELS = {
   'gtm-first-orders': '样板与复盘',
 } as const satisfies Record<GtmSubTab, string>;
 
-const gtmRolePolicy = {
-  read: [
-    'root',
-    'rd_builder',
-    'rd_pmo',
-    'plm_admin',
-    'doc_control',
-    'rd_member',
-    'rd_viewer',
-    'admin',
-  ] as const,
-  write: ['root', 'rd_builder', 'rd_pmo', 'plm_admin', 'admin'] as const,
-  financialRead: [
-    'root',
-    'admin',
-    'hub_admin',
-    'hub_viewer',
-    'planning_admin',
-    'planning_approver',
-    'planning_editor',
-    'biz_exec',
-    'finance_viewer',
-    'product_business_viewer',
-  ] as const satisfies readonly RdFinancialViewRole[],
-  financialWrite: [
-    'root',
-    'admin',
-    'hub_admin',
-    'planning_admin',
-    'planning_approver',
-    'planning_editor',
-    'biz_exec',
-  ] as const satisfies readonly RdFinancialViewRole[],
-};
+const gtmReadRoles = [
+  'root',
+  'rd_builder',
+  'rd_pmo',
+  'plm_admin',
+  'doc_control',
+  'rd_member',
+  'rd_viewer',
+  'admin',
+] as const;
+
+const gtmWriteRoles = ['root', 'rd_builder', 'rd_pmo', 'plm_admin', 'admin'] as const;
+
+const gtmFinancialReadRoles = [
+  'root',
+  'admin',
+  'hub_admin',
+  'hub_viewer',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
+  'biz_exec',
+  'finance_viewer',
+  'product_business_viewer',
+] as const satisfies readonly RdFinancialViewRole[];
+
+const gtmFinancialWriteRoles = [
+  'root',
+  'admin',
+  'hub_admin',
+  'planning_admin',
+  'planning_approver',
+  'planning_editor',
+  'biz_exec',
+] as const satisfies readonly RdFinancialViewRole[];
 
 /**
  * DB-only positive RBAC allowlists enforced by GTM server actions (fail-closed).
  */
-export const GTM_READ_ROLES = gtmRolePolicy.read;
+export const GTM_READ_ROLES = gtmReadRoles;
 
-export const GTM_WRITE_ROLES = gtmRolePolicy.write;
+export const GTM_WRITE_ROLES = gtmWriteRoles;
 
-export const GTM_FINANCIAL_READ_ROLES = gtmRolePolicy.financialRead;
+export const GTM_FINANCIAL_READ_ROLES = gtmFinancialReadRoles;
 
-export const GTM_FINANCIAL_WRITE_ROLES = gtmRolePolicy.financialWrite;
+export const GTM_FINANCIAL_WRITE_ROLES = gtmFinancialWriteRoles;
 
 // ==================== 1. Launch Plans & Readiness ====================
 

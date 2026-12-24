@@ -199,6 +199,7 @@
     "shared-rd-workbench-app": "src/client/compiled/shared-rd-workbench-app.js",
     "shared-review-node": "src/client/compiled/shared-review-node.js",
     "shared-revision": "src/client/compiled/shared-revision.js",
+    "shared-roles": "src/client/compiled/shared-roles.js",
     "shared-route-cache": "src/client/compiled/shared-route-cache.js",
     "shared-shell-domain": "src/client/compiled/shared-shell-domain.js",
     "shared-tab-list": "src/client/compiled/shared-tab-list.js",

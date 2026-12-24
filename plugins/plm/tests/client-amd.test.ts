@@ -88,7 +88,7 @@ describe('@soundworkbench/plugin-plm Client UMD + Named AMD Bundle', () => {
     expect([...seen].sort()).toEqual([...meta.initial].sort());
     const first = [...seen].reduce((sum, k) => sum + meta.files[k].bytes, 0);
     expect(first).toBeLessThanOrEqual(384 * 1024);
-    expect(first).toBeLessThanOrEqual(360_000);
+    expect(first).toBeLessThanOrEqual(358_000);
     expect(meta.first).toBe(first);
     expect([...seen].flatMap(k => meta.files[k].external)).not.toContain('three');
     seen.clear();

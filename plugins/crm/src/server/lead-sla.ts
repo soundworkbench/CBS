@@ -6,6 +6,7 @@ import { requestHash } from './lead-input';
 import { canAccess, createPeople } from './lead-people';
 import { createLeadSettings } from './lead-settings';
 import { CONTACTED, createLeadStore, toLead, WAITING, WriteRace, type Lead } from './lead-store';
+import { safeErrorSummary } from './monitor-errors';
 
 const HOUR = 3_600_000;
 const SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -114,9 +115,10 @@ export function createLeadSlaMonitor(db: Database, read: ActorReader, deps: Lead
           if (waited < hours) continue;
           try {
             await remind(level, lead, hours);
-          } catch {
+          } catch (error) {
             // Not recorded, so the next round tries this one again.
             sent.failed++;
+            console.warn('[crm] lead reminder failed (' + level + ', lead ' + lead.id + '):', safeErrorSummary(error));
           }
         }
       }
@@ -133,7 +135,7 @@ export function createLeadSlaMonitor(db: Database, read: ActorReader, deps: Lead
       timer = setInterval(() => {
         void sweep().then(({ failed }) => {
           if (failed) console.warn('[crm] lead reminders not delivered: ' + failed);
-        }, () => console.warn('[crm] lead reminder round failed'));
+        }, error => console.warn('[crm] lead reminder round failed:', safeErrorSummary(error)));
       }, SWEEP_INTERVAL_MS);
       timer.unref?.();
     },
