@@ -18,6 +18,7 @@ import {
   type IpdSourceSystem,
 } from '../../shared/ipd-ops/wave2a';
 import type { WorkbenchActor } from '../auth-helpers';
+import { assertLinksClosed } from './entity-links';
 import {
   IpdOpsServiceError,
   isUniqueConstraintError,
@@ -145,6 +146,10 @@ export async function createIpdRisk(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
+  // A caller that owns the transaction also holds the creation lock and retries number conflicts.
+  outer?: unknown,
+  // Derived records stay local and are never queued for Meegle creation.
+  localOnly = false,
 ): Promise<IpdRiskRecord> {
   assertZeroPiiWorkItemPayload(input, '项目风险');
 
@@ -155,14 +160,16 @@ export async function createIpdRisk(
     });
   }
   const data = parsed.data;
-  (await optionGuard(db, 'risk_type', data.riskType))();
+  (await optionGuard(db, 'risk_type', data.riskType, outer))();
   const model = getRisksModel(db);
   const year = new Date(nowMs).toISOString().slice(0, 4);
+  const insert = (fn: (transaction?: unknown) => Promise<IpdRiskRecord>) =>
+    outer ? fn(outer) : runInIpdOpsTransaction(db, 'rd_ipd_risks:create', fn);
 
   for (let attempt = 0; attempt < 3; attempt++) {
     let lastCode = data.riskCode ?? '';
     try {
-      return await runInIpdOpsTransaction(db, 'rd_ipd_risks:create', async (transaction) => {
+      return await insert(async (transaction) => {
         const txOpts = transaction ? { transaction } : {};
         const existingRows = (await model.findAll(txOpts)).map((r: any) => mapRiskRow(toPlain(r)));
 
@@ -210,14 +217,14 @@ export async function createIpdRisk(
           },
           txOpts,
         );
-        await enqueueItem(db, transaction, actor, 'risk', toPlain(created));
+        if (!localOnly) await enqueueItem(db, transaction, actor, 'risk', toPlain(created));
         return mapRiskRow(toPlain(created));
       });
     } catch (err) {
       const isConflict =
         isUniqueConstraintError(err) ||
         (err instanceof IpdOpsServiceError && err.code === 'DUPLICATE_RISK_CODE');
-      if (!data.riskCode && isConflict && attempt < 2) {
+      if (!outer && !data.riskCode && isConflict && attempt < 2) {
         continue;
       }
       if (isUniqueConstraintError(err)) {
@@ -281,6 +288,10 @@ export async function updateIpdRisk(
           expectedLockVersion: data.lockVersion,
         },
       );
+    }
+
+    if (data.status === 'closed' && existing.status !== 'closed' && !data.forceClose) {
+      await assertLinksClosed(db, 'risk', id, transaction);
     }
 
     const now = new Date(nowMs);

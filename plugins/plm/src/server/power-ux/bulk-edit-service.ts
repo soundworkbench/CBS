@@ -1,3 +1,4 @@
+import { isClosedStatus, unclosedLinksMessage, unclosedLinksOf } from '../ipd-ops/entity-links';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import { resolvePerson } from '../ipd-ops/responsible-person';
 import { enqueueItem, trackItem } from '../meegle-writeback/item-edits';
@@ -279,7 +280,7 @@ export async function bulkEditWorkItems(
     });
   }
 
-  const { entityType, ids, patch, expectedVersions } = parsed.data;
+  const { entityType, ids, patch, expectedVersions, forceClose } = parsed.data;
   const tableName = TABLE_BY_ENTITY[entityType];
   const col = db.getCollection(tableName);
   if (!col?.model) {
@@ -324,6 +325,21 @@ export async function bulkEditWorkItems(
     const updatedIds: number[] = [];
     const skipped: BulkEditItemOutcome[] = [];
     const failed: BulkEditItemOutcome[] = [];
+
+    // Only a real close reads the link table. Every other bulk edit keeps its single locking query.
+    const kind = entityType === 'tasks' ? 'task' as const : 'issue' as const;
+    const closing = !forceClose && isClosedStatus(kind, target?.status)
+      ? sortedIds.filter(id => {
+        const row = lockedMap.get(id);
+        return row && row.source_type !== 'customer_complaint' && !isClosedStatus(kind, row.status);
+      }) : [];
+    const unclosed = closing.length ? await unclosedLinksOf(db, kind, closing, transaction) : undefined;
+    const keepOpen = (id: number) => {
+      const unclosedLinks = unclosed?.get(id);
+      if (!unclosedLinks) return false;
+      failed.push({ id, code: 'UNCLOSED_LINKS', reason: unclosedLinksMessage(unclosedLinks.length), unclosedLinks });
+      return true;
+    };
 
     for (const id of sortedIds) {
       const existing = lockedMap.get(id);
@@ -378,6 +394,8 @@ export async function bulkEditWorkItems(
           });
           continue;
         }
+
+        if (keepOpen(id)) continue;
 
         let nextActualEnd = curActualEnd;
         if (taskPatch.status === 'done' && !nextActualEnd) {
@@ -493,6 +511,8 @@ export async function bulkEditWorkItems(
           continue;
         }
 
+        if (keepOpen(id)) continue;
+
         const changed =
           nextStatus !== curStatus ||
           nextSeverity !== curSeverity ||
@@ -540,7 +560,9 @@ export async function bulkEditWorkItems(
     }
 
     await enqueueEdits(db, transaction, actor, edits);
+    const unclosedLinks = failed.flatMap(item => item.unclosedLinks ?? []);
     return {
+      ...(unclosedLinks.length > 0 && { hasUnclosedLinks: true as const, unclosedLinks }),
       entityType,
       requestedCount: sortedIds.length,
       updatedIds,

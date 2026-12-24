@@ -197,7 +197,7 @@ export const RD_WORKBENCH_COLLECTIONS = [
   // 27 Wave 3C + Wave 4 + Wave 4B native collections (47 + 27 = 74 total)
   ...WAVE4_COLLECTIONS,
   ...V2272_COLLECTIONS,
-  // 2 Wave 2A IPD-8 collections (Requirements, Risks)
+  // 3 Wave 2A IPD-8 collections (Requirements, Risks, Entity links)
   ...IPD_OPS_WAVE2A_COLLECTIONS,
   // 7 Wave 1B Product Workbench collections (strictly REST-restricted)
   ...PRODUCT_WORKBENCH_COLLECTIONS,
