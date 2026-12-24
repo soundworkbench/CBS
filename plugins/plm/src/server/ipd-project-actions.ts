@@ -60,7 +60,10 @@ export function createIpdProjectActions(
 
     ipdEmployeeDirectory: async (ctx, next) => {
       try {
-        const search = getQueryString(ctx, 'q') ?? getQueryString(ctx, 'search');
+        const search =
+          getQueryString(ctx, 'q') ??
+          getQueryString(ctx, 'search') ??
+          getQueryString(ctx, 'keyword');
         const limitRaw = getQueryString(ctx, 'limit');
         const limit = limitRaw ? Number(limitRaw) : undefined;
         sendJson(ctx, await listIpdEmployeeDirectory(db, { search, limit }));

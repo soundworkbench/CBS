@@ -225,9 +225,14 @@ export function FormalReviewFlowPanel({
   const roundPending = scopedReviewRound?.status === 'pending';
   const step1Readonly = isReadonly || nodeCompleted || roundPending || Boolean(drawerData?.nodeReadonly);
 
-  const selectableReviewers = useMemo(
-    () => employees.filter((e) => typeof e.userId === 'string' && e.userId.trim().length > 0),
-    [employees],
+  const selectableReviewers = employees;
+  const handleSearchReviewers = useCallback(
+    (q: string, signal?: AbortSignal) =>
+      (apiRef.current?.loadEmployees
+        ? apiRef.current.loadEmployees({ search: q, limit: 200 })
+        : fetchIpdEmployeeDirectory({ q, limit: 200 }, signal)
+      ).catch(() => null),
+    [],
   );
   const reviewerNameMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -529,6 +534,7 @@ export function FormalReviewFlowPanel({
         isReadonly={isReadonly}
         roleRows={roleRows}
         selectableReviewers={selectableReviewers}
+        onSearchReviewers={reviewerOptions ? undefined : handleSearchReviewers}
         overallDecision={overallDecision}
         reviewTodosText={reviewTodosText}
         uniqueReviewerCount={uniqueReviewerIds.size}

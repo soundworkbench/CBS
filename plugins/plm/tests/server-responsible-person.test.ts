@@ -324,4 +324,44 @@ describe('责任人目录与飞书同步', () => {
     await sync('示例甲');
     expect(risks[0]).toMatchObject({ owner_name: '示例甲', owner_user_id: '1' });
   });
+
+  it('supports limit up to 1000 and searches active directory members ranked beyond 200 without linked_user_id', async () => {
+    const { db } = fixture();
+    const pg = new PGlite();
+    db.sequelize = {
+      getDialect: () => 'postgres',
+      query: async (sql: string) => [(await pg.query(sql)).rows],
+    };
+    try {
+      await ensureOrgDirectory(db);
+      await pg.exec('CREATE TABLE users (id int, nickname text);');
+      const surnames = ['安', '白', '陈', '丁', '范', '高', '何', '江', '康', '李', '马', '倪', '欧', '潘', '钱'];
+      const given = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '甲', '乙', '丙', '丁', '戊', '己'];
+      const values: string[] = [];
+      for (let i = 0; i < 230; i++) {
+        const key = `a${i.toString(16).padStart(63, '0')}`;
+        const name = `${surnames[i % surnames.length]}${given[Math.floor(i / surnames.length) % given.length]}`;
+        values.push(`('${key}', '${name}', '研发部', true, null)`);
+      }
+      values.push(`('${'f'.repeat(64)}', '赵远舟', '市场部', true, null)`);
+      await pg.exec(`INSERT INTO rd_org_directory_members VALUES ${values.join(', ')};`);
+
+      const firstPage = await listIpdEmployeeDirectory(db, { limit: 200 });
+      expect(firstPage.items).toHaveLength(200);
+      expect(firstPage.total).toBe(231);
+      expect(firstPage.items.some((item) => item.name === '赵远舟')).toBe(false);
+
+      const fullPage = await listIpdEmployeeDirectory(db, { limit: 1000 });
+      expect(fullPage.items).toHaveLength(231);
+      expect(fullPage.items.some((item) => item.name === '赵远舟')).toBe(true);
+
+      const byName = await listIpdEmployeeDirectory(db, { search: '赵远舟', limit: 200 });
+      expect(byName.items).toEqual([{ name: '赵远舟', departmentName: '市场部', source: 'directory' }]);
+
+      const byDept = await listIpdEmployeeDirectory(db, { search: '市场部', limit: 200 });
+      expect(byDept.items).toEqual([{ name: '赵远舟', departmentName: '市场部', source: 'directory' }]);
+    } finally {
+      await pg.close();
+    }
+  });
 });

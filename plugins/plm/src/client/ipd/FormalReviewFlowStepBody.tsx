@@ -10,6 +10,7 @@ import type {
   FormalReviewNotificationsReceipt,
   IpdAgentDeliverableRecord,
   IpdEmployeeDirectoryItem,
+  IpdEmployeeDirectoryResponse,
   IpdFormalReviewOverallDecision,
   IpdPresetRoleReviewers,
   IpdReviewFindingRecord,
@@ -95,6 +96,7 @@ export interface FormalReviewFlowStepBodyProps {
   isReadonly: boolean;
   roleRows: ReadonlyArray<Step3RoleRowDraft>;
   selectableReviewers: ReadonlyArray<IpdEmployeeDirectoryItem>;
+  onSearchReviewers?: (query: string, signal?: AbortSignal) => Promise<IpdEmployeeDirectoryResponse | null>;
   overallDecision: IpdFormalReviewOverallDecision;
   reviewTodosText: string;
   uniqueReviewerCount: number;
@@ -142,6 +144,7 @@ export function FormalReviewFlowStepBody({
   isReadonly,
   roleRows,
   selectableReviewers,
+  onSearchReviewers,
   overallDecision,
   reviewTodosText,
   uniqueReviewerCount,
@@ -211,6 +214,7 @@ export function FormalReviewFlowStepBody({
       <FormalReviewStep3RoleSection
         roleRows={roleRows}
         selectableReviewers={selectableReviewers}
+        onSearchReviewers={onSearchReviewers}
         overallDecision={overallDecision}
         reviewTodosText={reviewTodosText}
         uniqueReviewerCount={uniqueReviewerCount}

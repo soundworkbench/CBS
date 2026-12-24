@@ -315,16 +315,17 @@ export async function downloadDeliverable(id: string, filename: string) {
 }
 
 export async function fetchIpdEmployeeDirectory(
-  params?: { search?: string; limit?: number },
+  params?: { q?: string; search?: string; limit?: number },
   signal?: AbortSignal,
 ): Promise<IpdEmployeeDirectoryResponse> {
+  const searchTerm = params?.q ?? params?.search;
   return requestIpdAction<IpdEmployeeDirectoryResponse>({
     action: 'ipdEmployeeDirectory',
     method: 'GET',
-    params: params?.search || params?.limit
+    params: searchTerm || params?.limit
       ? {
-          ...(params.search ? { q: params.search } : {}),
-          ...(params.limit ? { limit: params.limit } : {}),
+          ...(searchTerm ? { q: searchTerm } : {}),
+          ...(params?.limit ? { limit: params.limit } : {}),
         }
       : undefined,
     signal,
