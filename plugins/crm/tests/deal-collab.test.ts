@@ -286,6 +286,38 @@ describe('timeline', () => {
       f.actions.retractTimelineNote(seller, { accountId: deal.accountId, eventKey: 'retract-late' }),
     ).rejects.toMatchObject({ status: 409, code: 'RETRACT_WINDOW_EXPIRED' });
   });
+
+  it('enforces deal scope and excludes retracted notes in askAccountAi', async () => {
+    const seller = await f.actor(4);
+    const deal = await f.deal(4);
+    await f.actions.addTimelineNote(seller, { accountId: deal.accountId, eventKey: 'acct-public-note', note: '客户公开跟进' });
+    f.state.clock = new Date(f.state.clock.getTime() + 1_000);
+    await f.actions.addTimelineNote(seller, { dealId: deal.id, eventKey: 'deal-secret-note', note: '底价保密策略' });
+    await f.accounts.setCollaborator(seller, { accountId: deal.accountId, userId: 7, accessLevel: 'readonly' });
+
+    // Owner sees the latest deal-scoped note
+    const ownerReply = await f.accounts.askAccountAi(seller, { accountId: deal.accountId, question: '近况如何' });
+    expect(ownerReply.answer).toContain('底价保密策略');
+
+    // Collaborator can read the account and has deal.read, but deal is out of dealScope -> must not see deal note, sees account-level note instead
+    const collabReply = await f.accounts.askAccountAi(await f.actor(7), { accountId: deal.accountId, question: '近况如何' });
+    expect(collabReply.answer).not.toContain('底价保密策略');
+    expect(collabReply.answer).toContain('客户公开跟进');
+
+    // Retracted note must not appear in askAccountAi for either author or another readable member
+    f.state.clock = new Date(f.state.clock.getTime() + 1_000);
+    await f.actions.addTimelineNote(seller, { accountId: deal.accountId, eventKey: 'acct-retracted-note', note: '误发敏感跟进' });
+    await f.actions.retractTimelineNote(seller, { accountId: deal.accountId, eventKey: 'acct-retracted-note' });
+
+    const ownerAfterRetract = await f.accounts.askAccountAi(seller, { accountId: deal.accountId, question: '近况如何' });
+    expect(ownerAfterRetract.answer).not.toContain('误发敏感跟进');
+    expect(ownerAfterRetract.answer).toContain('底价保密策略');
+
+    const collabAfterRetract = await f.accounts.askAccountAi(await f.actor(7), { accountId: deal.accountId, question: '近况如何' });
+    expect(collabAfterRetract.answer).not.toContain('误发敏感跟进');
+    expect(collabAfterRetract.answer).not.toContain('底价保密策略');
+    expect(collabAfterRetract.answer).toContain('客户公开跟进');
+  });
 });
 
 describe('HTTP', () => {

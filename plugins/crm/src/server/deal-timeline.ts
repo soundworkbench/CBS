@@ -1,5 +1,5 @@
 import { CrmDenied, type CrmActor } from './access';
-import { TIMELINE_NOTE as NOTE } from './account-digest';
+import { TIMELINE_NOTE as NOTE, TIMELINE_RETRACT } from './account-digest';
 import { accountScope, type AccountStore } from './account-store';
 import type { DealSettingsReader } from './deal-settings';
 import { dealScope, type DealStore } from './deal-store';
@@ -7,7 +7,6 @@ import { eventKeyOf, LeadError, optionalId, optionalNote, requiredId, strictInpu
 import { Binds, hasManagementView, scopeFilter, type Row, type Tx } from './lead-store';
 
 const LIMIT = 200;
-const TIMELINE_RETRACT = 'crm.timeline.retract';
 const RETRACT_WINDOW_MS = 30 * 60_000;
 
 export interface TimelineEntry {

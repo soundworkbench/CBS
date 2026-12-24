@@ -2,7 +2,7 @@ import { CLOSED_STAGES } from '../shared/deal-domain';
 import { redactLeadNote } from '../shared/lead-domain';
 import { OWNERSHIP_TYPES, STALE_DAYS, type OwnershipType } from '../shared/account-domain';
 import { CrmDenied, type CrmActor } from './access';
-import { TIMELINE_NOTE } from './account-digest';
+import { TIMELINE_NOTE, TIMELINE_RETRACT } from './account-digest';
 import { publicAccount, type AccountStore } from './account-store';
 import type { DealSettingsReader } from './deal-settings';
 import { dealScope } from './deal-store';
@@ -336,10 +336,29 @@ export function createAccountAiActions(
         }
 
         try {
+          const accountFamily = (await run(
+            'SELECT id FROM crm_accounts WHERE id = $1::bigint OR merged_into_id = $1::bigint',
+            [account.id],
+          )).map(row => String(row.id));
+          const visibleDealBinds = new Binds();
+          const visibleDealIds = (await run(
+            'SELECT id FROM crm_deals WHERE account_id = ANY(' +
+              visibleDealBinds.add(accountFamily) +
+              '::bigint[]) AND ' +
+              dealScope(dealActor, visibleDealBinds),
+            visibleDealBinds.values,
+          )).map(row => String(row.id));
           const noteRows = await run(
-            "SELECT after_json->>'note' AS note FROM sw_governance_audit_logs WHERE action = $1 AND target_type = 'crm_account' " +
-              'AND target_id = $2 ORDER BY created_at DESC, id DESC LIMIT 3',
-            [TIMELINE_NOTE, account.id],
+            "SELECT g.after_json->>'note' AS note FROM sw_governance_audit_logs g " +
+              "WHERE g.action = $1 AND g.target_type = 'crm_account' AND g.target_id = ANY($2::text[]) " +
+              "AND (g.after_json->>'dealId' IS NULL OR g.after_json->>'dealId' = ANY($3::text[])) " +
+              "AND (g.after_json->>'eventKey' IS NULL OR NOT EXISTS (" +
+              '  SELECT 1 FROM sw_governance_audit_logs r ' +
+              "  WHERE r.action = $4 AND r.target_type = 'crm_account' AND r.target_id = ANY($2::text[]) " +
+              "    AND r.after_json->>'eventKey' = g.after_json->>'eventKey'" +
+              ')) ' +
+              'ORDER BY g.created_at DESC, g.id DESC LIMIT 3',
+            [TIMELINE_NOTE, accountFamily, visibleDealIds, TIMELINE_RETRACT],
           );
           recentNotes = noteRows
             .map(row => redactLeadNote(String(row.note ?? '')).replace(/\s+/g, ' ').trim().slice(0, 100))

@@ -6,6 +6,7 @@ import { dealScope } from './deal-store';
 import { Binds, type LeadStore } from './lead-store';
 
 export const TIMELINE_NOTE = 'crm.timeline.note';
+export const TIMELINE_RETRACT = 'crm.timeline.retract';
 const NOTE_LENGTH = 120;
 
 export interface AccountDigest {
