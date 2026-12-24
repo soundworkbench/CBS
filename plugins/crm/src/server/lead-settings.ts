@@ -20,7 +20,7 @@ function validSla(value: unknown): value is LeadSla {
     ownerHours! >= 1 && leaderHours! > ownerHours! && leaderHours! <= 720;
 }
 
-const configAdmins = ['root', 'admin', ...CRM_ROLES.filter(role => role === 'crm_admin')];
+export const configAdmins = ['root', 'admin', ...CRM_ROLES.filter(role => role === 'crm_admin')];
 
 function validChannels(value: unknown): value is { groups: ChannelGroup[] } {
   const exact = (obj: unknown, fields: string[]): obj is Record<string, unknown> =>

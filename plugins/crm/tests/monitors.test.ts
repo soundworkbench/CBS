@@ -100,11 +100,11 @@ describe('timers', () => {
       const app = host();
       try {
         const first = await app.load();
-        expect(vi.getTimerCount()).toBe(2);
+        expect(vi.getTimerCount()).toBe(3);
         const again = await app.load(first.plugin);
-        expect(vi.getTimerCount()).toBe(2);
+        expect(vi.getTimerCount()).toBe(3);
         const second = await app.load();
-        expect(vi.getTimerCount()).toBe(2);
+        expect(vi.getTimerCount()).toBe(3);
         expect(app.events.listenerCount('beforeStop')).toBe(1);
         vi.advanceTimersByTime(LEAD_ROUND);
         await settle();
@@ -128,7 +128,7 @@ describe('timers', () => {
         expect(queries).not.toHaveBeenCalled();
         app.events.emit('afterStart');
         app.events.emit('afterStart');
-        expect(vi.getTimerCount()).toBe(2);
+        expect(vi.getTimerCount()).toBe(3);
       } finally {
         await app.close();
       }
@@ -139,13 +139,13 @@ describe('timers', () => {
       try {
         const { plugin } = await app.load();
         await other.load();
-        expect(vi.getTimerCount()).toBe(4);
+        expect(vi.getTimerCount()).toBe(6);
         const fresh = new CrmServer();
         fresh.app = plugin.app;
         await fresh.afterDisable();
-        expect(vi.getTimerCount()).toBe(2);
+        expect(vi.getTimerCount()).toBe(3);
         app.events.emit('afterStart');
-        expect(vi.getTimerCount()).toBe(2);
+        expect(vi.getTimerCount()).toBe(3);
       } finally {
         await app.close();
         await other.close();

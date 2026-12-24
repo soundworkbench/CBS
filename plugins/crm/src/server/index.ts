@@ -8,16 +8,21 @@ import { CRM_BLUEPRINT_SPEC } from './blueprint';
 import { createActorReader, createColleagueReader, readGrants, userId } from './access';
 import { createUnionReader } from './account-people';
 import { createAccountService } from './account-service';
-import { accessAction, accountActions, crmMcpProvider, dealActions, guardResources, leadActions, RESOURCE } from './actions';
+import {
+  accessAction, accountActions, crmMcpProvider, dealActions, guardResources, leadActions, poolActions, RESOURCE,
+} from './actions';
 import { createDealMonitor } from './deal-monitor';
 import { createDealService } from './deal-service';
 import { registerDealSettings } from './deal-settings';
 import { createLeadService } from './lead-service';
 import { registerLeadChannels, registerLeadSla } from './lead-settings';
 import { createLeadSlaMonitor } from './lead-sla';
+import { createPoolMonitor } from './pool-monitor';
+import { createPoolService } from './pool-service';
+import { registerPoolPolicy } from './pool-settings';
 import {
-  ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, verifyAccountSchema, verifyDealSchema,
-  verifyLeadSchema,
+  ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, POOL_COLLECTIONS, verifyAccountSchema,
+  verifyDealSchema, verifyLeadSchema, verifyPoolSchema,
 } from './schema';
 
 export { CRM_BLUEPRINT_SPEC };
@@ -68,7 +73,7 @@ export default class CrmServer extends Plugin {
   private readonly cleanup: Array<() => void> = [];
 
   async beforeLoad() {
-    for (const table of [...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS]) {
+    for (const table of [...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS, ...POOL_COLLECTIONS]) {
       if (!this.db.getCollection(table.name)) this.db.collection(table);
     }
   }
@@ -80,6 +85,7 @@ export default class CrmServer extends Plugin {
     await verifyLeadSchema(this.db);
     await verifyAccountSchema(this.db);
     await verifyDealSchema(this.db);
+    await verifyPoolSchema(this.db);
     const lookup = serverNotifications(this.app);
     const identity = (id: string) => lookup.resolveUserChannelIdentity(id, 'feishu');
     const read = createActorReader(this.db, identity);
@@ -93,6 +99,7 @@ export default class CrmServer extends Plugin {
     const leads = createLeadService(this.db, read, {
       bindAccount: accounts.bindAccount, dedupSources: { accounts: accounts.matchPhone }, prepareDeal: deals.prepareConversion,
     });
+    const pool = createPoolService(this.db, read, { notify });
     this.app.acl.use(guardResources);
     this.app.resourceManager.use(async (ctx, next) => {
       if (ctx.action?.resourceName === RESOURCE) {
@@ -102,17 +109,18 @@ export default class CrmServer extends Plugin {
     }, { tag: 'crm-role-recovery', after: 'auth', before: 'setCurrentRole' });
     const actions = {
       access: accessAction(read), ...leadActions(read, leads, deals.canConvert), ...accountActions(read, accounts),
-      ...dealActions(read, colleague, deals),
+      ...dealActions(read, colleague, deals), ...poolActions(read, pool),
     };
     this.app.resourceManager.define({ name: RESOURCE, only: Object.keys(actions), actions });
     this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');
     this.unregister();
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
-    this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read, deals)));
-    this.cleanup.push(registerLeadSla(this.db), registerLeadChannels(this.db), registerDealSettings(this.db));
+    this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read, deals, pool)));
+    this.cleanup.push(registerLeadSla(this.db), registerLeadChannels(this.db), registerDealSettings(this.db), registerPoolPolicy(this.db));
     this.cleanup.push(runMonitors(this.app as HostEvents, [
       createLeadSlaMonitor(this.db, read, { notify }), createDealMonitor(this.db, read, deals, { notify }),
+      createPoolMonitor(this.db, read, pool, { notify }),
     ]));
   }
 

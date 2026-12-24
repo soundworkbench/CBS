@@ -9,6 +9,7 @@ import { CRM_ROLES } from '../shared/roles';
 import { CrmDenied, requireWritable, type CrmActor } from './access';
 import { LeadError } from './lead-input';
 import type { LeadStore } from './lead-store';
+import type { PoolAction } from './pool-settings';
 
 // Changes, version conflicts and rollbacks are handled by the shared configuration service.
 export const registerDealSettings = (db: Database) => platformConfigRegistry(db).register({
@@ -19,7 +20,8 @@ export const registerDealSettings = (db: Database) => platformConfigRegistry(db)
 export const DEAL_ACTIONS = ['deal.read', 'deal.write', 'deal.stage', 'deal.mark', 'deal.reopen',
   'deal.blocker', 'deal.blocker_resolve', 'deal.nudge', 'deal.mcp_read', 'deal.mcp_write'] as const;
 export type DealAction = typeof DEAL_ACTIONS[number];
-const isRead = (action: DealAction) => action === 'deal.read' || action === 'deal.mcp_read';
+export type CrmAction = DealAction | PoolAction;
+const isRead = (action: CrmAction) => /[._]read$/.test(action);
 
 export function createDealSettings(run: LeadStore['run']) {
   async function stored(namespace: string, module: string): Promise<unknown> {
@@ -38,7 +40,7 @@ export function createDealSettings(run: LeadStore['run']) {
   }
 
   // Role by role, because the shared check rejects a whole list over one unusual name.
-  const permitted = <T extends string>(roles: readonly T[], rules: unknown, action: DealAction) =>
+  const permitted = <T extends string>(roles: readonly T[], rules: unknown, action: CrmAction) =>
     roles.filter(role => canPerformPolicyAction([role], rules, 'crm', action));
 
   return {
@@ -77,7 +79,7 @@ export function createDealSettings(run: LeadStore['run']) {
     },
 
     // Keeps only the roles that hold every action, so that a second role never widens what an action may touch.
-    async authorize(actor: CrmActor, ...actions: DealAction[]): Promise<CrmActor> {
+    async authorize(actor: CrmActor, ...actions: CrmAction[]): Promise<CrmActor> {
       const rules = await policy();
       const roles = actions.reduce((left, action) => permitted(left, rules, action), actor.roles);
       if (!roles.length) throw new CrmDenied('CRM_ACTION_DENIED');
@@ -91,10 +93,10 @@ export function createDealSettings(run: LeadStore['run']) {
       return permitted(roles, await policy(), action).length > 0;
     },
 
-    async granted(actor: CrmActor) {
+    async granted<T extends CrmAction>(actor: CrmActor, actions: readonly T[]): Promise<T[]> {
       const rules = await policy();
       const readOnly = actor.impersonating || actor.roles.every(role => role === 'crm_viewer');
-      return DEAL_ACTIONS.filter(action => permitted(actor.roles, rules, action).length > 0 && (!readOnly || isRead(action)));
+      return actions.filter(action => permitted(actor.roles, rules, action).length > 0 && (!readOnly || isRead(action)));
     },
   };
 }

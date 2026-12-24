@@ -22,7 +22,7 @@ import {
   type Input,
 } from './lead-input';
 import { APPROVERS, createPeople, recordFor, requireReassign } from './lead-people';
-import { Binds, hasManagementView, type Lead, type LeadView, type Row, type Tx } from './lead-store';
+import { Binds, hasManagementView, inPool, type Lead, type LeadView, type Row, type Tx } from './lead-store';
 import type { DedupMatch } from './lead-service';
 
 export interface AccountDependencies {
@@ -600,9 +600,11 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
     },
 
     async matchPhone(phone: string): Promise<DedupMatch | null> {
-      const [row] = await run('SELECT * FROM crm_accounts WHERE merged_into_id IS NULL AND id IN ' +
+      const [row] = await run('SELECT *, ' + inPool('crm_accounts.id') + ' AS pooled FROM crm_accounts WHERE merged_into_id IS NULL AND id IN ' +
         '(SELECT account_id FROM crm_contacts WHERE phone_normalized = $1) ORDER BY id LIMIT 1', [phone]);
       if (!row) return null;
+      // Known, but without a word about which customer of the pool it is.
+      if (row.pooled === true) return {};
       const { ownerId, department, team, region, productLine, accountCode } = toAccount(row);
       return { scope: { ownerId, department, team, region, productLine: scopeKey(productLine) }, reference: accountCode };
     },
