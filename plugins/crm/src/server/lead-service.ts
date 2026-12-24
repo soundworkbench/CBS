@@ -5,13 +5,15 @@ import {
   LEAD_STATUSES, normalizePhone, PLACEHOLDER_COMPANY, redactContactData, scoreLead, STAGE_TRANSITIONS,
   type LeadStatus,
 } from '../shared/lead-domain';
+import { channelItems, defaultChannels, type LeadChannels } from '../shared/lead-channels';
+import { parseMedia, recognizeMedia } from './lead-media';
 import type { CrmRole } from '../shared/roles';
 import {
   CrmDenied, requireCreateScope, requireRecordAccess, requireRoleAccess, requireWritable,
   type ActorReader, type CrmActor, type SalesRecordScope,
 } from './access';
 import { createAccountStore } from './account-store';
-import { ADVICE_MAX, adviseLead, type LeadAdvisor, type LeadFacts, type LeadSuggestion } from './lead-advice';
+import { ADVICE_MAX, adviseLead, suggestChannel, type LeadAdvisor, type LeadFacts, type LeadSuggestion } from './lead-advice';
 import {
   eventKeyOf, extractLead, fragmentsOf, LeadError, oneOf, optionalDate, optionalFlag, optionalId, optionalKey,
   optionalNote, optionalText, requestHash, requiredId, requiredText, storedFragments, strictInput, versionOf,
@@ -55,6 +57,7 @@ export interface LeadDependencies {
   // Optional. Plain rules answer whenever it is absent, late or failing.
   advisor?: LeadAdvisor;
   advisorTimeoutMs?: number;
+  mediaEnv?: NodeJS.ProcessEnv;
 }
 
 type Entry = 'create' | 'asr_extract' | 'multimodal_capture' | 'callback';
@@ -91,9 +94,16 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
 
   async function suggest(actor: CrmActor, facts: LeadFacts, region: string) {
     return adviseLead(facts, {
-      productLines: actor.productLines, calendar: (await settings.calendars())(region), now: clock(),
+      channels: await settings.channels(), productLines: actor.productLines, calendar: (await settings.calendars())(region), now: clock(),
       advisor: deps.advisor, timeoutMs: deps.advisorTimeoutMs,
     });
+  }
+
+  function checkChannel(channels: LeadChannels, source: string) {
+    if (!channelItems(channels).some(item => item.code === source)) {
+      throw new LeadError(400, 'CHANNEL_UNAVAILABLE');
+    }
+    return source;
   }
 
   function draftOf(entry: Entry, input: Input, extracted?: Extracted, suggested?: LeadSuggestion) {
@@ -152,6 +162,12 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     const recordingId = optionalKey(input, 'recordingId');
     const ownerId = optionalId(input, 'ownerId');
     const draft = draftOf(entry, input, extracted, suggested);
+    const channels = await settings.channels();
+    if (channels !== defaultChannels) {
+      const selected = optionalText(input, 'source', 60);
+      if (selected) checkChannel(channels, selected);
+      draft.source = suggestChannel(channels, draft.requirementSummary ?? '', draft.source)?.code ?? '待确认渠道';
+    }
     const hash = requestHash(entry, input);
     const owner = await people.owner(actor, ownerId, territory);
     const teamLeader = ownerId && entry === 'callback' ? await people.leader(territory, owner, true) : undefined;
@@ -399,9 +415,41 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
 
   const countOf = (rows: Row[]) => Number(rows[0]?.total ?? 0);
 
+  async function dedupCheck(actor: CrmActor, raw: unknown) {
+    requireWritable(actor);
+    const input = strictInput(raw, ['phone']);
+    const phone = normalizePhone(input.phone);
+    if (!phone) return { checked: false, reason: 'NO_VALID_PHONE', duplicate: false, sources: [] };
+    const lead = await store.byPhone(phone);
+    const visible = lead && canAccess(actor, lead);
+    const sources: Row[] = [{
+      source: 'leads', status: 'checked', matched: !!lead, masked: !!lead && !visible,
+      reference: visible ? { id: lead.id, leadCode: lead.leadCode, company: lead.company } : null,
+    }];
+    for (const source of ['accounts', 'pool', 'upstream'] as const) {
+      const lookup = deps.dedupSources?.[source];
+      try {
+        if (!lookup) throw new Error('not configured');
+        const match = await lookup(phone);
+        const shown = match?.scope && canAccess(actor, match.scope);
+        sources.push({
+          source, status: 'checked', matched: !!match, masked: !!match && !shown,
+          reference: shown ? match.reference ?? null : null,
+        });
+      } catch {
+        sources.push({ source, status: 'unavailable', matched: null, masked: false, reference: null });
+      }
+    }
+    return {
+      checked: true, duplicate: sources.some(item => item.matched === true),
+      complete: sources.every(item => item.status === 'checked'), sources,
+    };
+  }
+
   return {
-    metadata(actor: CrmActor) {
+    async metadata(actor: CrmActor) {
       return {
+        leadChannels: await settings.channels(),
         productLines: actor.productLines, region: actor.region, roles: actor.roles,
         views: hasManagementView(actor) ? ['personal', 'management'] : ['personal'],
         stages: LEAD_STAGES, transitions: STAGE_TRANSITIONS, grades: LEAD_GRADES,
@@ -458,10 +506,11 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     },
 
     async updateLead(actor: CrmActor, raw: unknown) {
-      const input = strictInput(raw, ['leadId', 'eventKey', 'version', ...NOTE_KEYS]);
+      const input = strictInput(raw, ['leadId', 'eventKey', 'version', 'source', ...NOTE_KEYS]);
       const version = versionOf(input);
-      const notes = notesOf(input);
-      const keys = NOTE_KEYS.filter(name => input[name] !== undefined);
+      const source = input.source === undefined ? undefined : checkChannel(await settings.channels(), requiredText(input, 'source', 60));
+      const notes = { ...notesOf(input), source };
+      const keys = ([...NOTE_KEYS, 'source'] as const).filter(name => input[name] !== undefined);
       if (!keys.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
       return mutate(actor, command(input, 'lead_update', within(EDITORS)), async lead => {
         requireState(lead, version, LEAD_STATUSES.filter(status => !FINISHED_STATUSES.includes(status)));
@@ -528,35 +577,20 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       return { ...result, skipped: false };
     },
 
-    async dedupCheck(actor: CrmActor, raw: unknown) {
+    dedupCheck,
+
+    async prefillLeadFromMedia(actor: CrmActor, raw: unknown) {
       requireWritable(actor);
-      const input = strictInput(raw, ['phone']);
-      const phone = normalizePhone(input.phone);
-      if (!phone) return { checked: false, reason: 'NO_VALID_PHONE', duplicate: false, sources: [] };
-      const lead = await store.byPhone(phone);
-      const visible = lead && canAccess(actor, lead);
-      const sources: Row[] = [{
-        source: 'leads', status: 'checked', matched: !!lead, masked: !!lead && !visible,
-        reference: visible ? { id: lead.id, leadCode: lead.leadCode, company: lead.company } : null,
-      }];
-      for (const source of ['accounts', 'pool', 'upstream'] as const) {
-        const lookup = deps.dedupSources?.[source];
-        try {
-          if (!lookup) throw new Error('not configured');
-          const match = await lookup(phone);
-          const shown = match?.scope && canAccess(actor, match.scope);
-          sources.push({
-            source, status: 'checked', matched: !!match, masked: !!match && !shown,
-            reference: shown ? match.reference ?? null : null,
-          });
-        } catch {
-          sources.push({ source, status: 'unavailable', matched: null, masked: false, reference: null });
-        }
-      }
-      return {
-        checked: true, duplicate: sources.some(item => item.matched === true),
-        complete: sources.every(item => item.status === 'checked'), sources,
-      };
+      if (!actor.roles.some(role => EDITORS.includes(role)) || !actor.productLines.length) throw new CrmDenied();
+      const media = parseMedia(raw);
+      const channels = await settings.channels();
+      const lines = await settings.enabledLines(actor.productLines);
+      const result = await recognizeMedia(media, { channels, lines }, clock(), deps.mediaEnv);
+      if (!result.ok || !result.phone) return result;
+      const current = await read(actor.id, actor.roles);
+      if (!current.roles.some(role => EDITORS.includes(role))) throw new CrmDenied();
+      const dedup = await dedupCheck(current, { phone: result.phone });
+      return { ...result, dedup };
     },
 
     async scoreLead(actor: CrmActor, raw: unknown) {
@@ -595,6 +629,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const version = versionOf(input);
       const leaderId = optionalId(input, 'leaderId');
       const source = optionalText(input, 'source', 60);
+      if (source) checkChannel(await settings.channels(), source);
       const cmd = command(input, 'market_confirm', within(CONFIRMERS));
       const { lead, done } = await prepare(actor, cmd);
       if (done) return done;

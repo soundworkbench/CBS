@@ -13,7 +13,7 @@ import { createDealMonitor } from './deal-monitor';
 import { createDealService } from './deal-service';
 import { registerDealSettings } from './deal-settings';
 import { createLeadService } from './lead-service';
-import { registerLeadSla } from './lead-settings';
+import { registerLeadChannels, registerLeadSla } from './lead-settings';
 import { createLeadSlaMonitor } from './lead-sla';
 import {
   ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, verifyAccountSchema, verifyDealSchema,
@@ -67,7 +67,7 @@ export default class CrmServer extends Plugin {
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
     this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read, deals)));
-    this.cleanup.push(registerLeadSla(this.db), registerDealSettings(this.db));
+    this.cleanup.push(registerLeadSla(this.db), registerLeadChannels(this.db), registerDealSettings(this.db));
     for (const monitor of [createLeadSlaMonitor(this.db, read, { notify }), createDealMonitor(this.db, read, deals, { notify })]) {
       this.cleanup.push(() => monitor.stop());
       monitor.start();

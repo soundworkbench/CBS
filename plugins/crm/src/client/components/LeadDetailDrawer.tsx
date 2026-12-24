@@ -7,12 +7,13 @@ import {
   ConfirmDangerDialog,
   DetailDrawer,
   Input,
+  Select,
   StatusPill,
   Textarea,
   WorkbenchError,
   WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
-import { maskPhone, type LeadStatus } from '../../shared/lead-domain';
+import { FINISHED_STATUSES, maskPhone, type LeadStatus } from '../../shared/lead-domain';
 import {
   advanceLeadStage,
   convertLeadToDeal,
@@ -33,6 +34,7 @@ import {
 import {
   canAdvanceLead,
   canEditLead,
+  channelOptions,
   canLeaderReassign,
   canMarketConfirm,
   dispositionsFor,
@@ -96,6 +98,7 @@ export function LeadDetailDrawer({
 
   // Action draft fields (track dirty state)
   const [firstCallNote, setFirstCallNote] = useState('');
+  const [newSource, setNewSource] = useState('');
   const [confirmSource, setConfirmSource] = useState('');
   const [confirmLeaderId, setConfirmLeaderId] = useState('');
   const [reassignOpen, setReassignOpen] = useState(false);
@@ -123,7 +126,7 @@ export function LeadDetailDrawer({
 
   const isDirty = Boolean(
     firstCallNote.trim() ||
-    confirmSource.trim() ||
+    newSource || confirmSource.trim() ||
     confirmLeaderId.trim() ||
     reassignOwnerId.trim() ||
     reassignReason.trim(),
@@ -132,6 +135,7 @@ export function LeadDetailDrawer({
   function resetDrafts() {
     revealSeqRef.current += 1;
     setFirstCallNote('');
+    setNewSource('');
     setConfirmSource('');
     setConfirmLeaderId('');
     setReassignOpen(false);
@@ -328,6 +332,17 @@ export function LeadDetailDrawer({
         toStatus: 'following',
       });
       return { lead: result.lead, notice: resuming ? '已恢复跟进。' : '已标记完成首通，线索进入跟进中。' };
+    });
+  }
+
+  function handleSaveSource() {
+    if (!activeLead || !newSource) return;
+    void runAction('saveSource', async () => {
+      const result = await updateLead({
+        leadId: activeLead.id, eventKey: makeEventKey('channel'), version: activeLead.version, source: newSource,
+      });
+      setNewSource('');
+      return { lead: result.lead, notice: '获知渠道已保存。' };
     });
   }
 
@@ -602,7 +617,22 @@ export function LeadDetailDrawer({
               <dl className="sw-crm-kv-grid">
                 <div className="sw-crm-kv-item">
                   <dt>获知渠道</dt>
-                  <dd>{formatTwoLevelChannel(detail.source, detail.channelCategory)}</dd>
+                  <dd>{formatTwoLevelChannel(detail.source, detail.channelCategory, metadata.leadChannels)}</dd>
+                  {!writeDisabled && canEditLead(roles) && !FINISHED_STATUSES.includes(detail.status) &&
+                    !(detail.proxyPurchase && detail.designatedBrand) && (
+                    <dd className="sw-crm-inline-row">
+                      <Select
+                        label="修改获知渠道"
+                        value={newSource}
+                        options={[{ value: '', label: '保留原渠道' }, ...channelOptions(metadata.leadChannels)]}
+                        disabled={Boolean(busyAction)}
+                        onValueChange={setNewSource}
+                      />
+                      <Button size="sm" variant="outline" disabled={!newSource || Boolean(busyAction)} onClick={handleSaveSource}>
+                        保存渠道
+                      </Button>
+                    </dd>
+                  )}
                 </div>
                 <div className="sw-crm-kv-item">
                   <dt>所属产线</dt>
@@ -771,12 +801,12 @@ export function LeadDetailDrawer({
                 <div className="sw-crm-action-row">
                   <label className="sw-crm-field">
                     <span className="sw-crm-field-label">确认来源（可选）</span>
-                    <Input
-                      aria-label="初审确认来源"
-                      placeholder={detail.source}
+                    <Select
+                      label="初审确认来源"
+                      options={[{ value: '', label: '沿用原来源' }, ...channelOptions(metadata.leadChannels)]}
                       value={confirmSource}
                       disabled={writeDisabled || Boolean(busyAction)}
-                      onChange={e => setConfirmSource(e.target.value)}
+                      onValueChange={setConfirmSource}
                     />
                   </label>
                   <label className="sw-crm-field">

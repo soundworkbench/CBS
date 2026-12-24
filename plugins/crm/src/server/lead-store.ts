@@ -3,6 +3,7 @@ import {
   DEFAULT_CALENDAR, maskPhone, redactLeadNote, scoreLead, workingHoursBetween,
   type LeadStatus, type ScoreFactor, type WorkCalendar,
 } from '../shared/lead-domain';
+import { defaultChannels } from '../shared/lead-channels';
 import { CrmDenied, type CrmActor, type SalesRecordScope } from './access';
 import { LeadError } from './lead-input';
 
@@ -145,7 +146,12 @@ export function whereLeads(actor: CrmActor, view: LeadView, filters: LeadFilters
   // Voided records only show up when somebody asks for them.
   parts.push(filters.status ? 'status = ' + binds.add(filters.status) : "status <> 'voided'");
   if (filters.grade) parts.push('grade = ' + binds.add(filters.grade));
-  if (filters.source) parts.push('source = ' + binds.add(filters.source));
+  if (filters.source) {
+    // Legacy leads stored the public catalog label instead of the code.
+    const names = [filters.source];
+    if (Object.hasOwn(defaultChannels.labelByCode, filters.source)) names.push(defaultChannels.labelByCode[filters.source]);
+    parts.push('source = ANY(' + binds.add(names) + '::text[])');
+  }
   if (filters.keyword) {
     const pattern = binds.add('%' + filters.keyword.replace(/[\\%_]/g, '\\$&') + '%');
     parts.push('(company ILIKE ' + pattern + ' OR lead_code ILIKE ' + pattern + ')');
