@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
@@ -18,7 +19,7 @@ export const PART_GOVERNANCE_ACTIONS = [
   'plmPartSpecSaveDraft', 'plmPartSpecApprove', 'plmPartSpecBatchApprove',
 ] as const;
 
-function partGuard(db: Database, allowed: readonly string[]) {
+function partGuard(db: Database, allowed: readonly string[] | 'part.batch') {
   return function guarded(write: boolean, handler: (actor: Actor, body: unknown, ctx: ActionContext) => Promise<unknown>): ResourcerActionHandler {
     return async (ctx, next) => {
       try {
@@ -27,7 +28,9 @@ function partGuard(db: Database, allowed: readonly string[]) {
         if (!user?.id || user.isGuest) fail(401, 'UNAUTHENTICATED', '请先登录');
         const assigned = await loadUserRolesFromDb(ctx, user.id);
         const roles = active.filter(r => assigned.includes(r) && !['guest','anonymous'].includes(r));
-        if (!roles.length || (write && !roles.some(r => allowed.includes(r)))) {
+        const permitted = !write || (typeof allowed === 'string'
+          ? canPlmAction(allowed, roles) : roles.some(role => allowed.includes(role)));
+        if (!roles.length || !permitted) {
           fail(403, 'FORBIDDEN', '当前角色无权执行该操作');
         }
         if (write && ctx.request.method?.toUpperCase() !== 'POST') fail(405, 'POST_REQUIRED', '请使用 POST');
@@ -47,7 +50,7 @@ function partGuard(db: Database, allowed: readonly string[]) {
 export const BATCH_SPEC_ACTIONS = ['partSpecsBatchParse','partSpecsBatchEnrichExternal'] as const;
 
 export function createBatchSpecActions(db: Database, catalog = new Catalog(db,new PartImages(db))) {
-  const guarded = partGuard(db,['root','admin','rd_admin','rd_builder','plm_admin','doc_control']);
+  const guarded = partGuard(db, 'part.batch');
   return {
     partSpecsBatchParse: guarded(true, (actor,body) => partSpecsBatchParse(db,actor,body)),
     partSpecsBatchEnrichExternal: guarded(true, (actor,body) => partSpecsBatchEnrichExternal(db,actor,body,catalog)),

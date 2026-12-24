@@ -1,3 +1,4 @@
+import { canPlmAction, plmConstraints } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
@@ -13,14 +14,10 @@ import { findDuplicate, importAsAvlCandidate, importAsNewPartRequest } from './i
 import { allowedPersistenceProviders, requireProviderPersistence } from './persistence-policy';
 import { catalogId, object, sanitizeEngineeringText } from './projection';
 
-const WRITE_ROLES = new Set(['rd_builder', 'rd_pmo', 'plm_admin', 'admin']);
-const READ_ROLES = new Set([...WRITE_ROLES, 'rd_member', 'rd_viewer']);
-const GUEST_ROLES = new Set(['guest', 'anonymous', 'public']);
-
 async function authorize(ctx: ActionContext, db: Database, write: boolean) {
   const user = ctx.state?.currentUser;
   const userId = user?.id;
-  if (user?.isGuest === true || GUEST_ROLES.has(String(user?.username ?? '').trim().toLowerCase())) {
+  if (user?.isGuest === true || plmConstraints.guest.has(String(user?.username ?? '').trim().toLowerCase())) {
     throw new PartSelectorError(401, 'UNAUTHENTICATED', '请先登录研发工作台');
   }
   if ((typeof userId !== 'string' && typeof userId !== 'number') || !/^\d{1,20}$/.test(String(userId)) || /^0+$/.test(String(userId))) {
@@ -44,14 +41,14 @@ async function authorize(ctx: ActionContext, db: Database, write: boolean) {
     throw new PartSelectorError(503, 'ROLE_LOOKUP_UNAVAILABLE', '角色核验暂不可用');
   }
 
-  if (roles.length && roles.every((role) => GUEST_ROLES.has(role))) {
+  if (roles.length && roles.every((role) => plmConstraints.guest.has(role))) {
     throw new PartSelectorError(401, 'UNAUTHENTICATED', '请先登录研发工作台');
   }
-  if (!roles.some((role) => (write ? WRITE_ROLES : READ_ROLES).has(role))) {
+  if (!canPlmAction(write ? 'selector.write' : 'selector.read', roles)) {
     throw new PartSelectorError(403, 'FORBIDDEN_ROLE', '当前角色无权执行此操作');
   }
   const activeRoles = extractRoleNames(ctx, { requireActiveRole: true }).filter(role => roles.includes(role));
-  return { userId: String(userId), activeRoles, canImport: roles.some((role) => WRITE_ROLES.has(role)) };
+  return { userId: String(userId), activeRoles, canImport: canPlmAction('selector.write', roles) };
 }
 
 const identifier = z.string().trim().max(120).refine((value) => Boolean(catalogId(value)));

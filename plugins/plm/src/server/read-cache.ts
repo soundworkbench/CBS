@@ -1,3 +1,4 @@
+import { hasPlmOverrides } from './rbac-policy';
 import { bomCatalogParams, requireBomCatalogRead } from './plm-access';
 import { invalidatePartFacets } from './plm/parts-facet-cache';
 import { invalidateMembership, membershipCacheKey, projectScope } from './project-scope';
@@ -902,6 +903,10 @@ export class RdReadCache {
         }
         return;
       }
+
+      // A cached response skips handler authorization. Never reuse default-policy data
+      // while platform rules are active or their current state could not be verified.
+      if (hasPlmOverrides()) return handler(ctx, next);
 
       const userScoped =
         typeof spec.userScoped === 'function' ? spec.userScoped(ctx) : spec.userScoped === true;

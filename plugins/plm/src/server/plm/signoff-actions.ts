@@ -1,8 +1,8 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { getActorFromContext, getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError } from '../access-control/errors';
-import { SUNSET_MANAGER_ROLES } from '../wave4-readiness/sunset-controls';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { PlmServiceError } from './common';
 import type { NotificationApp } from './ecr-department-notice';
@@ -35,7 +35,7 @@ export function signoffActions(db: Database): Record<string, ResourcerActionHand
     return endpoint(method, async ctx => {
       const actor = await resolveTrustedAccessActor(ctx, db);
       if (ctx.state.feishuOidcSignoff || !actor.rolesVerifiedFromDb ||
-          !actor.effectiveRoles.some(role => SUNSET_MANAGER_ROLES.has(role))) {
+          !canPlmAction('sunset.manage', actor.effectiveRoles)) {
         throw new PlmServiceError('FORBIDDEN', 403, '仅限管理员或 PMO');
       }
       return execute(getRequestBody(ctx), actor.userId, getActorFromContext(ctx).name, ctx.app);

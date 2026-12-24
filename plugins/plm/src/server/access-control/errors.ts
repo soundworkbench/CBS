@@ -1,3 +1,4 @@
+import { plmDefaults } from '../rbac-policy';
 import { sanitizePlainText } from '../plain-text';
 import { createHash } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -38,7 +39,7 @@ export interface AccessControlActor {
  * Strict DB-only admin role whitelist for the 6 access-control governance mutations & reads.
  * Explicitly excludes `root`, `rd_pmo`, `pmo`, `plm_admin`, `doc_control`, `rd_member`, `rd_viewer`.
  */
-export const ACCESS_CONTROL_ADMIN_ROLES = ['rd_builder', 'admin'] as const;
+export const ACCESS_CONTROL_ADMIN_ROLES = plmDefaults['access.admin'];
 
 const CANONICAL_ROLE_LABELS: ReadonlyArray<readonly [string, string]> = [
   ['rd_builder', '系统管理员'],

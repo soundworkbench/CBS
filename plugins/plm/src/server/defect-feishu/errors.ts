@@ -1,3 +1,4 @@
+import { plmDefaults } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { scanMeegleSyncPii } from '../pii-guard';
 
@@ -297,51 +298,8 @@ export async function resolveDbUserAndRoles(
 }
 
 // Includes live Feishu OIDC roles (`rd_builder`, `rd_member`) per P1-1
-export const DEFECT_SYNC_ALLOWED_ROLES: ReadonlySet<string> = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_member',
-  'rd_pmo',
-  'pmo',
-  'pdt_manager',
-  'lpdt',
-  'rd_engineer',
-  'hw_engineer',
-  'me_engineer',
-  'sw_engineer',
-  'qa_lead',
-  'quality_engineer',
-  'plm_engineer',
-  'plm_admin',
-]);
+export const DEFECT_SYNC_ALLOWED_ROLES = new Set<string>(plmDefaults['defect.sync']);
 
-export const FEISHU_DISPATCH_ALLOWED_ROLES: ReadonlySet<string> = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'pmo',
-  'pdt_manager',
-  'lpdt',
-  'plm_admin',
-  'plm_engineer',
-  'qa_lead',
-]);
+export const FEISHU_DISPATCH_ALLOWED_ROLES = new Set<string>(plmDefaults['feishu.dispatch']);
 
-export const PLM_APPROVAL_ALLOWED_ROLES: ReadonlySet<string> = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'pmo',
-  'pdt_manager',
-  'lpdt',
-  'plm_admin',
-  'plm_engineer',
-  'qa_lead',
-  'ccb_reviewer',
-]);
+export const PLM_APPROVAL_ALLOWED_ROLES = new Set<string>(plmDefaults['feishu.approve']);

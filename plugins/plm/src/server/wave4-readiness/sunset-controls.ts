@@ -1,6 +1,6 @@
+import { canPlmAction, plmConstraints, plmDefaults } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
-import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import type { SunsetState } from '../../shared/wave4-readiness/sunset';
 import { runInIpdOpsTransaction } from '../ipd-ops/errors';
 import {
@@ -8,16 +8,7 @@ import {
   Wave4ReadinessError, type Wave4ReadinessActor,
 } from './errors';
 
-export const SUNSET_MANAGER_ROLES: ReadonlySet<string> = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'pmo',
-]);
-const managers = SUNSET_MANAGER_ROLES;
-const members = new Set<string>([...WORKBENCH_WRITE_ALLOWED_ROLES, 'pmo', 'rd_viewer']);
+export const SUNSET_MANAGER_ROLES = new Set<string>(plmDefaults['sunset.manage']);
 const action = 'sunset_control';
 const auditTable = 'rd_workbox_audit_logs';
 const defaults = { allLogin: false, liveCards: false, nativeOnly: false, legacySync: true };
@@ -29,7 +20,7 @@ const change = z.object({
 
 export function canManageSunset(actor: Wave4ReadinessActor) {
   assertWave4Authenticated(actor);
-  return actor.roles.some(role => managers.has(role));
+  return canPlmAction('sunset.manage', actor.roles);
 }
 
 export function requireManager(actor: Wave4ReadinessActor) {
@@ -43,7 +34,7 @@ export async function memberIds(db: Database, writersOnly = false) {
     const binding = toPlain(row);
     const id = String(binding.userId ?? binding.user_id ?? '').trim();
     const role = binding.roleName ?? binding.role_name;
-    if (id && members.has(role) && (!writersOnly || role !== 'rd_viewer')) ids.add(id);
+    if (id && plmConstraints.sunsetMembers.has(role) && (!writersOnly || role !== 'rd_viewer')) ids.add(id);
   }
   return ids;
 }

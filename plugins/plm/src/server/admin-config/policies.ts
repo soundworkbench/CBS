@@ -1,3 +1,4 @@
+import { plmConstraints } from '../rbac-policy';
 import { z } from 'zod';
 import type { Policy, PolicySettings } from '../../shared/adminConfig';
 import { createDefaultReadinessChecklist, GTM_APPEALS_DIMENSION_LABELS } from '../../shared/gtm/helpers';
@@ -9,7 +10,6 @@ const materialLabels = [
   '整机成品', '产品物料', 'PCBA / 模块', '工装配套', '电子器件', '定制装配件',
   '外购件', '结构件', '辅料', '包装材料', '软件', '服务',
 ];
-const admins = ['rd_builder', 'admin', 'root'];
 export function defaultPolicies(): PolicySettings {
   const days = { warningDays: 3, overdueDays: 1, escalationDays: 3 };
   return {
@@ -37,11 +37,7 @@ export function defaultPolicies(): PolicySettings {
     },
     mcp_role_policy: {
       allowPersonalKeyDirectWrite: false,
-      toolGroupRoles: {
-        read_tools: [...admins, 'rd_pmo', 'rd_member', 'rd_viewer'],
-        draft_write_tools: [...admins, 'rd_pmo', 'rd_member'],
-        prereview_write_tools: [...admins, 'rd_pmo'], governance_tools: [...admins],
-      },
+      toolGroupRoles: structuredClone(plmConstraints.mcpGroups),
     },
   };
 }
@@ -53,7 +49,7 @@ const day = positive.max(365);
 const schedule = z.object({ warningDays: day, overdueDays: day, escalationDays: day }).strict();
 const roles = z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).max(100)
   .refine(items => new Set(items).size === items.length);
-const writers = roles.refine(items => !items.some(role => ['guest', 'anonymous', 'rd_viewer'].includes(role)));
+const writers = roles.refine(items => !items.some(role => plmConstraints.neverWrite.has(role)));
 const schemas = {
   sap_material_types: z.array(z.object({
     code: z.string().regex(/^90(?:0[1-9]|1[0-2])$/), label, isFinishedProduct: z.boolean(),

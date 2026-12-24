@@ -1,3 +1,4 @@
+import { plmRoles } from '../rbac-policy';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
@@ -8,7 +9,6 @@ import {
   type RematchProjectsInput,
   type RollbackProjectRematchInput,
 } from '../../shared/ipd/index';
-import { ACCESS_CONTROL_ADMIN_ROLES } from '../access-control/errors';
 import {
   buildLockTxOpts,
   IpdServiceError,
@@ -101,7 +101,7 @@ function assertRematchAdmin(actor: IpdActor): { userId: string; role: string } {
       '存量项目模板重匹配需要有效的已认证管理员标识',
     );
   }
-  if (!ACCESS_CONTROL_ADMIN_ROLES.some(role => role === actor.role)) {
+  if (!plmRoles('access.admin').some(role => role === actor.role)) {
     throw new IpdServiceError(
       'ACTOR_UNAUTHORIZED',
       403,

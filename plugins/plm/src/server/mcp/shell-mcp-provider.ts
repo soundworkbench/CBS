@@ -1,3 +1,4 @@
+import { withPlmPolicy } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type {
   McpToolActor, McpToolDefinition, McpToolProvider,
@@ -33,10 +34,13 @@ export function createRdMcpProvider(db: Database, readCache: RdReadCache, app?: 
         tier: tool.actionKind === 'read' ? 'read' : 'controlled_write',
         canAccess: actor => isToolAllowedForContext(tool, fromShellActor(actor)).allowed,
         async execute(args, { actor, signal }) {
-          const auth = fromShellActor(actor);
-          await assertUserActiveIfUsersTableAvailable(db, auth.userId);
-          const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache, app));
-          return result.data;
+          await assertUserActiveIfUsersTableAvailable(db, actor.userId);
+          // Shell discovery is synchronous. Re-evaluate live policy at execution, before accessing project data.
+          return withPlmPolicy(db, async () => {
+            const auth = fromShellActor(actor);
+            const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache, app));
+            return result.data;
+          });
         },
       };
     }),

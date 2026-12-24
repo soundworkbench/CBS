@@ -1,3 +1,4 @@
+import { canPlmAction, plmConstraints, plmRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import {
   STANDARD_WORKBENCH_ROLES,
@@ -12,7 +13,6 @@ import {
 import { isPostgresDb } from '../sap-plm-service';
 import { SENSITIVE_CONTACT_TEXT } from '../part-selector/projection';
 import {
-  ACCESS_CONTROL_ADMIN_ROLES,
   AccessControlError,
   buildTxOpts,
   clampPagination,
@@ -26,8 +26,6 @@ import {
   type AccessControlActor,
 } from './errors';
 import { appendAccessAuditLog, loadAuditPrivacy } from './audit-log-service';
-
-const PROTECTED_HOST_ROLES = new Set(['root', 'admin']);
 
 /**
  * Fixed PostgreSQL transaction advisory lock keys serializing role-governance writes
@@ -330,7 +328,7 @@ export async function listAccessMembers(
     let hasProtectedHostRole = false;
 
     for (const r of rawUserRoles) {
-      if (PROTECTED_HOST_ROLES.has(r.toLowerCase())) {
+      if (plmConstraints.host.has(r.toLowerCase())) {
         hasProtectedHostRole = true;
       }
       const std = normalizeStandardRole(r);
@@ -453,18 +451,18 @@ export async function updateAccessMemberRoles(
 
       const allBindings = await loadAllRoleBindings(db, tx);
 
-      // Re-verify caller still holds rd_builder/admin inside the serialized lock
+      // Re-verify caller still holds an access admin role inside the serialized lock
       const actorStillAuthorized = allBindings.some(
         (b) =>
           b.userId === actor.userId &&
-          (ACCESS_CONTROL_ADMIN_ROLES as readonly string[]).includes(b.roleName.trim().toLowerCase()),
+          canPlmAction('access.admin', [b.roleName.trim().toLowerCase()]),
       );
       if (!actorStillAuthorized) {
         throw new AccessControlError(
           'FORBIDDEN',
           403,
           '当前操作人治理权限已失效，拒绝执行角色变更',
-          { requiredRoles: [...ACCESS_CONTROL_ADMIN_ROLES] },
+          { requiredRoles: plmRoles('access.admin') },
         );
       }
 
@@ -504,7 +502,7 @@ export async function updateAccessMemberRoles(
     // Never touch root/admin or non-workbench host roles; only mutate the 6 standard roles (+ legacy pmo)
     const rawNamesToRemove: string[] = [];
     for (const rawName of existingRawNames) {
-      if (PROTECTED_HOST_ROLES.has(rawName.toLowerCase())) continue;
+      if (plmConstraints.host.has(rawName.toLowerCase())) continue;
       const std = normalizeStandardRole(rawName);
       if (!std) continue;
       if (!targetStandardSet.has(std)) {

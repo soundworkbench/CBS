@@ -1,3 +1,4 @@
+import { canPlmAction, plmDefaults, plmRoles } from '../rbac-policy';
 export class Wave2OpsError extends Error {
   code: string;
   status: number;
@@ -23,38 +24,11 @@ export interface Wave2AuthenticatedActor {
   roles?: readonly string[];
 }
 
-export const WAVE2_RECONCILE_ALLOWED_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'pmo',
-  'rd_pmo',
-  'planning_lead',
-  'rd_lead',
-  'rd_meegle_sync',
-] as const;
+export const WAVE2_RECONCILE_ALLOWED_ROLES = plmDefaults['insights.reconcile'];
 
-const QUALITY_IMPORT_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'quality_admin',
-  'plm_admin',
-] as const;
+export const WAVE2_CERT_IMPORT_ALLOWED_ROLES = plmDefaults['quality.cert.import'];
 
-export const WAVE2_CERT_IMPORT_ALLOWED_ROLES = [
-  ...QUALITY_IMPORT_ROLES,
-  'qa_lead',
-  'compliance_admin',
-] as const;
-
-export const WAVE2_AVL_IMPORT_ALLOWED_ROLES = [
-  ...QUALITY_IMPORT_ROLES,
-  'procurement_admin',
-  'avl_admin',
-] as const;
+export const WAVE2_AVL_IMPORT_ALLOWED_ROLES = plmDefaults['quality.avl.import'];
 
 const GUEST_ROLE_SET = new Set(['anonymous', 'guest']);
 
@@ -93,7 +67,7 @@ export function assertWave2Authenticated(
 
 export function assertWave2HasAllowedRole(
   actor: Wave2AuthenticatedActor | null | undefined,
-  allowedRoles: readonly string[],
+  action: 'insights.reconcile' | 'quality.cert.import' | 'quality.avl.import',
   actionLabel: string,
   operation: 'import' | 'reconcile' = 'reconcile',
 ): { userId: string; name: string; roles: string[] } {
@@ -101,14 +75,13 @@ export function assertWave2HasAllowedRole(
   const roles = normalizeRoleList(actor.roles).filter(
     (r) => !GUEST_ROLE_SET.has(r.toLowerCase()),
   );
-  const allowedLower = new Set(allowedRoles.map((r) => r.toLowerCase()));
-  const permitted = roles.some((role) => allowedLower.has(role.toLowerCase()));
+  const permitted = canPlmAction(action, roles.map(role => role.toLowerCase()));
   if (!permitted) {
     throw new Wave2OpsError(
       'FORBIDDEN',
       403,
       `当前账号缺少执行「${actionLabel}」所需的受控角色权限`,
-      { requiredRoles: [...allowedRoles] },
+      { requiredRoles: plmRoles(action) },
     );
   }
   return {

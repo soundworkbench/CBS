@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import { ECR_PROXY_SIGNOFF_ROLES } from '../../shared/access-control/roles';
 import type { PlmEcr, PlmEcrReviewNode } from '../../shared/plm/change';
@@ -93,16 +94,7 @@ export function ecrActions(db: Database, policyGate?: RdPolicyGateRegistry): Rec
           return;
         }
         const body = getRequestBody(ctx);
-        const isAdminOrPmo = auth.roles.some(
-          (r) =>
-            r === 'root' ||
-            r === 'admin' ||
-            r === 'rd_admin' ||
-            r === 'rd_builder' ||
-            r === 'plm_admin' ||
-            r === 'rd_pmo' ||
-            r === 'pmo',
-        );
+        const isAdminOrPmo = canPlmAction('ecr.manage', auth.roles);
         const ecr = await updateEcr(db, body, auth.actor, { isAdminOrPmo });
         remindOnSubmit(db, ecr, ctx.app);
         sendJson(ctx, { ok: true, ecr });
@@ -120,16 +112,7 @@ export function ecrActions(db: Database, policyGate?: RdPolicyGateRegistry): Rec
           return;
         }
         const body = getRequestBody(ctx);
-        const isAdminOrPmo = auth.roles.some(
-          (r) =>
-            r === 'root' ||
-            r === 'admin' ||
-            r === 'rd_admin' ||
-            r === 'rd_builder' ||
-            r === 'plm_admin' ||
-            r === 'rd_pmo' ||
-            r === 'pmo',
-        );
+        const isAdminOrPmo = canPlmAction('ecr.manage', auth.roles);
         if (policyGate?.enabled && !await checkPolicyGate(
           policyGate, ctx, db, 'rd.plm.ecr_transition', String(body.ecrNo ?? '').trim(), body,
         )) return next();

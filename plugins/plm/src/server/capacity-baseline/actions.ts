@@ -1,3 +1,4 @@
+import { canPlmAction, plmRoles } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
 import {
@@ -21,7 +22,6 @@ import {
   RESTRICTED_REST_COLLECTION_NAMES,
 } from './collections';
 import {
-  CAPACITY_BASELINE_WRITE_ROLES,
   CapacityBaselineError,
   isUniqueConstraintError,
   normalizeRoleList,
@@ -210,15 +210,13 @@ function assertHasAuthenticatedRole(actor: CapacityBaselineActor): void {
 }
 
 function assertHasWriteRole(actor: CapacityBaselineActor, actionLabel: string): void {
-  const allowed = actor.roles.some((r) =>
-    (CAPACITY_BASELINE_WRITE_ROLES as readonly string[]).includes(r),
-  );
+  const allowed = canPlmAction('capacity.write', actor.roles);
   if (!allowed) {
     throw new CapacityBaselineError(
       'FORBIDDEN',
       403,
-      `当前账号角色无权执行「${actionLabel}」（仅限 ${CAPACITY_BASELINE_WRITE_ROLES.join(' / ')} 权限）`,
-      { requiredRoles: [...CAPACITY_BASELINE_WRITE_ROLES] },
+      `当前账号角色无权执行「${actionLabel}」（仅限 ${plmRoles('capacity.write').join(' / ')} 权限）`,
+      { requiredRoles: [...plmRoles('capacity.write')] },
     );
   }
 }

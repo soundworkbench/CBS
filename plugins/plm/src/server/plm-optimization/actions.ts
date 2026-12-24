@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
@@ -42,7 +43,7 @@ function wantsFinancials(ctx: ActionContext) {
 }
 
 export function createOptimizationActions(db: Database) {
-  function action(allowed: readonly string[] | null, fn: (
+  function action(allowed: readonly string[] | 'sync.run' | null, fn: (
     actor: Actor, body: unknown, ctx: ActionContext, financial: boolean,
   ) => Promise<unknown>): ResourcerActionHandler {
     return async (ctx,next) => {
@@ -50,7 +51,9 @@ export function createOptimizationActions(db: Database) {
         const { userId,effectiveRoles: roles } = await resolveTrustedAccessActor(ctx,db);
         const financial = hasFinancialViewRole(roles);
         if (!financial && wantsFinancials(ctx)) fail(403,'FORBIDDEN_FINANCIAL_ACCESS','需要财务查看权限');
-        if (!roles.length || (allowed && !roles.some(r => allowed.includes(r)))) {
+        const permitted = !allowed || (typeof allowed === 'string'
+          ? canPlmAction(allowed, roles) : roles.some(role => allowed.includes(role)));
+        if (!roles.length || !permitted) {
           fail(403,'FORBIDDEN','当前角色无权执行该操作');
         }
         if (allowed && ctx.request.method?.toUpperCase() !== 'POST') fail(405,'POST_REQUIRED','请使用 POST');
@@ -66,7 +69,7 @@ export function createOptimizationActions(db: Database) {
     };
   }
   return {
-    syncSapInventory: action(['rd_meegle_sync','root'], (actor,body) => syncInventory(db,actor,body)),
+    syncSapInventory: action('sync.run', (actor,body) => syncInventory(db,actor,body)),
     plmOptimizationSummary: action(null, async (_,body,ctx,financial) =>
       ({ canViewFinancials:financial, ...await summary(db,financial) })),
     plmNormalizationClusters: action(null, (_,body,ctx) => clusters(db, paging(ctx),

@@ -9,7 +9,6 @@ import { PlmServiceError } from '../../plm/common';
 import { listEcns } from '../../plm/ecn-service';
 import { projectScope } from '../../project-scope';
 import { runPgSelect } from '../../sap-plm-service';
-import { TEST_MGMT_READ_ALLOWED_ROLES } from '../../test-mgmt/errors';
 import { getTestCoverageReport } from '../../test-mgmt/service';
 import { McpServiceError } from '../types';
 import { id, readTool, text } from './domain-tool';
@@ -184,7 +183,7 @@ export const engineeringTools = [
   }),
 
   readTool({
-    name: 'ipd_rtm_and_complaints_get', targetEntity: 'rd_ipd_requirements', allowedRoles: TEST_MGMT_READ_ALLOWED_ROLES,
+    name: 'ipd_rtm_and_complaints_get', targetEntity: 'rd_ipd_requirements', policyAction: 'test.read',
     description: '查询项目需求覆盖率、无用例需求和同产线历史客诉的根因与纠正措施。',
   }, z.strictObject({ project_id: text, product_line: text.optional(), keyword: text.optional() }),
   async (db, { project_id, product_line, keyword }) => {

@@ -1,3 +1,4 @@
+import { plmDefaults } from '../rbac-policy';
 import { sanitizePlainText } from '../plain-text';
 import type { Database } from '@nocobase/database';
 
@@ -20,18 +21,9 @@ export class CollabOpsError extends Error {
   }
 }
 
-export const COLLAB_SCAN_ALLOWED_ROLES = [
-  'rd_pmo',
-  'rd_builder',
-  'admin',
-  'root',
-] as const;
+export const COLLAB_SCAN_ALLOWED_ROLES = plmDefaults['collab.scan'];
 
-export const COLLAB_DELETE_PRIVILEGED_ROLES = [
-  'rd_builder',
-  'admin',
-  'root',
-] as const;
+export const COLLAB_DELETE_PRIVILEGED_ROLES = plmDefaults['collab.delete'];
 
 const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
 const CN_MOBILE_PATTERN = /(?<!\d)1[3-9]\d{9}(?!\d)/;

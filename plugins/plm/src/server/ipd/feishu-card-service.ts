@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
@@ -20,7 +21,7 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { updateWorkflowNode } from './ipd-engine-service';
-import { TR_GATE_APPROVER_ROLES, approveTrGate } from './tr-gate-service';
+import { approveTrGate } from './tr-gate-service';
 
 const DEFAULT_CARD_ACTION_TTL_MS = 48 * 60 * 60 * 1000;
 const MAX_CARD_ACTION_TTL_MS = 72 * 60 * 60 * 1000;
@@ -796,7 +797,7 @@ export async function handleFeishuCardCallback(
     // action === 'update_status': verify actor holds node ownerRole or TR_GATE_APPROVER_ROLES
     const actorRoles = new Set(actor.authorizedRoles ?? [actor.role]);
     const canUpdateStatus = Array.from(actorRoles).some(
-      (r) => r === ownerRole || TR_GATE_APPROVER_ROLES.has(r),
+      (r) => r === ownerRole || canPlmAction('ipd.gate.approve', [r]),
     );
     if (!canUpdateStatus) {
       throw new IpdServiceError(

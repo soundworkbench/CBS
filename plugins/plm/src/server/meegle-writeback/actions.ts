@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext, ActionHandler } from '@nocobase/server';
 import { ZodError } from 'zod';
@@ -22,8 +23,8 @@ export function writebackActions(db: Database) {
           if (!await isAuthorizedForSync(ctx)) return sendError(ctx, 403, 'SYNC_FORBIDDEN', '需要同步权限');
         } else {
           const actor = await resolveTrustedAccessActor(ctx, db);
-          const allowedRoles = guard === 'status' ? ['root', 'admin', 'rd_meegle_sync'] : ['root', 'admin'];
-          if (!actor.rolesVerifiedFromDb || !actor.effectiveRoles.some(role => allowedRoles.includes(role))) {
+          const action = guard === 'status' ? 'writeback.status' : 'writeback.admin';
+          if (!actor.rolesVerifiedFromDb || !canPlmAction(action, actor.effectiveRoles)) {
             return sendError(ctx, 403, 'FORBIDDEN', guard === 'status' ? '无权查看回写状态' : '仅系统管理员可操作');
           }
           userId = actor.userId;

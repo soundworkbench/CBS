@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { hydrateNocoBaseAuthIfNeeded } from '../auth-helpers';
@@ -94,8 +95,7 @@ export function parseOwnerUserId(rawUserId: string | number | null | undefined):
 export { isUniqueConstraintError } from '../shared/db-error-utils';
 
 export function isAdminRoleSet(roles: readonly string[]): boolean {
-  const adminSet = new Set(['root', 'admin', 'rd_admin']);
-  return roles.some((r) => adminSet.has(r.toLowerCase()));
+  return canPlmAction('power.admin', roles.map(role => role.toLowerCase()));
 }
 
 /**

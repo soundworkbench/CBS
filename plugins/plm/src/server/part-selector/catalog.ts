@@ -1,3 +1,4 @@
+import { canPlmAction } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionHandler } from '@nocobase/server';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ export function catalogActions(db: Database): Record<string, ActionHandler> {
   return {
     async engineeringCatalog(ctx, next) {
       const roles = await resolveEffectiveRoleNames(ctx);
-      if (!roles.some(role => ['root', 'plm_admin', 'plm_engineer', 'rd_engineer'].includes(role))) {
+      if (!canPlmAction('catalog.read', roles)) {
         return sendError(ctx, 403, 'FORBIDDEN', '需要物料检索权限');
       }
       const input = filters.safeParse({

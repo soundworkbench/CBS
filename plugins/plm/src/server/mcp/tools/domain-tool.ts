@@ -16,7 +16,7 @@ export function pageOf<T>(items: T[], page: number, pageSize: number) {
   return { total: items.length, page, pageSize, items: items.slice((page - 1) * pageSize, page * pageSize) };
 }
 
-type Metadata = Pick<McpToolDefinition, 'name' | 'description' | 'targetEntity' | 'allowedRoles'>;
+type Metadata = Pick<McpToolDefinition, 'name' | 'description' | 'targetEntity' | 'allowedRoles' | 'policyAction'>;
 
 function validate<T>(schema: z.ZodType<T>, args: unknown) {
   const parsed = schema.safeParse(args);
