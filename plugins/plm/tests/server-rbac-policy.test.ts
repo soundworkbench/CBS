@@ -2,6 +2,7 @@ import type { Database } from '@nocobase/database';
 import type { Application } from '@nocobase/server';
 import { describe, expect, it, vi } from 'vitest';
 import { computeMcpCapabilitiesFromRoles, hasMcpReadRole } from '../src/server/mcp/auth-guard';
+import { getMcpToolByName, isToolAllowedForContext } from '../src/server/mcp/tools';
 import { PluginRdWorkbenchServer } from '../src/server/plugin';
 import { PLM_POLICY_ACTIONS, STATIC_BLUEPRINT_ACTIONS } from '../src/server/plugin-access';
 import { allProjects } from '../src/server/project-scope';
@@ -84,6 +85,50 @@ describe('PLM platform access policies', () => {
     expect(await withPlmPolicy(db, () => canPlmAction('access.admin', ['admin']))).toBe(false);
     query.mockRejectedValueOnce({ original: { code: '42P01' } });
     expect(await withPlmPolicy(db, () => canPlmAction('access.admin', ['admin']))).toBe(true);
+  });
+
+  it('keeps defaults on hosts without SQL while roles outside the grant stay denied', async () => {
+    const db = { sequelize: { getDialect: () => 'sqlite' } } as unknown as Database;
+    await withPlmPolicy(db, () => {
+      expect(canPlmAction('ipd.write', ['rd_member'])).toBe(true);
+      expect(canPlmAction('ipd.write', ['rd_viewer'])).toBe(false);
+      expect(canPlmAction('ipd.write', [])).toBe(false);
+    });
+    expect(await withPlmPolicy({} as Database, () => canPlmAction('ipd.write', ['admin']))).toBe(false);
+  });
+
+  it('keeps dedicated MCP writes when general write grants are overridden', async () => {
+    const allowed = (name: string, role: string) => {
+      const tool = getMcpToolByName(name);
+      if (!tool) throw new Error(name);
+      return isToolAllowedForContext(tool, {
+        userId: '7', roles: [role], ...computeMcpCapabilitiesFromRoles([role], true),
+      }).allowed;
+    };
+    await withPlmPolicy(store({ rules: [rule('mcp.write', ['rd_pmo'])] }).db, () => {
+      for (const role of ['rd_ipd_agent', 'rd_line_owner']) {
+        expect(allowed('ipd_deliverable_upsert', role)).toBe(true);
+        expect(allowed('ipd_review_findings_submit', role)).toBe(true);
+        expect(allowed('ipd_project_update', role)).toBe(false);
+      }
+      expect(allowed('ipd_node_update', 'rd_line_owner')).toBe(true);
+      expect(allowed('ipd_node_update', 'rd_ipd_agent')).toBe(false);
+      for (const role of ['rd_member', 'rd_viewer', 'admin']) {
+        expect(allowed('ipd_deliverable_upsert', role)).toBe(false);
+      }
+      expect(allowed('ipd_deliverable_upsert', 'rd_pmo')).toBe(true);
+    });
+    await withPlmPolicy(store({ rules: [rule('mcp.write', ['rd_pmo']), rule('mcp.deliverable', ['rd_pmo'])] }).db, () => {
+      expect(allowed('ipd_deliverable_upsert', 'rd_ipd_agent')).toBe(false);
+    });
+  });
+
+  it('loads the policy for every action that checks sunset or power administration', () => {
+    for (const name of ['feishuSunsetControls', 'feishuSunsetUpdate', 'feishuSunsetReadiness',
+      'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind', 'commandPaletteSearch',
+      'plmEcrReminderSettings', 'plmEcrReminderConfigure', 'plmEcrReminderRun']) {
+      expect(PLM_POLICY_ACTIONS.has(name)).toBe(true);
+    }
   });
 
   it('rechecks policy before serving a warm read and skips unrelated actions', async () => {

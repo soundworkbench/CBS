@@ -1383,7 +1383,13 @@ export function isToolAllowedForContext(
   if (scopedAction && hasPlmOverrides(scopedAction) && !canPlmAction(scopedAction, roles)) {
     return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
   }
-  if (tool.accessTier === 'write' && hasPlmOverrides('mcp.write') && !auth.canWrite) {
+  const agent = roles.includes(IPD_AGENT_ROLE);
+  const nodeManager = tool.name === 'ipd_node_update' && roles.includes('rd_line_owner');
+  const reviewEvent = scopedAction === 'mcp.review.event' || scopedAction === 'mcp.deliverable';
+  // Dedicated roles hold separate grants for these tools, so a general write override must not revoke them.
+  const dedicatedWrite = nodeManager || (reviewEvent && [IPD_AGENT_ROLE, 'rd_line_owner']
+    .some(role => roles.includes(role) && allowedRoles?.includes(role)));
+  if (tool.accessTier === 'write' && hasPlmOverrides('mcp.write') && !auth.canWrite && !dedicatedWrite) {
     return { allowed: false, code: 'FORBIDDEN_WRITE_ROLE', message: '当前角色无权调用写入工具' };
   }
   if (rolePolicy) {
@@ -1396,9 +1402,7 @@ export function isToolAllowedForContext(
       message: '当前角色无权访问工作台只读工具',
     };
   }
-  const agent = auth.roles?.includes(IPD_AGENT_ROLE);
-  const nodeManager = tool.name === 'ipd_node_update' && auth.roles?.includes('rd_line_owner');
-  const reviewEventAllowed = (scopedAction === 'mcp.review.event' || scopedAction === 'mcp.deliverable') &&
+  const reviewEventAllowed = reviewEvent &&
     roles.some(role => !plmConstraints.neverWrite.has(role) && allowedRoles?.includes(role));
   // These dedicated roles do not inherit general workbench write access.
   if (reviewEventAllowed || (agent && tool.name === 'ipd_deliverable_upsert')) {

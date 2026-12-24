@@ -129,6 +129,8 @@ const request = new AsyncLocalStorage<Policy>();
 
 // Read before starting any business transaction. Only an absent table or row means no overrides.
 export async function readPlmPolicy(db: Database): Promise<Policy> {
+  // A model-only host has no SQL-backed platform store, so no override can exist. Query failures still deny.
+  if (db?.sequelize && typeof db.sequelize.query !== 'function') return new Map();
   try {
     const [rows] = await db.sequelize.query(
       "SELECT payload FROM wb_platform_configs WHERE namespace = 'platform' AND module = 'rbac_policies'");
