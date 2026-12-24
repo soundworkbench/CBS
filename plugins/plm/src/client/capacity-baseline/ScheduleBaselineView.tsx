@@ -1,6 +1,7 @@
 import { Alert, Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BASELINE_GATE_CODES,
   BASELINE_GATE_LABELS,
@@ -10,9 +11,10 @@ import {
   type ScheduleBaselineComparisonResponse,
   type ScheduleBaselineFreezeInput,
 } from '../../shared/capacity-baseline/index';
+
+type ScheduleBaselineComparisonNode = ScheduleBaselineComparisonResponse['nodes'][number];
 import {
   cardStyle,
-  CB_BORDER,
   CB_TOKENS,
   formatSlipDaysLabel,
   formatTimestampShort,
@@ -64,6 +66,77 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
   };
 
   const summary = comparison?.summary ?? null;
+
+  const columns = useMemo<readonly WorkbenchColumn<ScheduleBaselineComparisonNode>[]>(() => [
+    {
+      key: 'node',
+      header: '阶段 / 节点',
+      cell: (node) => (
+        <div
+          ref={(el) => {
+            const tr = el?.closest('tr');
+            if (tr) tr.dataset.testid = `baseline-row-${node.nodeCode}`;
+          }}
+        >
+          <div style={{ fontWeight: 600, color: CB_TOKENS.textPrimary }}>{node.nodeName}</div>
+          <div style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
+            {node.nodeCode}
+            {node.stageLabel ? ` · ${node.stageLabel}` : ''}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'baselinePlannedEnd',
+      header: '冻结基线日',
+      align: 'center',
+      cell: (node) => <span style={{ fontFamily: 'monospace' }}>{node.baselinePlannedEnd ?? '—'}</span>,
+    },
+    {
+      key: 'currentPlannedEnd',
+      header: '当前计划日',
+      align: 'center',
+      cell: (node) => <span style={{ fontFamily: 'monospace' }}>{node.currentPlannedEnd ?? '—'}</span>,
+    },
+    {
+      key: 'actualEnd',
+      header: '实际完成日',
+      align: 'center',
+      cell: (node) => <span style={{ fontFamily: 'monospace' }}>{node.actualEnd ?? '—'}</span>,
+    },
+    {
+      key: 'slipDays',
+      header: '相对基线偏差',
+      align: 'center',
+      cell: (node) => {
+        const slipColor =
+          node.slipDays === null
+            ? CB_TOKENS.textSecondary
+            : node.slipDays > 0
+              ? CB_TOKENS.danger
+              : node.slipDays < 0
+                ? CB_TOKENS.success
+                : CB_TOKENS.textPrimary;
+        return (
+          <span
+            data-testid={`slip-days-${node.nodeCode}`}
+            style={{ fontWeight: 700, fontFamily: 'monospace', color: slipColor }}
+          >
+            {formatSlipDaysLabel(node.slipDays)}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'varianceStatus',
+      header: '状态判定',
+      align: 'center',
+      cell: (node) => {
+        const badge = varianceBadgeMeta(node.varianceStatus);
+        return <StatusPill tone={badge.tone}>{badge.label}</StatusPill>;
+      },
+    },
+  ], []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="schedule-baseline-view">
@@ -286,88 +359,16 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
       )}
 
       {/* Variance Comparison Table */}
-      <div style={{ ...cardStyle, padding: 0, overflowX: 'auto' }}>
-        <table
-          data-testid="baseline-variance-table"
-          style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720, fontSize: 12.5 }}
-        >
-          <thead>
-            <tr style={{ background: CB_TOKENS.surfaceMuted, borderBottom: CB_BORDER }}>
-              <th style={{ textAlign: 'left', padding: '10px 12px', fontWeight: 600 }}>阶段 / 节点</th>
-              <th style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 600 }}>冻结基线日</th>
-              <th style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 600 }}>当前计划日</th>
-              <th style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 600 }}>实际完成日</th>
-              <th style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 600 }}>相对基线偏差</th>
-              <th style={{ textAlign: 'center', padding: '10px 12px', fontWeight: 600 }}>状态判定</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!comparison || comparison.nodes.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={6}
-                  style={{ padding: 20, textAlign: 'center', color: CB_TOKENS.textSecondary }}
-                >
-                  {loading ? '正在加载基线偏差数据…' : '暂无可对比的流程节点数据'}
-                </td>
-              </tr>
-            ) : (
-              comparison.nodes.map((node) => {
-                const badge = varianceBadgeMeta(node.varianceStatus);
-                const slipColor =
-                  node.slipDays === null
-                    ? CB_TOKENS.textSecondary
-                    : node.slipDays > 0
-                      ? CB_TOKENS.danger
-                      : node.slipDays < 0
-                        ? CB_TOKENS.success
-                        : CB_TOKENS.textPrimary;
-
-                return (
-                  <tr
-                    key={`${node.nodeKey}-${node.nodeCode}`}
-                    data-testid={`baseline-row-${node.nodeCode}`}
-                    style={{ borderBottom: CB_BORDER }}
-                  >
-                    <td style={{ padding: '9px 12px' }}>
-                      <div style={{ fontWeight: 600, color: CB_TOKENS.textPrimary }}>
-                        {node.nodeName}
-                      </div>
-                      <div style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
-                        {node.nodeCode}
-                        {node.stageLabel ? ` · ${node.stageLabel}` : ''}
-                      </div>
-                    </td>
-                    <td style={{ padding: '9px 8px', textAlign: 'center', fontFamily: 'monospace' }}>
-                      {node.baselinePlannedEnd ?? '—'}
-                    </td>
-                    <td style={{ padding: '9px 8px', textAlign: 'center', fontFamily: 'monospace' }}>
-                      {node.currentPlannedEnd ?? '—'}
-                    </td>
-                    <td style={{ padding: '9px 8px', textAlign: 'center', fontFamily: 'monospace' }}>
-                      {node.actualEnd ?? '—'}
-                    </td>
-                    <td
-                      data-testid={`slip-days-${node.nodeCode}`}
-                      style={{
-                        padding: '9px 8px',
-                        textAlign: 'center',
-                        fontWeight: 700,
-                        fontFamily: 'monospace',
-                        color: slipColor,
-                      }}
-                    >
-                      {formatSlipDaysLabel(node.slipDays)}
-                    </td>
-                    <td style={{ padding: '9px 12px', textAlign: 'center' }}>
-                      <StatusPill tone={badge.tone}>{badge.label}</StatusPill>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+      <div style={{ ...cardStyle, padding: 0, overflowX: 'auto' }} data-testid="baseline-variance-table">
+        <WorkbenchDataTable<ScheduleBaselineComparisonNode>
+          label="计划基线偏差对比"
+          rows={comparison?.nodes ?? []}
+          columns={columns}
+          rowKey={(node) => `${node.nodeKey}-${node.nodeCode}`}
+          pagination={null}
+          loading={loading && (!comparison || comparison.nodes.length === 0)}
+          empty="暂无可对比的流程节点数据"
+        />
       </div>
     </div>
   );

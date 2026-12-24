@@ -1,3 +1,4 @@
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -158,6 +159,97 @@ export function EscalationCenterPanel({
       return true;
     });
   }, [entityFilter, levelFilter, logs, modeFilter]);
+
+  const expandedLog = useMemo(
+    () => (expandedLogId === null ? null : visibleLogs.find((item) => item.id === expandedLogId) ?? null),
+    [expandedLogId, visibleLogs],
+  );
+
+  const columns = useMemo<readonly WorkbenchColumn<EscalationLogRecord>[]>(() => [
+    {
+      key: 'createdAt',
+      header: '时间',
+      cell: (log) => (
+        <span
+          ref={(el) => {
+            const tr = el?.closest('tr');
+            if (tr) tr.dataset.testid = `escalation-log-row-${log.id}`;
+          }}
+          style={{ whiteSpace: 'nowrap', color: COLLAB_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}
+        >
+          {formatCollabTime(log.createdAt)}
+        </span>
+      ),
+    },
+    {
+      key: 'entity',
+      header: '对象',
+      cell: (log) => (
+        <div>
+          <div style={{ fontWeight: 500 }}>
+            {COLLAB_ENTITY_LABELS[log.entityType] ?? '其他事项'} · {log.entityId}
+          </div>
+          {typeof log.payload?.entityTitle === 'string' ? (
+            <div style={{ fontSize: 11, color: COLLAB_TOKENS.textSecondary }}>{log.payload.entityTitle}</div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'escalationLevel',
+      header: '升级级别',
+      cell: (log) => (
+        <span style={{ ...pillStyle, whiteSpace: 'nowrap' }}>
+          <span aria-hidden="true" style={statusDotStyle(levelToneColor(log.escalationLevel))} />
+          <span>{ESCALATION_LEVEL_LABELS[log.escalationLevel]}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'recipientName',
+      header: '通知角色',
+      cell: (log) => displayRoles(log.recipientName),
+    },
+    {
+      key: 'deliveryMode',
+      header: '安全投递状态',
+      cell: (log) => (
+        <span style={{ ...pillStyle, background: COLLAB_TOKENS.surface, whiteSpace: 'nowrap' }}>
+          <span aria-hidden="true" style={statusDotStyle(deliveryToneColor(log.deliveryMode))} />
+          <span>{deliveryLabels[log.deliveryMode]}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      cell: (log) => {
+        const isExpanded = expandedLogId === log.id;
+        return (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+            <a
+              href={log.deepLink}
+              target="_blank"
+              rel="noreferrer"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: COLLAB_TOKENS.brand, textDecoration: 'none', fontSize: 12 }}
+            >
+              <span>直达</span>
+              <ExternalLink size={11.5} />
+            </a>
+            <button
+              type="button"
+              data-testid={`escalation-preview-toggle-${log.id}`}
+              onClick={() => setExpandedLogId(isExpanded ? null : log.id)}
+              style={{ ...secondaryBtnStyle(false), height: 24, padding: '0 7px', fontSize: 11.5 }}
+            >
+              <span>卡片预览</span>
+              {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </button>
+          </div>
+        );
+      },
+    },
+  ], [expandedLogId]);
 
   return (
     <section
@@ -329,101 +421,47 @@ export function EscalationCenterPanel({
         </div>
       </div>
 
-      <div style={{ overflowX: 'auto', border: COLLAB_BORDER, borderRadius: 8 }}>
-        <table data-testid="escalation-logs-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, textAlign: 'left' }}>
-          <thead>
-            <tr style={{ background: COLLAB_TOKENS.surfaceMuted, borderBottom: COLLAB_BORDER }}>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>时间</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>对象</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>升级级别</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>通知角色</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>安全投递状态</th>
-              <th style={{ padding: '8px 10px', fontWeight: 600 }}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6} style={{ padding: 14, color: COLLAB_TOKENS.textSecondary }}>正在加载催办记录…</td>
-              </tr>
-            ) : visibleLogs.length === 0 ? (
-              <tr>
-                <td colSpan={6} data-testid="escalation-logs-empty" style={{ padding: 16, textAlign: 'center', color: COLLAB_TOKENS.textSecondary }}>
-                  暂无符合条件的催办记录，可点击上方「预览催办」查看待催办事项。
-                </td>
-              </tr>
-            ) : (
-              visibleLogs.map((log) => {
-                const isExpanded = expandedLogId === log.id;
-                return (
-                  <React.Fragment key={log.id}>
-                    <tr data-testid={`escalation-log-row-${log.id}`} style={{ borderBottom: COLLAB_BORDER }}>
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: COLLAB_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}>
-                        {formatCollabTime(log.createdAt)}
-                      </td>
-                      <td style={{ padding: '8px 10px' }}>
-                        <div style={{ fontWeight: 500 }}>
-                          {COLLAB_ENTITY_LABELS[log.entityType] ?? '其他事项'} · {log.entityId}
-                        </div>
-                        <div style={{ fontSize: 11, color: COLLAB_TOKENS.textSecondary }}>{typeof log.payload?.entityTitle === 'string' ? log.payload.entityTitle : null}</div>
-                      </td>
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                        <span style={pillStyle}>
-                          <span aria-hidden="true" style={statusDotStyle(levelToneColor(log.escalationLevel))} />
-                          <span>{ESCALATION_LEVEL_LABELS[log.escalationLevel]}</span>
-                        </span>
-                      </td>
-                      <td style={{ padding: '8px 10px' }}>{displayRoles(log.recipientName)}</td>
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                        <span style={{ ...pillStyle, background: COLLAB_TOKENS.surface }}>
-                          <span aria-hidden="true" style={statusDotStyle(deliveryToneColor(log.deliveryMode))} />
-                          <span>{deliveryLabels[log.deliveryMode]}</span>
-                        </span>
-                      </td>
-                      <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <a href={log.deepLink} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: COLLAB_TOKENS.brand, textDecoration: 'none', fontSize: 12 }}>
-                            <span>直达</span>
-                            <ExternalLink size={11.5} />
-                          </a>
-                          <button
-                            type="button"
-                            data-testid={`escalation-preview-toggle-${log.id}`}
-                            onClick={() => setExpandedLogId(isExpanded ? null : log.id)}
-                            style={{ ...secondaryBtnStyle(false), height: 24, padding: '0 7px', fontSize: 11.5 }}
-                          >
-                            <span>卡片预览</span>
-                            {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    {isExpanded ? (
-                      <tr style={{ background: COLLAB_TOKENS.surfaceMuted, borderBottom: COLLAB_BORDER }}>
-                        <td colSpan={6} style={{ padding: '10px 12px' }}>
-                          <div
-                            data-testid={`escalation-card-preview-${log.id}`}
-                            style={{ margin: 0, padding: 10, border: COLLAB_BORDER, borderRadius: 6, background: COLLAB_TOKENS.surface, fontSize: 11.5, overflowX: 'auto', whiteSpace: 'pre-wrap' }}
-                          >
-                            <strong>{ESCALATION_LEVEL_LABELS[log.escalationLevel]} · {COLLAB_ENTITY_LABELS[log.entityType]} {log.entityId}</strong>
-                            {typeof log.payload?.entityTitle === 'string' && <div>{log.payload.entityTitle}</div>}
-                            {typeof log.payload?.dueDate === 'string' && <div>计划日期：{log.payload.dueDate}</div>}
-                            {typeof log.payload?.overdueDays === 'number' && (
-                              <div>{log.payload.overdueDays > 0 ? `已逾期 ${log.payload.overdueDays} 天`
-                                : log.payload.overdueDays === 0 ? '今日到期' : `还有 ${-log.payload.overdueDays} 天到期`}</div>
-                            )}
-                            <div>通知对象：{displayRoles(log.recipientName)} · {deliveryLabels[log.deliveryMode]}</div>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </React.Fragment>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+      <div data-testid="escalation-logs-table" style={{ overflowX: 'auto', border: COLLAB_BORDER, borderRadius: 8 }}>
+        <WorkbenchDataTable<EscalationLogRecord>
+          label="超期催办记录列表"
+          rows={visibleLogs}
+          columns={columns}
+          rowKey={(log) => log.id}
+          selected={(log) => expandedLogId === log.id}
+          pagination={null}
+          loading={loading}
+          empty={
+            <span data-testid="escalation-logs-empty">
+              暂无符合条件的催办记录，可点击上方「预览催办」查看待催办事项。
+            </span>
+          }
+        />
       </div>
+
+      {expandedLog ? (
+        <div
+          data-testid={`escalation-card-preview-${expandedLog.id}`}
+          style={{
+            margin: 0,
+            padding: 10,
+            border: COLLAB_BORDER,
+            borderRadius: 6,
+            background: COLLAB_TOKENS.surfaceMuted,
+            fontSize: 11.5,
+            overflowX: 'auto',
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          <strong>{ESCALATION_LEVEL_LABELS[expandedLog.escalationLevel]} · {COLLAB_ENTITY_LABELS[expandedLog.entityType]} {expandedLog.entityId}</strong>
+          {typeof expandedLog.payload?.entityTitle === 'string' && <div>{expandedLog.payload.entityTitle}</div>}
+          {typeof expandedLog.payload?.dueDate === 'string' && <div>计划日期：{expandedLog.payload.dueDate}</div>}
+          {typeof expandedLog.payload?.overdueDays === 'number' && (
+            <div>{expandedLog.payload.overdueDays > 0 ? `已逾期 ${expandedLog.payload.overdueDays} 天`
+              : expandedLog.payload.overdueDays === 0 ? '今日到期' : `还有 ${-expandedLog.payload.overdueDays} 天到期`}</div>
+          )}
+          <div>通知对象：{displayRoles(expandedLog.recipientName)} · {deliveryLabels[expandedLog.deliveryMode]}</div>
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -1,11 +1,23 @@
+import { Input } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { signalLineLabel } from '../../shared/product-lines';
 import { usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  FolderPlus,
+  GitPullRequestCreate,
+  Plus,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
 import {
+  computeWeightedScore,
   INTEL_CATEGORIES,
   INTEL_CATEGORY_LABELS,
   INTEL_PRODUCT_LINES,
@@ -27,14 +39,28 @@ import {
   BORDER_SUBTLE,
   BTN_PRIMARY_PURPLE_STYLE,
   BTN_SECONDARY_STYLE,
+  getScoreBarColor,
   INPUT_STYLE,
   PANEL_CARD_STYLE,
+  StatusDot,
   SURFACE_MUTED,
   TEXT_MUTED,
   TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from './intelIntakeStyles';
-import { IntelScorecardRow, type IntelDraftScore } from './IntelScorecardRow';
+import type { IntelDraftScore } from './IntelScorecardRow';
+
+const SCORE_DIMENSIONS: ReadonlyArray<{
+  key: keyof IntelScoreDimensions;
+  label: string;
+  ariaLabel: string;
+  testIdPrefix: string;
+}> = [
+  { key: 'score_strategic', label: '战略契合度', ariaLabel: '战略契合度', testIdPrefix: 'slider-strategic' },
+  { key: 'score_revenue', label: '商业收益潜力', ariaLabel: '商业收益潜力', testIdPrefix: 'slider-revenue' },
+  { key: 'score_urgency', label: '市场紧迫性', ariaLabel: '市场紧迫性', testIdPrefix: 'slider-urgency' },
+  { key: 'score_effort', label: '投入难度（越小越省力）', ariaLabel: '投入难度', testIdPrefix: 'slider-effort' },
+];
 
 export interface IntelIntakePanelProps {
   apiClient?: APIClientLike | null;
@@ -228,64 +254,136 @@ export function IntelIntakePanel({
     }
   };
 
+  const expandedRow = useMemo(
+    () => (expandedId === null ? null : signals.find((r) => r.id === expandedId) ?? null),
+    [expandedId, signals],
+  );
+  const expandedDraft = expandedRow ? draftScores[expandedRow.id] : undefined;
+
+  const columns = useMemo<readonly WorkbenchColumn<IntelSignalRecord>[]>(() => [
+    {
+      key: 'expand',
+      header: '',
+      cell: (row) => (
+        <button
+          type="button"
+          ref={(el) => {
+            const tr = el?.closest('tr');
+            if (tr) tr.dataset.testid = `intel-row-${row.id}`;
+          }}
+          aria-label={`展开评分卡 ${row.signal_code}`}
+          data-testid={`btn-expand-${row.id}`}
+          onClick={() => toggleExpand(row)}
+          style={{ ...BTN_SECONDARY_STYLE, padding: 3 }}
+        >
+          {expandedId === row.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </button>
+      ),
+    },
+    {
+      key: 'signal_code',
+      header: '编号 / 来源',
+      cell: (row) => (
+        <div>
+          <div style={{ fontWeight: 600, color: TEXT_PRIMARY }}>{row.signal_code}</div>
+          <div style={{ fontSize: 11.5, color: TEXT_MUTED }}>{INTEL_SOURCE_CHANNEL_LABELS[row.source_channel]}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'product_line',
+      header: '产线 / 分类',
+      cell: (row) => (
+        <div>
+          <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{row.product_line}</div>
+          <div style={{ fontSize: 11.5, color: TEXT_MUTED }}>{INTEL_CATEGORY_LABELS[row.category]}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'title',
+      header: '情报与创意标题',
+      cell: (row) => (
+        <div>
+          <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{row.title}</div>
+          {row.summary && <div style={{ fontSize: 11.5, color: TEXT_MUTED, marginTop: 2 }}>{row.summary}</div>}
+          {row.source_url && (
+            <a
+              href={row.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11.5, color: 'var(--primary)', marginTop: 2, textDecoration: 'none' }}
+            >
+              来源链接 <ArrowUpRight size={11} />
+            </a>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'weighted_score',
+      header: '综合价值分',
+      cell: (row) => (
+        <div style={{ minWidth: 110 }}>
+          <div data-testid={`intel-score-${row.id}`} style={{ fontWeight: 600, color: TEXT_PRIMARY, marginBottom: 4 }}>
+            {row.weighted_score.toFixed(1)}
+          </div>
+          <div style={{ width: '100%', height: 6, borderRadius: 99, backgroundColor: 'var(--border)', overflow: 'hidden' }}>
+            <div style={{ width: `${Math.min(Math.max(row.weighted_score, 0), 100)}%`, height: '100%', backgroundColor: getScoreBarColor(row.weighted_score) }} />
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: '状态',
+      cell: (row) => (
+        <div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+            <StatusDot status={row.status} />
+            <span>{INTEL_STATUS_LABELS[row.status]}</span>
+          </span>
+          {row.linked_requirement_id && (
+            <div style={{ fontSize: 11, color: 'var(--primary)', marginTop: 2 }}>需求 #{row.linked_requirement_id}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      align: 'right',
+      cell: (row) => (
+        <button type="button" onClick={() => toggleExpand(row)} style={BTN_SECONDARY_STYLE}>
+          {expandedId === row.id ? '收起' : '评分 / 转化'}
+        </button>
+      ),
+    },
+  ], [expandedId]);
+
   return (
     <div className="cry-rd-root" data-testid="intel-intake-panel" style={PANEL_CARD_STYLE}>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 12,
-        }}
-      >
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <div style={{ fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>
-            上游洞察情报与创意价值评分池
-          </div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>上游洞察情报与创意价值评分池</div>
           <div style={{ fontSize: 12, color: TEXT_MUTED }}>
-            共 {total} 条 · 平均价值分 {avgScore.toFixed(1)} · 已转需求 {countsByStatus.converted_req} ·
-            已转立项池 {countsByStatus.converted_project}
+            共 {total} 条 · 平均价值分 {avgScore.toFixed(1)} · 已转需求 {countsByStatus.converted_req} · 已转立项池 {countsByStatus.converted_project}
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            data-testid="btn-sync-insight-center"
-            onClick={handleSyncInsightCenter}
-            disabled={syncing}
-            style={BTN_SECONDARY_STYLE}
-          >
+          <button type="button" data-testid="btn-sync-insight-center" onClick={handleSyncInsightCenter} disabled={syncing} style={BTN_SECONDARY_STYLE}>
             <RefreshCw size={14} />
             {syncing ? '同步中...' : '同步洞察中心'}
           </button>
-          <button
-            type="button"
-            data-testid="btn-create-intel"
-            onClick={() => {
-              setModalError(null);
-              setModalOpen(true);
-            }}
-            style={BTN_PRIMARY_PURPLE_STYLE}
-          >
+          <button type="button" data-testid="btn-create-intel" onClick={() => { setModalError(null); setModalOpen(true); }} style={BTN_PRIMARY_PURPLE_STYLE}>
             <Plus size={14} />
             录入情报/创意
           </button>
         </div>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-          gap: 8,
-          padding: 10,
-          borderRadius: 8,
-          border: BORDER_SUBTLE,
-          backgroundColor: SURFACE_MUTED,
-        }}
-      >
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8, padding: 10, borderRadius: 8, border: BORDER_SUBTLE, backgroundColor: SURFACE_MUTED }}>
         <RdSelect
           aria-label="按产线筛选"
           data-testid="filter-product-line"
@@ -351,98 +449,92 @@ export function IntelIntakePanel({
       </div>
 
       {syncNotice && (
-        <div
-          role="status"
-          data-testid="intel-sync-notice"
-          style={{
-            padding: '8px 12px',
-            borderRadius: 6,
-            border: BORDER_SUBTLE,
-            backgroundColor: SURFACE_MUTED,
-            color: TEXT_SECONDARY,
-            fontSize: 12.5,
-          }}
-        >
+        <div role="status" data-testid="intel-sync-notice" style={{ padding: '8px 12px', borderRadius: 6, border: BORDER_SUBTLE, backgroundColor: SURFACE_MUTED, color: TEXT_SECONDARY, fontSize: 12.5 }}>
           {syncNotice}
         </div>
       )}
 
       {errorMsg && (
-        <div
-          role="alert"
-          data-testid="intel-error-alert"
-          style={{
-            padding: '8px 12px',
-            borderRadius: 6,
-            border: '1px solid var(--border)',
-            backgroundColor: 'var(--cs-danger-bg)',
-            color: 'var(--cs-danger-fg)',
-            fontSize: 12.5,
-          }}
-        >
+        <div role="alert" data-testid="intel-error-alert" style={{ padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border)', backgroundColor: 'var(--cs-danger-bg)', color: 'var(--cs-danger-fg)', fontSize: 12.5 }}>
           {errorMsg}
         </div>
       )}
 
       <div style={{ overflowX: 'auto', border: BORDER_SUBTLE, borderRadius: 8 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
-          <thead>
-            <tr
-              style={{
-                backgroundColor: SURFACE_MUTED,
-                borderBottom: BORDER_SUBTLE,
-                color: TEXT_MUTED,
-                textAlign: 'left',
-              }}
-            >
-              <th style={{ padding: '9px 10px', width: 32 }} />
-              <th style={{ padding: '9px 10px' }}>编号 / 来源</th>
-              <th style={{ padding: '9px 10px' }}>产线 / 分类</th>
-              <th style={{ padding: '9px 10px' }}>情报与创意标题</th>
-              <th style={{ padding: '9px 10px', width: 145 }}>综合价值分</th>
-              <th style={{ padding: '9px 10px', width: 120 }}>状态</th>
-              <th style={{ padding: '9px 10px', width: 150, textAlign: 'right' }}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && signals.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ padding: 24, textAlign: 'center', color: TEXT_MUTED }}>
-                  正在加载洞察情报评分卡...
-                </td>
-              </tr>
-            ) : signals.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ padding: 28, textAlign: 'center', color: TEXT_MUTED }}>
-                  暂无符合条件的情报或创意，可点击右上角「+ 录入情报/创意」或同步上游洞察中心
-                </td>
-              </tr>
-            ) : (
-              signals.map((row) => (
-                <IntelScorecardRow
-                  key={row.id}
-                  row={row}
-                  isExpanded={expandedId === row.id}
-                  isBusy={busyRowId === row.id}
-                  draft={draftScores[row.id]}
-                  onToggleExpand={toggleExpand}
-                  onUpdateDraft={updateDraftField}
-                  onSaveScore={(r) => void handleSaveScore(r)}
-                  onConvert={(r, t) => void handleConvert(r, t)}
-                />
-              ))
-            )}
-          </tbody>
-        </table>
+        <WorkbenchDataTable<IntelSignalRecord>
+          label="外部情报评分池"
+          rows={signals}
+          columns={columns}
+          rowKey={(row) => row.id}
+          selected={(row) => expandedId === row.id}
+          pagination={null}
+          loading={loading && signals.length === 0}
+          empty="暂无符合条件的情报或创意，可点击右上角「+ 录入情报/创意」或同步上游洞察中心"
+        />
       </div>
 
-      <IntelIntakeModal
-        open={modalOpen}
-        saving={savingModal}
-        error={modalError}
-        onClose={() => setModalOpen(false)}
-        onSubmit={handleCreateSignal}
-      />
+      {expandedRow && expandedDraft && (() => {
+        const isConverted = expandedRow.status === 'converted_req' || expandedRow.status === 'converted_project';
+        const isBusy = busyRowId === expandedRow.id;
+        const livePreviewScore = computeWeightedScore(expandedDraft);
+        return (
+          <form
+            data-testid={`intel-expanded-${expandedRow.id}`}
+            onSubmit={(e) => { e.preventDefault(); void handleSaveScore(expandedRow); }}
+            style={{ padding: 14, borderRadius: 8, border: BORDER_SUBTLE, backgroundColor: SURFACE_MUTED, display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: TEXT_PRIMARY }}>
+                {expandedRow.signal_code} · Aha! 风格四维价值评分卡（战略 35% · 收益 35% · 紧迫 20% · 省力 10%）
+              </div>
+              <div style={{ fontSize: 12.5, color: TEXT_SECONDARY }}>
+                实时预览分：<strong data-testid={`live-score-${expandedRow.id}`} style={{ color: TEXT_PRIMARY, marginLeft: 4 }}>{livePreviewScore.toFixed(1)}</strong>{' / 100'}
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+              {SCORE_DIMENSIONS.map((dim) => (
+                <label key={dim.key} style={{ fontSize: 12, color: TEXT_PRIMARY }}>
+                  {dim.label}：{expandedDraft[dim.key]}
+                  <Input type="range" aria-label={dim.ariaLabel} data-testid={`${dim.testIdPrefix}-${expandedRow.id}`} min={1} max={5} value={expandedDraft[dim.key]} onChange={(e) => updateDraftField(expandedRow.id, dim.key, Number(e.target.value))} style={{ width: '100%' }} />
+                </label>
+              ))}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {!isConverted && (
+                  <RdSelect
+                    aria-label="流转状态"
+                    value={expandedDraft.status}
+                    onValueChange={(v) => updateDraftField(expandedRow.id, 'status', v)}
+                    style={{ ...INPUT_STYLE, width: 140 }}
+                    options={[
+                      { value: 'new', label: '新录入' },
+                      { value: 'triaging', label: '初筛评估中' },
+                      { value: 'shortlisted', label: '高价值入围' },
+                      { value: 'parked', label: '暂缓搁置' },
+                    ]}
+                  />
+                )}
+                <button type="button" data-testid={`btn-save-score-${expandedRow.id}`} disabled={isBusy} onClick={() => void handleSaveScore(expandedRow)} style={BTN_SECONDARY_STYLE}>
+                  {isBusy ? '提交中...' : '保存评分'}
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button type="button" data-testid={`btn-convert-req-${expandedRow.id}`} disabled={isBusy || isConverted} onClick={() => void handleConvert(expandedRow, 'requirement')} style={BTN_SECONDARY_STYLE}>
+                  <GitPullRequestCreate size={14} />
+                  {expandedRow.status === 'converted_req' ? '已转研发需求' : '一键转研发需求'}
+                </button>
+                <button type="button" data-testid={`btn-convert-proj-${expandedRow.id}`} disabled={isBusy || isConverted} onClick={() => void handleConvert(expandedRow, 'project')} style={BTN_SECONDARY_STYLE}>
+                  <FolderPlus size={14} />
+                  {expandedRow.status === 'converted_project' ? '已转立项池' : '转入立项池'}
+                </button>
+              </div>
+            </div>
+          </form>
+        );
+      })()}
+
+      <IntelIntakeModal open={modalOpen} saving={savingModal} error={modalError} onClose={() => setModalOpen(false)} onSubmit={handleCreateSignal} />
     </div>
   );
 }
