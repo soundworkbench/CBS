@@ -1,5 +1,7 @@
 import { isRequestCancellation } from '@soundworkbench/workbench-kit';
-import { plmRead } from './nocobase-api.js';
+import { readHostGet, type HostReadFn } from './nocobase-api.js';
+
+export type PlmReadAction = 'snapshot' | 'ipdWeeklyHistory';
 
 export const WEEKLY_HISTORY_CHUNK_SIZE = 40;
 
@@ -106,13 +108,17 @@ export function shiftUtcWeek(weekStart: string, deltaWeeks: number): string {
 }
 
 async function readPlmJson(
-  action: 'snapshot' | 'ipdWeeklyHistory',
+  action: PlmReadAction,
   params: Record<string, string>,
   signal?: AbortSignal,
+  readHost: HostReadFn = readHostGet,
 ): Promise<Record<string, unknown>> {
+  if (action !== 'snapshot' && action !== 'ipdWeeklyHistory') {
+    throw new PlmWeeklyReadError(0, '仅允许调用只读周会接口');
+  }
   let response: Response;
   try {
-    response = await plmRead(action, params, signal);
+    response = await readHost(`plmWorkbench:${action}`, params, signal);
   } catch (error) {
     if (isRequestCancellation(error)) throw error;
     throw new PlmWeeklyReadError(0, '网络连接异常，请稍后重试。');
@@ -134,15 +140,24 @@ async function readPlmJson(
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new PlmWeeklyReadError(0, '项目周会数据格式异常。');
   }
-  const record = body as Record<string, unknown>;
+  let record = body as Record<string, unknown>;
   if (record.error || record.errors || record.ok === false || record.success === false) {
     throw new PlmWeeklyReadError(0, '项目周会数据读取失败，请稍后重试。');
+  }
+  if (Object.hasOwn(record, 'data') && record.data && typeof record.data === 'object' && !Array.isArray(record.data)) {
+    record = record.data as Record<string, unknown>;
+    if (record.error || record.errors || record.ok === false || record.success === false) {
+      throw new PlmWeeklyReadError(0, '项目周会数据读取失败，请稍后重试。');
+    }
   }
   return record;
 }
 
-export async function fetchPlmWeeklySnapshot(signal?: AbortSignal): Promise<PlmWeeklySnapshot> {
-  const payload = await readPlmJson('snapshot', { view: 'projects' }, signal);
+export async function fetchPlmWeeklySnapshot(
+  signal?: AbortSignal,
+  readHost?: HostReadFn,
+): Promise<PlmWeeklySnapshot> {
+  const payload = await readPlmJson('snapshot', { view: 'projects' }, signal, readHost);
   const roadmapOwners = new Map<string, string>();
   if (Array.isArray(payload.roadmap)) {
     for (const item of payload.roadmap) {
@@ -190,6 +205,7 @@ export async function fetchPlmWeeklyHistory(
   weekStart: string,
   projectIds: readonly string[],
   signal?: AbortSignal,
+  readHost?: HostReadFn,
 ): Promise<Map<string, WeeklyContent>> {
   const monday = isUtcMonday(weekStart) ? weekStart : utcMondayFromDate(weekStart);
   const uniqueIds = Array.from(new Set(projectIds.map(id => id.trim()).filter(Boolean)));
@@ -203,6 +219,7 @@ export async function fetchPlmWeeklyHistory(
       'ipdWeeklyHistory',
       { weekStart: monday, projectIds: JSON.stringify(chunk) },
       signal,
+      readHost,
     );
     if (Array.isArray(payload.items)) {
       for (const item of payload.items) {

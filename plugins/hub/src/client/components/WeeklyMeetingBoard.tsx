@@ -4,6 +4,7 @@ import {
   type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues, type CollectionSortOption,
   type StatusPillProps,
 } from '@soundworkbench/workbench-kit';
+import type { HostReadFn } from '../lib/nocobase-api.js';
 import {
   PlmWeeklyReadError, fetchPlmWeeklyHistory, fetchPlmWeeklySnapshot, shiftUtcWeek, utcMondayFromDate,
   type PlmWeeklySnapshot, type WeeklyContent, type WeeklyProjectItem,
@@ -13,6 +14,7 @@ export interface WeeklyMeetingBoardProps {
   viewerKey?: string;
   refreshTick?: number;
   onForbidden?: () => void;
+  readHost?: HostReadFn;
 }
 
 interface WeeklyRow extends WeeklyProjectItem {
@@ -37,7 +39,7 @@ function formatFetchedTime(value: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function WeeklyMeetingBoard({ viewerKey, refreshTick = 0, onForbidden }: WeeklyMeetingBoardProps) {
+export function WeeklyMeetingBoard({ viewerKey, refreshTick = 0, onForbidden, readHost }: WeeklyMeetingBoardProps) {
   const [snapshot, setSnapshot] = useState<PlmWeeklySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export function WeeklyMeetingBoard({ viewerKey, refreshTick = 0, onForbidden }: 
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetchPlmWeeklySnapshot(controller.signal)
+    fetchPlmWeeklySnapshot(controller.signal, readHost)
       .then(data => {
         if (controller.signal.aborted) return;
         setSnapshot(data);
@@ -103,7 +105,7 @@ export function WeeklyMeetingBoard({ viewerKey, refreshTick = 0, onForbidden }: 
         setError(err instanceof Error && err.message ? err.message : '项目周会数据读取失败，请稍后重试。');
       });
     return () => controller.abort();
-  }, [viewerKey, refreshTick, reloadNonce, handleForbidden]);
+  }, [viewerKey, refreshTick, reloadNonce, handleForbidden, readHost]);
 
   const currentWeek = useMemo(
     () => utcMondayFromDate(snapshot?.today ?? Date.now()),
@@ -135,7 +137,7 @@ export function WeeklyMeetingBoard({ viewerKey, refreshTick = 0, onForbidden }: 
     const controller = new AbortController();
     setHistoryLoading(true);
     setHistoryError(null);
-    fetchPlmWeeklyHistory(historyWeek, ids, controller.signal)
+    fetchPlmWeeklyHistory(historyWeek, ids, controller.signal, readHost)
       .then(items => {
         if (controller.signal.aborted) return;
         setHistoryMap(items);
@@ -151,7 +153,7 @@ export function WeeklyMeetingBoard({ viewerKey, refreshTick = 0, onForbidden }: 
         setHistoryError(err instanceof Error && err.message ? err.message : '历史周会快照读取失败，请稍后重试。');
       });
     return () => controller.abort();
-  }, [historyWeek, snapshot, projectIdsKey, historyReloadNonce, handleForbidden]);
+  }, [historyWeek, snapshot, projectIdsKey, historyReloadNonce, handleForbidden, readHost]);
 
   const rows = useMemo<WeeklyRow[]>(() => {
     const projects = snapshot?.projects ?? [];

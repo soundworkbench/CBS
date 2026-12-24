@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import React, { useSyncExternalStore } from 'react';
+import * as ReactDOM from 'react-dom';
+import * as workbenchKit from '@soundworkbench/workbench-kit';
+import * as lucideReact from 'lucide-react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDisplayIdentity } from '../../workbench-shell/src/client/display-identity.js';
@@ -12,6 +16,7 @@ import { pageIdentity, subscribeIdentity } from '../src/client/lib/page-identity
 import {
   WEEKLY_HISTORY_CHUNK_SIZE,
   fetchPlmWeeklyHistory,
+  fetchPlmWeeklySnapshot,
   isUtcMonday,
   shiftUtcWeek,
   utcMondayFromDate,
@@ -317,4 +322,211 @@ it('shows retryable error state on non-403 failure and recovers when retried', a
   expect(await screen.findByRole('alert')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText('恢复后项目')).toBeTruthy();
+});
+
+it('unwraps outer data envelope even in standalone fetch fallback mode', async () => {
+  setHubApiClient(undefined);
+  const fetchSpy = vi.fn(async () => Response.json({
+    data: {
+      today: '2026-12-24',
+      fetchedAt: '2026-12-24T09:00:00Z',
+      sourceStatus: 'live',
+      roadmap: [{ id: 'P-ENV', owner: '包装负责人' }],
+      projects: [
+        {
+          id: 'P-ENV',
+          n: '外层包装项目',
+          st: 'EVT',
+          ln: '耳机',
+          od: 0,
+          weekly: { completed: '已完成', nextPlan: '计划中', risks: null, required: true },
+        },
+      ],
+    },
+  }));
+  vi.stubGlobal('fetch', fetchSpy);
+
+  const snapshot = await fetchPlmWeeklySnapshot();
+  expect(fetchSpy).toHaveBeenCalledOnce();
+  expect(snapshot.projects).toHaveLength(1);
+  expect(snapshot.projects[0]?.name).toBe('外层包装项目');
+  expect(snapshot.projects[0]?.owner).toBe('包装负责人');
+});
+
+it('routes requests from the real built weekly-meeting AMD chunk through the host apiClient', async () => {
+  const mainBundle = readFileSync('dist/client/index.js', 'utf8');
+  const chunkBundle = readFileSync('dist/client/chunks/weekly-meeting.js', 'utf8');
+
+  const shell = createDisplayIdentity();
+  const root = {};
+  shell.claim(root);
+  const registry = Object.assign(createWorkbenchRegistry(), { identityV1: shell.api, viewerV1: shell.viewerV1 });
+  window.__SW_WORKBENCH_SHELL__ = registry;
+  shell.publish(root, {}, () => true, vi.fn(), {
+    viewerKey: 'u-built-1',
+    roles: ['hub_viewer', 'rd_pmo'],
+    domains: [hubWorkbenchRegistration],
+    defaultLandingPath: '/hub',
+    preferences: { favorites: [], theme: 'system', defaultHome: null },
+    pending: { count: 0, items: [] },
+  });
+
+  const hostRequest = vi.fn(async (req: ApiRequest) => {
+    if (req.url === 'hubWorkbench:summary') return { data: { data: summaryPayload } };
+    if (req.url === 'hubWorkbench:build') return { data: { data: buildPayload } };
+    if (req.url === 'plmWorkbench:snapshot') {
+      return {
+        data: {
+          data: {
+            today: '2026-12-24',
+            fetchedAt: '2026-12-24T09:00:00Z',
+            sourceStatus: 'live',
+            roadmap: [{ id: 'P-BUILT', owner: '构建分包负责人' }],
+            projects: [
+              {
+                id: 'P-BUILT',
+                n: '真实分包项目',
+                st: 'DVT',
+                ln: '声学',
+                od: 0,
+                weekly: {
+                  completed: '分包通过宿主客户端拉取成功',
+                  nextPlan: '继续验证历史周次',
+                  risks: null,
+                  required: true,
+                },
+              },
+            ],
+          },
+        },
+      };
+    }
+    if (req.url === 'plmWorkbench:ipdWeeklyHistory') {
+      return {
+        data: {
+          data: {
+            items: [
+              {
+                projectId: 'P-BUILT',
+                completed: '分包历史周次通过宿主客户端拉取成功',
+                nextPlan: '下周计划',
+                risks: null,
+                required: true,
+              },
+            ],
+          },
+        },
+      };
+    }
+    throw new Error('Unexpected URL: ' + req.url);
+  });
+
+  const fetchSpy = vi.fn(() => {
+    throw new Error('Bare fetch must not be called when host apiClient is injected');
+  });
+  vi.stubGlobal('fetch', fetchSpy);
+
+  const sharedShell = {
+    sharedRuntime: {
+      '@soundworkbench/workbench-kit': workbenchKit,
+      'lucide-react': lucideReact,
+    },
+  };
+  const nocobaseClient = {
+    Plugin: class { constructor(public app: unknown) {} },
+    useCurrentUserContext: () => ({ loading: false, data: { data: { id: 'u-built-1' } } }),
+  };
+
+  function evalAmd(code: string, depsResolver: (id: string) => unknown) {
+    let exported: unknown;
+    const define = Object.assign(
+      (_id: string, deps: string[], factory: (...args: unknown[]) => unknown) => {
+        exported = factory(...deps.map(depsResolver));
+      },
+      { amd: true },
+    );
+    new Function('define', 'self', code)(define, window);
+    return exported;
+  }
+
+  const prevRequirejs = (window as unknown as Record<string, unknown>).requirejs;
+  const prevCurrentScript = Object.getOwnPropertyDescriptor(document, 'currentScript');
+  Object.defineProperty(document, 'currentScript', {
+    configurable: true,
+    value: { src: `${window.location.origin}/static/plugins/@soundworkbench/plugin-hub-workbench/dist/client/index.js` },
+  });
+  (window as unknown as Record<string, unknown>).requirejs = { config: vi.fn(), undef: vi.fn() };
+
+  const routes = new Map<string, React.ComponentType>();
+  let pluginInstance: { afterDisable?: () => Promise<void> } | undefined;
+  try {
+    const amdRequire = (deps: string[], resolve: (mod: unknown) => void, reject: (err: unknown) => void) => {
+      try {
+        if (deps[0] !== '@soundworkbench/plugin-hub-workbench/dist/client/chunks/weekly-meeting') {
+          throw new Error('Unexpected chunk request: ' + deps[0]);
+        }
+        const chunkMod = evalAmd(chunkBundle, dep => {
+          if (dep === '@soundworkbench/plugin-workbench-shell') return sharedShell;
+          if (dep === 'react') return React;
+          if (dep === 'react-dom') return ReactDOM;
+          if (dep === '@nocobase/client') return nocobaseClient;
+          throw new Error('Unexpected chunk dep: ' + dep);
+        });
+        resolve(chunkMod);
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    const mainMod = evalAmd(mainBundle, dep => {
+      if (dep === 'require') return amdRequire;
+      if (dep === '@soundworkbench/plugin-workbench-shell') return sharedShell;
+      if (dep === 'react') return React;
+      if (dep === 'react-dom') return ReactDOM;
+      if (dep === '@nocobase/client') return nocobaseClient;
+      throw new Error('Unexpected main dep: ' + dep);
+    }) as { default: new (app: unknown) => { load: () => Promise<void>; afterDisable: () => Promise<void> } };
+
+    const app = {
+      apiClient: { request: hostRequest },
+      eventBus: new EventTarget(),
+      flowEngine: { context: { user: { id: 'u-built-1' } } },
+      router: {
+        add: (_name: string, route: { path: string; Component: React.ComponentType }) => {
+          routes.set(route.path, route.Component);
+        },
+      },
+      addComponents: vi.fn(),
+    };
+    const plugin = new mainMod.default(app);
+    pluginInstance = plugin;
+    await plugin.load();
+
+    const BuiltHubRoute = routes.get('/hub');
+    expect(BuiltHubRoute).toBeTypeOf('function');
+
+    render(React.createElement(BuiltHubRoute!));
+    expect(await screen.findByText('订单跟进')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '项目周会' }));
+    expect(await screen.findByText('真实分包项目')).toBeTruthy();
+    expect(screen.getByText('分包通过宿主客户端拉取成功')).toBeTruthy();
+    expect(screen.getByText('构建分包负责人')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '上一周' }));
+    expect(await screen.findByText('分包历史周次通过宿主客户端拉取成功')).toBeTruthy();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(hostRequest.mock.calls.some(([c]) => c.url === 'plmWorkbench:snapshot')).toBe(true);
+    expect(hostRequest.mock.calls.some(([c]) => c.url === 'plmWorkbench:ipdWeeklyHistory')).toBe(true);
+    for (const [call] of hostRequest.mock.calls) {
+      expect(call.method ?? 'GET').toBe('GET');
+      expect(call.skipNotify).toBe(true);
+    }
+  } finally {
+    await pluginInstance?.afterDisable?.();
+    if (prevCurrentScript) Object.defineProperty(document, 'currentScript', prevCurrentScript);
+    else delete (document as unknown as Record<string, unknown>).currentScript;
+    (window as unknown as Record<string, unknown>).requirejs = prevRequirejs;
+  }
 });

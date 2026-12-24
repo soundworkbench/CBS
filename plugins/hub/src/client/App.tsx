@@ -5,6 +5,7 @@ import { HUB_BASE_PATH, HUB_WEEKLY_PATH } from '../shared/shell-registration.js'
 import type { WorkspaceMode } from '../shared/types.js';
 import { hubPage, pageEntries, views } from './presentation.js';
 import { loadPluginChunk } from './lib/chunk-loader.js';
+import { readHostGet } from './lib/nocobase-api.js';
 import { pageIdentity } from './lib/page-identity.js';
 import { useHubData } from './lib/use-hub-data.js';
 import { hasHub, useHubViewer, type HubViewer } from './lib/viewer.js';
@@ -136,6 +137,7 @@ function Workspace({ hostRoute, hostUserId, hostLocation, embeddedMode, navigate
         viewerKey={viewer?.viewerKey}
         refreshTick={weeklyRefreshTick}
         onForbidden={handleWeeklyForbidden}
+        readHost={readHostGet}
       />
     ) : missing ? <ReadStatus phase={missing === 'summary' ? state.summaryPhase : state.buildPhase}
       retry={() => retry(missing)} /> : <>

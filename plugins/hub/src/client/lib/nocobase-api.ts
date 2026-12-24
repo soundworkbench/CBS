@@ -161,21 +161,24 @@ export async function hubFetch(url: string, init: RequestInit = {}): Promise<Res
   }
 }
 
-export type PlmReadAction = 'snapshot' | 'ipdWeeklyHistory';
+export type HostReadFn = (
+  action: string,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+) => Promise<Response>;
 
-export async function plmRead(
-  action: PlmReadAction,
+export async function readHostGet(
+  action: string,
   params: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<Response> {
   signal?.throwIfAborted();
-  if (action !== 'snapshot' && action !== 'ipdWeeklyHistory') {
-    throw new Error('仅允许调用只读周会接口');
+  if (!/^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$/.test(action)) {
+    throw new Error('不支持的只读接口');
   }
-  const url = `plmWorkbench:${action}`;
   if (!client) {
     const query = new URLSearchParams(params).toString();
-    return fetch(`/api/${url}${query ? `?${query}` : ''}`, {
+    return fetch(`/api/${action}${query ? `?${query}` : ''}`, {
       method: 'GET',
       credentials: 'include',
       cache: 'no-store',
@@ -184,7 +187,7 @@ export async function plmRead(
   }
   try {
     const result = await client.request({
-      url,
+      url: action,
       skipNotify: true,
       signal: signal ?? undefined,
       method: 'GET',
