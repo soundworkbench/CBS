@@ -124,6 +124,36 @@ it('bundles a named Gantt import from the package without pulling in record card
   expect(inputs.some(path => path.endsWith('/records.tsx'))).toBe(false)
 })
 
+it('code-splits GanttTimeline and gantt-cpm out of the CollectionView entry chunk while keeping records export intact', async () => {
+  const split = await build({
+    stdin: {
+      resolveDir: resolve(__dirname, '../src'),
+      contents: "export { CollectionView } from './collection-view'",
+    },
+    bundle: true, write: false, metafile: true, splitting: true, format: 'esm', outdir: 'dist', packages: 'external',
+  })
+  const outputs = Object.entries(split.metafile.outputs)
+  const entry = outputs.find(([, output]) => output.exports.includes('CollectionView'))?.[1]
+  expect(entry).toBeTruthy()
+  const entryInputs = Object.keys(entry!.inputs)
+  expect(entryInputs.some(path => path.endsWith('gantt-timeline.tsx'))).toBe(false)
+  expect(entryInputs.some(path => path.endsWith('gantt-cpm.ts'))).toBe(false)
+  const lazyChunk = outputs.find(([, output]) => Object.keys(output.inputs).some(path => path.endsWith('gantt-timeline.tsx')))?.[1]
+  expect(lazyChunk).toBeTruthy()
+  expect(Object.keys(lazyChunk!.inputs).some(path => path.endsWith('gantt-cpm.ts'))).toBe(true)
+
+  const recordsGantt = await build({
+    stdin: {
+      resolveDir: __dirname,
+      contents: "export { GanttTimeline } from '@soundworkbench/workbench-kit/records'",
+    },
+    bundle: true, write: false, metafile: true, format: 'esm', external: ['react', 'react-dom', 'lucide-react'],
+  })
+  const [recordsOutput] = Object.values(recordsGantt.metafile.outputs)
+  expect(recordsOutput!.exports).toEqual(['GanttTimeline'])
+  expect(Object.keys(recordsOutput!.inputs).some(path => path.endsWith('gantt-timeline.tsx'))).toBe(true)
+})
+
 it('keeps explicit styles but excludes unused records from a shell-style bundle', async () => {
   const result = await build({
     stdin: {
