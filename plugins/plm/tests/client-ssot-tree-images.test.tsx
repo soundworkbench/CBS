@@ -1102,7 +1102,7 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
 
     // Outer padding 20px 24px
     expect(productHubCss).toMatch(/\.rd-ph\s*\{[\s\S]*?padding:\s*20px 24px 28px/);
-    expect(engExtCss).toMatch(/\.sw-rd-root \.rd-eng-page\s*\{[\s\S]*?padding:\s*16px 20px/);
+    expect(engExtCss).toMatch(/\.sw-rd-root \.rd-eng-page\s*\{[\s\S]*?padding:\s*20px 24px/);
 
     // >= 16px gap between top Segmented Tabs and card below
     expect(productHubCss).toMatch(/\.rd-ph-tabs\s*\{[\s\S]*?gap:\s*16px/);

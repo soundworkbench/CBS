@@ -389,7 +389,7 @@ describe('PLM subtab request ownership', () => {
     expect(api.fetchPlmReleasePkgs).not.toHaveBeenCalled();
   });
 
-  it('reserves space above the engineering change heading in the inset workbench', async () => {
+  it('keeps the engineering change heading aligned without bespoke 12px top padding in the inset workbench', async () => {
     // Vitest replaces CSS imports with empty strings, including select.css?raw.
     const styles = readFileSync(resolve(__dirname, '../src/client/styles/select.css'), 'utf8');
     render(<div className="sw-rd-root cry-rd-root">
@@ -399,8 +399,12 @@ describe('PLM subtab request ownership', () => {
     await act(async () => { await vi.dynamicImportSettled(); });
     const heading = screen.getByRole('heading', { level: 1, name: '工程变更' });
     const header = heading.closest('header')!;
-    expect(getComputedStyle(header).paddingTop).toBe('12px');
-    expect(getComputedStyle(header).flexShrink).toBe('0');
+    expect(header.classList.contains('sw-page-header')).toBe(true);
+    expect(styles).not.toMatch(/\[data-plm-active-tab="ecn"\]\s*>\s*\.ops-content\s*>\s*\.sw-page-header/);
+    expect(getComputedStyle(header).paddingTop).not.toBe('12px');
+    expect(getComputedStyle(header).display).toBe('flex');
+    expect(getComputedStyle(header).alignItems).toBe('center');
+    expect(getComputedStyle(header).justifyContent).toBe('space-between');
   });
 
   it('defaults engineering change page to 变更申请 as first active tab and honors explicit subTab URL param', async () => {
