@@ -1,5 +1,6 @@
 import { canPlmAction, plmConstraints } from './rbac-policy';
 import { createIpdProjectActions } from './ipd-project-actions';
+import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 import { requireReviewInitiator } from './ipd/review-initiator';
 import { projectScope } from './project-scope';
 import { loadIpdProjectDetail } from './ipd/ipd-project-queries';
@@ -11,6 +12,7 @@ import { z } from 'zod';
 import type { IpdActor, IpdFeishuCardKind } from '../shared/ipd/index';
 import {
   resolveLiveRoleNames,
+  isPersonalReviewRequest,
   getActorFromContext,
   getHeaderValue,
   getQueryString,
@@ -99,6 +101,14 @@ async function resolveIpdActorFromContext(ctx: ActionContext, db: Database, ipdN
   const roles = await resolveLiveRoleNames(ctx, db, { ipdNode });
   const authorizedRoles = normalizeIpdDomainRoles(roles);
   if (!authorizedRoles.length && !(ipdNode && roles.includes('root'))) {
+    const user = ctx.state.currentUser;
+    if (user?.id && !user.isGuest && !/^(guest|anonymous)$/i.test(String(user.username ?? '').trim()) &&
+        isPersonalReviewRequest(ctx.action?.actionName ?? '', ctx)) {
+      const grants = await queryCanonicalDbRoles(ctx.db ?? db, String(user.id), ctx);
+      if (grants.verifiedFromDb && !grants.dbQueryFailed && !grants.hasOnlyGuestRole && !grants.roles.length) {
+        return { userId: String(user.id), role: '评审人', roles: [] };
+      }
+    }
     throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '无法核验当前 IPD 角色');
   }
   const baseActor = getActorFromContext(ctx, roles);

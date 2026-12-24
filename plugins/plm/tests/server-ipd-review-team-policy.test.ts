@@ -71,7 +71,9 @@ async function setupFixture(nodeKey: (typeof AI_PREREVIEW_STAGE_CODES)[number] =
     raw_json: { preReviewStage: '立项', deliverables: ['市场立项评审决议'] },
   });
 
+  const users = db.collection({ name: 'users', fields: [] }).model;
   for (const userId of ['7', '8', '9', '10', '11', '12']) {
+    await users.create({ id: Number(userId) });
     const roleName = userId === '7' ? 'rd_pmo' : userId === '10' ? 'rd_viewer' : 'rd_member';
     await model('rolesUsers').create({ userId, roleName });
   }

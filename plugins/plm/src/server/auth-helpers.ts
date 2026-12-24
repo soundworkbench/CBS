@@ -58,6 +58,17 @@ export function getRequestBody(ctx: ActionContext): Record<string, unknown> {
   return {};
 }
 
+// A personal vote is authorized by the stored assignment. Starting or concluding
+// a review still requires the full project and node write checks.
+export function isPersonalReviewRequest(name: string, ctx: ActionContext): boolean {
+  if (name !== 'ipdFormalReviewGet' && name !== 'ipdFormalReviewSubmit') return false;
+  if (ctx.state.feishuOidcSignoff || ctx.state.isApiKey || ctx.state.authTokenRole ||
+      ctx.state.sourceChannel === 'mcp') return false;
+  if (name === 'ipdFormalReviewGet') return true;
+  const body = getRequestBody(ctx);
+  return !('overallDecision' in body) && ('roleKey' in body || 'itemKey' in body);
+}
+
 export function getQueryString(ctx: ActionContext, key: string): string | undefined {
   const fromAction = ctx.action?.params?.[key];
   if (typeof fromAction === 'string') return fromAction;

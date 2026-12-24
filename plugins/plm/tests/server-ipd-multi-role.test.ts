@@ -37,6 +37,8 @@ async function fixture(role: string) {
     { userId: '8', roleName: 'rd_member' });
   db.collection({ name: 'rolesUsers' });
   db._tables.set('rolesUsers', db._rolesUsers);
+  db.collection({ name: 'users' });
+  db._tables.set('users', [{ id: 7 }, { id: 8 }]);
   db._tables.set('rd_projects', [{
     id: 17, work_item_id: target.projectId, source: 'native', status: 'open',
     project_members: [{ userId: '7' }, { userId: '8' }],
