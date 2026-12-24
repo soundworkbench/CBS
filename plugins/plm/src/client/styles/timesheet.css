@@ -38,7 +38,7 @@
 .sw-rd-root .rd-timesheet .sw-table-frame td:first-child { white-space: nowrap; }
 .sw-rd-root .rd-timesheet .sw-table-frame td:nth-child(6) { min-width: 10rem; max-width: 24rem; }
 
-.sw-rd-root .rd-timesheet { padding: 1.5rem; }
+.sw-rd-root .rd-timesheet { padding: 20px 24px; }
 .sw-rd-root .rd-timesheet > * + *, .sw-rd-root .rd-timesheet form > * + * { margin-block-start: 1rem; }
 .sw-rd-root .rd-timesheet .cs-card, .sw-rd-root .rd-timesheet table { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow-card); }
 .sw-rd-root .rd-timesheet .cs-card-header { display: flex; justify-content: space-between; align-items: center; }

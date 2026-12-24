@@ -1,5 +1,6 @@
 /* Tab Panel Area */
 .sw-rd-root .rd-pd-panel {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -88,6 +89,7 @@
 }
 
 .sw-rd-root .rd-pd-flow-col {
+  container-type: inline-size;
   padding: 20px 24px 28px;
   background: var(--card);
   min-width: 0;
@@ -866,4 +868,52 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Narrow center-column container queries (prevent 1280/1440px squashing & text collision) */
+@container (max-width: 720px) {
+  .sw-rd-root .rd-pd-cockpit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sw-rd-root .rd-pd-cockpit .rd-pd-checklist-col {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  .sw-rd-root .rd-pd-step-header {
+    flex-wrap: wrap;
+  }
+  .sw-rd-root .rd-pd-task-item {
+    flex-wrap: wrap;
+  }
+  .sw-rd-root .rd-pd-task-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .sw-rd-root .rd-pd-task-main {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .sw-rd-root .rd-pd-task-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sw-rd-root .rd-pd-node-docs {
+    max-width: 100%;
+    padding: 0 14px 10px 44px;
+    flex-wrap: wrap;
+  }
+}
+
+@container (max-width: 680px) {
+  .sw-rd-root .rd-pd-overview-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sw-rd-root .rd-pd-flow-col {
+    padding: 16px;
+  }
+  .sw-rd-root .rd-pd-subview-pad {
+    padding: 16px;
+  }
 }

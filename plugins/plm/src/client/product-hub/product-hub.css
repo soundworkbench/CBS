@@ -83,6 +83,7 @@
 }
 
 .rd-ph-card {
+  container-type: inline-size;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
@@ -468,6 +469,7 @@
 /* Product Detail Page */
 .rd-ph-detail,
 .rd-ph.rd-ph-detail {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -619,6 +621,7 @@
 }
 
 .rd-ph-tab-body {
+  container-type: inline-size;
   padding: 20px 24px 28px;
   display: flex;
   flex-direction: column;
@@ -947,4 +950,30 @@
   font-size: 13px;
   color: var(--foreground);
   font-weight: 500;
+}
+
+/* Narrow center-column container queries for Product Detail */
+@container (max-width: 720px) {
+  .rd-ph-hero-grid,
+  .rd-ph-grid-2,
+  .rd-ph-timeline-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 680px) {
+  .rd-ph-kv-list,
+  .rd-ph-drawer-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rd-ph-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  }
+  .rd-ph-detail-header {
+    gap: 12px;
+    padding: 14px 16px;
+  }
+  .rd-ph-tab-body {
+    padding: 16px;
+  }
 }

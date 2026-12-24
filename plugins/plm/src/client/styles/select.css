@@ -88,17 +88,6 @@
   justify-content: space-between;
   gap: 1rem;
 }
-.sw-rd-root [data-plm-active-tab="ecn"] > .ops-content > .sw-page-header {
-  padding-top: 12px;
-  flex-shrink: 0;
-}
-.sw-rd-root .sw-page-header h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  line-height: 2rem;
-  font-weight: 600;
-  color: var(--foreground);
-}
 .sw-rd-root .sw-page-actions { display: flex; flex-wrap: nowrap; gap: .5rem; align-items: center; flex-shrink: 0; }
 .sw-rd-root :is(.sw-page-actions, .rd-project-tools, .rd-seg-row) [data-slot="select-trigger"] {
   width: auto;
@@ -173,6 +162,8 @@
 .sw-rd-root .border-border .sw-table-frame small { display: block; color: var(--muted-foreground); }
 
 .sw-rd-root .ops-main > .sw-page-shell {
+  padding: 0;
+  gap: 0;
   min-width: 0;
   flex: 1 1 auto;
   min-height: 0;
@@ -183,8 +174,7 @@
   align-items: center;
   white-space: nowrap;
 }
-.sw-rd-root [data-ipd-ops-table="tasks"] .sw-table-frame table { min-width: 64rem; }
-.sw-rd-root [data-ipd-ops-table="tasks"] th:nth-child(2) { width: 36%; }
+.sw-rd-root [data-ipd-ops-table="tasks"] th[data-col="title"] { width: 36%; }
 .sw-rd-root [data-insights-panel] tr[data-insight-row] { cursor: pointer; }
 .sw-rd-root [data-insights-panel] th:nth-child(5) { width: 32%; }
 .sw-rd-root [data-product-reconciliation] [data-slot="alert"] button { white-space: normal; height: auto; }
@@ -199,10 +189,21 @@
   padding-inline: 0;
   height: auto;
 }
-.sw-rd-root td:not([data-align="center"]):not([data-align="right"]):not(.rd-align-center):not(.rd-align-right) > [data-slot="button"][data-variant="ghost"]:first-child {
+.sw-rd-root td:not([data-align="center"]):not([data-align="right"]):not(.rd-align-center):not(.rd-align-right) > [data-slot="button"][data-variant="ghost"]:first-child,
+.sw-rd-root td:not([data-align="center"]):not([data-align="right"]):not(.rd-align-center):not(.rd-align-right) > .rd-inline-actions > [data-slot="button"][data-variant="ghost"]:first-child {
   margin-inline-start: -.75rem;
 }
-.sw-rd-root th > [data-slot="button"][data-variant="ghost"] { padding-inline: 0; }
+.sw-rd-root th > [data-slot="button"][data-variant="ghost"] {
+  padding-inline: 0;
+  justify-content: flex-start;
+  text-align: left;
+}
+.sw-rd-root .rd-col-check {
+  width: 40px;
+  min-width: 40px;
+  text-align: center;
+  padding-inline: 8px;
+}
 .sw-rd-root th:has([data-align="center"]),
 .sw-rd-root th:has(> .rd-align-center),
 .sw-rd-root td:has(> .rd-align-center),

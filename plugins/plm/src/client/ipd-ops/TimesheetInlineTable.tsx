@@ -286,7 +286,7 @@ export function TimesheetInlineTable({
   }
 
   return (
-    <div className="rd-timesheet-inline-wrap" style={{ width: '100%', overflowX: 'auto' }}>
+    <div className="rd-timesheet-inline-wrap" style={{ width: '100%' }}>
       <InlineEditableTable
         aria-label="近期工时填报明细"
         columns={columns}

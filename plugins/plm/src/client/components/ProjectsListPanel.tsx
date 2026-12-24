@@ -166,7 +166,7 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
     <Table aria-label="项目清单">
         <TableHeader>
           <TableRow>
-            <TableHead scope="col">
+            <TableHead scope="col" className="rd-col-check">
               <span onClick={e => e.stopPropagation()}>
                 <Checkbox
                   aria-label="全选本页"
@@ -197,7 +197,7 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
         <TableBody>
           {rows.length ? rows.map(row => (
             <TableRow key={row.project.id} data-selected={selected.has(row.project.id)}>
-              <TableCell>
+              <TableCell className="rd-col-check">
                 <span onClick={e => e.stopPropagation()}>
                   <Checkbox
                     aria-label={'选择 ' + row.project.n}

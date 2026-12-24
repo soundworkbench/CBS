@@ -478,7 +478,14 @@ export function RequirementsView({
                         onCheckedChange={(v) => toggleSelectAll(v === true)}
                       />
                     </TableHead>
-                    {visibleColumns.map((col) => <TableHead key={col.key}>{col.label}</TableHead>)}
+                    {visibleColumns.map((col) => (
+                      <TableHead
+                        key={col.key}
+                        className={col.key === 'linkedTaskCount' ? 'rd-align-right' : undefined}
+                      >
+                        {col.label}
+                      </TableHead>
+                    ))}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -488,7 +495,7 @@ export function RequirementsView({
                     const outlineNo = outlineNos[idx] ?? String(idx + 1);
                     const guideInfo = guideInfos[idx] ?? { hasVisibleChildren: false, stemLeft: null, passThroughs: [], elbow: null };
                     const hasToggle = depth === 0 && childCount > 0;
-                    const contentPadLeft = 10 + depth * 22 + (hasToggle ? 0 : 26);
+                    const contentPadLeft = depth === 0 ? 12 : 12 + depth * 22 + 14;
                     return (
                       <TableRow key={item.id} className={depth === 1 ? 'rd-subrow' : undefined} data-req-row={item.reqCode}
                         data-req-outline={outlineNo} data-clickable="true" onClick={() => openEdit(item)}

@@ -28,8 +28,10 @@ afterEach(() => {
 
 describe('周会看板', () => {
   it('锁定项目列，多选偏好跨重新打开保留并可恢复默认', async () => {
-    const show = () => fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+    const show = () => fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
     view();
+    expect(screen.queryByRole('button', { name: '显示列' })).toBeNull();
+    expect(document.querySelector('.rd-weekly-toolbar')).toBeNull();
     show();
     expect((await screen.findByRole('menuitemcheckbox', { name: '项目名称' })).getAttribute('aria-disabled')).toBe('true');
     for (const name of ['风险及进展', '操作']) fireEvent.click(screen.getByRole('menuitemcheckbox', { name }));
@@ -41,7 +43,7 @@ describe('周会看板', () => {
     expect(screen.queryByText('编辑周会')).toBeNull();
     expect(screen.getByText(project.n)).toBeTruthy();
     show();
-    fireEvent.click(await screen.findByRole('menuitem', { name: '恢复默认' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '恢复默认列' }));
     expect(screen.getByText('物料延期')).toBeTruthy();
     expect(screen.getByText('编辑周会')).toBeTruthy();
   });

@@ -240,5 +240,18 @@ describe('table geometry, alignment and row-density guardrails', () => {
     expect(css).toContain('.rd-cell-inline');
     expect(css).toContain('.rd-align-center');
     expect(css).toContain('.rd-align-right');
+    expect(css).toMatch(/\.sw-rd-root\s+\.ops-main\s*>\s*\.sw-page-shell\s*\{[^}]*padding:\s*0;[^}]*gap:\s*0;/s);
+    expect(css).not.toContain('min-width: 64rem');
+    expect(css).toContain('th[data-col="title"]');
+    expect(css).toContain('> .rd-inline-actions > [data-slot="button"][data-variant="ghost"]:first-child');
+    expect(css).not.toMatch(/\.sw-rd-root\s+\.sw-page-header\s+h1\s*\{/);
+
+    const projectDetailCss = readFileSync(resolve(process.cwd(), 'src/client/styles/project-detail.css'), 'utf8');
+    expect(projectDetailCss).toContain('@container (max-width: 720px)');
+    expect(projectDetailCss).toContain('@container (max-width: 680px)');
+
+    const productHubCss = readFileSync(resolve(process.cwd(), 'src/client/product-hub/product-hub.css'), 'utf8');
+    expect(productHubCss).toContain('@container (max-width: 720px)');
+    expect(productHubCss).toContain('@container (max-width: 680px)');
   });
 });
