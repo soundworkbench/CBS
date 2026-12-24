@@ -127,14 +127,12 @@ describe('ProjectManagerCombobox remote search & emptyText', () => {
     render(
       <FormalReviewStep3RoleSection
         roleRows={[
-          { roleKey: 'marketing_manager', roleName: '市场经理', reviewers: [], decision: 'yes' },
+          { roleKey: 'marketing_manager', roleName: '市场经理', reviewers: [] },
         ]}
         selectableReviewers={[
           { userId: 'u-1', name: '陈明', departmentName: '研发部', source: 'directory' },
         ]}
         onSearchReviewers={onSearchReviewers}
-        overallDecision="pass"
-        reviewTodosText=""
         uniqueReviewerCount={0}
         canSubmit={false}
         disabled={false}
@@ -142,9 +140,6 @@ describe('ProjectManagerCombobox remote search & emptyText', () => {
         lastReceipt={null}
         onAddReviewer={onAddReviewer}
         onRemoveReviewer={vi.fn()}
-        onDecisionChange={vi.fn()}
-        onOverallDecisionChange={vi.fn()}
-        onReviewTodosChange={vi.fn()}
         onStart={vi.fn()}
         onPrev={vi.fn()}
         onGoSignoff={vi.fn()}
