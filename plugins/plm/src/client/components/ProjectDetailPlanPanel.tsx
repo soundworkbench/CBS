@@ -127,6 +127,7 @@ export function ProjectDetailPlanView({
 
   // Stage baseline edit modal state
   const [editStageKey, setEditStageKey] = useState<StageKey | null>(null);
+  const [editLockVersion, setEditLockVersion] = useState<number | null>(null);
   const [editPlannedEnd, setEditPlannedEnd] = useState('');
   const [editActualEnd, setEditActualEnd] = useState('');
   const [editInitialPlannedEnd, setEditInitialPlannedEnd] = useState('');
@@ -157,6 +158,8 @@ export function ProjectDetailPlanView({
 
   useEffect(() => {
     setBaselineData(null);
+    setEditStageKey(null);
+    setEditLockVersion(null);
     setCollapsedStages({});
     setExpandedParents({});
     const ctrl = new AbortController();
@@ -278,10 +281,13 @@ export function ProjectDetailPlanView({
   }, [currentItem, summary?.asOf]);
 
   const openEditBaseline = (stageKey: StageKey) => {
-    const existing = stageBaselines.find((b) => b.stageKey === stageKey);
+    const sourceBaselines = baselineData?.stageBaselines ?? project.stageBaselines ?? [];
+    const sourceLockVersion = baselineData?.lockVersion ?? project.lockVersion ?? 1;
+    const existing = sourceBaselines.find((b) => b.stageKey === stageKey);
     const initialPlanned = existing?.plannedEnd ?? '';
     const initialActual = existing?.actualEnd ?? '';
     setEditStageKey(stageKey);
+    setEditLockVersion(sourceLockVersion);
     setEditPlannedEnd(initialPlanned);
     setEditActualEnd(initialActual);
     setEditInitialPlannedEnd(initialPlanned);
@@ -321,6 +327,7 @@ export function ProjectDetailPlanView({
     try {
       const latest = await fetchIpdStageBaseline(project.id);
       setBaselineData(latest);
+      setEditLockVersion(latest.lockVersion);
       const latestStage = latest.stageBaselines.find((b) => b.stageKey === editStageKey);
       const nextPlanned = latestStage?.plannedEnd ?? '';
       const nextActual = latestStage?.actualEnd ?? '';
@@ -370,7 +377,7 @@ export function ProjectDetailPlanView({
         ? `${trimmedReason}（审批说明：${trimmedApprovalNote}）`
         : trimmedReason;
 
-    const expectedLockVersion = baselineData?.lockVersion ?? project.lockVersion ?? 1;
+    const expectedLockVersion = editLockVersion ?? baselineData?.lockVersion ?? project.lockVersion ?? 1;
     setSavingBaseline(true);
     setSaveError(null);
     setIsConflict(false);
@@ -396,6 +403,7 @@ export function ProjectDetailPlanView({
         changes: [res.change, ...(prev?.changes ?? [])],
       }));
       setEditStageKey(null);
+      setEditLockVersion(null);
       onToast?.(`${PLAN_STAGE_LABELS[editStageKey]}阶段基线已更新`);
       await onDataChanged?.();
     } catch (err: any) {
