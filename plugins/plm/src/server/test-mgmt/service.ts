@@ -3,6 +3,8 @@ import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import type { IpdIssueRecord } from '../../shared/ipd-ops/types';
 import { createIpdIssue } from '../ipd-ops/issues-service';
+import { listProjectReviewGates, type ProjectReviewGate } from '../ipd-ops/reviews-service';
+import { matchesReviewGate } from './hooks';
 import {
   assertCasUpdated,
   assertTestMgmtZeroPii,
@@ -204,10 +206,68 @@ export function computePlanSummary(
   };
 }
 
+function findReviewGates(
+  gates: readonly ProjectReviewGate[],
+  projectId: string,
+  gateKey: string,
+): ProjectReviewGate[] {
+  const own = gates.filter((gate) => gate.projectId === projectId);
+  const exact = own.filter((gate) => gate.nodeKey.toLowerCase() === gateKey.trim().toLowerCase());
+  return exact.length ? exact : own.filter((gate) => matchesReviewGate(gateKey, gate));
+}
+
+/** Resolves user input to one active review gate of the project, or rejects with 400. */
+async function requireReviewGate(
+  db: Database,
+  rawProjectId: unknown,
+  gateKey: string,
+): Promise<ProjectReviewGate> {
+  const projectId = String(rawProjectId ?? '').trim();
+  if (!projectId) {
+    throw new TestMgmtError(
+      'REVIEW_GATE_PROJECT_REQUIRED',
+      400,
+      '测试计划尚未关联项目，无法关联评审准出，请先选择所属项目',
+    );
+  }
+  const matched = findReviewGates(await listProjectReviewGates(db, [projectId]), projectId, gateKey);
+  if (matched.length === 1) return matched[0]!;
+  if (matched.length > 1) {
+    throw new TestMgmtError(
+      'REVIEW_GATE_AMBIGUOUS',
+      400,
+      `目标评审节点「${gateKey}」在本项目中对应多个评审节点，请从下拉列表中选择具体节点`,
+      { projectId, reviewGateKey: gateKey },
+    );
+  }
+  throw new TestMgmtError(
+    'REVIEW_GATE_NOT_MATCHED',
+    400,
+    `目标评审节点「${gateKey}」未匹配到本项目的有效评审节点，请从本项目评审节点中重新选择`,
+    { projectId, reviewGateKey: gateKey },
+  );
+}
+
+/** Loads gates only for projects whose plans carry a review key. */
+function gatesForPlans(
+  db: Database,
+  plans: ReadonlyArray<Record<string, any>>,
+): Promise<ProjectReviewGate[]> {
+  return listProjectReviewGates(
+    db,
+    plans.filter((plan) => plan.review_gate_key).map((plan) => String(plan.project_id ?? '')),
+  );
+}
+
 function mapPlanRow(
   raw: Record<string, any>,
   summary: TestPlanSummaryCounts,
+  gates: readonly ProjectReviewGate[],
 ): TestPlanRecord {
+  const matched = raw.review_gate_key
+    ? findReviewGates(gates, String(raw.project_id ?? '').trim(), String(raw.review_gate_key))
+    : [];
+  const gate = matched.length === 1 ? matched[0]! : null;
   return {
     id: Number(raw.id ?? 0),
     planCode: String(raw.plan_code ?? ''),
@@ -220,6 +280,8 @@ function mapPlanRow(
     plannedStart: raw.planned_start ? String(raw.planned_start) : null,
     plannedEnd: raw.planned_end ? String(raw.planned_end) : null,
     reviewGateKey: raw.review_gate_key ? String(raw.review_gate_key) : null,
+    reviewBound: gate !== null,
+    reviewNodeName: gate?.nodeName ?? null,
     lockVersion: Number(raw.lock_version ?? 1),
     createdBy: String(raw.created_by ?? ''),
     createdAt: toIso(raw.created_at ?? raw.createdAt),
@@ -886,11 +948,12 @@ export async function listTestPlans(
   const status = (filter.status ?? '').trim();
   const search = (filter.search ?? '').trim().toLowerCase();
 
+  const gates = await gatesForPlans(db, planRows);
   const allPlans = planRows
     .map((p) => {
       const pid = Number(p.id ?? 0);
       const summary = computePlanSummary(runsByPlan.get(pid) ?? [], issuesById);
-      return mapPlanRow(p, summary);
+      return mapPlanRow(p, summary, gates);
     })
     .sort((a, b) => b.id - a.id);
 
@@ -954,6 +1017,9 @@ export async function createTestPlan(
   }
   const data = parsed.data;
   const model = requireModel(db, 'rd_test_plans');
+  const gate = data.reviewGateKey
+    ? await requireReviewGate(db, data.projectId, data.reviewGateKey)
+    : null;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const existing = (await model.findAll()).map(toPlainRow);
@@ -987,7 +1053,7 @@ export async function createTestPlan(
         owner_role: data.ownerRole,
         planned_start: data.plannedStart,
         planned_end: data.plannedEnd,
-        review_gate_key: data.reviewGateKey,
+        review_gate_key: gate?.nodeKey ?? null,
         lock_version: 1,
         created_by: actor.userId,
         created_at: now,
@@ -1003,7 +1069,7 @@ export async function createTestPlan(
         passRate: 0,
         openDefectCount: 0,
       };
-      return { ok: true, plan: mapPlanRow(toPlainRow(created), zeroSummary) };
+      return { ok: true, plan: mapPlanRow(toPlainRow(created), zeroSummary, gate ? [gate] : []) };
     } catch (err) {
       if (!data.planCode && isUniqueConstraintError(err) && attempt < 2) {
         continue;
@@ -1056,8 +1122,18 @@ export async function updateTestPlan(
   }
   const casVersion = requestedLockVersion ?? currentLockVersion;
 
+  // Validate a submitted key, and a kept key when the plan moves to another project.
+  // Untouched legacy values stay readable and never block unrelated edits.
+  const projectId = data.projectId ?? existing.project_id ?? '';
+  const projectChanged = String(projectId).trim() !== String(existing.project_id ?? '').trim();
+  let reviewGateKey: string | null =
+    data.reviewGateKey !== undefined ? data.reviewGateKey : existing.review_gate_key ?? null;
+  if (reviewGateKey && (data.reviewGateKey !== undefined || projectChanged)) {
+    reviewGateKey = (await requireReviewGate(db, projectId, reviewGateKey)).nodeKey;
+  }
+
   const updates = {
-    project_id: data.projectId ?? existing.project_id ?? '',
+    project_id: projectId,
     stage: data.stage ?? existing.stage ?? 'DVT',
     test_type: data.testType ?? existing.test_type ?? 'functional',
     name: data.name ?? existing.name,
@@ -1065,8 +1141,7 @@ export async function updateTestPlan(
     owner_role: data.ownerRole ?? existing.owner_role ?? '测试负责人',
     planned_start: data.plannedStart !== undefined ? data.plannedStart : existing.planned_start ?? null,
     planned_end: data.plannedEnd !== undefined ? data.plannedEnd : existing.planned_end ?? null,
-    review_gate_key:
-      data.reviewGateKey !== undefined ? data.reviewGateKey : existing.review_gate_key ?? null,
+    review_gate_key: reviewGateKey,
     lock_version: currentLockVersion + 1,
     updated_at: new Date(),
   };
@@ -1082,10 +1157,11 @@ export async function updateTestPlan(
   const issuesById = new Map<number, Record<string, any>>();
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
   const summary = computePlanSummary(planRuns, issuesById);
+  const saved = refreshed ? toPlainRow(refreshed) : { ...existing, ...updates };
 
   return {
     ok: true,
-    plan: mapPlanRow(refreshed ? toPlainRow(refreshed) : { ...existing, ...updates }, summary),
+    plan: mapPlanRow(saved, summary, await gatesForPlans(db, [saved])),
   };
 }
 
@@ -1234,7 +1310,8 @@ export async function listTestPlanRuns(
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
 
   const summary = computePlanSummary(runRows, issuesById);
-  const plan = mapPlanRow(toPlainRow(planRow), summary);
+  const plainPlan = toPlainRow(planRow);
+  const plan = mapPlanRow(plainPlan, summary, await gatesForPlans(db, [plainPlan]));
 
   // Module / suite counts across ALL runs of the plan
   const moduleMap = new Map<string, TestPlanModuleCount>();

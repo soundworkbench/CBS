@@ -16,13 +16,18 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
+import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
 import {
   computeRunsStats,
+  findReviewNode,
   formatTestPlanTypeLabel,
   PRIORITY_TONE,
+  reviewNodeLabel,
+  reviewNodeOptions,
   RUN_RESULT_LABELS,
+  useProjectReviewNodes,
   type TestMgmtApiClient,
   type TestPlanRecord,
   type TestPlanRunRecord,
@@ -73,6 +78,12 @@ export function TestPlanExecutionView({
   const [resultFilter, setResultFilter] = useState<string[]>([]);
   const [savingRunId, setSavingRunId] = useState<string | null>(null);
   const [bindingReview, setBindingReview] = useState(false);
+  const [pickedReviewNode, setPickedReviewNode] = useState<string | null>(null);
+
+  const reviewNodes = useProjectReviewNodes(api, plan.projectId, canWrite);
+  const savedReviewNode = findReviewNode(reviewNodes.nodes, plan.targetReviewNode)?.nodeKey ?? plan.targetReviewNode;
+  const targetReviewNode = pickedReviewNode ?? savedReviewNode;
+  const reviewBound = plan.reviewBound && targetReviewNode === savedReviewNode;
 
   // Slide-out Step Execution Detail Drawer
   const [detailRun, setDetailRun] = useState<TestPlanRunRecord | null>(null);
@@ -198,12 +209,16 @@ export function TestPlanExecutionView({
 
   const handleBindReview = async () => {
     if (!canWrite) return;
-    if (plan.reviewBound) {
+    if (reviewBound) {
       if (plan.projectId && onOpenProjectReview) {
         onOpenProjectReview(plan.projectId);
       } else {
-        onToast?.(`当前计划已关联「${plan.targetReviewNode || '阶段评审准出'}」`);
+        onToast?.(`当前计划已关联「${plan.reviewNodeName || plan.targetReviewNode}」`);
       }
+      return;
+    }
+    if (!targetReviewNode) {
+      onToast?.('请先选择目标评审节点');
       return;
     }
     setBindingReview(true);
@@ -211,12 +226,16 @@ export function TestPlanExecutionView({
       const updated = await api.updatePlan({
         id: plan.id,
         reviewBound: true,
-        reviewGateKey: plan.targetReviewNode || `${plan.stage}_EXIT`,
+        reviewGateKey: targetReviewNode,
         expectedLockVersion: plan.lockVersion,
       });
-      setPlan((prev) => ({ ...prev, ...updated, reviewBound: true }));
+      if (!updated.reviewBound) throw new Error('关联评审准出未生效，请刷新后重试');
+      setPlan((prev) => ({ ...prev, ...updated }));
+      setPickedReviewNode(null);
       onPlanChanged?.();
-      onToast?.(`已关联至「${plan.targetReviewNode || '阶段评审准出'}」，通过率将实时回传评审台`);
+      const node = findReviewNode(reviewNodes.nodes, updated.targetReviewNode);
+      const nodeName = updated.reviewNodeName || (node ? reviewNodeLabel(node) : updated.targetReviewNode);
+      onToast?.(`已关联至「${nodeName}」，通过率将实时回传评审台`);
     } catch (err) {
       onToast?.(errorText(err, '关联评审准出失败'));
     } finally {
@@ -327,16 +346,28 @@ export function TestPlanExecutionView({
           </StatusPill>
         </div>
         {canWrite && (
-          <Button
-            type="button"
-            variant={plan.reviewBound ? 'outline' : 'default'}
-            className={plan.reviewBound ? undefined : 'cs-btn--primary'}
-            disabled={bindingReview}
-            data-bind-review-btn="true"
-            onClick={() => void handleBindReview()}
-          >
-            {bindingReview ? '关联中…' : plan.reviewBound ? '已关联评审准出' : '关联评审准出'}
-          </Button>
+          <div className="rd-tm-exec-actions">
+            <div className="rd-tm-exec-review-select">
+              <RdSelect
+                id="tm-exec-review-node"
+                aria-label="目标评审节点"
+                value={targetReviewNode}
+                disabled={bindingReview || reviewNodes.loading || !plan.projectId}
+                onValueChange={setPickedReviewNode}
+                options={reviewNodeOptions(reviewNodes, plan.projectId, targetReviewNode)}
+              />
+            </div>
+            <Button
+              type="button"
+              variant={reviewBound ? 'outline' : 'default'}
+              className={reviewBound ? undefined : 'cs-btn--primary'}
+              disabled={bindingReview || (reviewNodes.loading && !reviewBound)}
+              data-bind-review-btn="true"
+              onClick={() => void handleBindReview()}
+            >
+              {bindingReview ? '关联中…' : reviewBound ? '已关联评审准出' : '关联评审准出'}
+            </Button>
+          </div>
         )}
       </div>
 

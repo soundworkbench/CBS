@@ -364,6 +364,23 @@
   min-width: 0;
 }
 
+.rd-tm-exec-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rd-tm-exec-review-select {
+  width: 240px;
+  min-width: 0;
+}
+
+.rd-tm-exec-actions [data-bind-review-btn] {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .rd-tm-exec-title {
   margin: 0;
   font-size: 19px;

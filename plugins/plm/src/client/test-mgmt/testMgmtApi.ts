@@ -2,8 +2,9 @@ import {
   CLOSED_ISSUE_RETEST_STATUSES, COVERAGE_LABELS, coverageStatusFor, type TestCoverageStatus,
 } from '../../shared/testCoverage';
 export { TEST_COVERAGE_STATUSES, type TestCoverageStatus } from '../../shared/testCoverage';
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
+import { errorText } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 import { createWorkbenchActionRequester } from '../part-selector/partSelectorApi';
 import { csvCell } from '../plm/csvCell';
@@ -145,10 +146,18 @@ export interface TestPlanRecord {
   ownerName: string;
   status: TestPlanStatus;
   targetReviewNode: string;
+  /** Server-verified: the target resolves to an active review node of this project. */
   reviewBound: boolean;
+  reviewNodeName?: string;
   stats: TestPlanStats;
   updatedAt: string;
   lockVersion?: number;
+}
+
+export interface ProjectReviewNode {
+  nodeKey: string;
+  nodeCode: string;
+  nodeName: string;
 }
 
 export interface TestPlanListResponse {
@@ -333,6 +342,7 @@ export interface TestMgmtApiClient {
   }): Promise<TestPlanListResponse>;
   createPlan(input: TestPlanCreateInput): Promise<TestPlanRecord>;
   updatePlan(input: TestPlanUpdateInput): Promise<TestPlanRecord>;
+  listReviewNodes(projectId: string): Promise<ProjectReviewNode[]>;
   addCasesToPlan(input: { planId: number | string; caseIds: Array<number | string> }): Promise<{ addedCount: number }>;
   listPlanRuns(filter: {
     planId: number | string;
@@ -660,7 +670,9 @@ function normalizePlan(raw: unknown): TestPlanRecord {
     ownerName: asString(r.ownerName ?? r.owner_name ?? r.ownerRole ?? r.owner_role ?? r.owner, '—'),
     status: normalizePlanStatus(r.status, block),
     targetReviewNode: reviewGateKey,
-    reviewBound: Boolean(r.reviewBound ?? r.review_bound ?? r.reviewGateKey ?? r.review_gate_key ?? r.boundReviewNodeKey ?? r.bound_review_node_key),
+    // A stored key alone proves nothing: legacy values were free text.
+    reviewBound: Boolean(r.reviewBound ?? r.review_bound),
+    reviewNodeName: asString(r.reviewNodeName ?? r.review_node_name, ''),
     stats: { total, executed, pass, fail, block, untested, retest, passRate },
     updatedAt: asString(r.updatedAt ?? r.updated_at, '').slice(0, 10),
     lockVersion: r.lockVersion ?? r.lock_version,
@@ -872,6 +884,79 @@ export function triggerCsvDownload(csvContent: string, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// ==================== Project Review Nodes ====================
+
+export function reviewNodeLabel(node: ProjectReviewNode): string {
+  return node.nodeCode && !node.nodeName.toLowerCase().startsWith(node.nodeCode.toLowerCase())
+    ? `${node.nodeCode} · ${node.nodeName}`
+    : node.nodeName;
+}
+
+/** Maps a stored key, code or hand-typed name to a real node. Ambiguous text stays unmatched. */
+export function findReviewNode(nodes: readonly ProjectReviewNode[], raw: string): ProjectReviewNode | undefined {
+  const value = raw.trim().toLowerCase();
+  if (!value) return undefined;
+  const exact = nodes.find((node) => node.nodeKey.toLowerCase() === value);
+  if (exact) return exact;
+  const loose = nodes.filter((node) =>
+    [node.nodeCode, node.nodeName, reviewNodeLabel(node)].some((text) => text.toLowerCase() === value));
+  return loose.length === 1 ? loose[0] : undefined;
+}
+
+interface ReviewNodesState {
+  projectId: string;
+  nodes: ProjectReviewNode[];
+  error: string;
+}
+
+const NO_REVIEW_NODES: ProjectReviewNode[] = [];
+
+export function useProjectReviewNodes(api: TestMgmtApiClient, projectId: string, enabled: boolean) {
+  const [state, setState] = useState<ReviewNodesState | null>(null);
+  useEffect(() => {
+    if (!enabled || !projectId) return undefined;
+    let stale = false;
+    setState(null);
+    api.listReviewNodes(projectId).then(
+      (nodes) => { if (!stale) setState({ projectId, nodes, error: '' }); },
+      (err) => {
+        if (!stale) setState({ projectId, nodes: [], error: errorText(err, '') || '评审节点加载失败' });
+      },
+    );
+    return () => { stale = true; };
+  }, [api, projectId, enabled]);
+
+  const active = Boolean(enabled && projectId);
+  const current = active && state?.projectId === projectId ? state : null;
+  return {
+    nodes: current?.nodes ?? NO_REVIEW_NODES,
+    loading: active && !current,
+    error: current?.error ?? '',
+  };
+}
+
+/** Options for a review node select. A legacy value stays visible, marked as unmatched. */
+export function reviewNodeOptions(
+  source: { nodes: readonly ProjectReviewNode[]; loading: boolean; error: string },
+  projectId: string,
+  value: string,
+): Array<{ value: string; label: string }> {
+  const { nodes, loading, error } = source;
+  let placeholder = '请选择目标评审节点';
+  if (!projectId) placeholder = '请先选择关联项目';
+  else if (loading) placeholder = '正在加载评审节点…';
+  else if (error) placeholder = error;
+  else if (!nodes.length) placeholder = '本项目暂无评审节点';
+  const legacy = value && !nodes.some((node) => node.nodeKey === value)
+    ? [{ value, label: loading || error ? value : `${value}（历史填写，未匹配）` }]
+    : [];
+  return [
+    { value: '', label: placeholder },
+    ...legacy,
+    ...nodes.map((node) => ({ value: node.nodeKey, label: reviewNodeLabel(node) })),
+  ];
+}
+
 // ==================== Transport Registration & API Client ====================
 
 let activeHostClient: APIClientLike | null = null;
@@ -1025,7 +1110,9 @@ export function createTestMgmtApi(
       if (input.reviewGateKey !== undefined) {
         payload.reviewGateKey = input.reviewGateKey;
       } else if (input.reviewBound === true) {
-        payload.reviewGateKey = (input.targetReviewNode || 'TR4A').trim();
+        const target = input.targetReviewNode?.trim();
+        if (!target) throw new TestMgmtApiError(400, 'REVIEW_NODE_REQUIRED', '请先选择目标评审节点');
+        payload.reviewGateKey = target;
       } else if (input.reviewBound === false) {
         payload.reviewGateKey = null;
       } else if (input.targetReviewNode !== undefined) {
@@ -1037,6 +1124,19 @@ export function createTestMgmtApi(
       const raw = await request<unknown>({ action: 'testPlanUpdate', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return normalizePlan(rec.plan ?? rec.item ?? raw);
+    },
+
+    listReviewNodes: async (projectId) => {
+      const raw = await request<unknown>({ action: 'ipdReviewFlowsList', method: 'GET', params: { projectId } });
+      const items = asRecord(raw).items;
+      return (Array.isArray(items) ? items : [])
+        .map(asRecord)
+        .filter((item) => item.nodeKey && asString(item.projectId, projectId) === projectId)
+        .map((item) => ({
+          nodeKey: asString(item.nodeKey),
+          nodeCode: asString(item.nodeCode),
+          nodeName: asString(item.nodeName) || asString(item.nodeKey),
+        }));
     },
 
     addCasesToPlan: async (input) => {

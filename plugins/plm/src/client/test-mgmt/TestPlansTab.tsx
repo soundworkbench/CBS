@@ -22,6 +22,8 @@ import {
   DEFAULT_TEST_TYPES,
   formatTestPlanTypeLabel,
   PLAN_STATUS_LABELS,
+  reviewNodeOptions,
+  useProjectReviewNodes,
   type TestMgmtApiClient,
   type TestPlanRecord,
   type TestPlanStatus,
@@ -76,6 +78,7 @@ export function TestPlansTab({
   const [formTargetReview, setFormTargetReview] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const reviewNodes = useProjectReviewNodes(api, formProjectId, createOpen && canWrite);
 
   const projectMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -121,7 +124,7 @@ export function TestPlansTab({
       if (typeFilter.length && !typeFilter.includes(p.testType)) return false;
       if (statusFilter.length && !statusFilter.includes(p.status)) return false;
       if (q) {
-        const hay = `${p.planCode} ${p.name} ${p.projectName} ${p.projectId} ${p.ownerName} ${p.targetReviewNode}`.toLowerCase();
+        const hay = `${p.planCode} ${p.name} ${p.projectName} ${p.projectId} ${p.ownerName} ${p.targetReviewNode} ${p.reviewNodeName ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -158,19 +161,27 @@ export function TestPlansTab({
     setBatchBusy(true);
     try {
       const targets = plans.filter((p) => selectedIds.has(String(p.id)));
-      await Promise.all(
-        targets.map((plan) =>
-          api.updatePlan({
+      const results = await Promise.allSettled(
+        targets.map(async (plan) => {
+          const updated = await api.updatePlan({
             id: plan.id,
             reviewBound: true,
-            reviewGateKey: plan.targetReviewNode || `${plan.stage}_EXIT`,
+            targetReviewNode: plan.targetReviewNode,
             expectedLockVersion: plan.lockVersion,
-          }),
-        ),
+          });
+          if (!updated.reviewBound) throw new Error('关联评审准出未生效，请刷新后重试');
+        }),
       );
-      setSelectedIds(new Set());
+      // Keep only the plans that still need attention selected.
+      const failed = results.flatMap((result, index) =>
+        result.status === 'rejected' ? [{ plan: targets[index]!, reason: result.reason as unknown }] : []);
+      setSelectedIds(new Set(failed.map(({ plan }) => String(plan.id))));
       await onRefresh();
-      onToast?.(`已将 ${targets.length} 条测试计划关联至对应阶段评审准出`);
+      const linked = targets.length - failed.length;
+      const [firstFailure] = failed;
+      onToast?.(firstFailure
+        ? `已关联 ${linked} 条，${failed.length} 条关联失败。「${firstFailure.plan.name}」：${errorText(firstFailure.reason, '关联评审准出失败')}`
+        : `已将 ${linked} 条测试计划关联至对应阶段评审准出`);
     } catch (err) {
       onToast?.(errorText(err, '批量关联评审失败'));
     } finally {
@@ -191,20 +202,21 @@ export function TestPlansTab({
     try {
       const resolvedProjName =
         projectOptions.find((p) => p.projectId === formProjectId)?.projectName ?? formProjectName.trim();
-      await api.createPlan({
+      const created = await api.createPlan({
         name: trimmedName,
         projectId: formProjectId || undefined,
         projectName: resolvedProjName || undefined,
         stage: formStage,
         testType: formType.trim() || '功能测试',
         ownerName: formOwner.trim() || undefined,
-        targetReviewNode: formTargetReview.trim() || `${formStage} 准出评审`,
+        targetReviewNode: formTargetReview || undefined,
       });
       setFormName('');
       setFormTargetReview('');
       onCloseCreate();
       await onRefresh();
-      onToast?.(`已创建测试计划「${trimmedName}」`);
+      const linkedTo = created.reviewBound ? `，已关联至「${created.reviewNodeName || created.targetReviewNode}」` : '';
+      onToast?.(`已创建测试计划「${trimmedName}」${linkedTo}`);
     } catch (err) {
       setCreateError(errorText(err, '创建测试计划失败'));
     } finally {
@@ -350,7 +362,7 @@ export function TestPlansTab({
                         <div className="rd-tm-cell-title rd-cell-clamp-2" title={plan.name}>{plan.name}</div>
                         <div className="rd-tm-cell-sub">
                           {plan.planCode}
-                          {plan.targetReviewNode ? ` · ${plan.targetReviewNode}` : ''}
+                          {plan.targetReviewNode ? ` · ${plan.reviewNodeName || plan.targetReviewNode}` : ''}
                           {plan.reviewBound ? ' · 已关联准出' : ''}
                         </div>
                       </TableCell>
@@ -456,6 +468,7 @@ export function TestPlansTab({
                   value={formProjectId}
                   onValueChange={(nextVal) => {
                     setFormProjectId(nextVal);
+                    setFormTargetReview('');
                     const matched = projectOptions.find((p) => p.projectId === nextVal);
                     setFormProjectName(matched?.projectName ?? '');
                   }}
@@ -527,13 +540,13 @@ export function TestPlansTab({
             <label className="rd-tm-field-label" htmlFor="tm-plan-review-node">
               目标评审准出节点
             </label>
-            <input
+            <RdSelect
               id="tm-plan-review-node"
-              className="rd-tm-input"
-              type="text"
-              placeholder="例如：TR4A / DVT 准出评审"
+              aria-label="目标评审准出节点"
               value={formTargetReview}
-              onChange={(e) => setFormTargetReview(e.target.value)}
+              disabled={reviewNodes.nodes.length === 0}
+              onValueChange={setFormTargetReview}
+              options={reviewNodeOptions(reviewNodes, formProjectId, formTargetReview)}
             />
           </div>
         </form>

@@ -116,6 +116,20 @@ function mapTestPlanStageToChineseStage(planStage: string): string | null {
   return null;
 }
 
+/** The only gate identities whose pass rate reaches the review desk: node key, node code or `project:nodeKey`. */
+export function matchesReviewGate(
+  rawGateKey: string,
+  gate: { projectId: string; nodeKey: string; nodeCode: string },
+): boolean {
+  const gateKey = rawGateKey.trim().toLowerCase();
+  const nodeCode = gate.nodeCode.trim().toLowerCase();
+  return gateKey !== '' && (
+    gateKey === gate.nodeKey.trim().toLowerCase() ||
+    (nodeCode !== '' && gateKey === nodeCode) ||
+    gateKey === `${gate.projectId}:${gate.nodeKey}`.trim().toLowerCase()
+  );
+}
+
 /**
  * Closed Loop 2 Review Readiness Helper:
  * Computes linked test-plan pass rate & open high-priority (S0/S1) linked defect counts
@@ -131,21 +145,12 @@ export function buildReviewFlowTestReadiness(params: {
   issuesById: ReadonlyMap<number, Record<string, any>>;
 }): ReviewFlowTestReadiness {
   const { projectId, nodeKey, nodeCode, stage, testPlans, runsByPlanId, issuesById } = params;
-  const normNodeKey = nodeKey.trim().toLowerCase();
-  const normNodeCode = nodeCode.trim().toLowerCase();
-  const normComposite = `${projectId}:${nodeKey}`.trim().toLowerCase();
 
   const matchedPlans = testPlans.filter((plan) => {
     if (String(plan.status ?? '') === 'archived') return false;
     if (String(plan.project_id ?? '').trim() !== projectId) return false;
-    const gateKey = String(plan.review_gate_key ?? '').trim().toLowerCase();
-    if (gateKey) {
-      return (
-        gateKey === normNodeKey ||
-        (normNodeCode !== '' && gateKey === normNodeCode) ||
-        gateKey === normComposite
-      );
-    }
+    const gateKey = String(plan.review_gate_key ?? '').trim();
+    if (gateKey) return matchesReviewGate(gateKey, { projectId, nodeKey, nodeCode });
     const mappedStage = mapTestPlanStageToChineseStage(String(plan.stage ?? ''));
     return mappedStage !== null && mappedStage === stage;
   });

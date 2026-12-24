@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chooseOption, inspectOptions } from './rd-select';
 import { RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
 import { NAV_GROUPS } from '../src/client/components/workbenchNavigation';
 import { readInitialRoute } from '../src/client/components/useWorkbenchRouter';
@@ -28,6 +29,12 @@ import {
 } from '../src/server/test-mgmt/types';
 
 const TEST_MGMT_DIR = resolve(__dirname, '../src/client/test-mgmt');
+
+const REVIEW_NODES = [
+  { projectId: 'PRJ-01', nodeKey: 'gate_tr4a', nodeCode: 'TR4A', nodeName: 'DVT 准出评审' },
+  { projectId: 'PRJ-01', nodeKey: 'gate_tr5', nodeCode: 'TR5', nodeName: 'TR5 样机评审' },
+  { projectId: 'PRJ-02', nodeKey: 'gate_tr6', nodeCode: 'TR6', nodeName: 'TR6 量产评审' },
+];
 
 function createMockApiClient(overrides?: {
   plans?: any[];
@@ -267,8 +274,25 @@ function createMockApiClient(overrides?: {
     }
     if (action === 'testPlanUpdate') {
       const target = plans.find((p) => String(p.id) === String(cfg.data.id));
-      if (target) Object.assign(target, cfg.data, { lockVersion: (target.lockVersion ?? 1) + 1 });
+      const key = cfg.data.reviewGateKey;
+      const node = REVIEW_NODES.find((n) => n.nodeKey === key && n.projectId === target?.projectId);
+      // Same contract as the server: an unmatched node is a 400 with a precise reason.
+      if (key && !node) {
+        throw Object.assign(new Error('Request failed with status code 400'), {
+          response: { status: 400, data: { code: 'REVIEW_GATE_NOT_MATCHED', message: `目标评审节点「${key}」未匹配到本项目的有效评审节点` } },
+        });
+      }
+      if (target) {
+        Object.assign(target, cfg.data, {
+          lockVersion: (target.lockVersion ?? 1) + 1,
+          ...(node && { reviewBound: true, reviewNodeName: node.nodeName }),
+        });
+      }
       return { data: { data: { plan: target ?? cfg.data } } };
+    }
+    if (action === 'ipdReviewFlowsList') {
+      const items = REVIEW_NODES.filter((n) => n.projectId === cfg.params?.projectId);
+      return { data: { data: { items, total: items.length } } };
     }
     if (action === 'testPlanAddCases') {
       return { data: { data: { addedCount: cfg.data.caseIds?.length ?? 0 } } };
@@ -512,25 +536,80 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
       expect(screen.getByText('ISS-912')).toBeTruthy();
     });
 
-    // 5. Bind review exit gate (sends server-schema reviewGateKey)
-    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-bind-review-btn="true"]')!);
+    // 5. Bind review exit gate. The unmatched legacy text is shown, rejected by the server and never reported as linked.
+    const bindBtn = () => document.querySelector<HTMLButtonElement>('[data-bind-review-btn="true"]')!;
+    const nodeSelect = screen.getByRole('combobox', { name: '目标评审节点' });
+    expect(await inspectOptions(nodeSelect)).toMatchObject([
+      { value: '' },
+      { value: 'TR4A / DVT 准出评审', label: 'TR4A / DVT 准出评审（历史填写，未匹配）' },
+      { value: 'gate_tr4a', label: 'TR4A · DVT 准出评审' },
+      { value: 'gate_tr5', label: 'TR5 样机评审' },
+    ]);
+    fireEvent.click(bindBtn());
     await waitFor(() => {
-      expect(
-        mockApi.request.mock.calls.some(
-          ([cfg]) =>
-            cfg.url === 'plmWorkbench:testPlanUpdate' &&
-            cfg.data.id === 101 &&
-            typeof cfg.data.reviewGateKey === 'string' &&
-            cfg.data.reviewGateKey.length > 0,
-        ),
-      ).toBe(true);
+      expect(onToast).toHaveBeenCalledWith('目标评审节点「TR4A / DVT 准出评审」未匹配到本项目的有效评审节点');
     });
+    expect(bindBtn().textContent).toBe('关联评审准出');
+    expect(onToast.mock.calls.some(([msg]) => msg.includes('已关联至'))).toBe(false);
+
+    await chooseOption(nodeSelect, 'gate_tr4a');
+    fireEvent.click(bindBtn());
+    await waitFor(() => {
+      expect(onToast).toHaveBeenCalledWith('已关联至「DVT 准出评审」，通过率将实时回传评审台');
+    });
+    expect(bindBtn().textContent).toBe('已关联评审准出');
+    const lastUpdate = mockApi.request.mock.calls.filter(([cfg]) => cfg.url === 'plmWorkbench:testPlanUpdate').at(-1)![0];
+    expect(lastUpdate.data).toMatchObject({ id: 101, reviewGateKey: 'gate_tr4a' });
 
     // 6. Return to Plans list
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-back-to-plans="true"]')!);
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 1, name: '测试验证' })).toBeTruthy();
     });
+  });
+
+  it('offers only the chosen project review nodes on create and reports batch link failures without a false success', async () => {
+    const mockApi = createMockApiClient();
+    const onToast = vi.fn();
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView
+          apiClient={mockApi as any}
+          canWrite
+          projectOptions={[
+            { projectId: 'PRJ-01', projectName: '声学成像仪二代' },
+            { projectId: 'PRJ-02', projectName: '便携数采仪' },
+          ]}
+          onToast={onToast}
+        />
+      </div>,
+    );
+    await screen.findByText('样机 DVT 综合验证');
+
+    // Batch: plan 102 holds unmatched legacy text too, so neither may be reported as linked.
+    fireEvent.click(screen.getByRole('checkbox', { name: '全选测试计划' }));
+    fireEvent.click(screen.getByRole('button', { name: '批量关联评审' }));
+    await waitFor(() => {
+      expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/^已关联 0 条，2 条关联失败。.*未匹配到本项目的有效评审节点$/));
+    });
+    expect(onToast.mock.calls.some(([msg]) => msg.startsWith('已将'))).toBe(false);
+
+    const createCalls = () => mockApi.request.mock.calls.filter(([cfg]) => cfg.url === 'plmWorkbench:testPlanCreate');
+    const reviewSelect = () => screen.getByRole<HTMLButtonElement>('combobox', { name: '目标评审准出节点' });
+    fireEvent.click(screen.getByRole('button', { name: '+ 新建计划' }));
+    await waitFor(() => expect(reviewSelect().disabled).toBe(false));
+    await chooseOption(reviewSelect(), 'gate_tr5');
+
+    // Switching project drops the previous choice and loads that project's nodes.
+    await chooseOption(screen.getByRole('combobox', { name: '关联项目' }), 'PRJ-02');
+    await waitFor(() => expect(reviewSelect().disabled).toBe(false));
+    expect(reviewSelect().dataset.value).toBe('');
+    expect((await inspectOptions(reviewSelect())).map((o) => o.value)).toEqual(['', 'gate_tr6']);
+    await chooseOption(reviewSelect(), 'gate_tr6');
+    fireEvent.change(screen.getByLabelText('测试计划名称'), { target: { value: '量产验证计划' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建计划' }));
+    await waitFor(() => expect(createCalls()).toHaveLength(1));
+    expect(createCalls()[0]![0].data).toMatchObject({ projectId: 'PRJ-02', reviewGateKey: 'gate_tr6' });
   });
 
   it('supports Tab 2 Case Library tree filter, Case Detail drawer with history, and bulk 加入测试计划', async () => {
