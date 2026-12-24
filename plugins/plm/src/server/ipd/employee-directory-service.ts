@@ -210,7 +210,7 @@ export async function listIpdEmployeeDirectory(
   options: { search?: string | null; limit?: number } = {},
 ): Promise<EmployeeDirectoryResponse> {
   const search = typeof options.search === 'string' ? options.search.trim().toLowerCase() : '';
-  const limit = Math.max(1, Math.min(200, Number(options.limit ?? 100) || 100));
+  const limit = Math.max(1, Math.min(1000, Number(options.limit ?? 100) || 100));
 
   const { authoritative, entries: dirEntries } = await readEmployeeDirectory(db);
   const seen = new Map<string, EmployeeDirectoryItem>();

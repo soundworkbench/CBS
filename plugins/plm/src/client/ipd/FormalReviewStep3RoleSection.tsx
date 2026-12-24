@@ -4,6 +4,7 @@ import { Send, Users, X } from 'lucide-react';
 import type {
   FormalReviewNotificationsReceipt,
   IpdEmployeeDirectoryItem,
+  IpdEmployeeDirectoryResponse,
   IpdFormalReviewOverallDecision,
   IpdRoleAssessmentDecision,
   IpdRoleReviewerRef,
@@ -21,6 +22,7 @@ export interface Step3RoleRowDraft {
 export interface FormalReviewStep3RoleSectionProps {
   roleRows: ReadonlyArray<Step3RoleRowDraft>;
   selectableReviewers: ReadonlyArray<IpdEmployeeDirectoryItem>;
+  onSearchReviewers?: (query: string, signal?: AbortSignal) => Promise<IpdEmployeeDirectoryResponse | null>;
   overallDecision: IpdFormalReviewOverallDecision;
   reviewTodosText: string;
   uniqueReviewerCount: number;
@@ -47,6 +49,7 @@ function reviewerKey(r: IpdRoleReviewerRef): string {
 export function FormalReviewStep3RoleSection({
   roleRows,
   selectableReviewers,
+  onSearchReviewers,
   overallDecision,
   reviewTodosText,
   uniqueReviewerCount,
@@ -195,8 +198,10 @@ export function FormalReviewStep3RoleSection({
                         onAddReviewer(row.roleKey, item);
                         setPickerValues((prev) => ({ ...prev, [row.roleKey]: '' }));
                       }}
+                      onSearch={onSearchReviewers}
                       preloadedItems={selectableReviewers}
                       placeholder={`搜索添加${row.roleName}评委…`}
+                      emptyText={`未找到匹配的${row.roleName}`}
                       aria-label={`添加${row.roleName}评委`}
                       data-testid={`step3-role-picker-${row.roleKey}`}
                       style={{ height: '26px', fontSize: '12px' }}

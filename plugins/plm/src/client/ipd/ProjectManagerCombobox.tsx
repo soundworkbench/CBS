@@ -1,19 +1,36 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { extractSnapshotMemberNames, sanitizeManagerName } from '../components/projectMemberNames';
-import type { IpdEmployeeDirectoryItem } from './ipdClientTypes.js';
+import type { IpdEmployeeDirectoryItem, IpdEmployeeDirectoryResponse } from './ipdClientTypes.js';
 import { fetchIpdEmployeeDirectory } from './ipdEngineApi.js';
 import { fieldControlStyle, IPD_TOKENS } from './ipdStyles.js';
 
 export { extractSnapshotMemberNames, sanitizeManagerName };
 
+const REMOTE_SEARCH_DEBOUNCE_MS = 180;
+
+function sanitizeDirectoryRecords(
+  items: ReadonlyArray<IpdEmployeeDirectoryItem> | undefined,
+): IpdEmployeeDirectoryItem[] {
+  if (!Array.isArray(items)) return [];
+  const result: IpdEmployeeDirectoryItem[] = [];
+  for (const item of items) {
+    const clean = sanitizeManagerName(item?.name);
+    if (!clean) continue;
+    result.push({ ...item, name: clean });
+  }
+  return result;
+}
+
 export interface ProjectManagerComboboxProps {
   value: string;
   onChange: (nextValue: string) => void;
   onSelectItem?: (item: IpdEmployeeDirectoryItem) => void;
+  onSearch?: (query: string, signal?: AbortSignal) => Promise<IpdEmployeeDirectoryResponse | null>;
   preloadedItems?: ReadonlyArray<IpdEmployeeDirectoryItem>;
   fallbackMembers?: readonly string[];
   placeholder?: string;
+  emptyText?: string;
   disabled?: boolean;
   'aria-label'?: string;
   'data-testid'?: string;
@@ -24,9 +41,11 @@ export function ProjectManagerCombobox({
   value,
   onChange,
   onSelectItem,
+  onSearch,
   preloadedItems,
   fallbackMembers,
   placeholder = '搜索并选择项目经理',
+  emptyText = '未找到匹配的成员',
   disabled = false,
   'aria-label': ariaLabel = '项目经理',
   'data-testid': testId,
@@ -35,11 +54,13 @@ export function ProjectManagerCombobox({
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(value);
-  const [directoryItems, setDirectoryItems] = useState<string[]>([]);
-  const [directoryRecords, setDirectoryRecords] = useState<IpdEmployeeDirectoryItem[]>([]);
+  const [baseRecords, setBaseRecords] = useState<IpdEmployeeDirectoryItem[]>([]);
+  const [remoteRecords, setRemoteRecords] = useState<IpdEmployeeDirectoryItem[]>([]);
   const [directorySource, setDirectorySource] = useState<'directory' | 'project_fallback' | 'empty'>('empty');
   const [loaded, setLoaded] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -50,13 +71,9 @@ export function ProjectManagerCombobox({
 
   useEffect(() => {
     if (preloadedItems) {
-      const records = preloadedItems.filter((item) => Boolean(sanitizeManagerName(item?.name)));
-      const cleanNames = records
-        .map((item) => sanitizeManagerName(item.name))
-        .filter((name): name is string => Boolean(name));
-      setDirectoryRecords(records);
-      setDirectoryItems(cleanNames);
-      setDirectorySource(cleanNames.length > 0 ? 'directory' : 'empty');
+      const records = sanitizeDirectoryRecords(preloadedItems);
+      setBaseRecords(records);
+      setDirectorySource(records.length > 0 ? 'directory' : 'empty');
       setLoaded(true);
       return;
     }
@@ -65,13 +82,9 @@ export function ProjectManagerCombobox({
     fetchIpdEmployeeDirectory({ limit: 200 }, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
-        const records = Array.isArray(res?.items) ? res.items : [];
-        const cleanNames = records
-          .map((item) => sanitizeManagerName(item?.name))
-          .filter((name): name is string => Boolean(name));
-        setDirectoryRecords(records);
-        setDirectoryItems(cleanNames);
-        setDirectorySource(res?.source ?? (cleanNames.length > 0 ? 'directory' : 'empty'));
+        const records = sanitizeDirectoryRecords(res?.items);
+        setBaseRecords(records);
+        setDirectorySource(res?.source ?? (records.length > 0 ? 'directory' : 'empty'));
         setLoaded(true);
       })
       .catch(() => {
@@ -79,6 +92,40 @@ export function ProjectManagerCombobox({
       });
     return () => controller.abort();
   }, [open, loaded, preloadedItems]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    const isUnchangedSelected = Boolean(value && trimmed.toLowerCase() === value.trim().toLowerCase());
+    const canRemoteSearch = Boolean(onSearchRef.current || !preloadedItems);
+    if (!open || disabled || !trimmed || isUnchangedSelected || !canRemoteSearch) {
+      setRemoteRecords([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const fetcher = onSearchRef.current
+        ? onSearchRef.current(trimmed, controller.signal)
+        : fetchIpdEmployeeDirectory({ q: trimmed, limit: 200 }, controller.signal);
+      Promise.resolve(fetcher)
+        .then((res) => {
+          if (controller.signal.aborted || !res) return;
+          const records = sanitizeDirectoryRecords(res.items);
+          setRemoteRecords(records);
+          if (records.length > 0 && res.source) {
+            setDirectorySource(res.source);
+          }
+        })
+        .catch(() => {
+          // Keep existing candidates on transient search failure
+        });
+    }, REMOTE_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, disabled, query, value, preloadedItems]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,6 +138,31 @@ export function ProjectManagerCombobox({
     document.addEventListener('mousedown', handlePointerDown);
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, [open, value]);
+
+  const directoryRecords = useMemo(() => {
+    const byName = new Map<string, IpdEmployeeDirectoryItem>();
+    for (const rec of [...baseRecords, ...remoteRecords]) {
+      const key = rec.name.toLowerCase();
+      const existing = byName.get(key);
+      if (!existing || (!existing.userId && rec.userId)) {
+        byName.set(key, rec);
+      }
+    }
+    return Array.from(byName.values());
+  }, [baseRecords, remoteRecords]);
+
+  const directoryItems = useMemo(
+    () => directoryRecords.map((item) => item.name),
+    [directoryRecords],
+  );
+
+  const directoryRecordByName = useMemo(() => {
+    const map = new Map<string, IpdEmployeeDirectoryItem>();
+    for (const rec of directoryRecords) {
+      map.set(rec.name.toLowerCase(), rec);
+    }
+    return map;
+  }, [directoryRecords]);
 
   const allCandidates = useMemo(() => {
     const seen = new Map<string, string>();
@@ -122,8 +194,13 @@ export function ProjectManagerCombobox({
     if (!term || (value && term === value.trim().toLowerCase())) {
       return allCandidates;
     }
-    return allCandidates.filter((name) => name.toLowerCase().includes(term));
-  }, [allCandidates, query, value]);
+    const terms = term.split(/\s+/).filter(Boolean);
+    return allCandidates.filter((name) => {
+      const lowerName = name.toLowerCase();
+      const dept = directoryRecordByName.get(lowerName)?.departmentName?.toLowerCase() ?? '';
+      return terms.every((t) => lowerName.includes(t) || dept.includes(t));
+    });
+  }, [allCandidates, directoryRecordByName, query, value]);
 
   const selectName = (name: string) => {
     const clean = sanitizeManagerName(name) ?? '';
@@ -228,7 +305,7 @@ export function ProjectManagerCombobox({
         {value && !disabled && (
           <button
             type="button"
-            aria-label="清空项目经理"
+            aria-label={`清空${ariaLabel}`}
             onClick={() => {
               onChange('');
               setQuery('');
@@ -252,7 +329,7 @@ export function ProjectManagerCombobox({
         <button
           type="button"
           tabIndex={-1}
-          aria-label="展开项目经理列表"
+          aria-label={`展开${ariaLabel}列表`}
           disabled={disabled}
           onClick={() => {
             if (disabled) return;
@@ -318,7 +395,7 @@ export function ProjectManagerCombobox({
                 color: IPD_TOKENS.textMuted,
               }}
             >
-              未找到匹配的项目经理
+              {emptyText}
             </div>
           ) : (
             filteredOptions.map((name, idx) => {

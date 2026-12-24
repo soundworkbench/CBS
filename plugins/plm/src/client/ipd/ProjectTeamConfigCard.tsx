@@ -69,6 +69,15 @@ export function ProjectTeamConfigCard({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
+  const handleSearchEmployees = useCallback(
+    (q: string, signal?: AbortSignal) =>
+      (api?.loadEmployees
+        ? api.loadEmployees({ search: q, limit: 200 })
+        : fetchIpdEmployeeDirectory({ q, limit: 200 }, signal)
+      ).catch(() => null),
+    [api],
+  );
+
   const loadData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setErrorMsg(null);
@@ -346,9 +355,11 @@ export function ProjectTeamConfigCard({
                     value={pickerValues[role.roleKey] ?? ''}
                     onChange={(v) => setPickerValues((prev) => ({ ...prev, [role.roleKey]: v }))}
                     onSelectItem={(item) => handleAddMember(role.roleKey, item)}
+                    onSearch={handleSearchEmployees}
                     preloadedItems={employees}
                     fallbackMembers={fallbackMembers}
                     placeholder={`添加${role.roleName}…`}
+                    emptyText={`未找到匹配的${role.roleName}`}
                     aria-label={`选择${role.roleName}`}
                     data-testid={`project-team-picker-${role.roleKey}`}
                     style={{ height: '26px', fontSize: '12px' }}
