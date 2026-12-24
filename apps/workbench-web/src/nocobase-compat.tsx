@@ -170,6 +170,13 @@ export class APIClient {
       writeStorage(AUTH_KEY, auth);
       this.emitAuthChanged();
     },
+    applySignIn: (token: string, authenticator?: string | null): void => {
+      writeStorage(ROLE_KEY, null);
+      writeStorage(AUTH_KEY, authenticator ?? null);
+      writeStorage(TOKEN_KEY, token);
+      clearBootstrapCache();
+      this.emitAuthChanged();
+    },
     signOut: async (): Promise<void> => {
       try {
         await this.request({ url: 'auth:signOut', method: 'post', skipNotify: true, validateStatus: () => true });
