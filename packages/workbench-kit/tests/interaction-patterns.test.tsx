@@ -529,13 +529,17 @@ it('fuses the hero title into the top chrome bar on scroll and resets when switc
   expect(document.querySelector('[data-slot="detail-drawer-stuck-title"]')).toBeNull()
 })
 
-it('supports 760px split two-column layout with right sideContent rail', () => {
+it('supports 760px split two-column layout with right sideContent rail and bounds side height on narrow viewports', () => {
+  const css = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
+  expect(css).toMatch(/@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*\.sw-detail-drawer-shell\s*\{[^}]*flex-direction:\s*column;[\s\S]*\.sw-detail-drawer-main\s*\{[^}]*flex:\s*1 1 0%;[^}]*min-height:\s*0;[\s\S]*\.sw-detail-drawer-side\s*\{[^}]*width:\s*100%;[^}]*flex:\s*0 1 auto;[^}]*min-height:\s*0;[^}]*max-height:\s*40%;/s)
+
   render(
     <DetailDrawer
       open
       onOpenChange={() => {}}
       title="激光测距模块"
       sideContent={<div data-testid="side-rail">基本信息侧栏</div>}
+      footer={<Button size="sm">提交</Button>}
     >
       <div data-testid="main-stream">协作动态主栏</div>
     </DetailDrawer>,
@@ -544,9 +548,11 @@ it('supports 760px split two-column layout with right sideContent rail', () => {
   const drawer = document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')!
   expect(drawer.dataset.layout).toBe('split')
   const side = drawer.querySelector<HTMLElement>('[data-slot="detail-drawer-side"]')!
+  const main = drawer.querySelector<HTMLElement>('[data-slot="detail-drawer-main"]')!
   expect(side).toBeTruthy()
   expect(within(side).getByTestId('side-rail').textContent).toBe('基本信息侧栏')
-  expect(within(drawer.querySelector('[data-slot="detail-drawer-main"]')!).getByTestId('main-stream')).toBeTruthy()
+  expect(within(main).getByTestId('main-stream')).toBeTruthy()
+  expect(within(main).getByRole('button', { name: '提交' })).toBeTruthy()
 })
 
 it('supports nonModal follow-along mode without backdrop veil and without intercepting left table clicks', async () => {

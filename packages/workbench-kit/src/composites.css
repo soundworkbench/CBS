@@ -401,11 +401,13 @@
   & .sw-detail-drawer-main {
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
   & .sw-detail-drawer-side {
+    box-sizing: border-box;
     width: var(--sw-drawer-side-width, 288px);
     flex: none;
     background: var(--sw-muted-surface, var(--sw-hover));
@@ -429,8 +431,15 @@
     & .sw-detail-drawer-shell {
       flex-direction: column;
     }
+    & .sw-detail-drawer-main {
+      flex: 1 1 0%;
+      min-height: 0;
+    }
     & .sw-detail-drawer-side {
       width: 100%;
+      flex: 0 1 auto;
+      min-height: 0;
+      max-height: 40%;
       border-inline-start: 0;
       border-top: 1px solid var(--sw-hairline, var(--sw-border));
     }
