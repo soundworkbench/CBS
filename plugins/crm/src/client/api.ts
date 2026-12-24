@@ -17,6 +17,8 @@ import type {
   PriorityGrade,
 } from '../shared/deal-domain';
 import type { LeadGrade, LeadIntent, LeadStatus, ScoreFactor } from '../shared/lead-domain';
+import type { LeadChannels } from '../shared/lead-channels';
+import type { MediaInput, MediaResult } from '../shared/lead-media';
 import type { CrmRole } from '../shared/roles';
 
 export type LeadView = 'personal' | 'management';
@@ -28,6 +30,7 @@ export interface CrmAccess {
 }
 
 export interface LeadMetadata {
+  leadChannels?: LeadChannels;
   productLines: string[];
   region: string;
   roles: CrmRole[];
@@ -213,6 +216,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   REGISTRY_UNAVAILABLE: '主体核验上游服务暂时不可用（503），请稍后重试',
   DEAL_NOT_READY: '下游商机模块尚未就绪（503），暂不可原地转化',
   COMPANY_OR_PHONE_REQUIRED: '请至少填写公司名称或有效手机号',
+  CHANNEL_UNAVAILABLE: '该渠道已停用或不存在，请刷新后重新选择',
   REQUIREMENT_REQUIRED: '请先填写客户需求与应用场景',
   REVEAL_OWNER_ONLY: '仅当前线索跟进人可查看明文联系方式',
   TRANSCRIPT_REQUIRED: '请输入语音转写内容后再预填',
@@ -488,6 +492,12 @@ export function checkLeadDedup(phone: string, signal?: AbortSignal): Promise<Ded
   });
 }
 
+export function prefillLeadFromMedia(payload: MediaInput, signal?: AbortSignal) {
+  return requestJson<MediaResult>(`/api/crmWorkbench:prefillLeadFromMedia${buildQuery()}`, {
+    method: 'POST', body: payload, signal,
+  });
+}
+
 export interface CreateLeadPayload {
   eventKey: string;
   region?: string;
@@ -549,6 +559,7 @@ export function suggestLead(
 }
 
 export function updateLead(payload: {
+  source?: string;
   leadId: string;
   eventKey: string;
   version: number;

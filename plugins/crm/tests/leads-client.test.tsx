@@ -3,8 +3,11 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LEAD_GRADES, LEAD_STAGES, STAGE_TRANSITIONS } from '../src/shared/lead-domain';
+import { InlineLeadCreateBar } from '../src/client/components/InlineLeadCreateBar';
+import { channelCatalog } from '../src/shared/lead-channels';
 import { LeadsPage } from '../src/client/LeadsPage';
 import {
+  channelOptions,
   formatProductLineLabel,
   formatTwoLevelChannel,
   matchesDateRange,
@@ -1168,5 +1171,114 @@ describe('CRM LeadsPage frontend (1D enhanced)', () => {
       }),
     );
     expect(await within(drawer).findByText(leadBPhone)).toBeTruthy();
+  });
+});
+
+describe('configured acquisition and media drafts', () => {
+  const item = { code: 'expo_desk', label: '展台咨询', enabled: true, sortOrder: 1 };
+  const group = { groupCode: 'expo', groupLabel: '会展', enabled: true, sortOrder: 1,
+    items: [item, { ...item, code: 'retired', enabled: false, label: '历史渠道' }] };
+  const leadChannels = channelCatalog([group, { ...group, groupCode: 'archived', enabled: false,
+    items: [{ ...item, code: 'archived_item', label: '过往活动' }] }]);
+  const renderBar = () => render(<InlineLeadCreateBar metadata={makeMetadata({ leadChannels })}
+    readOnly={false} onCreated={vi.fn()} onClose={vi.fn()} />);
+  const success = { ok: true, companyName: '样例公司', contactName: '林工', phone: makePhone(36),
+    requirementText: '采购设备', productLine: 'line_beta', channelCode: item.code, warnings: [] };
+
+  it('retains disabled groups and items for display and filtering only', () => {
+    expect(channelOptions(leadChannels)).toEqual([{ value: 'expo_desk', label: '会展 / 展台咨询' }]);
+    expect(channelOptions(leadChannels, true).map(v => v.value)).toEqual(['expo_desk', 'retired', 'archived_item']);
+    expect(formatTwoLevelChannel('retired', null, leadChannels)).toBe('会展 / 历史渠道');
+    expect(formatTwoLevelChannel('archived_item', null, leadChannels)).toBe('会展 / 过往活动');
+  });
+
+  it('reads pasted bytes, fills all four fields, and triggers dedup and advice using the selected codes', async () => {
+    const pending = createDeferred<Response>();
+    const requests: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      const action = url.split(':').pop()!.split('?')[0];
+      requests[action] = JSON.parse(String(init.body));
+      if (action === 'prefillLeadFromMedia') return pending.promise;
+      if (action === 'dedupCheck') return jsonResponse({ checked: true, duplicate: false, sources: [] });
+      return jsonResponse({ productLine: 'line_beta', source: item.code, recommendedSolution: '测试方案' });
+    }));
+    renderBar();
+    fireEvent.click(screen.getByText('图文预填'));
+    const file = new File(['abc'], 'sample.png', { type: 'image/png' });
+    fireEvent.paste(screen.getByLabelText('图文名片上传与粘贴区'), { clipboardData: { files: [file] } });
+    expect(screen.getByText('正在识别图片内容…')).toBeTruthy();
+    await waitFor(() => expect(requests.prefillLeadFromMedia).toMatchObject({
+      mediaKind: 'image', mimeType: 'image/png', dataBase64: 'YWJj',
+    }));
+    pending.resolve(jsonResponse({ data: success }));
+    for (const value of [success.companyName, success.contactName, success.phone, success.requirementText]) {
+      expect(await screen.findByDisplayValue(value)).toBeTruthy();
+    }
+    expect(await screen.findByText(/推荐方案：测试方案/)).toBeTruthy();
+    expect(requests.dedupCheck).toEqual({ phone: success.phone });
+    expect(requests.suggestLead).toMatchObject({ productLine: 'line_beta', source: item.code });
+  });
+
+  it('keeps the manual draft on degradation and ignores late results when switching modes', async () => {
+    const pending = createDeferred<Response>();
+    const mock = vi.fn().mockImplementationOnce(() => pending.promise).mockResolvedValueOnce(jsonResponse({
+      ok: false, degraded: true, message: '请手动填写关键信息',
+    }));
+    vi.stubGlobal('fetch', mock);
+    renderBar();
+    fireEvent.change(screen.getByLabelText('公司名称'), { target: { value: '手工草稿' } });
+    fireEvent.click(screen.getByText('语音预填'));
+    fireEvent.change(screen.getByLabelText('选择音视频文件'), {
+      target: { files: [new File(['abc'], 'sample.wav', { type: 'audio/wav' })] },
+    });
+    expect(screen.getByText('正在转写并提取线索…')).toBeTruthy();
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('图文预填'));
+    expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
+    pending.resolve(jsonResponse(success));
+    fireEvent.drop(screen.getByLabelText('图文名片上传与粘贴区'), {
+      dataTransfer: { files: [new File(['abc'], 'card.jpg', { type: 'image/jpeg' })] },
+    });
+    expect(await screen.findByText('请手动填写关键信息')).toBeTruthy();
+    expect(screen.getByDisplayValue('手工草稿')).toBeTruthy();
+    expect(screen.queryByDisplayValue(success.phone)).toBeNull();
+  });
+
+  it('uploads actual recorder chunks after stop and releases the microphone', async () => {
+    const stop = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop }] }),
+    } });
+    vi.stubGlobal('MediaRecorder', class {
+      mimeType = 'audio/webm;codecs=opus';
+      state = 'recording';
+      ondataavailable!: (event: { data: Blob }) => void;
+      onstop!: () => void;
+      start() {}
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable({ data: new Blob(['abc']) });
+        this.onstop();
+      }
+    });
+    const mock = vi.fn().mockResolvedValue(jsonResponse({ ok: true, transcript: '模拟转写', companyName: '语音公司' }));
+    vi.stubGlobal('fetch', mock);
+    try {
+      renderBar();
+      fireEvent.click(screen.getByText('语音预填'));
+      fireEvent.click(screen.getByText('开口录音'));
+      fireEvent.click(await screen.findByText(/停止并识别/));
+      expect(await screen.findByDisplayValue('语音公司')).toBeTruthy();
+      expect(screen.getByDisplayValue('模拟转写')).toBeTruthy();
+      expect(JSON.parse(mock.mock.calls[0][1].body)).toMatchObject({
+        mediaKind: 'audio', mimeType: 'audio/webm', dataBase64: 'YWJj',
+      });
+      expect(stop).toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'mediaDevices', original);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -6,7 +6,7 @@ import type { CrmRole } from '../src/shared/roles';
 import { EXIT_REASONS } from '../src/shared/lead-domain';
 import { createActorReader, type CrmActor } from '../src/server/access';
 import { createLeadService } from '../src/server/lead-service';
-import { registerLeadSla } from '../src/server/lead-settings';
+import { registerLeadChannels, registerLeadSla } from '../src/server/lead-settings';
 import { createLeadSlaMonitor, isQuietTime } from '../src/server/lead-sla';
 import { buildLeadDdlStatements, ensureCrmSchema, verifyLeadSchema } from '../src/server/schema';
 
@@ -324,5 +324,148 @@ describe('first call deadline', () => {
     });
     await pg.exec("UPDATE wb_platform_configs SET payload = '{\"ownerHours\": 0, \"leaderHours\": 1}' WHERE module = 'lead_sla'");
     await expect(service.leadAnalytics(await actor(4), {})).resolves.toMatchObject({ overdue: 0, overdueRule: { workHours: 48 } });
+  });
+});
+
+describe('lead channel catalog and media prefill', () => {
+  const active = { code: 'expo_desk', label: '展台咨询', enabled: true, sortOrder: 1 };
+  const retired = { code: 'old_booth', label: '往届展台', enabled: false, sortOrder: 2 };
+  const group = { groupCode: 'offline_event', groupLabel: '线下会展', enabled: true, sortOrder: 1, items: [retired, active] };
+  const groups = [{ ...group, enabled: false, groupCode: 'past', groupLabel: '旧渠道', sortOrder: 2,
+    items: [{ ...active, code: 'old_group_item' }] }, group];
+  const configure = (namespace: string, name: string, payload: unknown) =>
+    pg.query('INSERT INTO wb_platform_configs VALUES ($1, $2, 1, $3)', [namespace, name, JSON.stringify(payload)]);
+  const mediaEnv = {
+    CBS_AI_GATEWAY_BASE_URL: 'https://gateway.example.invalid/v1/', CBS_AI_GATEWAY_API_KEY: 'test-only',
+    CBS_AI_ASR_MODEL: 'test-asr', CBS_AI_VISION_MODEL: 'test-vision',
+  };
+  const image = { mediaKind: 'image', mimeType: 'image/png', dataBase64: 'YWJj' };
+
+  it('registers strict organization-neutral settings and removes them on disable', () => {
+    const unregister = registerLeadChannels(db);
+    const registry = platformConfigRegistry(db);
+    try {
+      const def = registry.get('crm', 'lead_channels')!;
+      expect(def.title).toBe('线索获知渠道');
+      expect(def.editableRoles).toEqual(['root', 'admin', 'crm_admin', 'crm_marketing']);
+      expect(def.readRoles).toContain('crm_viewer');
+      expect((def.defaultValue as { groups: unknown[] }).groups).toHaveLength(9);
+      expect(def.validate({ groups })).toBe(true);
+      for (const bad of [
+        { groups, extra: true }, { groups: [group, { ...group, items: [{ ...active, code: 'unique' }] }] },
+        { groups: [group, { ...group, groupCode: 'second' }] },
+        ...[{ code: 'x'.repeat(61) }, { label: phone(20) }, { label: 'a@b' }, { enabled: 1 }, { sortOrder: 1.5 },
+          { extra: true }].map(change => ({ groups: [{ ...group, items: [{ ...active, ...change }] }] })),
+      ]) expect(def.validate(bad)).toBe(false);
+    } finally {
+      unregister();
+    }
+    expect(registry.get('crm', 'lead_channels')).toBeUndefined();
+  });
+
+  it('keeps disabled labels and filters while new, edited and inferred values use enabled children', async () => {
+    const member = await actor(4);
+    await configure('crm', 'lead_channels', { groups });
+    const { leadChannels } = await service.metadata(member);
+    expect(leadChannels.groups[0].items).toEqual([active, retired]);
+    expect(leadChannels.labelByCode).toMatchObject({ old_booth: '往届展台', old_group_item: '展台咨询' });
+    expect(await service.suggestLead(member, { requirementSummary: '展会咨询' })).toMatchObject({ source: active.code });
+    for (const source of [retired.code, 'old_group_item']) {
+      await expect(create(4, { source })).rejects.toMatchObject({ status: 400 });
+    }
+    const lead = await create(4, { source: active.code });
+    await expect(service.updateLead(member, { leadId: lead.id, eventKey: key(), version: 1, source: retired.code }))
+      .rejects.toMatchObject({ status: 400 });
+    await pg.query('UPDATE wb_platform_configs SET payload = $1', [JSON.stringify({ groups: [{ ...group,
+      items: [{ ...active, enabled: false }, { ...retired, enabled: true }] }] })]);
+    expect(await service.leadList(member, { source: active.code })).toMatchObject({ total: 1 });
+    expect(await service.updateLead(member, { leadId: lead.id, eventKey: key(), version: 1, source: retired.code }))
+      .toMatchObject({ lead: { version: 2, source: retired.code }, detail: { changes: { source: { from: active.code, to: retired.code } } } });
+  });
+
+  it('limits image prompts to active codes and masks matches owned by others without creating leads', async () => {
+    await configure('crm', 'lead_channels', { groups });
+    await configure('platform', 'product_lines', { items: ['alpha', 'beta', 'gamma'].map((code, order) =>
+      ({ code, order, enabled: code !== 'beta', label: code })) });
+    await create(5, { phone: phone(23), company: '不可见主体' });
+    const gateway = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ choices: [{ message: {
+      content: JSON.stringify({ companyName: '示例公司', phone: '+86 ' + phone(23), requirementText: '采购设备',
+        productLine: 'gamma', channelCode: 'old_booth', confidence: 0.8, warnings: [] }),
+    } }] }));
+    try {
+      const member = { ...await actor(4), productLines: ['alpha', 'beta'] };
+      const result = await createLeadService(db, read, { mediaEnv }).prefillLeadFromMedia(member, image);
+      const [url, init] = gateway.mock.calls[0];
+      expect(url).toBe(mediaEnv.CBS_AI_GATEWAY_BASE_URL + 'chat/completions');
+      const body = JSON.parse(String(init?.body));
+      const [prompt, part] = body.messages[0].content;
+      expect(prompt.text).toContain('expo_desk');
+      expect(prompt.text).toContain('alpha');
+      expect(prompt.text).not.toMatch(/old_booth|old_group_item|gamma|beta/);
+      expect(part.image_url.url).toBe('data:image/png;base64,YWJj');
+      expect(result).toMatchObject({ ok: true, phone: phone(23), productLine: '', channelCode: '',
+        dedup: { duplicate: true, sources: expect.arrayContaining([expect.objectContaining({ masked: true, reference: null })]) } });
+      expect(JSON.stringify(result)).not.toMatch(/不可见主体|test-only|test-vision|gateway/);
+      expect(await rows('SELECT id FROM crm_leads')).toHaveLength(1);
+    } finally {
+      gateway.mockRestore();
+    }
+  });
+
+  it('transcribes multipart audio, extracts fields and redacts numbers from notes', async () => {
+    const gateway = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      text: '示例科技有限公司，联系人：林工，电话' + phone(13) + '，展会采购设备',
+    }));
+    try {
+      const result = await createLeadService(db, read, { mediaEnv }).prefillLeadFromMedia(await actor(4),
+        { ...image, mediaKind: 'audio', mimeType: 'audio/webm' });
+      const [url, init] = gateway.mock.calls[0];
+      expect(url).toBe(mediaEnv.CBS_AI_GATEWAY_BASE_URL + 'audio/transcriptions');
+      const form = init?.body as FormData;
+      expect(form.get('model')).toBe(mediaEnv.CBS_AI_ASR_MODEL);
+      expect(await (form.get('file') as Blob).text()).toBe('abc');
+      expect(result).toMatchObject({ ok: true, phone: phone(13), companyName: '示例科技有限公司',
+        contactName: '林工', productLine: 'alpha', channelCode: 'offline_event_general', dedup: { duplicate: false } });
+      expect(result.ok && result.requirementText).not.toContain(phone(13));
+    } finally {
+      gateway.mockRestore();
+    }
+  });
+
+  it('refuses non-editors and malformed or oversized media before recognition', async () => {
+    const member = await actor(4);
+    const api = createLeadService(db, read, { mediaEnv: {} });
+    for (const user of [await actor(9), { ...member, impersonating: true }, { ...member, roles: ['crm_product_lead' as const] }]) {
+      await expect(api.prefillLeadFromMedia(user, image)).rejects.toMatchObject(denied);
+    }
+    for (const patch of [{ extra: true }, { hintText: 2 }, { fileName: {} }, { dataBase64: 'YQ!=' }, { dataBase64: '' },
+      { mediaKind: 'audio' }, { mimeType: 'image/gif' }, { mediaKind: 'video' },
+      { dataBase64: 'A'.repeat(8 * 1024 ** 2 + 4) },
+      { mediaKind: 'audio', mimeType: 'audio/mp4', dataBase64: 'A'.repeat(20 * 1024 ** 2 + 4) }]) {
+      await expect(api.prefillLeadFromMedia(member, { ...image, ...patch })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(api.prefillLeadFromMedia(member, image)).resolves.toMatchObject({
+      ok: false, degraded: true, code: 'AI_GATEWAY_NOT_CONFIGURED', message: expect.stringContaining('手动填写'),
+    });
+  });
+
+  it('degrades on upstream errors, malformed content and a stalled response without echoing errors', async () => {
+    const member = await actor(4);
+    const api = createLeadService(db, read, { mediaEnv: { ...mediaEnv, CBS_AI_TIMEOUT_MS: '15' } });
+    const gateway = vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new Error('private detail'))
+      .mockResolvedValueOnce(new Response('private detail', { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: 'invalid' } }] }))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      for (const code of ['AI_PARSE_FAILED', 'AI_PARSE_FAILED', 'AI_PARSE_FAILED', 'AI_TIMEOUT']) {
+        const result = await api.prefillLeadFromMedia(member, image);
+        expect(result).toMatchObject({ ok: false, degraded: true, code, message: expect.stringContaining('手动补充') });
+        expect(JSON.stringify(result)).not.toContain('private detail');
+      }
+      expect(gateway.mock.calls[3][1]?.signal?.aborted).toBe(true);
+    } finally {
+      gateway.mockRestore();
+    }
   });
 });

@@ -1,6 +1,7 @@
 import type { TimelineItem } from '@soundworkbench/workbench-kit';
 import type { StatusPillProps } from '@soundworkbench/workbench-kit/patterns';
 import { DISPOSITIONS, LEAD_STAGES, type LeadGrade, type LeadIntent, type LeadStatus } from '../shared/lead-domain';
+import { channelItems, defaultChannels, type LeadChannels } from '../shared/lead-channels';
 import type { CrmRole } from '../shared/roles';
 import type { LeadEventRecord, LeadRecord } from './api';
 import type { LeadDispositionKind } from './components/LeadDisposition';
@@ -58,14 +59,11 @@ export function formatProductLineLabel(code: string | null | undefined): string 
   return resolved;
 }
 
-export const ACQUISITION_CHANNEL_OPTIONS = [
-  { value: '官网咨询', label: '线上获客 / 官网咨询', category: '线上获客' },
-  { value: '行业媒体', label: '线上获客 / 行业媒体', category: '线上获客' },
-  { value: '展会', label: '线下活动 / 展会', category: '线下活动' },
-  { value: '客户介绍', label: '老客转介 / 客户介绍', category: '老客转介' },
-  { value: '合作伙伴推荐', label: '生态合作 / 合作伙伴推荐', category: '生态合作' },
-  { value: '主动录入', label: '主动开发 / 主动录入', category: '主动开发' },
-] as const;
+export function channelOptions(channels?: LeadChannels, includeDisabled = false) {
+  return channelItems(channels, includeDisabled).map(item => ({
+    value: item.code, label: item.groupLabel + ' / ' + item.label,
+  }));
+}
 
 const ENTRY_ONLY_SOURCES = new Set([
   '电话录音',
@@ -77,24 +75,23 @@ const ENTRY_ONLY_SOURCES = new Set([
   'multimodal_capture',
 ]);
 
-const CHANNEL_CATEGORY_MAP: Record<string, string> = Object.fromEntries(
-  ACQUISITION_CHANNEL_OPTIONS.map(item => [item.value, item.category]),
-);
-
-export function sanitizeAcquisitionSource(source: string | null | undefined): string {
-  const raw = typeof source === 'string' ? source.trim() : '';
-  if (!raw || ENTRY_ONLY_SOURCES.has(raw)) return '主动录入';
-  return raw;
-}
+// Only used for records stored before channel codes were introduced.
+const CHANNEL_CATEGORY_MAP: Record<string, string> = {
+  官网咨询: '线上获客', 行业媒体: '线上获客', 展会: '线下活动', 客户介绍: '老客转介',
+  合作伙伴推荐: '生态合作', 主动录入: '主动开发',
+};
 
 export function formatTwoLevelChannel(
   source: string | null | undefined,
   channelCategory?: string | null,
+  channels: LeadChannels = defaultChannels,
 ): string {
   const raw = typeof source === 'string' ? source.trim() : '';
   if (!raw || ENTRY_ONLY_SOURCES.has(raw)) {
     return '待确认渠道 / 主动开发';
   }
+  const group = channels.groups.find(group => group.items.some(item => item.code === raw));
+  if (group) return group.groupLabel + ' / ' + channels.labelByCode[raw];
   const resolved = resolveScopeLabel(raw);
   const label = RAW_UNDERSCORE_CODE_RE.test(resolved) ? '主动录入' : resolved;
   if (label.includes('/') || label.includes('·')) return label;
