@@ -107,7 +107,7 @@ function Navigation({ page }: { page: PageKey }) {
     }
   }
 
-  return <nav className="lab-topnav" aria-label="设计组件">
+  return <nav className="lab-topnav" aria-label="设计系统">
     <div className="lab-topnav-primary">
       <div className="lab-tabs" role="tablist" aria-label="组件分类">
         {groups.map((entry, index) => {
