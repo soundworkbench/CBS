@@ -3,6 +3,7 @@ import { workbenchDomainSchema, type WorkbenchRegistration } from '../../../work
 
 export const HUB_BASE_PATH = '/hub';
 export const HUB_BUILD_PATH = '/hub/build';
+export const HUB_WEEKLY_PATH = '/hub/weekly';
 export const HUB_LEGACY_PATHS = ['/hub-workbench', '/overview'];
 export const HUB_READ_ROLES = [
   'root', 'admin', 'hub_viewer', 'planning_admin', 'planning_reader', 'planning_approver',

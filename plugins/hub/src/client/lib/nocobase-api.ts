@@ -160,3 +160,49 @@ export async function hubFetch(url: string, init: RequestInit = {}): Promise<Res
     return nativeResponse(response.status, response.data ?? {});
   }
 }
+
+export type HostReadFn = (
+  action: string,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+) => Promise<Response>;
+
+export async function readHostGet(
+  action: string,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
+  signal?.throwIfAborted();
+  if (!/^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$/.test(action)) {
+    throw new Error('不支持的只读接口');
+  }
+  if (!client) {
+    const query = new URLSearchParams(params).toString();
+    return fetch(`/api/${action}${query ? `?${query}` : ''}`, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      signal,
+    });
+  }
+  try {
+    const result = await client.request({
+      url: action,
+      skipNotify: true,
+      signal: signal ?? undefined,
+      method: 'GET',
+      params,
+    });
+    signal?.throwIfAborted();
+    const body = result.data;
+    const unwrap = body && Object.hasOwn(body, 'data') && !body.error && !body.errors && body.ok !== false && body.success !== false;
+    return Response.json(unwrap ? body.data : body, { status: result.status ?? 200 });
+  } catch (error) {
+    signal?.throwIfAborted();
+    const failure = error as { response?: { status?: number; data?: unknown }; name?: string; code?: string };
+    if (failure?.name === 'AbortError' || failure?.name === 'CanceledError' || failure?.code === 'ERR_CANCELED') throw error;
+    const response = failure?.response;
+    if (!response?.status) throw error;
+    return Response.json(response.data ?? {}, { status: response.status });
+  }
+}
