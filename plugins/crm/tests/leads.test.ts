@@ -115,7 +115,7 @@ describe('schema', () => {
   it('creates the named keys once, renames a synced key and detects a drifted index', async () => {
     const names = ['uq_crm_leads_lead_code', 'uq_crm_leads_phone_normalized', 'idx_crm_leads_scope_status',
       'uq_crm_lead_events_event_key', 'uq_crm_lead_events_recording', 'uq_crm_lead_events_conversion',
-      'idx_crm_lead_events_timeline'];
+      'idx_crm_lead_events_timeline', 'uq_crm_wp_event_draft'];
     expect(LEAD_COLLECTIONS.flatMap(table => table.indexes.map(index => index.name))).toEqual(names);
     expect(names.every(name => Buffer.byteLength(name) <= 29 && name === name.toLowerCase())).toBe(true);
     const actual = await rows("SELECT indexname FROM pg_indexes WHERE tablename IN ('crm_leads', 'crm_lead_events')");

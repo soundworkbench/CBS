@@ -1,5 +1,5 @@
 import type { CrmActor } from './access';
-import { TIMELINE_NOTE as NOTE } from './account-digest';
+import { PARTNER_EVENTS, TIMELINE_NOTE as NOTE } from './account-digest';
 import { accountScope, type AccountStore } from './account-store';
 import type { DealSettingsReader } from './deal-settings';
 import { dealScope, type DealStore } from './deal-store';
@@ -84,10 +84,14 @@ export function createTimelineActions(accounts: AccountStore, store: DealStore, 
         dealScope(scoped, binds), binds.values)).map(row => String(row.id));
 
       // A note on a deal needs that deal in scope. A note on the customer needs the customer.
+      const files = await family(owner);
       const logs = await run('SELECT id, action, target_type, target_id, actor_user_id, after_json, created_at FROM sw_governance_audit_logs ' +
         "WHERE (target_type = 'crm_deal' AND target_id = ANY($1::text[]) AND action LIKE 'crm.deal.%') OR (action = $2 AND target_type = 'crm_account' " +
         "AND target_id = ANY($3::text[]) AND (after_json->>'dealId' = ANY($1::text[]) OR (after_json->>'dealId' IS NULL AND $4::boolean))) " +
-        'ORDER BY created_at DESC, id DESC LIMIT ' + LIMIT, [deals, NOTE, await family(owner), readable.length > 0]);
+        'ORDER BY created_at DESC, id DESC LIMIT ' + LIMIT, [deals, NOTE, files, readable.length > 0]);
+      const followups = await run('SELECT e.event_key, e.actor_id, e.payload, e.created_at, d.deal_id' + PARTNER_EVENTS +
+        'AND d.account_id = ANY($2::bigint[]) AND (d.deal_id = ANY($1::bigint[]) OR (d.deal_id IS NULL AND $3::boolean)) ' +
+        'ORDER BY e.created_at DESC, e.id DESC LIMIT ' + LIMIT, [deals, files, readable.length > 0]);
       const leads = new Binds();
       const events = await run('SELECT id, event_key, kind, actor_id, created_at FROM crm_lead_events WHERE lead_id IN (SELECT id FROM crm_leads WHERE ' +
         'account_id = ' + leads.add(owner) + '::bigint AND deleted_at IS NULL AND ' + scopeFilter(scoped, hasManagementView(scoped) ? 'management' : 'personal', leads) +
@@ -104,6 +108,10 @@ export function createTimelineActions(accounts: AccountStore, store: DealStore, 
             actorId: String(row.actor_user_id), actorName: null, at: iso(row.created_at), note: note ? String(after.note) : null,
           };
         }),
+        ...followups.map((row): TimelineEntry => ({
+          eventKey: String(row.event_key), source: 'note', kind: 'note', dealId: row.deal_id === null ? null : String(row.deal_id),
+          actorId: String(row.actor_id), actorName: null, at: iso(row.created_at), note: String((row.payload as Row).note),
+        })),
         ...events.map((row): TimelineEntry => ({
           eventKey: String(row.event_key), source: 'lead', kind: String(row.kind), dealId: null,
           actorId: String(row.actor_id), actorName: null, at: iso(row.created_at), note: null,

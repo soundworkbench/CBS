@@ -115,8 +115,10 @@ export const plainName = (sql: string) => "lower(regexp_replace(" + sql + ", '\\
 
 export interface AuditEntry {
   action: string;
-  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export' | 'crm_lead' | 'crm_deal' | 'crm_pool_policy';
+  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export' | 'crm_lead' | 'crm_deal' | 'crm_pool_policy' |
+    'crm_wp_followup' | 'crm_wp_bridge';
   targetId: string;
+  status?: 'ok' | 'denied' | 'error';
   before?: unknown;
   after?: unknown;
 }
@@ -225,9 +227,9 @@ export function createAccountStore(db: Database) {
       try {
         [row] = await run('INSERT INTO sw_governance_audit_logs ' +
           '(actor_user_id, action, target_type, target_id, before_json, after_json, status, created_at) VALUES ' +
-          "($1::bigint, $2, $3, $4, $5::json, $6::json, 'ok', $7::timestamptz) RETURNING id",
+          "($1::bigint, $2, $3, $4, $5::json, $6::json, $7, $8::timestamptz) RETURNING id",
         [actor.id, entry.action, entry.targetType, entry.targetId, JSON.stringify(entry.before ?? null),
-          JSON.stringify(entry.after ?? null), now.toISOString()], tx);
+          JSON.stringify(entry.after ?? null), entry.status ?? 'ok', now.toISOString()], tx);
       } catch {
         throw new LeadError(503, 'AUDIT_UNAVAILABLE');
       }

@@ -6,6 +6,9 @@ import { dealScope } from './deal-store';
 import { Binds, type LeadStore } from './lead-store';
 
 export const TIMELINE_NOTE = 'crm.timeline.note';
+// Follow-ups confirmed through the work partner. One that was taken back is gone everywhere.
+export const PARTNER_EVENTS = ' FROM crm_wp_followup_drafts d JOIN crm_lead_events e ON e.wp_draft_id = d.draft_id ' +
+  "WHERE e.wp_status = 'active' ";
 const NOTE_LENGTH = 120;
 
 export interface AccountDigest {
@@ -46,14 +49,20 @@ export function createAccountDigest(run: LeadStore['run'], settings: Pick<DealSe
     const followed = accounts.filter(account => account.lastFollowAt);
     if (!followed.length) return [];
     const binds = new Binds();
+    const partner = new Binds();
     try {
-      return await run("SELECT DISTINCT ON (g.target_id) g.target_id, g.actor_user_id, g.after_json->>'note' AS note " +
+      const logged = await run("SELECT DISTINCT ON (g.target_id) g.target_id, g.actor_user_id, g.after_json->>'note' AS note " +
         'FROM sw_governance_audit_logs g ' +
         'WHERE g.created_at = ANY(' + binds.add(followed.map(account => account.lastFollowAt)) + '::timestamptz[]) AND g.action = ' +
         binds.add(TIMELINE_NOTE) + " AND g.target_type = 'crm_account' AND g.target_id = ANY(" +
         binds.add(followed.map(account => account.id)) + "::text[]) AND (g.after_json->>'dealId' IS NULL OR " +
         "g.after_json->>'dealId' IN (SELECT crm_deals.id::text FROM crm_deals WHERE " + dealScope(actor, binds) + ')) ' +
         'ORDER BY g.target_id, g.created_at DESC, g.id DESC', binds.values);
+      const confirmed = await run("SELECT d.account_id AS target_id, e.actor_id AS actor_user_id, e.payload->>'note' AS note" + PARTNER_EVENTS +
+        'AND e.created_at = ANY(' + partner.add(followed.map(account => account.lastFollowAt)) + '::timestamptz[]) AND d.account_id = ANY(' +
+        partner.add(followed.map(account => account.id)) + '::bigint[]) AND (d.deal_id IS NULL OR d.deal_id IN (SELECT crm_deals.id FROM crm_deals ' +
+        'WHERE ' + dealScope(actor, partner) + ')) ORDER BY e.id', partner.values);
+      return [...logged, ...confirmed];
     } catch {
       // The note only decorates the row. An unreachable log must not take the list down.
       return [];
