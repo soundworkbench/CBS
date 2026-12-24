@@ -5,6 +5,7 @@ import {
   TableRow, WorkbenchStatCard, WorkbenchStatGrid, WorkbenchTabs,
 } from '../src/patterns'
 import { WorkbenchTrendChart } from '../src/charts'
+import { ComparisonMatrix, type ComparisonMatrixRow } from '../src/comparison-matrix'
 import { HeatmapMatrix, type HeatmapCell, type HeatmapCellContext, type HeatmapRow } from '../src/records'
 import { BarChart3, Boxes, Briefcase, ClipboardCheck } from '../src/shared-icons'
 
@@ -41,6 +42,32 @@ const matrixRows: HeatmapRow[] = production.map(({ title, monthly }) => ({
     return [month.id, cell]
   })),
 }))
+
+const comparisonColumns = [
+  { id: 'a', label: 'A10', badge: <StatusPill>基准</StatusPill> },
+  { id: 'b', label: 'A20', badge: <StatusPill tone="ok">推荐</StatusPill> },
+  { id: 'c', label: 'A30' },
+  { id: 'd', label: 'A40' },
+]
+
+const verified = { value: 'verified', display: <StatusPill tone="ok">已验证</StatusPill> }
+const comparisonRows: ComparisonMatrixRow[] = [
+  { id: 'pattern', group: '拾音性能', label: '指向性',
+    cells: { a: '心形', b: '心形', c: '超心形', d: '全向' } },
+  { id: 'noise', group: '拾音性能', label: '底噪 (dBA)',
+    cells: { a: 18, b: 12, c: 16, d: 15 } },
+  { id: 'peak', group: '拾音性能', label: '最大声压级 (dB)',
+    cells: { a: 120, b: 132, c: 128, d: 124 } },
+  { id: 'rate', group: '数字接口', label: '采样率 (kHz)',
+    cells: { a: 48, b: 48, c: 48, d: 48 } },
+  { id: 'monitor', group: '数字接口', label: '实时监听',
+    cells: { a: false, b: true, c: true, d: false } },
+  { id: 'port', group: '数字接口', label: '连接方式',
+    cells: { a: 'USB-C', b: 'USB-C', c: 'USB-C', d: 'USB-C' } },
+  { id: 'check', group: '验证进度', label: '声学校准',
+    cells: { a: verified, b: verified, c: verified,
+      d: { value: 'pending', display: <StatusPill tone="warn">待复测</StatusPill> } } },
+]
 
 function DeliveryMatrix() {
   const [selection, setSelection] = React.useState<HeatmapCellContext>()
@@ -113,6 +140,7 @@ function DeliveryReport() {
       </DataCard>
     </div>
     <DeliveryMatrix />
+    <ComparisonMatrix title="方案参数对比" columns={comparisonColumns} rows={comparisonRows} />
   </>
 }
 
@@ -130,14 +158,15 @@ function EmptyReport() {
       <WorkbenchTrendChart type="bar" label="月度交付量" data={[]} height={184} series={[{ key: 'delivered', label: '实际' }]} />
     </DataCard>
     <HeatmapMatrix title="交付与良率" columns={months} rows={[]} />
+    <ComparisonMatrix title="方案参数对比" columns={comparisonColumns} rows={[]} />
   </>
 }
 
 export function MetricsSample() {
   const { scene } = useShowcase()
   return <>
-    <SampleHeader title="指标与图表"
-      description="指标卡、趋势图、明细表和热力矩阵共用一组口径。示例为虚构的 2026 年 6 月交付数据。" />
+    <SampleHeader title="指标与对比"
+      description="指标卡、趋势图、明细表、热力矩阵与方案参数对比统一展示，支持差异项筛选。示例为虚构的 2026 年 6 月交付与样机数据。" />
     <SceneState name="交付数据">{scene === 'empty' ? <EmptyReport /> : <DeliveryReport />}</SceneState>
   </>
 }

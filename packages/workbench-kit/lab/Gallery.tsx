@@ -1,29 +1,27 @@
 import * as React from 'react'
 import { Search, X } from '../src/shared-icons'
-import { BlueprintSample } from './Blueprint'
-import { BoardSample } from './Board'
 import { CollectionSample } from './Collection'
-import { ComparisonSample } from './Comparison'
 import { FeedSample } from './Feed'
 import { Foundation } from './Foundation'
-import { HierarchySample } from './Hierarchy'
 import { LineItemsSample } from './LineItems'
 import { MetricsSample } from './Metrics'
 import { groupOfPage, groups, pageDef, pageHref, searchPages, useNavigation, type GroupDef, type PageKey } from './navigation'
+import { RecordDetailSample } from './RecordDetail'
 import { RelationSample } from './Relations'
 import { PageLink, ShowcaseContext, useShowcase, type Showcase } from './Sample'
-import { Capabilities, Guidelines } from './Standards'
-import { TimelineSample } from './Timeline'
+import { Standards } from './Standards'
 import { TriageSample } from './Triage'
 
 const content: Record<PageKey, React.ComponentType> = {
-  foundation: Foundation, guidelines: Guidelines, capabilities: Capabilities,
-  collection: CollectionSample, feed: FeedSample, tree: HierarchySample, board: BoardSample,
-  gantt: TimelineSample, metrics: MetricsSample, compare: ComparisonSample,
-  triage: TriageSample, lines: LineItemsSample,
-  graph: RelationSample, blueprint: BlueprintSample,
-  // The detail belongs to a record on the board, so both share its records.
-  record: BoardSample,
+  foundation: Foundation,
+  standards: Standards,
+  collection: CollectionSample,
+  feed: FeedSample,
+  metrics: MetricsSample,
+  triage: TriageSample,
+  lines: LineItemsSample,
+  record: RecordDetailSample,
+  relations: RelationSample,
 }
 
 function Navigation({ page }: { page: PageKey }) {
@@ -249,7 +247,7 @@ export function Gallery({ initialPage = 'foundation', standalone = false }: {
       <Navigation page={page} />
       <Main className="lab-content" id="lab-content" tabIndex={-1} ref={main as React.Ref<never>}>
         {/* Each scene starts afresh, so an example can take its data from the scene it mounts with. */}
-        <Content key={(page === 'record' ? 'board' : page) + ':' + scene} />
+        <Content key={page + ':' + scene} />
       </Main>
     </div>
   </ShowcaseContext.Provider>
