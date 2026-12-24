@@ -1,8 +1,8 @@
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { Overlay } from '../ui/Overlay';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FileSpreadsheet, Upload, X } from 'lucide-react';
 import type {
   DraftBomCsvImportInput,
@@ -15,9 +15,7 @@ import {
   NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
   SECONDARY_BTN_STYLE,
-  TD_STYLE,
   TEXTAREA_STYLE,
-  TH_STYLE,
 } from './styles';
 
 export interface DraftEbomCsvModalProps {
@@ -57,6 +55,78 @@ export function DraftEbomCsvModal({
   const [preview, setPreview] = useState<DraftBomCsvImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  type CsvPreviewRow = DraftBomCsvImportResult['rows'][number];
+  const previewColumns = useMemo<readonly WorkbenchColumn<CsvPreviewRow>[]>(() => [
+    {
+      key: 'itemNo',
+      header: '序号',
+      cell: (r) => r.itemNo,
+    },
+    {
+      key: 'sapCode',
+      header: '料号 / 状态',
+      cell: (r) =>
+        r.matchStatus === 'matched_sap' ? (
+          <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.sapCode}</span>
+        ) : (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 12,
+              color: DRAFT_EBOM_TOKENS.textPrimary,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 999,
+                background: DRAFT_EBOM_TOKENS.amber,
+              }}
+            />
+            <span>{r.tempPartCode || '未建 SAP 料号'}</span>
+          </span>
+        ),
+    },
+    {
+      key: 'partName',
+      header: '物料名称',
+      cell: (r) => r.partName,
+    },
+    {
+      key: 'qty',
+      header: '用量',
+      align: 'right',
+      cell: (r) => (
+        <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          {r.qty} {r.unit}
+        </span>
+      ),
+    },
+    {
+      key: 'refDes',
+      header: '位号 (RefDes)',
+      cell: (r) => (
+        <>
+          <div style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.refDes || '-'}</div>
+          {r.refDesWarning ? (
+            <div style={{ fontSize: 11, color: DRAFT_EBOM_TOKENS.amber }}>
+              {r.refDesWarning}
+            </div>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      key: 'diffAction',
+      header: '差异',
+      cell: (r) => DIFF_LABELS[r.diffAction],
+    },
+  ], []);
 
   if (!open) return null;
 
@@ -303,64 +373,15 @@ export function DraftEbomCsvModal({
               </div>
 
               <div style={{ border: NEUTRAL_BORDER, borderRadius: 8, overflowX: 'auto', maxHeight: 240 }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                  <thead>
-                    <tr>
-                      <th style={TH_STYLE}>序号</th>
-                      <th style={TH_STYLE}>料号 / 状态</th>
-                      <th style={TH_STYLE}>物料名称</th>
-                      <th style={TH_STYLE}>用量</th>
-                      <th style={TH_STYLE}>位号 (RefDes)</th>
-                      <th style={TH_STYLE}>差异</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.rows.map((r) => (
-                      <tr key={`${r.lineNo}-${r.itemNo}`}>
-                        <td style={TD_STYLE}>{r.itemNo}</td>
-                        <td style={TD_STYLE}>
-                          {r.matchStatus === 'matched_sap' ? (
-                            <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.sapCode}</span>
-                          ) : (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                fontSize: 12,
-                                color: DRAFT_EBOM_TOKENS.textPrimary,
-                              }}
-                            >
-                              <span
-                                aria-hidden="true"
-                                style={{
-                                  width: 6,
-                                  height: 6,
-                                  borderRadius: 999,
-                                  background: DRAFT_EBOM_TOKENS.amber,
-                                }}
-                              />
-                              <span>{r.tempPartCode || '未建 SAP 料号'}</span>
-                            </span>
-                          )}
-                        </td>
-                        <td style={TD_STYLE}>{r.partName}</td>
-                        <td style={{ ...TD_STYLE, fontVariantNumeric: 'tabular-nums' }}>
-                          {r.qty} {r.unit}
-                        </td>
-                        <td style={TD_STYLE}>
-                          <div style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.refDes || '-'}</div>
-                          {r.refDesWarning ? (
-                            <div style={{ fontSize: 11, color: DRAFT_EBOM_TOKENS.amber }}>
-                              {r.refDesWarning}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td style={TD_STYLE}>{DIFF_LABELS[r.diffAction]}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <WorkbenchDataTable<CsvPreviewRow>
+                  label="CSV 导入差异预览"
+                  rows={preview.rows}
+                  rowKey={(r) => `${r.lineNo}-${r.itemNo}`}
+                  columns={previewColumns}
+                  pagination={null}
+                  empty="暂无解析明细行"
+                  stickyHeader
+                />
               </div>
             </div>
           ) : null}

@@ -1,5 +1,6 @@
 import { Gallery } from '../plm-media/Gallery';
 import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import React, { useEffect, useMemo, useState } from 'react';
 import { RD_PART_MASTER_EDIT_ROLES, type PartMasterEnrichedRecord } from '../../shared/part-master/index.js';
 import type {
@@ -200,6 +201,109 @@ export function PlmPartDetailContent({
     topLevelProducts.length > 0 ||
     bomRefs.length > 0 ||
     usedProducts.length > 0;
+
+  const sapParentRows = useMemo(
+    () => sapParents.map((row, idx) => ({ ...row, _rowKey: `${row.bomKey}-${row.level}-${idx}` })),
+    [sapParents],
+  );
+  type SapParentRow = (typeof sapParentRows)[number];
+  const sapParentColumns = useMemo<readonly WorkbenchColumn<SapParentRow>[]>(() => [
+    {
+      key: 'level',
+      header: '层级',
+      cell: (p) => (
+        <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}>
+          L{p.level}
+        </span>
+      ),
+    },
+    {
+      key: 'parentMaterial',
+      header: '父级物料（点击展开 EBOM）',
+      cell: (p) => {
+        const pType = getSapTypeMeta(
+          p.productType,
+          p.productType ? productTypeLabels?.[p.productType.trim().toUpperCase()] : undefined,
+        );
+        return (
+          <button
+            type="button"
+            title={`展开 ${p.parentMaterial} (${p.parentName}) 的多级 EBOM`}
+            onClick={() =>
+              onSelectProductBom?.(p.parentMaterial, {
+                plant: p.plant,
+                bomKey: p.bomKey,
+                label: p.parentName,
+              })
+            }
+            style={{
+              border: 'none',
+              background: 'transparent',
+              padding: 0,
+              textAlign: 'left',
+              cursor: onSelectProductBom ? 'pointer' : 'default',
+              color: 'inherit',
+              font: 'inherit',
+              display: 'block',
+              width: '100%',
+            }}
+          >
+            <span
+              className="plm-wu-parent-name"
+              title={p.parentName || p.parentMaterial}
+            >
+              {p.parentName || p.parentMaterial}
+            </span>
+            <span
+              style={{
+                display: 'inline-block',
+                maxWidth: 170,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                fontVariantNumeric: 'tabular-nums',
+                color: 'var(--muted-foreground)',
+                verticalAlign: 'bottom',
+              }}
+              title={p.parentMaterial}
+            >
+              {p.parentMaterial}
+            </span>
+            {pType && (
+              <span style={{ marginLeft: 6 }}>
+                <StatusPill tone="quiet">{pType.label}</StatusPill>
+              </span>
+            )}
+          </button>
+        );
+      },
+    },
+    {
+      key: 'plant',
+      header: '工厂',
+      cell: (p) => (
+        <span
+          style={{
+            whiteSpace: 'nowrap',
+            fontVariantNumeric: 'tabular-nums',
+            color: p.plant ? undefined : 'var(--muted-foreground)',
+          }}
+        >
+          {p.plant ?? '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'qty',
+      header: '用量',
+      align: 'right',
+      cell: (p) => (
+        <span className="plm-qty" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          {p.qty} {p.unit}
+        </span>
+      ),
+    },
+  ], [onSelectProductBom, productTypeLabels]);
 
   const mergedPartVaultFiles = useMemo(() => {
     const byId = new Map<string, PlmVaultFile>();
@@ -495,83 +599,15 @@ export function PlmPartDetailContent({
           </div>
         )}
 
-        {sapParents.length > 0 && (
+        {sapParentRows.length > 0 && (
           <div className="plm-wu-table-wrap" data-plm-where-used-sap-parents="true">
-            <table className="plm-wu-table" style={{ fontSize: 'inherit' }}>
-              <thead>
-                <tr>
-                  <th>层级</th>
-                  <th>父级物料（点击展开 EBOM）</th>
-                  <th>工厂</th>
-                  <th>用量</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sapParents.map((p, idx) => {
-                  const pType = getSapTypeMeta(
-                    p.productType,
-                    p.productType ? productTypeLabels?.[p.productType.trim().toUpperCase()] : undefined,
-                  );
-                  return (
-                    <tr
-                      key={`${p.bomKey}-${p.level}-${idx}`}
-                      title={`展开 ${p.parentMaterial} (${p.parentName}) 的多级 EBOM`}
-                      onClick={() =>
-                        onSelectProductBom?.(p.parentMaterial, {
-                          plant: p.plant,
-                          bomKey: p.bomKey,
-                          label: p.parentName,
-                        })
-                      }
-                    >
-                      <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}>
-                        L{p.level}
-                      </td>
-                      <td>
-                        <span
-                          className="plm-wu-parent-name"
-                          title={p.parentName || p.parentMaterial}
-                        >
-                          {p.parentName || p.parentMaterial}
-                        </span>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            maxWidth: 170,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            fontVariantNumeric: 'tabular-nums',
-                            color: 'var(--muted-foreground)',
-                            verticalAlign: 'bottom',
-                          }}
-                          title={p.parentMaterial}
-                        >
-                          {p.parentMaterial}
-                        </span>
-                        {pType && (
-                          <span style={{ marginLeft: 6 }}>
-                            <StatusPill tone="quiet">{pType.label}</StatusPill>
-                          </span>
-                        )}
-                      </td>
-                      <td
-                        style={{
-                          whiteSpace: 'nowrap',
-                          fontVariantNumeric: 'tabular-nums',
-                          color: p.plant ? undefined : 'var(--muted-foreground)',
-                        }}
-                      >
-                        {p.plant ?? '—'}
-                      </td>
-                      <td className="plm-qty" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                        {p.qty} {p.unit}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <WorkbenchDataTable<SapParentRow>
+              label="Where-Used 父级物料"
+              rows={sapParentRows}
+              rowKey={(p) => p._rowKey}
+              columns={sapParentColumns}
+              pagination={null}
+            />
           </div>
         )}
 

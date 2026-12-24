@@ -325,10 +325,16 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
       expect(container.querySelector('[data-plm-baseline-diff-table="true"]')).toBeTruthy();
     });
 
+    const tableFrame = container.querySelector<HTMLElement>('[data-plm-baseline-diff-table] .sw-table-frame');
+    expect(tableFrame).toBeTruthy();
     const ths = Array.from(container.querySelectorAll<HTMLTableCellElement>('[data-plm-baseline-diff-table] thead th'));
-    expectRightTabular(ths.find((h) => h.textContent?.trim() === '用量'));
-    const qtyTd = container.querySelector<HTMLTableCellElement>('[data-plm-baseline-diff-table] tbody td.plm-qty');
-    expectRightTabular(qtyTd);
+    const qtyTh = ths.find((h) => h.textContent?.trim() === '用量');
+    expect(qtyTh).toBeTruthy();
+    expect(qtyTh!.getAttribute('align')).toBe('right');
+    const qtySpan = container.querySelector<HTMLElement>('[data-plm-baseline-diff-table] tbody td .plm-qty');
+    expectRightTabular(qtySpan);
+    const qtyTd = qtySpan?.closest('td');
+    expect(qtyTd?.getAttribute('align')).toBe('right');
 
     // Initially onlyChanged=true -> 1 row
     expect(container.querySelectorAll('[data-plm-baseline-diff-table] tbody tr')).toHaveLength(1);

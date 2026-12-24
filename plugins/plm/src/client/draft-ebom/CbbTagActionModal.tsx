@@ -1,8 +1,8 @@
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { Overlay } from '../ui/Overlay';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Download, Tag, X } from 'lucide-react';
 import {
   CBB_REUSE_GRADES,
@@ -20,9 +20,7 @@ import {
   NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
   SECONDARY_BTN_STYLE,
-  TD_STYLE,
   TEXTAREA_STYLE,
-  TH_STYLE,
 } from './styles';
 
 export interface CbbTagCandidateItem {
@@ -114,16 +112,53 @@ export function CbbTagActionModal({
     }
   }, [open, items, defaultReuseGrade, defaultOwnerName]);
 
-  if (!open) return null;
-
-  const toggleCode = (sapCode: string) => {
+  const toggleCode = useCallback((sapCode: string) => {
     setSelectedCodes((prev) => {
       const next = new Set(prev);
       if (next.has(sapCode)) next.delete(sapCode);
       else next.add(sapCode);
       return next;
     });
-  };
+  }, []);
+
+  const candidateColumns = useMemo<readonly WorkbenchColumn<CbbTagCandidateItem>[]>(() => [
+    {
+      key: 'select',
+      header: '',
+      cell: (item) => (
+        <Checkbox
+          aria-label={`选择 ${item.sapCode}`}
+          checked={selectedCodes.has(item.sapCode)}
+          onCheckedChange={() => toggleCode(item.sapCode)}
+        />
+      ),
+    },
+    {
+      key: 'sapCode',
+      header: 'SAP 料号',
+      cell: (item) => (
+        <span style={{ fontFamily: 'monospace', fontSize: 12 }}>
+          {item.sapCode}
+        </span>
+      ),
+    },
+    {
+      key: 'name',
+      header: '物料名称',
+      cell: (item) => item.name,
+    },
+    {
+      key: 'currentReuseGrade',
+      header: '当前分级',
+      cell: (item) => (
+        <span style={{ color: DRAFT_EBOM_TOKENS.textSecondary, fontSize: 12 }}>
+          {item.currentReuseGrade || '未分级'}
+        </span>
+      ),
+    },
+  ], [selectedCodes, toggleCode]);
+
+  if (!open) return null;
 
   const parsedPlatforms = platformsText
     .split(/[,，\s]+/)
@@ -254,39 +289,15 @@ export function CbbTagActionModal({
               待认领物料（已选 {selectedCodes.size} / {items.length}）
             </div>
             <div style={{ border: NEUTRAL_BORDER, borderRadius: 8, maxHeight: 168, overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr>
-                    <th style={{ ...TH_STYLE, width: 32 }} />
-                    <th style={TH_STYLE}>SAP 料号</th>
-                    <th style={TH_STYLE}>物料名称</th>
-                    <th style={TH_STYLE}>当前分级</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => {
-                    const checked = selectedCodes.has(item.sapCode);
-                    return (
-                      <tr key={item.sapCode}>
-                        <td style={TD_STYLE}>
-                          <Checkbox
-                            aria-label={`选择 ${item.sapCode}`}
-                            checked={checked}
-                            onCheckedChange={() => toggleCode(item.sapCode)}
-                          />
-                        </td>
-                        <td style={{ ...TD_STYLE, fontFamily: 'monospace', fontSize: 12 }}>
-                          {item.sapCode}
-                        </td>
-                        <td style={TD_STYLE}>{item.name}</td>
-                        <td style={{ ...TD_STYLE, color: DRAFT_EBOM_TOKENS.textSecondary, fontSize: 12 }}>
-                          {item.currentReuseGrade || '未分级'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <WorkbenchDataTable<CbbTagCandidateItem>
+                label="待认领物料"
+                rows={items}
+                rowKey={(item) => item.sapCode}
+                selected={(item) => selectedCodes.has(item.sapCode)}
+                columns={candidateColumns}
+                pagination={null}
+                empty="暂无待认领物料"
+              />
             </div>
           </div>
 
