@@ -20,6 +20,7 @@ export type ProjectDetailStageKey = ProjectStageKey;
 export type ProjectDetailTabKey =
   | 'overview'
   | 'docs'
+  | 'plan'
   | 'requirements'
   | 'tasks'
   | 'risks'
@@ -33,6 +34,7 @@ export const PROJECT_DETAIL_TAB_ALIASES: Readonly<Record<string, ProjectDetailTa
   overview: 'overview',
   docs: 'docs',
   documents: 'docs',
+  plan: 'plan',
   requirements: 'requirements',
   tasks: 'tasks',
   wbs: 'tasks',
@@ -70,8 +72,9 @@ export { isSixStageTemplate };
 export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; label: string }> = [
   { key: 'overview', label: '概览' },
   { key: 'docs', label: '文档' },
+  { key: 'plan', label: '计划' },
+  { key: 'tasks', label: '研发任务' },
   { key: 'requirements', label: '需求' },
-  { key: 'tasks', label: '任务' },
   { key: 'risks', label: '风险' },
   { key: 'issues', label: '问题' },
   { key: 'reviews', label: '评审' },
@@ -88,7 +91,7 @@ export interface ProjectDetailTabGroupMeta {
 export const PROJECT_DETAIL_TAB_GROUPS: readonly ProjectDetailTabGroupMeta[] = [
   { key: 'overview', label: '概览', tabs: ['overview'] },
   { key: 'docs', label: '文档', tabs: ['docs'] },
-  { key: 'execution', label: '执行', tabs: ['requirements', 'tasks', 'timesheet'] },
+  { key: 'execution', label: '执行', tabs: ['plan', 'tasks', 'requirements', 'timesheet'] },
   { key: 'quality', label: '质量', tabs: ['risks', 'issues', 'reviews'] },
   { key: 'engineering', label: '工程', tabs: ['bom'] },
 ] as const;

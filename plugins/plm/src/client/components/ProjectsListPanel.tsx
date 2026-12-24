@@ -10,6 +10,15 @@ import {
   ariaSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton,
 } from '@soundworkbench/workbench-kit/table';
 import { flowStages, PROJECT_STAGES, reviewState, type OpenProject, type ProjectFlow, type ProjectRow } from './projectModel';
+import type { StageKey } from '../../shared/ipd/planCompletionRate';
+import type { RdProject } from '../../shared/types';
+import {
+  formatPlanRate,
+  resolveProjectGradeLabel,
+  resolveStageDates,
+  resolveWarningLevel,
+  warningLevelMeta,
+} from './planFormatters';
 
 function reviewColumns(open: OpenProject, flow: ProjectFlow) {
   const stages = flowStages(flow);
@@ -74,13 +83,26 @@ function categoryTone(category: ProjectRow['category']): 'ok' | 'info' | 'warn' 
   return 'info';
 }
 
+export interface ProjectColumnsOptions {
+  dateStage?: 'current' | StageKey;
+  onOpenPlanAudit?: (project: RdProject) => void;
+}
+
 export function useProjectColumns(
   all: ProjectRow[], open: OpenProject, visibility: Record<string, boolean>,
   onChange: (next: Record<string, boolean>) => void, flow: ProjectFlow = '全部',
+  options?: ProjectColumnsOptions,
 ) {
   const categoryConfig = useDictionary('project_category');
   const reviews = React.useMemo(() => reviewColumns(open, flow), [open, flow]);
   const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
+  const dateStage = options?.dateStage ?? 'current';
+  const onOpenPlanAudit = options?.onOpenPlanAudit;
+  const stageDatesFor = (row: ProjectRow) => {
+    const targetKey = dateStage === 'current' ? row.stageKey : dateStage;
+    const fallbackEnd = row.groupsByKey.get(targetKey as ProjectRow['stageKey'])?.end ?? null;
+    return resolveStageDates(row.project, targetKey, fallbackEnd);
+  };
   const core: WorkbenchColumn<ProjectRow>[] = [
     { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) =>
       <button type="button" className="rd-row-link" data-open-proj={p.id}
@@ -89,11 +111,116 @@ export function useProjectColumns(
       </button> },
     { key: 'productLine', header: '产品线', accessor: productLine, cell: row =>
       <span className="rd-product-line rd-col-nowrap">{productLine(row)}</span> },
+    { key: 'projectGrade', header: '项目等级', accessor: row => resolveProjectGradeLabel(row.project), cell: row => {
+      const gradeLabel = resolveProjectGradeLabel(row.project);
+      return (
+        <span data-project-grade={gradeLabel}>
+          <StatusPill tone={gradeLabel === '公司级' ? 'warn' : 'quiet'}>
+            {gradeLabel}
+          </StatusPill>
+        </span>
+      );
+    } },
     { key: 'category', header: '项目状态', accessor: row => row.category, cell: row =>
       <StatusPill tone={categoryConfig.tone(row.category) ?? categoryTone(row.category)}>{categoryConfig.label(row.category)}</StatusPill> },
     { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
     { key: 'owner', header: '负责人', cell: row => <span className="rd-col-nowrap">{row.owner}</span> },
-    { key: 'date', header: '计划发布与延期', cell: row => <span className="rd-cell-inline rd-col-nowrap">
+    {
+      key: 'planCompletionRate',
+      header: '计划完成率',
+      align: 'right',
+      accessor: row => row.project.planCompletionRate ?? -1,
+      cell: row => {
+        const text = formatPlanRate(row.project.planCompletionRate);
+        return (
+          <button
+            type="button"
+            className="rd-row-link rd-col-nowrap"
+            data-plan-rate-trigger={row.project.id}
+            style={{
+              fontVariantNumeric: 'tabular-nums',
+              justifyContent: 'flex-end',
+              fontWeight: row.project.planCompletionRate != null ? 500 : 400,
+              color: row.project.planCompletionRate != null ? 'var(--foreground)' : 'var(--muted-foreground)',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenPlanAudit?.(row.project);
+            }}
+          >
+            {text}
+          </button>
+        );
+      },
+    },
+    {
+      key: 'warningLevel',
+      header: '预警等级',
+      accessor: row => resolveWarningLevel(row.project),
+      cell: row => {
+        const level = resolveWarningLevel(row.project);
+        const info = warningLevelMeta(level);
+        if (!info.tone) {
+          return (
+            <span
+              className="rd-col-nowrap"
+              data-warning-level={level}
+              style={{ color: 'var(--muted-foreground)' }}
+            >
+              —
+            </span>
+          );
+        }
+        return (
+          <span data-warning-level={level}>
+            <StatusPill tone={info.tone}>
+              {info.label}
+            </StatusPill>
+          </span>
+        );
+      },
+    },
+    {
+      key: 'stagePlannedEnd',
+      header: '阶段计划完成日',
+      align: 'right',
+      cell: row => {
+        const { plannedEnd } = stageDatesFor(row);
+        return (
+          <span
+            className="rd-col-nowrap"
+            data-stage-planned-end={row.project.id}
+            style={{
+              fontVariantNumeric: 'tabular-nums',
+              color: plannedEnd ? 'var(--foreground)' : 'var(--muted-foreground)',
+            }}
+          >
+            {plannedEnd ?? '—'}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'stageActualEnd',
+      header: '阶段实际完成日',
+      align: 'right',
+      cell: row => {
+        const { actualEnd } = stageDatesFor(row);
+        return (
+          <span
+            className="rd-col-nowrap"
+            data-stage-actual-end={row.project.id}
+            style={{
+              fontVariantNumeric: 'tabular-nums',
+              color: actualEnd ? 'var(--foreground)' : 'var(--muted-foreground)',
+            }}
+          >
+            {actualEnd ?? '—'}
+          </span>
+        );
+      },
+    },
+    { key: 'date', header: '计划发布与延期', cell: row => <span className="rd-cell-inline rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
       <span>{row.end || '待排期'}</span>
       {row.delay > 0 && <StatusPill tone="danger">延期 {row.delay} 天</StatusPill>}
     </span> },

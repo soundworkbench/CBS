@@ -5,6 +5,7 @@ import { PRODUCT_LINK_ROLE_LABELS, PRODUCT_VERSION_TRACK_LABELS, PROJECT_DETAIL_
 import { AlertTriangle, ArrowRight, Check, Link2, Lock, Send, Sparkles } from 'lucide-react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { ProjectDetailTimeline } from './ProjectDetailTimeline';
+import { ProjectDetailPlanView } from './ProjectDetailPlanPanel';
 import { deferPanel } from '../deferPanel';
 
 const AiPrereviewPanel = deferPanel(() => import('../ai-prereview/index').then(m => m.AiPrereviewPanel));
@@ -358,6 +359,27 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             initialStageKey={activeStageMeta.key}
             initialDocTarget={docTarget}
             canEdit={canEditProject}
+            onDataChanged={async () => {
+              await loadProjectDetailData(undefined, true);
+              await onDataChanged?.();
+            }}
+            onToast={onToast}
+          />
+        </div>
+      )}
+
+      {activeTab === 'plan' && (
+        <div className="rd-pd-subview-pad" data-project-subview="plan">
+          <ProjectDetailPlanView
+            project={project}
+            workflowNodes={model.workflowNodes}
+            ipdDetail={model.ipdDetail}
+            templateKey={model.templateKey}
+            canEdit={canEditProject}
+            onSelectNode={(nodeKey) => {
+              model.setSelectedNodeKey(nodeKey);
+              model.setSheetOpen(true);
+            }}
             onDataChanged={async () => {
               await loadProjectDetailData(undefined, true);
               await onDataChanged?.();
