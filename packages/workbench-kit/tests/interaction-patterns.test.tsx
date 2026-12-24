@@ -443,33 +443,53 @@ it('ignores the helpers of a record that is no longer open', async () => {
   expect(screen.queryByText('详情 B')).toBeNull()
 })
 
-it('omits header step controls by default while arrow keys step and stop at either end, and enforces Plan A + A2 CSS contract', () => {
+it('omits header step controls by default while arrow keys step and stop at either end, and enforces clean hierarchy + r3 CSS contract', () => {
   const css = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
   const interactionCss = readFileSync(path.resolve(__dirname, '../src/interaction.css'), 'utf8')
+  const samplesCss = readFileSync(path.resolve(__dirname, '../lab/samples.css'), 'utf8')
 
-  // Plan A width tokens, floating desktop card, mobile flush fallback and 12% light / 28% dark veil
+  // Width tokens (520px default single / 760px split), floating desktop card, mobile flush fallback and 12% light / 28% dark veil
   expect(css).toContain('--sw-drawer-width-sm: 520px;')
   expect(css).toContain('--sw-drawer-width-md: 600px;')
   expect(css).toContain('--sw-drawer-width-lg: 720px;')
+  expect(css).toContain('--sw-drawer-width-split: 760px;')
+  expect(css).toContain('--sw-drawer-pad-x: 24px;')
+  expect(css).toContain('--sw-drawer-indent: 14px;')
   expect(css).toContain('--sw-detail-drawer-backdrop: color-mix(in srgb, var(--sw-text) 12%, transparent);')
   expect(css).toContain('--sw-detail-drawer-backdrop: hsl(0 0% 0% / 28%);')
   expect(interactionCss).toContain('color-mix(in srgb, var(--sw-text) 12%, transparent)')
   expect(css).toMatch(/@media\s*\(min-width:\s*768px\)\s*\{[\s\S]*\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*top:\s*10px;[^}]*right:\s*10px;[^}]*bottom:\s*10px;[^}]*left:\s*auto;[^}]*height:\s*auto;[^}]*border-radius:\s*12px;/s)
   expect(css).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*inset:\s*0;[^}]*border-radius:\s*0;/s)
 
-  // 42px chrome, header rhythm, A2 pure-white body, 3x12px accent bar, indented hairline, muted property grid, sticky footer
+  // 42px chrome, 20px/650 sticky title, 18px first-section top spacing, 14px section titles & content indent, no PropertyGrid box, 40px pinned footer composer
   expect(css).toMatch(/\.sw-detail-drawer-chrome\s*\{[^}]*height:\s*42px;[^}]*border-bottom:\s*1px solid color-mix\(in srgb, var\(--sw-border\) 65%, transparent\);/s)
-  expect(css).toMatch(/\.sw-detail-drawer-header\s*\{[^}]*padding:\s*12px 20px 13px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-title\s*\{[^}]*font-size:\s*17px;[^}]*letter-spacing:\s*-0\.01em;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-header\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-title\s*\{[^}]*font-size:\s*20px;[^}]*font-weight:\s*650;/s)
   expect(css).toMatch(/\.sw-detail-drawer-description\s*\{[^}]*font-size:\s*12px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-body\s*\{[^}]*padding:\s*14px 20px 20px;[^}]*background:\s*var\(--sw-surface\);/s)
-  expect(css).toContain('border-top: 1px solid color-mix(in srgb, var(--sw-border) 65%, transparent);')
-  expect(css).toMatch(/::before\s*\{[^}]*width:\s*3px;[^}]*height:\s*12px;[^}]*border-radius:\s*2px;[^}]*background:\s*color-mix\(in srgb, var\(--sw-accent\) 78%, transparent\);/s)
-  expect(css).toMatch(/\.sw-detail-drawer-body\s+:is\(\[data-slot="property-grid"\],\s*\.sw-prop-grid\)\s*\{[^}]*background:\s*var\(--sw-muted-surface\);[^}]*border-radius:\s*8px;[^}]*padding:\s*12px 14px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-footer\s*\{[^}]*flex:\s*none;[^}]*padding:\s*10px 18px 12px;[^}]*border-top:\s*1px solid var\(--sw-border\);[^}]*background:\s*var\(--sw-surface\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s*\{[^}]*padding:\s*18px\s+max\(8px,\s*calc\(var\(--sw-drawer-pad-x,\s*24px\)\s*-\s*var\(--sw-drawer-scrollbar-w,\s*0px\)\)\)\s+24px\s+var\(--sw-drawer-pad-x,\s*24px\);[^}]*background:\s*var\(--sw-surface\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s+:is\(\[data-slot="property-grid"\],\s*\.sw-prop-grid\)\s*\{[^}]*background:\s*transparent;[^}]*border:\s*0;[^}]*border-radius:\s*0;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s+\.sw-comment-avatar\s*\{[^}]*display:\s*none;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s+\.sw-comment-card\[data-reply\]\s*\{[^}]*padding-inline-start:\s*16px;[^}]*border-inline-start:\s*1\.5px solid/s)
+  expect(css).toMatch(/\.sw-detail-drawer-footer\s+\.sw-mention-composer\s*\{[^}]*height:\s*40px;[^}]*min-height:\s*40px;/s)
+
+  // r3 #1: narrow viewport keeps shell fixed flex column and main independently scrollable
+  expect(css).toMatch(/@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*\.sw-detail-drawer-shell\s*\{[^}]*height:\s*100%;[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;[\s\S]*\.sw-detail-drawer-main\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s)
+  // r3 #2: split aside uses border-box at 288px desktop and full width on narrow viewports
+  expect(css).toMatch(/\.sw-detail-drawer-aside\s*\{[^}]*box-sizing:\s*border-box;[^}]*flex:\s*0 0 288px;[^}]*width:\s*288px;/s)
+  expect(css).toMatch(/@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*\.sw-detail-drawer-aside\s*\{[^}]*box-sizing:\s*border-box;[^}]*width:\s*100%;/s)
+  // r3 #3: de-noised comment role, reply quote, minimalist text filter tabs, right-aligned order button
+  expect(css).toMatch(/\.sw-comment-role[\s\S]*?background:\s*transparent;/s)
+  expect(css).toMatch(/\.sw-comment-reply-quote\s*\{[^}]*background:\s*transparent;/s)
+  expect(css).toMatch(/\.sw-comment-thread\s+\.sw-collab-chip\s*\{[^}]*border-radius:\s*0;[^}]*background:\s*transparent;/s)
+  expect(css).toMatch(/\.sw-comment-thread\s+\[data-slot="comment-order-toggle"\]\s*\{[^}]*padding:\s*2px 0;/s)
+  // Lab samples.css must not draw 2px focus outline on dialog/drawer containers
+  expect(samplesCss).toContain(':not([role="dialog"]):not([role="alertdialog"]):not(.sw-modal):focus')
 
   render(<Records initial="A" />)
   const drawer = screen.getByRole('dialog')
+  expect(drawer.getAttribute('data-size')).toBe('sm')
+  expect(drawer.getAttribute('data-layout')).toBe('single')
+  expect(drawer.getAttribute('data-modal')).toBe('true')
   expect(drawer.querySelector('[data-slot="detail-drawer-steps"]')).toBeNull()
   expect(drawer.querySelector('.sw-detail-drawer-steps')).toBeNull()
   expect(drawer.textContent).not.toContain('1 / 3')
@@ -482,6 +502,55 @@ it('omits header step controls by default while arrow keys step and stop at eith
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     expect(title()).toBe(`记录 ${id}`)
   }
+})
+
+it('supports 760px split two-column layout, nonModal backdrop-free review, and sticky header scroll fusion', () => {
+  const onOpenChange = vi.fn()
+  const { rerender } = render(
+    <DetailDrawer
+      open
+      onOpenChange={onOpenChange}
+      title="双栏评审抽屉"
+      layout="split"
+      aside={<div>右侧属性栏</div>}
+      footer={<div>固定底栏</div>}
+    >
+      <p>正文内容</p>
+    </DetailDrawer>,
+  )
+
+  const drawer = document.querySelector('[data-slot="detail-drawer"]') as HTMLElement
+  expect(drawer.dataset.layout).toBe('split')
+  expect(drawer.dataset.size).toBe('xl')
+  expect(drawer.dataset.modal).toBe('true')
+  expect(drawer.querySelector('[data-slot="detail-drawer-aside"]')?.textContent).toBe('右侧属性栏')
+  expect(drawer.querySelector('[data-slot="detail-drawer-footer"]')?.textContent).toBe('固定底栏')
+  expect(document.querySelector('[data-slot="sheet-overlay"]')).toBeTruthy()
+
+  // Scrolling main activates sticky header fusion state
+  const main = drawer.querySelector('[data-slot="detail-drawer-main"]') as HTMLElement
+  const header = drawer.querySelector('[data-slot="detail-drawer-header"]') as HTMLElement
+  expect(header.dataset.scrolled).toBeUndefined()
+  Object.defineProperty(main, 'scrollTop', { value: 48, configurable: true })
+  fireEvent.scroll(main)
+  expect(header.dataset.scrolled).toBe('true')
+
+  // Switching to nonModal removes backdrop overlay
+  rerender(
+    <DetailDrawer
+      open
+      onOpenChange={onOpenChange}
+      title="无遮罩审阅抽屉"
+      nonModal
+    >
+      <p>正文内容</p>
+    </DetailDrawer>,
+  )
+  const nonModalDrawer = document.querySelector('[data-slot="detail-drawer"]') as HTMLElement
+  expect(nonModalDrawer.dataset.modal).toBe('false')
+  expect(nonModalDrawer.dataset.layout).toBe('single')
+  expect(nonModalDrawer.dataset.size).toBe('sm')
+  expect(document.querySelector('[data-slot="sheet-overlay"]')).toBeNull()
 })
 
 it('returns to the element that opened it each time, including the trigger of a menu', async () => {
