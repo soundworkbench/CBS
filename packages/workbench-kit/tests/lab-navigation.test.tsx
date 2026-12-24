@@ -45,7 +45,6 @@ const scene = (name: string) => fireEvent.click(screen.getByRole('radio', { name
 it.each([
   ['foundation', '基础控件'],
   ['collection', '数据集合'],
-  ['catalog', '目录集合'],
   ['feed', '信息流与卡片'],
   ['tree', '层级树表'],
   ['board', '状态看板'],
@@ -94,8 +93,9 @@ it('renders five top category tabs, only the active group sub-items, and remembe
   ])
   expect(nav().getByRole('tab', { name: '浏览视图' }).getAttribute('aria-selected')).toBe('true')
   // Only the active category's sub-items are displayed in the secondary bar.
+  expect(groups.flatMap(g => g.pages)).toHaveLength(15)
   expect(nav().getAllByRole('link').map(link => link.textContent)).toEqual([
-    '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板',
+    '数据集合', '信息流与卡片', '层级树表', '状态看板',
   ])
   expect(current()).toEqual(['数据集合'])
 
@@ -165,12 +165,39 @@ it('filters components across all five groups and supports Arrow/Enter/Escape ke
   fireEvent.click(within(screen.getByRole('listbox', { name: '匹配组件' })).getByRole('option', { name: /状态看板/ }))
   expect(current()).toEqual(['状态看板'])
 
-  // Cross-group keyword: 树 -> matches 目录集合, 层级树表, 系统蓝图.
+  // Cross-group keyword: 树 -> matches 数据集合, 层级树表, 系统蓝图.
   fireEvent.change(search, { target: { value: '树' } })
-  expect(within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option').some(opt =>
-    opt.textContent?.includes('层级树表'),
-  )).toBe(true)
+  const treeOptions = within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option')
+  expect(treeOptions.some(opt => opt.textContent?.includes('数据集合'))).toBe(true)
+  expect(treeOptions.some(opt => opt.textContent?.includes('层级树表'))).toBe(true)
   fireEvent.keyDown(search, { key: 'Escape' })
+
+  // Cross-group keyword: 目录 -> matches 数据集合 (浏览视图).
+  fireEvent.change(search, { target: { value: '目录' } })
+  expect(within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option').map(opt => opt.textContent))
+    .toEqual(['数据集合浏览视图'])
+  fireEvent.keyDown(search, { key: 'Escape' })
+})
+
+it('maps legacy ?page=catalog to collection with sidebar mode and toggles between standard and sidebar modes', () => {
+  openLab('page=catalog&theme=dark&density=compact')
+  expect(current()).toEqual(['数据集合'])
+  expect(params()).toEqual({ page: 'collection', mode: 'catalog', theme: 'dark', density: 'compact' })
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: '带左侧目录' }).checked).toBe(true)
+  expect(screen.getByRole('tree', { name: '分类目录' })).toBeTruthy()
+  expect(screen.getByRole('table', { name: '零件' })).toBeTruthy()
+
+  // Switch back to 常规台账 in-page.
+  fireEvent.click(screen.getByRole('radio', { name: '常规台账' }))
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: '常规台账' }).checked).toBe(true)
+  expect(screen.queryByRole('tree', { name: '分类目录' })).toBeNull()
+  expect(screen.getByRole('group', { name: '项目视图' })).toBeTruthy()
+  expect(params()).toEqual({ page: 'collection', theme: 'dark', density: 'compact' })
+
+  // Switch back to 带左侧目录 in-page.
+  fireEvent.click(screen.getByRole('radio', { name: '带左侧目录' }))
+  expect(screen.getByRole('tree', { name: '分类目录' })).toBeTruthy()
+  expect(params()).toEqual({ page: 'collection', mode: 'catalog', theme: 'dark', density: 'compact' })
 })
 
 it('leaves clicks for a new tab to the browser', () => {
@@ -215,7 +242,7 @@ it('adds history for components only, and keeps settings when going back', async
   await waitFor(() => expect(current()).toEqual(['基础控件']))
 })
 
-it.each(['collection', 'catalog', 'tree', 'board', 'gantt', 'metrics', 'compare', 'triage', 'lines', 'graph', 'blueprint', 'record'])(
+it.each(['collection', 'tree', 'board', 'gantt', 'metrics', 'compare', 'triage', 'lines', 'graph', 'blueprint', 'record'])(
   'switches %s between data, empty, loading and an error that recovers', page => {
     vi.useFakeTimers()
     openLab(`page=${page}`)

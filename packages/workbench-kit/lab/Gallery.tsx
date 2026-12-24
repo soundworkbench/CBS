@@ -2,7 +2,6 @@ import * as React from 'react'
 import { Search, X } from '../src/shared-icons'
 import { BlueprintSample } from './Blueprint'
 import { BoardSample } from './Board'
-import { CatalogSample } from './Catalog'
 import { CollectionSample } from './Collection'
 import { ComparisonSample } from './Comparison'
 import { FeedSample } from './Feed'
@@ -19,7 +18,7 @@ import { TriageSample } from './Triage'
 
 const content: Record<PageKey, React.ComponentType> = {
   foundation: Foundation, guidelines: Guidelines, capabilities: Capabilities,
-  collection: CollectionSample, catalog: CatalogSample, feed: FeedSample, tree: HierarchySample, board: BoardSample,
+  collection: CollectionSample, feed: FeedSample, tree: HierarchySample, board: BoardSample,
   gantt: TimelineSample, metrics: MetricsSample, compare: ComparisonSample,
   triage: TriageSample, lines: LineItemsSample,
   graph: RelationSample, blueprint: BlueprintSample,

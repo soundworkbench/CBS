@@ -178,9 +178,9 @@ function ParamFilters({ kind, value, onChange }: { kind: Kind; value: ParamValue
   </div>
 }
 
-export function CatalogSample() {
+export function CatalogCollection() {
   const { scene, retry, getParam, setParam } = useShowcase()
-  const records = scene === 'normal' ? components : []
+  const records = scene === 'normal' || scene === 'draft' ? components : []
   const [category, setCategory] = React.useState(() => {
     const id = getParam('category')
     return id && labels.has(id) ? id : 'all'
@@ -236,10 +236,7 @@ export function CatalogSample() {
     setParam('record', id)
   }
 
-  return <>
-    <SampleHeader title="目录集合"
-      description="左侧分类目录与右侧数据共用一个版面。搜索时目录显示各分类的命中数，选中细类后出现该类专属的参数筛选。示例为虚构的零件。" />
-    <CollectionView<Component> className="lab-ledger" label="零件" getItemId={item => item.code}
+  return <CollectionView<Component> className="lab-ledger" label="零件" getItemId={item => item.code}
       items={records.filter(item => categoriesOf(item).includes(category) && (!kind || fits(item, kind.params, params)))}
       loading={scene === 'loading'} loadingMessage="正在读取零件…"
       error={scene === 'error' && '零件读取失败，请重试。'} onRetry={retry}
@@ -248,7 +245,7 @@ export function CatalogSample() {
         error={scene === 'error' && '计数读取失败'} />}
       sidebarActiveLabel={labels.get(category)} sidebarActive={category !== 'all'}
       contextKey={JSON.stringify([category, params])} onClearAllFilters={clearAll}
-      contextBar={kind && scene === 'normal' && <ParamFilters kind={kind} value={params} onChange={setParams} />}
+      contextBar={kind && (scene === 'normal' || scene === 'draft') && <ParamFilters kind={kind} value={params} onChange={setParams} />}
       searchPlaceholder="搜索编号或规格，如 0402 10k" getSearchText={searchText} searchMode="allWords"
       search={search} onSearchChange={setSearch} filters={filters} filterValues={filterValues} onFilterValuesChange={setFilterValues}
       sortOptions={sortOptions} columns={columns} pageSize={12} activeId={activeId} onActiveIdChange={openRecord}
@@ -270,5 +267,12 @@ export function CatalogSample() {
         <PropertyGrid title="参数" items={kinds.find(entry => entry.id === item.path[2])!.params
           .map(({ label, unit = '' }) => ({ label, value: item.values[label] + unit, tabular: true }))} />
       </div>} />
+}
+
+export function CatalogSample() {
+  return <>
+    <SampleHeader title="数据集合"
+      description="左侧分类目录与细类参数筛选作为 CollectionView 的可选插槽按需开启，搜索时目录显示各分类的命中数。" />
+    <CatalogCollection />
   </>
 }

@@ -713,3 +713,25 @@ it('does not cap .sw-cv-sidebar-frame at 760px and lets the tree flex with a vis
   expect(nodesBlock).toContain('min-height: 0;')
   expect(nodesBlock).toContain('scrollbar-width: thin;')
 })
+
+it('renders CollectionView with sidebar flat without outer frame border or muted sidebar background', () => {
+  const css = readFileSync(join(__dirname, '../src/collection-view.css'), 'utf8')
+  const sidebarHostBlock = css.match(/\.sw-cv\[data-sidebar\]\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(sidebarHostBlock).toContain('overflow: clip;')
+  expect(sidebarHostBlock).not.toContain('border: 1px solid')
+  expect(sidebarHostBlock).not.toContain('border-radius')
+  expect(sidebarHostBlock).not.toContain('background: var(--sw-surface)')
+
+  const sidebarBlock = css.match(/\.sw-cv-sidebar\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(sidebarBlock).toContain('background: transparent;')
+  expect(sidebarBlock).not.toContain('var(--sw-muted-surface)')
+  expect(sidebarBlock).toContain('overflow: clip;')
+
+  const dividerBlock = css.match(/\.sw-cv-sidebar::after\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(dividerBlock).toContain('width: 1px;')
+  expect(dividerBlock).toContain('var(--sw-hairline, var(--sw-border))')
+
+  const openMainBlock = css.match(/\.sw-cv\[data-sidebar="open"\]\s*>\s*\.sw-cv-main\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(openMainBlock).toContain('padding-inline-start:')
+  expect(css).not.toContain('margin-inline: calc(-1 * var(--sw-cv-pad))')
+})

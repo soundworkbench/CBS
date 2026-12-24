@@ -46,7 +46,7 @@ it('renders the lazy entry and every component without errors', async () => {
     .toEqual(['全部10', '我负责的3', '逾期与风险2'])
   expect(screen.queryByRole('img', { name: '锁定' })).toBeNull()
   expect(screen.queryByRole('button', { name: /BOM|产品目录/ })).toBeNull()
-  go('目录集合')
+  fireEvent.click(screen.getByRole('radio', { name: '带左侧目录' }))
   expect(screen.getByRole('tree', { name: '分类目录' })).toBeTruthy()
   go('信息流与卡片')
   expect(screen.getByRole('region', { name: '行业动态' })).toBeTruthy()

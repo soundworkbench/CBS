@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { SampleHeader, useShowcase } from './Sample'
+import { Choice, SampleHeader, useShowcase } from './Sample'
+import { CatalogCollection } from './Catalog'
 import { Button, CellCode, Input, StatusPill, VisualThumbnailGrid } from '../src/patterns'
 import { Star } from 'lucide-react'
 import { thumbnails } from './instruments'
@@ -159,8 +160,36 @@ const sortOptions: CollectionSortOption<Project>[] = [
   { key: 'owner', label: '负责人' },
 ]
 
+const collectionModes = [
+  { key: 'standard', label: '常规台账' },
+  { key: 'catalog', label: '带左侧目录' },
+] as const
+type CollectionMode = (typeof collectionModes)[number]['key']
+
 export function CollectionSample() {
   const { scene, retry, getParam, setParam } = useShowcase()
+  const rawParams = new URLSearchParams(location.search)
+  const urlIsCatalog = getParam('mode') === 'catalog'
+    || Boolean(getParam('category'))
+    || rawParams.get('page') === 'catalog'
+    || rawParams.get('section') === 'catalog'
+    || (rawParams.get('section') === 'samples' && rawParams.get('view') === 'catalog')
+  const [localMode, setLocalMode] = React.useState<CollectionMode>(() => urlIsCatalog ? 'catalog' : 'standard')
+  const mode: CollectionMode = urlIsCatalog ? 'catalog' : localMode
+
+  function switchMode(next: CollectionMode) {
+    setLocalMode(next)
+    if (next === 'catalog') {
+      setParam('view', null)
+      setParam('drawer', null)
+      setParam('mode', 'catalog')
+    } else {
+      setParam('mode', null)
+      setParam('category', null)
+      setParam('record', null)
+    }
+  }
+
   const [records, setRecords] = React.useState(scene === 'normal' || scene === 'draft' ? projects : [])
   const [following, setFollowing] = React.useState(new Set<string>())
   const [activeId, setActiveId] = React.useState<string | null>(() =>
@@ -203,8 +232,12 @@ export function CollectionSample() {
 
   return <>
     <SampleHeader title="数据集合"
-      description="一份配置接入场景视图、筛选、排序、列显隐、批量操作和详情抽屉。示例为虚构的研发项目，日期截至 2026 年 6 月 4 日。" />
-    <CollectionView<Project> className="lab-ledger" label="项目" items={records} getItemId={item => item.code}
+      description="一份配置接入场景视图、筛选、排序、列显隐、批量操作与详情抽屉；左侧分类目录与细类参数筛选作为 CollectionView 的可选插槽按需开启，不再单独拆分组件。" />
+    <div className="lab-scenes">
+      <span aria-hidden>形态</span>
+      <Choice label="集合形态" items={collectionModes} value={mode} onChange={switchMode} />
+    </div>
+    {mode === 'catalog' ? <CatalogCollection /> : <CollectionView<Project> className="lab-ledger" label="项目" items={records} getItemId={item => item.code}
       loading={scene === 'loading'} loadingMessage="正在读取项目…"
       error={scene === 'error' && '项目读取失败，请重试。'} onRetry={retry}
       views={views} filters={filters} sortOptions={sortOptions} columns={columns}
@@ -241,6 +274,6 @@ export function CollectionSample() {
             setDraft(null)
           }}
           onChange={next => setDiscussions(current => ({ ...current, [item.code]: next }))} />}
-    />
+    />}
   </>
 }

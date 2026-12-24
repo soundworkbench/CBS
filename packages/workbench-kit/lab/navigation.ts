@@ -32,13 +32,8 @@ const pages = {
   },
   collection: {
     label: '数据集合',
-    keywords: ['表格', '列表', '筛选', '批量', '台账', '分页', '卡片', 'table', 'list', 'grid', 'ledger'],
+    keywords: ['表格', '列表', '筛选', '批量', '台账', '分页', '卡片', '目录', '分类', '树', '零件', '侧栏', 'table', 'list', 'grid', 'ledger', 'category', 'tree'],
     scenes: statesWithDraft,
-  },
-  catalog: {
-    label: '目录集合',
-    keywords: ['目录', '分类', '树', '零件', '筛选', '侧栏', 'category', 'tree'],
-    scenes: states,
   },
   feed: {
     label: '信息流与卡片',
@@ -105,7 +100,7 @@ export interface GroupDef {
 
 export const groups: readonly GroupDef[] = [
   { label: '基础与规范', pages: ['foundation', 'guidelines', 'capabilities'] },
-  { label: '浏览视图', pages: ['collection', 'catalog', 'feed', 'tree', 'board'] },
+  { label: '浏览视图', pages: ['collection', 'feed', 'tree', 'board'] },
   { label: '计划与分析', pages: ['gantt', 'metrics', 'compare'] },
   { label: '处理与录入', pages: ['triage', 'lines'] },
   { label: '关系与详情', pages: ['graph', 'blueprint', 'record'] },
@@ -140,7 +135,7 @@ const isPage = (key: string): key is PageKey => Object.hasOwn(pages, key)
 
 // Links shared before each component had its own entry.
 const formerPages: Record<string, PageKey> = {
-  'sample-a': 'collection', 'sample-b': 'board', 'sample-c': 'metrics', samples: 'collection', quote: 'lines',
+  'sample-a': 'collection', 'sample-b': 'board', 'sample-c': 'metrics', samples: 'collection', quote: 'lines', catalog: 'collection',
 }
 
 /** The component an address names, or undefined when it names none. */
@@ -191,7 +186,7 @@ function useAddress() {
 }
 
 /** Parameters that describe the inside of a page. They are dropped on the way to another one. */
-const pageParams = ['section', 'view', 'drawer', 'modal', 'detail', 'record', 'focus', 'scene', 'category']
+const pageParams = ['section', 'view', 'drawer', 'modal', 'detail', 'record', 'focus', 'scene', 'category', 'mode']
 
 export interface LinkOptions {
   scene?: SceneKey
@@ -232,8 +227,12 @@ export function useNavigation(fallback: PageKey) {
     if (!named) return
     const url = new URL(location.href)
     const { searchParams } = url
+    const legacyCatalog = searchParams.get('page') === 'catalog'
+      || searchParams.get('section') === 'catalog'
+      || (searchParams.get('section') === 'samples' && searchParams.get('view') === 'catalog')
     searchParams.set('page', named)
     searchParams.delete('section')
+    if (legacyCatalog && named === 'collection') searchParams.set('mode', 'catalog')
     if (searchParams.get('view') !== 'card') searchParams.delete('view')
     if (searchParams.get('detail') === '3col') searchParams.delete('detail')
     if (searchParams.get('focus') === 'gantt') searchParams.delete('focus')
