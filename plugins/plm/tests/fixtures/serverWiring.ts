@@ -218,6 +218,7 @@ export function createWiringMockApp(db: any) {
       actionName: string,
       opts: {
         user?: { id: string | number; nickname?: string; roles?: string[] } | null;
+        method?: string;
         query?: Record<string, string>;
         body?: Record<string, unknown>;
         rawBody?: string;
@@ -244,6 +245,7 @@ export function createWiringMockApp(db: any) {
           currentRole: opts.user?.roles?.[0] ?? (opts.user === undefined ? 'rd_pmo' : undefined),
         },
         request: {
+          ...(opts.method !== undefined ? { method: opts.method } : {}),
           query: opts.query ?? {},
           body: opts.body ?? {},
           ...(opts.rawBody !== undefined ? { rawBody: opts.rawBody } : {}),

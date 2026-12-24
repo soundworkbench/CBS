@@ -63,7 +63,7 @@ export const IPD_WAVE2A_WRITE_ALLOWED_ROLES = plmDefaults['ipd.write'];
 async function requireIpdWave2aRole(
   ctx: ActionContext,
   db: Database,
-  action: 'ipd.read' | 'ipd.write' | 'ipd.timesheet.edit',
+  action: 'ipd.read' | 'ipd.write' | 'ipd.timesheet.edit' | 'workbench.write',
   actionLabel: string,
   errorCode: 'FORBIDDEN_READ_ROLE' | 'FORBIDDEN_WRITE_ROLE',
 ) {
@@ -157,7 +157,7 @@ function createLinkActions(db: Database): Record<string, ResourcerActionHandler>
   const read = (load: typeof getWorkItemLinks | typeof checkUnclosedLinks): ResourcerActionHandler =>
     async (ctx, next) => {
       try {
-        await requireIpdWave2aRole(ctx, db, IPD_WAVE2A_READ_ALLOWED_ROLES, '关联单查询', 'FORBIDDEN_READ_ROLE');
+        await requireIpdWave2aRole(ctx, db, 'ipd.read', '关联单查询', 'FORBIDDEN_READ_ROLE');
         const type = getQueryString(ctx, 'entityType') ?? '';
         if (!Object.hasOwn(linkTables, type)) {
           throw new IpdOpsServiceError('INVALID_ENTITY_TYPE', 400, '记录类型须为 task、risk 或 issue');
@@ -186,9 +186,8 @@ function createLinkActions(db: Database): Record<string, ResourcerActionHandler>
           input = rest;
         }
         // Risks have a narrower writer list than tasks and issues.
-        const roles = source === 'risk' || target === 'risk'
-          ? IPD_WAVE2A_WRITE_ALLOWED_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES;
-        await requireIpdWave2aRole(ctx, db, roles, '派生关联单', 'FORBIDDEN_WRITE_ROLE');
+        const action = source === 'risk' || target === 'risk' ? 'ipd.write' : 'workbench.write';
+        await requireIpdWave2aRole(ctx, db, action, '派生关联单', 'FORBIDDEN_WRITE_ROLE');
         sendJson(ctx, await deriveWorkItem(db, source, target, input, getActorFromContext(ctx)), 201);
       } catch (err) {
         handleIpdOpsActionError(ctx, err);

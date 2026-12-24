@@ -78,6 +78,7 @@ export const plmDefaults = {
   'vault.admin': MCP_KEY_ADMIN_ROLES,
   'vault.quality': [...governance, 'qa_lead', 'quality_admin'],
   'vault.posture': ['rd_builder', 'doc_control', 'plm_admin'],
+  'workbench.write': writers,
   'ipd.read': ipdReaders,
   'ipd.timesheet.edit': writers,
   'ipd.write': ['rd_member', 'rd_pmo', 'rd_builder', 'admin', 'root'],

@@ -131,6 +131,35 @@ describe('PLM platform access policies', () => {
     }
   });
 
+  it('applies separate read, risk and general write overrides to linked work items', async () => {
+    const reads = ['ipdWorkItemLinks', 'ipdWorkItemCloseCheck'];
+    const db = createWiringMockDb();
+    const app = { ...createWiringMockApp(db), resourceManager: {} };
+    const plugin = new PluginRdWorkbenchServer(app);
+    await plugin.load();
+    let rules: ReturnType<typeof rule>[] = [];
+    const original = db.sequelize.query;
+    Object.assign(db.sequelize, { query: async (sql: string, options?: { bind?: unknown[] }) =>
+      sql.includes('rbac_policies') ? [[{ payload: { rules } }], {}] : original(sql, options) });
+    // Incomplete input gets 400 only after the role check has passed.
+    const status = async (name: string, body = {}) =>
+      (await app.invokeAction(name, reads.includes(name) ? {} : { method: 'POST', body })).status;
+    const statuses = async () => ({
+      reads: [await status('ipdWorkItemLinks'), await status('ipdWorkItemCloseCheck')],
+      risk: [await status('ipdRiskDeriveIssue'), await status('ipdIssueDeriveRisk'),
+        await status('ipdWorkItemDeriveTask', { sourceType: 'risk' })],
+      general: [await status('ipdTaskDeriveIssue'), await status('ipdWorkItemDeriveTask', { sourceType: 'issue' })],
+    });
+    expect(await statuses()).toEqual({ reads: [400, 400], risk: [400, 400, 400], general: [400, 400] });
+    rules = [rule('ipd.read', [])];
+    expect(await statuses()).toEqual({ reads: [403, 403], risk: [400, 400, 400], general: [400, 400] });
+    rules = [rule('ipd.write', [])];
+    expect(await statuses()).toEqual({ reads: [400, 400], risk: [403, 403, 403], general: [400, 400] });
+    rules = [rule('workbench.write', [])];
+    expect(await statuses()).toEqual({ reads: [400, 400], risk: [400, 400, 400], general: [403, 403] });
+    await plugin.afterDisable();
+  });
+
   it('rechecks policy before serving a warm read and skips unrelated actions', async () => {
     const db = createWiringMockDb();
     const app = { ...createWiringMockApp(db), resourceManager: {} };
