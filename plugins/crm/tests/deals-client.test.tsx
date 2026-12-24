@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   CONTROL_LEVELS,
   DEAL_COLUMNS,
@@ -531,6 +531,10 @@ describe('DealsPage client workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交卡点' }));
     await waitFor(() => {
       expect(blockerCreated).toBe(true);
+      expect(screen.queryByLabelText('卡点标题')).toBeNull();
+    });
+    await act(async () => {
+      await Promise.resolve();
     });
 
     // Keyboard ArrowDown switches to second deal
