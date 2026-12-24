@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSwrCache } from '../src/client/api/routeCache';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { Sidebar } from '../src/client/components/Sidebar';
+import { scrollIntoNearestView } from '../src/client/hooks/motionPreferences';
 import { buildRdShellDomain, RD_SHELL_DOMAIN, rdSettingsNavigation } from '../src/shared/shell-domain';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import { setAccessControlApiClient } from '../src/client/access-control';
@@ -883,6 +884,47 @@ describe('研发工作台搜索与导航', () => {
       act(() => root.unmount());
       host.remove();
       window.history.replaceState(null, '', prevPath);
+    }
+  });
+  it('scrolls only the local nav container without invoking native scrollIntoView or scrolling window', () => {
+    const nav = document.createElement('nav');
+    const target = document.createElement('button');
+    nav.append(target);
+    document.body.append(nav);
+    try {
+      nav.scrollTop = 0;
+      vi.spyOn(nav, 'getBoundingClientRect').mockReturnValue({
+        top: 0,
+        bottom: 400,
+        left: 0,
+        right: 220,
+        width: 220,
+        height: 400,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+        top: 480,
+        bottom: 520,
+        left: 0,
+        right: 220,
+        width: 220,
+        height: 40,
+        x: 0,
+        y: 480,
+        toJSON: () => ({}),
+      });
+      const scrollIntoViewSpy = vi.fn();
+      target.scrollIntoView = scrollIntoViewSpy;
+
+      scrollIntoNearestView(target, nav);
+
+      expect(nav.scrollTop).toBe(120);
+      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+      expect(window.scrollY).toBe(0);
+    } finally {
+      nav.remove();
     }
   });
 });
