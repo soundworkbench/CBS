@@ -347,6 +347,9 @@ export interface TestPlanRecord extends TestPlanSummaryCounts {
   plannedStart: string | null;
   plannedEnd: string | null;
   reviewGateKey: string | null;
+  /** True only when reviewGateKey resolves to one active review gate of the plan's own project. */
+  reviewBound: boolean;
+  reviewNodeName: string | null;
   lockVersion: number;
   createdBy: string;
   createdAt: string;

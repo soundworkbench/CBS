@@ -497,7 +497,10 @@ describe('Native Test Management: Suites, Cases, Plans, Bulk Attach & Inline Exe
     expect(pRes.body.data.plan.planCode).toBe('TP-0001');
     const planId = pRes.body.data.plan.id;
 
-    const pUpd = await invokeAction(actions, 'testPlanUpdate', db, engineer, {
+    await db.getCollection('rd_workflow_nodes').model.create({
+      project_work_item_id: 'NAT-2026-087', node_key: 'gate_tr5', code: 'TR5', name: 'TR5 样机验证评审', node_type: 'gate',
+    });
+    const pUpd =await invokeAction(actions, 'testPlanUpdate', db, engineer, {
       body: { id: planId, reviewGateKey: 'gate_tr5' },
     });
     expect(pUpd.status).toBe(200);
@@ -901,6 +904,88 @@ describe('Closed Loop 1 (Issue <-> Retest), Closed Loop 2 (Review Readiness), RT
     expect(
       runsAfterSecondClose.body.data.runs.find((r: any) => r.id === runFail.id).result,
     ).toBe('retest_needed');
+  });
+
+  it('links a plan only to an active review gate of its own project and rejects everything else with 400', async () => {
+    const db = createTestMgmtDb();
+    db.seedRole('211', 'qa_lead');
+    const user = { id: '211', username: 'qa_211' };
+    const actions = createTestMgmtActions(db);
+    const nodes = db.getCollection('rd_workflow_nodes').model;
+    const node = (project: string, key: string, code: string, name: string, extra = {}) =>
+      nodes.create({ project_work_item_id: project, node_key: key, code, name, node_type: 'gate', stage_label: '验证', ...extra });
+    await node('PRJ-A', 'gate_tr4a', 'TR4A', 'TR4A 准出评审');
+    await node('PRJ-A', 'task_dvt', 'DVT', 'DVT 测试任务', { node_type: 'task' });
+    await node('PRJ-A', 'gate_cut', 'TR9', '已裁剪评审', { is_tailored_out: true });
+    await node('PRJ-A', 'gate_old', 'TR8', '已归档评审', { archived: true });
+    await node('PRJ-A', 'gate_dup1', 'TRX', '重复评审一');
+    await node('PRJ-A', 'gate_dup2', 'TRX', '重复评审二');
+    await node('PRJ-B', 'gate_tr6', 'TR6', 'TR6 量产评审');
+
+    const plansTable = db.getCollection('rd_test_plans').model;
+    const legacy = await plansTable.create({
+      plan_code: 'TP-0900', name: '历史计划', project_id: 'PRJ-A', stage: 'DVT', test_type: 'functional',
+      status: 'running', review_gate_key: 'TR4A / DVT 准出评审', lock_version: 1,
+    });
+    const update = (body: Record<string, any>) =>
+      invokeAction(actions, 'testPlanUpdate', db, user, { body: { id: legacy.id, ...body } });
+
+    // A legacy free-text value stays readable but is not reported as linked.
+    const listed = await invokeAction(actions, 'testPlansList', db, user, { method: 'GET' });
+    expect(listed.body.data.items[0]).toMatchObject({
+      reviewGateKey: 'TR4A / DVT 准出评审', reviewBound: false, reviewNodeName: null,
+    });
+
+    for (const key of ['TR4A / DVT 准出评审', 'DVT_EXIT', 'gate_tr6', 'PRJ-B:gate_tr6', 'task_dvt', 'gate_cut', 'gate_old']) {
+      const res = await update({ reviewGateKey: key });
+      expect(res.status, key).toBe(400);
+      expect(res.body.code, key).toBe('REVIEW_GATE_NOT_MATCHED');
+      expect(res.body.message, key).toContain(`「${key}」未匹配到本项目的有效评审节点`);
+    }
+    expect((await update({ reviewGateKey: 'TRX' })).body.code).toBe('REVIEW_GATE_AMBIGUOUS');
+    expect(await plansTable.findOne({ where: { id: legacy.id } })).toMatchObject({
+      review_gate_key: 'TR4A / DVT 准出评审', lock_version: 1,
+    });
+
+    // Unrelated edits still work on legacy rows.
+    const renamed = await update({ name: '历史计划改名' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.data.plan.reviewBound).toBe(false);
+
+    // A match is stored by node key, whichever accepted identity was submitted.
+    for (const key of ['gate_tr4a', 'tr4a', 'PRJ-A:gate_tr4a']) {
+      const res = await update({ reviewGateKey: key });
+      expect(res.status, key).toBe(200);
+      expect(res.body.data.plan, key).toMatchObject({
+        reviewGateKey: 'gate_tr4a', reviewBound: true, reviewNodeName: 'TR4A 准出评审',
+      });
+    }
+    const runs = await invokeAction(actions, 'testPlanRunsList', db, user, { method: 'GET', query: { planId: String(legacy.id) } });
+    expect(runs.body.data.plan.reviewBound).toBe(true);
+    const flows = await listIpdReviewFlows(db, { projectId: 'PRJ-A' });
+    expect(flows.items.find((flow) => flow.nodeKey === 'gate_tr4a')!.testReadiness.planCount).toBe(1);
+
+    // Moving the plan cannot carry over a gate of the previous project. Clearing it can.
+    expect((await update({ projectId: 'PRJ-B' })).status).toBe(400);
+    const moved = await update({ projectId: 'PRJ-B', reviewGateKey: null });
+    expect(moved.status).toBe(200);
+    expect(moved.body.data.plan).toMatchObject({ reviewGateKey: null, reviewBound: false });
+
+    // Creation follows the same rule and leaves no row behind on failure.
+    const create = (body: Record<string, any>) =>
+      invokeAction(actions, 'testPlanCreate', db, user, { body: { name: '新计划', ...body } });
+    expect((await create({ projectId: 'PRJ-A', reviewGateKey: 'gate_tr6' })).status).toBe(400);
+    const orphan = await create({ reviewGateKey: 'gate_tr4a' });
+    expect(orphan.status).toBe(400);
+    expect(orphan.body.code).toBe('REVIEW_GATE_PROJECT_REQUIRED');
+    expect(db.tables.get('rd_test_plans')).toHaveLength(1);
+    const created = await create({ projectId: 'PRJ-A', reviewGateKey: 'TR4A' });
+    expect(created.status).toBe(201);
+    expect(created.body.data.plan).toMatchObject({ reviewGateKey: 'gate_tr4a', reviewBound: true });
+
+    // A failed node lookup must surface as an error, never as a successful link.
+    nodes.findAll = async () => { throw new Error('db down'); };
+    expect((await update({ reviewGateKey: 'gate_tr6' })).status).toBe(500);
   });
 
   it('escapes all spreadsheet formula-injection prefixes in CSV export helper', () => {

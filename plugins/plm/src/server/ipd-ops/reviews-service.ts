@@ -131,6 +131,39 @@ function isGateNode(row: Record<string, any>): boolean {
   return Boolean(raw && Number(raw.g) === 1);
 }
 
+export interface ProjectReviewGate {
+  projectId: string;
+  nodeKey: string;
+  nodeCode: string;
+  nodeName: string;
+}
+
+/** Active review gates of the given projects. Read failures propagate so callers never mistake them for "no gate". */
+export async function listProjectReviewGates(
+  db: Database,
+  projectIds: readonly string[],
+): Promise<ProjectReviewGate[]> {
+  const ids = Array.from(new Set(projectIds.map((id) => id.trim()).filter(Boolean)));
+  const model = db.getCollection('rd_workflow_nodes')?.model;
+  if (!ids.length || !model) return [];
+  const rows: unknown[] = await model.findAll({
+    raw: true,
+    attributes: nodeAttributes(db, ['project_work_item_id', 'node_key', 'node_type', 'lane_key',
+      'archived', 'is_tailored_out', 'name', 'code'], ['g']) as any,
+    where: { project_work_item_id: ids.length === 1 ? ids[0] : ids, ...unarchivedNodes(db) } as any,
+  });
+  return rows
+    .map((row) => toPlain(row as any) as Record<string, any>)
+    .filter(isGateNode)
+    .map((row) => ({
+      projectId: String(row.project_work_item_id ?? '').trim(),
+      nodeKey: String(row.node_key ?? '').trim(),
+      nodeCode: String(row.code ?? '').trim(),
+      nodeName: String(row.name ?? row.node_key ?? '').trim(),
+    }))
+    .filter((gate) => gate.projectId && gate.nodeKey);
+}
+
 /**
  * Cross-project aggregation of IPD stage gate reviews combining:
  * - `rd_workflow_nodes` gate nodes
