@@ -865,3 +865,82 @@
 .sw-crm-milestone-popover {
   width: 260px;
 }
+
+.sw-crm-board-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sw-crm-board-layout {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sw-crm-board-layout > [data-slot="stage-kanban-board"] {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sw-crm-won-collapsed-rail {
+  flex: 0 0 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 12px 6px;
+  border: 1px solid var(--sw-border, var(--border));
+  border-radius: 6px;
+  background: var(--sw-muted-surface, var(--muted));
+  color: var(--muted-foreground, var(--sw-muted-text));
+  cursor: pointer;
+}
+
+.sw-crm-won-collapsed-rail:hover {
+  color: var(--foreground, var(--sw-text));
+  border-color: var(--sw-accent, var(--primary));
+}
+
+.sw-crm-won-collapsed-title {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.sw-crm-won-collapsed-meta {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sw-crm-related-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.sw-crm-account-link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  color: var(--foreground, var(--sw-text));
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sw-crm-account-link:hover {
+  text-decoration: underline;
+}
+
+.sw-crm-account-link-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}

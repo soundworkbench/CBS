@@ -343,10 +343,24 @@ describe('DealsPage client workbench', () => {
     fireEvent.click(screen.getByRole('tab', { name: '分阶段看板' }));
     await waitFor(() => {
       expect(screen.getByTestId('deal-board-view')).toBeTruthy();
-      expect(screen.getByText('已赢单 · 100%')).toBeTruthy();
     });
 
-    // Collapse Won column
+    const boardView = screen.getByTestId('deal-board-view');
+    // No tutorial copy on board header
+    expect(within(boardView).queryByText(/按阶段展示预计总额/)).toBeNull();
+    // No duplicate 停留天数 field in card
+    expect(within(boardView).queryByText('停留天数')).toBeNull();
+
+    // Won column is collapsed by default
+    expect(screen.queryByText('已签年度框架项目')).toBeNull();
+    const expandWonBtn = screen.getByRole('button', { name: /展开已赢单 · 100%/ });
+    expect(expandWonBtn.getAttribute('aria-expanded')).toBe('false');
+
+    // Expand Won column
+    fireEvent.click(expandWonBtn);
+    expect(screen.getByText('已签年度框架项目')).toBeTruthy();
+
+    // Collapse Won column back
     fireEvent.click(screen.getByRole('button', { name: '收起已赢单 · 100%' }));
     expect(screen.queryByText('已签年度框架项目')).toBeNull();
     expect(screen.getByRole('button', { name: /展开已赢单 · 100%/ })).toBeTruthy();
@@ -692,5 +706,106 @@ describe('DealsPage client workbench', () => {
     const scoreNode = within(factorsBox).getByText('3/30');
     expect(scoreNode.className).toContain('sw-crm-factor-score');
     expect(within(factorsBox).getAllByRole('listitem')).toHaveLength(6);
+
+    // Timeline renders single semantic badge (商机动态) without duplicate 动态 badge
+    const timeline = within(fullDetail).getByRole('list', { name: '商机共享时间轴' });
+    expect(within(timeline).getByText('商机动态')).toBeTruthy();
+    expect(within(timeline).queryByText('动态')).toBeNull();
+  });
+
+  it('applies P2 subtraction polish: no list/grid toggle, clear filter labels, clean empty cells, account link, sidebar quick-add, and empty contact fields hidden', async () => {
+    const emptyFieldsDeal = makeDeal({
+      id: '520',
+      dealCode: 'OP-20261220Z',
+      name: '示例精简商机项目',
+      accountId: '201',
+      account: { id: '201', name: '示例制造客户甲', masked: false },
+      nextAction: null,
+      nextActionDueAt: null,
+      expectedEndDate: null,
+      health: { stageWorkdays: 5, stagnant: false, closing: false },
+      openBlockerCount: 0,
+    });
+
+    const sparseContact = makeContact({
+      id: '320',
+      name: '示例联系人甲',
+      title: null,
+      phoneMasked: '139****0000',
+      imHandleMasked: null,
+      emailMasked: null,
+    });
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [emptyFieldsDeal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        return jsonResponse({
+          deal: emptyFieldsDeal,
+          transitions: ['quote', 'lost'],
+          items: [],
+          itemsTotal: 0,
+          contacts: [sparseContact],
+          blockers: [],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '520', items: [] });
+      }
+      if (url.includes('crmWorkbench:listContacts')) {
+        return jsonResponse({ accountId: '201', total: 1, items: [sparseContact] });
+      }
+      return jsonResponse({});
+    });
+
+    const onOpenAccount = vi.fn();
+    render(<DealsPage onOpenBlueprint={vi.fn()} onOpenAccount={onOpenAccount} />);
+    const nameBtn = await screen.findByRole('button', { name: '示例精简商机项目' });
+
+    // 1. No isolated list/grid view toggle below toolbar
+    expect(screen.queryByRole('button', { name: '列表视图' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '卡片视图' })).toBeNull();
+
+    // 2. Distinct filter labels: 管控级别 & 重点标注 (never 全部级别 / 全部分级)
+    expect(screen.getByText('管控级别')).toBeTruthy();
+    expect(screen.getByText('重点标注')).toBeTruthy();
+    expect(screen.queryByText('全部级别')).toBeNull();
+    expect(screen.queryByText('全部分级')).toBeNull();
+
+    // 6. Clean single-line empty placeholders in table
+    expect(screen.getByText('待补充下一步')).toBeTruthy();
+    expect(screen.queryByText('未定到期日')).toBeNull();
+    expect(screen.getByText('停 5 天')).toBeTruthy();
+    expect(screen.queryByText(/预计 未定/)).toBeNull();
+
+    // 5. Open full detail -> account click-through + quick actions + hidden empty contact fields
+    fireEvent.click(nameBtn);
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    const accountLink = within(fullDetail).getByRole('link', { name: /示例制造客户甲.*查看公司全景/ });
+    expect(accountLink.getAttribute('href')).toBe('/crm/accounts/201');
+    fireEvent.click(accountLink);
+    expect(onOpenAccount).toHaveBeenCalledWith('/crm/accounts/201');
+
+    // Right sidebar + 新建卡点 switches to items tab & opens blocker form
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '+ 新建卡点' }));
+    const blockerInput = await within(fullDetail).findByLabelText('卡点标题');
+    expect(blockerInput).toBeTruthy();
+
+    // Right sidebar + 添加联系人 switches to contacts tab, opens form, and hides empty contact fields
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '+ 添加联系人' }));
+    const contactInput = await within(fullDetail).findByLabelText('联系人姓名');
+    expect(contactInput).toBeTruthy();
+    const contactCard = within(fullDetail).getByText('139****0000').closest('.sw-crm-contact-card') as HTMLElement;
+    expect(contactCard).toBeTruthy();
+    expect(within(contactCard).getByText('手机')).toBeTruthy();
+    expect(within(contactCard).getByText('139****0000')).toBeTruthy();
+    expect(within(contactCard).queryByText('IM')).toBeNull();
+    expect(within(contactCard).queryByText('邮箱')).toBeNull();
+    expect(within(contactCard).queryByText('—')).toBeNull();
   });
 });
