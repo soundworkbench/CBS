@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Button, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { SignoffChecklist, type SignoffChecklistItem, type SignoffStatus } from '@soundworkbench/workbench-kit';
 import { ECR_PROXY_SIGNOFF_ROLES, WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import { useWorkbenchCapabilities, useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
@@ -8,6 +9,12 @@ import { CARD_BOX_STYLE } from './ecrPresentation';
 import type { PlmEcrDetailProps } from './PlmEcrDetail';
 
 type Props = Required<Pick<PlmEcrDetailProps, 'ecr' | 'signingNode' | 'onSignoffNode'>>;
+
+function toSignoffStatus(status: 'pending' | 'approved' | 'rejected'): SignoffStatus {
+  if (status === 'approved') return 'passed';
+  if (status === 'rejected') return 'rejected';
+  return 'pending';
+}
 
 export function EcrQuickSignoff({ ecr, signingNode, onSignoffNode }: Props) {
   const { userId } = useWorkbenchCapabilities();
@@ -31,6 +38,27 @@ export function EcrQuickSignoff({ ecr, signingNode, onSignoffNode }: Props) {
   const options = isProxy ? others : mine;
   const selected = options.find(node => node.nodeId === selection) ?? options[0];
   const disabled = signingNode || !selected || (isProxy && !reason.trim());
+
+  const checklistItems = useMemo<SignoffChecklistItem[]>(() => {
+    const visibleNodes = isProxy
+      ? others
+      : (ecr.reviewNodes ?? []).filter(node =>
+          mine.includes(node) || (
+            eligible && node.status !== 'pending' && (scope
+              ? scope.nodeIds.includes(node.nodeId)
+              : String(node.assigneeUserId ?? '').trim() === userId)
+          ),
+        );
+    return visibleNodes.map(node => ({
+      id: node.nodeId,
+      label: node.roleLabel,
+      requirement: node.lockedReason || undefined,
+      status: toSignoffStatus(node.status),
+      owner: node.assigneeName || undefined,
+      signedAt: node.signedAt ? node.signedAt.replace('T', ' ').slice(0, 19) : undefined,
+      note: node.comment || undefined,
+    }));
+  }, [ecr.reviewNodes, eligible, isProxy, mine, others, scope, userId]);
 
   function reset() {
     setSelection('');
@@ -67,6 +95,13 @@ export function EcrQuickSignoff({ ecr, signingNode, onSignoffNode }: Props) {
         </label>
       )}
       {error && <div className="cs-alert cs-alert--danger" role="alert">{error}</div>}
+      {checklistItems.length > 0 && (
+        <SignoffChecklist
+          title={isProxy ? '代签会签清单' : '本人会签清单'}
+          items={checklistItems}
+          readOnly
+        />
+      )}
       {!selected ? (
         <span style={{ color: 'var(--sw-muted-text)' }}>当前没有分配给本人的可签节点</span>
       ) : (
