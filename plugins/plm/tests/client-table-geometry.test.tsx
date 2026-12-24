@@ -10,10 +10,15 @@ import { CertsAvlTab } from '../src/client/plm/quality/CertsAvlTab';
 import { InsightRecommendationsPanel } from '../src/client/insight-actions/InsightRecommendationsPanel';
 import { formatFileSize } from '../src/client/ui/formatFileSize';
 import { DataTable } from '../src/client/ui/timesheetControls';
+import { TaskWbsTable } from '../src/client/ipd-ops/TaskWbsTable';
+import { columnWidth, useLedger } from '../src/client/admin-config/runtime';
+import { defaults } from '../src/server/admin-config/runtime';
+import { WithWorkbenchRole } from './fixtures/workbench-access';
 import type { PlmComplianceCert } from '../src/shared/plm/index';
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('rd:ledger:7:tasks');
   vi.restoreAllMocks();
 });
 
@@ -229,6 +234,9 @@ describe('table geometry, alignment and row-density guardrails', () => {
   it('enforces global select.css table header nowrap, link button alignment, preserves quiet StatusPill padding and ghost button compensation', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/client/styles/select.css'), 'utf8');
     expect(css).toMatch(/\.sw-rd-root\s+table\s+th\s*\{\s*white-space:\s*nowrap;/);
+    expect(css).toContain('.sw-rd-root th:has([data-col-width="compact"]) { min-width: 76px; }');
+    expect(css).toContain('.sw-rd-root th:has([data-col-width="standard"]) { min-width: 120px; }');
+    expect(css).toContain('.sw-rd-root th:has([data-col-width="wide"]) { min-width: 200px; }');
     expect(css).toMatch(/\.sw-rd-root\s+table\.ipd-matrix\s+th\s*\{\s*white-space:\s*normal;/);
     expect(css).not.toMatch(/\.sw-rd-root\s+td\s+span\.sw-status-pill\[data-tone="quiet"\]:not\(\.rd-review\)/);
     expect(css).toMatch(/\.sw-rd-root\s+td\s+\[data-slot="button"\]\[data-variant="link"\]/);
@@ -256,5 +264,40 @@ describe('table geometry, alignment and row-density guardrails', () => {
     const productHubCss = readFileSync(resolve(process.cwd(), 'src/client/product-hub/product-hub.css'), 'utf8');
     expect(productHubCss).toContain('@container (max-width: 720px)');
     expect(productHubCss).toContain('@container (max-width: 680px)');
+  });
+
+  it('applies configured columnWidth minWidth onto TaskWbsTable th[data-col="title"]', () => {
+    const layout = defaults().tasks;
+    for (const col of layout.columns) {
+      if (col.key === 'title') col.width = 'wide';
+      else if (col.key === 'priority') col.width = 'compact';
+    }
+    localStorage.setItem('rd:ledger:7:tasks', JSON.stringify(layout));
+
+    function TaskWbsHarness() {
+      const ledger = useLedger('tasks');
+      return (
+        <TaskWbsTable
+          ledger={ledger}
+          loading={false}
+          visibleRows={[]}
+          collapsedIds={new Set()}
+          selectedIds={new Set()}
+          onToggleExpand={vi.fn()}
+          onToggleSelect={vi.fn()}
+          onToggleSelectAll={vi.fn()}
+          onAddSubtask={vi.fn()}
+          onEditTask={vi.fn()}
+        />
+      );
+    }
+
+    const { container } = render(<WithWorkbenchRole><TaskWbsHarness /></WithWorkbenchRole>);
+    const titleTh = container.querySelector<HTMLTableCellElement>('thead th[data-col="title"]');
+    expect(titleTh?.style.minWidth).toBe(`${columnWidth('wide')}px`);
+    const priorityTh = container.querySelector<HTMLTableCellElement>('thead th[data-col="priority"]');
+    expect(priorityTh?.style.minWidth).toBe(`${columnWidth('compact')}px`);
+    const hoursTh = container.querySelector<HTMLTableCellElement>('thead th[data-col="hours"]');
+    expect(hoursTh?.style.minWidth).toBe('');
   });
 });

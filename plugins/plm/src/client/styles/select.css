@@ -199,6 +199,9 @@
 
 /* Global table geometry, alignment and row-density guardrails */
 .sw-rd-root table th { white-space: nowrap; }
+.sw-rd-root th:has([data-col-width="compact"]) { min-width: 76px; }
+.sw-rd-root th:has([data-col-width="standard"]) { min-width: 120px; }
+.sw-rd-root th:has([data-col-width="wide"]) { min-width: 200px; }
 .sw-rd-root table.ipd-matrix th { white-space: normal; }
 .sw-rd-root td [data-slot="button"][data-variant="link"] {
   justify-content: flex-start;

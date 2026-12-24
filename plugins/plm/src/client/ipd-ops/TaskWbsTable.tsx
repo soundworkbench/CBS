@@ -176,6 +176,7 @@ type TaskRow = Pick<TaskWbsTableProps, 'onToggleExpand' | 'onToggleSelect' | 'on
 interface TaskColumnSpec {
   id: string;
   header: React.ReactNode;
+  size?: number;
   cellClassName?: string;
   cellStyle?: React.CSSProperties;
   stopRowClick?: boolean;
@@ -562,7 +563,11 @@ export function TaskWbsTable({
               </TableHead>
             )}
             {visibleColumns.map((col) => (
-              <TableHead key={col.id} data-col={col.id}>
+              <TableHead
+                key={col.id}
+                data-col={col.id}
+                style={col.size ? { minWidth: col.size } : undefined}
+              >
                 {typeof col.header === 'function' ? (col.header as () => React.ReactNode)() : col.header}
               </TableHead>
             ))}
