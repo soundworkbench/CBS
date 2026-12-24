@@ -17,6 +17,8 @@ export interface TimelineEntry {
   actorName: string | null;
   at: string;
   note: string | null;
+  followupId?: string | null;
+  canUndo?: boolean;
 }
 
 const iso = (value: unknown) => (value instanceof Date ? value : new Date(String(value))).toISOString();
@@ -89,7 +91,7 @@ export function createTimelineActions(accounts: AccountStore, store: DealStore, 
         "WHERE (target_type = 'crm_deal' AND target_id = ANY($1::text[]) AND action LIKE 'crm.deal.%') OR (action = $2 AND target_type = 'crm_account' " +
         "AND target_id = ANY($3::text[]) AND (after_json->>'dealId' = ANY($1::text[]) OR (after_json->>'dealId' IS NULL AND $4::boolean))) " +
         'ORDER BY created_at DESC, id DESC LIMIT ' + LIMIT, [deals, NOTE, files, readable.length > 0]);
-      const followups = await run('SELECT e.event_key, e.actor_id, e.payload, e.created_at, d.deal_id' + PARTNER_EVENTS +
+      const followups = await run('SELECT e.id, e.event_key, e.actor_id, e.payload, e.created_at, d.deal_id' + PARTNER_EVENTS +
         'AND d.account_id = ANY($2::bigint[]) AND (d.deal_id = ANY($1::bigint[]) OR (d.deal_id IS NULL AND $3::boolean)) ' +
         'ORDER BY e.created_at DESC, e.id DESC LIMIT ' + LIMIT, [deals, files, readable.length > 0]);
       const leads = new Binds();
@@ -108,10 +110,23 @@ export function createTimelineActions(accounts: AccountStore, store: DealStore, 
             actorId: String(row.actor_user_id), actorName: null, at: iso(row.created_at), note: note ? String(after.note) : null,
           };
         }),
-        ...followups.map((row): TimelineEntry => ({
-          eventKey: String(row.event_key), source: 'note', kind: 'note', dealId: row.deal_id === null ? null : String(row.deal_id),
-          actorId: String(row.actor_id), actorName: null, at: iso(row.created_at), note: String((row.payload as Row).note),
-        })),
+        ...followups.map((row): TimelineEntry => {
+          const at = iso(row.created_at);
+          const actorId = String(row.actor_id);
+          const withinUndo = clock().getTime() - Date.parse(at) < 30 * 60_000;
+          return {
+            eventKey: String(row.event_key),
+            source: 'note',
+            kind: 'note',
+            dealId: row.deal_id === null ? null : String(row.deal_id),
+            actorId,
+            actorName: null,
+            at,
+            note: String((row.payload as Row).note),
+            followupId: String(row.id),
+            canUndo: actorId === actor.id && withinUndo,
+          };
+        }),
         ...events.map((row): TimelineEntry => ({
           eventKey: String(row.event_key), source: 'lead', kind: String(row.kind), dealId: null,
           actorId: String(row.actor_id), actorName: null, at: iso(row.created_at), note: null,

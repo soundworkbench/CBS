@@ -153,6 +153,10 @@ function clearLinkedAccountId() {
 function pushLinkedAccountId(accountId: string) {
   if (typeof window === 'undefined') return;
   const { pathname, search, hash } = window.location;
+  if (ACCOUNT_PATH.test(pathname)) {
+    window.history.pushState(window.history.state, '', pathname.replace(ACCOUNT_PATH, `$1/${accountId}`) + search + hash);
+    return;
+  }
   if (!LEDGER_PATH.test(pathname)) return;
   window.history.pushState(window.history.state, '', pathname.replace(/\/?$/, `/${accountId}`) + search + hash);
 }
@@ -663,6 +667,8 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
           onReturned={afterReturn}
           readOnly={readOnly}
           canEdit={canEdit}
+          canApprove={canApprove}
+          onOpenAccount={openFullDetail}
           onBack={() => {
             clearLinkedAccountId();
             setFullDetailAccountId(null);

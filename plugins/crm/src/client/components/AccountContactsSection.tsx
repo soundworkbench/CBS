@@ -15,6 +15,7 @@ import {
   StatusPill,
   Textarea,
 } from '@soundworkbench/workbench-kit/patterns';
+import { Copy, Eye, EyeOff } from 'lucide-react';
 import { CONTACT_DECISIONS, type ContactDecision } from '../../shared/account-domain';
 import {
   createContact,
@@ -455,19 +456,38 @@ export function AccountContactsSection({
                     </StatusPill>
                   </div>
                   <div className="sw-crm-contact-actions">
-                    {!readOnly && !revealed && known.length > 0 && (
+                    {!readOnly && known.length > 0 && (
                       <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
+                        size="icon-sm"
+                        aria-label={revealed ? '隐藏明文' : '查看明文'}
+                        title={revealed ? '隐藏明文' : '查看明文（记入审计）'}
                         disabled={revealingId === contact.id}
-                        onClick={() => void handleReveal(contact)}
+                        onClick={() => {
+                          if (revealed) {
+                            setRevealedMap(prev => {
+                              const next = { ...prev };
+                              delete next[contact.id];
+                              return next;
+                            });
+                          } else {
+                            void handleReveal(contact);
+                          }
+                        }}
                       >
-                        {revealingId === contact.id ? '核验中…' : '查看明文'}
+                        {revealed ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
                       </Button>
                     )}
-                    <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopy(contact)}>
-                      复制
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="复制"
+                      title="复制联系方式"
+                      onClick={() => void handleCopy(contact)}
+                    >
+                      <Copy size={14} aria-hidden />
                     </Button>
                     {!writeDisabled && (
                       <DropdownMenu modal={false}>

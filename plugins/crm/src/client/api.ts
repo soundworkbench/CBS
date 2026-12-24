@@ -1159,6 +1159,34 @@ export function batchTransferAccounts(payload: {
   });
 }
 
+export interface AccountAiAskResponse {
+  accountId: string;
+  answer: string;
+  source: 'ai' | 'local';
+  sourcesCount: number;
+  generatedAt: string;
+  notice?: string;
+}
+
+export function askAccountAi(payload: {
+  accountId: string;
+  question: string;
+}): Promise<AccountAiAskResponse> {
+  return requestJson<AccountAiAskResponse>(`/api/crmWorkbench:askAccountAi${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function undoPartnerFollowup(payload: {
+  followupId: string;
+}): Promise<{ status: 'undone'; followup_id: string; draft_id: string }> {
+  return requestJson(`/api/crmWorkbench:undoPartnerFollowup${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export function exportAccounts(
   payload: Omit<AccountListQuery, 'view' | 'page' | 'pageSize'>,
 ): Promise<ExportAccountsResponse> {
@@ -1304,6 +1332,8 @@ export interface DealTimelineEntry {
   actorName?: string | null;
   at: string;
   note: string | null;
+  followupId?: string | null;
+  canUndo?: boolean;
 }
 
 export interface DealDetailResponse {
