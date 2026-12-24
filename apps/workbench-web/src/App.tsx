@@ -25,6 +25,7 @@ import { HubView, PlanningView, InsightsView, RdView, PlatformView, DesignShowca
 import { createViewPrefetch } from './view-prefetch';
 
 const displayIdentity = installDisplayIdentity(workbenchRegistry);
+const SignInView = React.lazy(() => import('./views/SignInView'));
 
 type PrefetchRef = { current?: ReturnType<typeof createViewPrefetch> };
 
@@ -38,11 +39,13 @@ export function isBackendFallbackPath(pathname: string): boolean {
   return (
     pathname === '/admin' ||
     pathname.startsWith('/admin/') ||
-    pathname === '/signin' ||
-    pathname.startsWith('/signin/') ||
     pathname === '/oauth' ||
     pathname.startsWith('/oauth/')
   );
+}
+
+export function isSignInPath(pathname: string): boolean {
+  return pathname === '/signin' || pathname.startsWith('/signin/');
 }
 
 function BackendFallbackRedirect() {
@@ -152,6 +155,20 @@ function isChineseLocale(locale?: string): boolean {
 }
 
 export function WorkbenchAppShell() {
+  const location = useLocation();
+  if (isSignInPath(location.pathname)) {
+    return (
+      <React.Suspense
+        fallback={<div className="sw-bootstrap sw-web-boot" style={{ minHeight: '100vh' }} />}
+      >
+        <SignInView />
+      </React.Suspense>
+    );
+  }
+  return <AuthenticatedWorkbenchAppShell />;
+}
+
+function AuthenticatedWorkbenchAppShell() {
   const apiClient = useAPIClient();
   const runtimeConfig = useRuntimeConfig();
   const currentUser = useCurrentUserContext();
@@ -412,7 +429,7 @@ export function WorkbenchAppShell() {
         setBootstrapFailure(null);
         setRawSession(null);
         await apiClient.auth.signOut();
-        window.location.replace('/signin');
+        window.location.replace('/signin?logged_out=1');
       },
     }),
     [apiClient, fp, hostUserId, sessionIdentityKey, effectiveSession],
@@ -557,7 +574,6 @@ export function WorkbenchAppShell() {
         <Route path="/my/*" element={<LandingRedirect session={effectiveSession} />} />
         <Route path="/workbench/*" element={<LandingRedirect session={effectiveSession} />} />
         <Route path="/admin/*" element={<BackendFallbackRedirect />} />
-        <Route path="/signin/*" element={<BackendFallbackRedirect />} />
         <Route path="/oauth/*" element={<BackendFallbackRedirect />} />
         <Route path="*" element={<LandingRedirect session={effectiveSession} />} />
       </Routes>

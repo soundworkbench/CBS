@@ -534,10 +534,11 @@ describe('runtime-config client helpers', () => {
 });
 
 describe('backend fallback path detection', () => {
-  it('identifies /admin*, /signin*, and /oauth* as backend fallback routes', () => {
+  it('identifies only /admin* and /oauth* as backend fallback routes (handling /signin in workbench-web)', () => {
     expect(isBackendFallbackPath('/admin')).toBe(true);
     expect(isBackendFallbackPath('/admin/settings/users')).toBe(true);
-    expect(isBackendFallbackPath('/signin')).toBe(true);
+    expect(isBackendFallbackPath('/signin')).toBe(false);
+    expect(isBackendFallbackPath('/signin/callback')).toBe(false);
     expect(isBackendFallbackPath('/oauth/callback')).toBe(true);
     expect(isBackendFallbackPath('/hub')).toBe(false);
     expect(isBackendFallbackPath('/planning')).toBe(false);
