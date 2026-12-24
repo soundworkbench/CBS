@@ -485,7 +485,7 @@ export function InsightRecommendationsPanel({
   };
 
   return (
-    <div data-testid="insight-recommendations-panel" style={{ minWidth: 0 }}>
+    <div data-testid="insight-recommendations-panel" data-insight-recs-toolbar="true" style={{ minWidth: 0 }}>
       <CollectionView<InsightRecommendationRecord>
         label="建议"
         manual
