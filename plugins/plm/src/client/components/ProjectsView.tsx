@@ -475,10 +475,16 @@ export function ProjectsView(props: ProjectsViewProps) {
         visibleColumns={isList ? state.visibleColumnKeys : undefined}
         onVisibleColumnsChange={isList ? state.handleVisibleColumnsChange : undefined}
         actions={isList ? (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} data-stage-date-selector="true">
-            <span style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>阶段日期</span>
+          <div
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, whiteSpace: 'nowrap' }}
+            data-stage-date-selector="true"
+          >
+            <span style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+              阶段日期
+            </span>
             <RdSelect
               aria-label="选择阶段日期口径"
+              style={{ width: 'auto', flexShrink: 0, whiteSpace: 'nowrap' }}
               value={state.dateStage}
               onValueChange={(next) => state.setDateStage(next as 'current' | StageKey)}
               options={[...PLAN_STAGE_OPTIONS]}

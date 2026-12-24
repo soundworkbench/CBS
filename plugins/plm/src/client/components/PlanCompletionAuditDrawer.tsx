@@ -157,11 +157,21 @@ export function PlanCompletionAuditDrawer({
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <div
+            data-plan-audit-header="true"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-start',
+              gap: 10,
+              flexWrap: 'wrap',
+              paddingRight: 40,
+            }}
+          >
             <SheetTitle style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>
               计划完成率核算明细
             </SheetTitle>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <StatusPill tone={gradeLabel === '公司级' ? 'warn' : 'quiet'}>{gradeLabel}</StatusPill>
               {warningInfo.tone ? (
                 <StatusPill tone={warningInfo.tone}>{warningInfo.label}</StatusPill>

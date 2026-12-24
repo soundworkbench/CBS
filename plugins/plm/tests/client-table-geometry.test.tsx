@@ -244,6 +244,9 @@ describe('table geometry, alignment and row-density guardrails', () => {
     expect(css).not.toContain('min-width: 64rem');
     expect(css).toContain('th[data-col="title"]');
     expect(css).toContain('> .rd-inline-actions > [data-slot="button"][data-variant="ghost"]:first-child');
+    expect(css).toMatch(/\.sw-rd-root\s+th\s*>\s*\[data-slot="button"\]\[data-variant="ghost"\]\s*\{[^}]*width:\s*auto;[^}]*gap:\s*4px;/s);
+    expect(css).toMatch(/th\[align="right"\][^}]*justify-content:\s*flex-end;[^}]*margin-inline-start:\s*auto;[^}]*text-align:\s*right;/s);
+    expect(css).toMatch(/\.sw-rd-root\s+\.rd-pill-noshrink[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
     expect(css).not.toMatch(/\.sw-rd-root\s+\.sw-page-header\s+h1\s*\{/);
 
     const projectDetailCss = readFileSync(resolve(process.cwd(), 'src/client/styles/project-detail.css'), 'utf8');
