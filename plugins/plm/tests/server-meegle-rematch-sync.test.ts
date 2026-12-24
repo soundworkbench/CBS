@@ -55,7 +55,7 @@ function setup() {
 }
 
 describe('Meegle workflow isolation', () => {
-  it('keeps all 94 rollback IDs and 148 live nodes across full sync and queued refresh', async () => {
+  it('keeps all 94 rollback IDs and 144 live nodes across full sync and queued refresh', async () => {
     const { db, mock, rows, full, readProject } = setup();
     await seedIpdTemplatesAndPreReview(db);
     await full('成员甲', [node('keep'), node('remove')]);
@@ -64,12 +64,12 @@ describe('Meegle workflow isolation', () => {
     expect(original).toHaveLength(94);
     const otherNodeId = rows(otherId)[0].id;
     const { items: [rematch] } = await rematchLegacyProjectsToTemplate(db, { projectIds: [projectId], dryRun: false }, actor);
-    expect(rematch).toMatchObject({ legacyNodesArchived: 94, newNodesCreated: 148 });
+    expect(rematch).toMatchObject({ legacyNodesArchived: 94, newNodesCreated: 144 });
     const afterRematch = structuredClone(rows());
     const assertProtected = async (member: string) => {
       expect(rows()).toEqual(afterRematch);
       expect(rows().filter(r => r.archived === true && r.source === 'meegle')).toHaveLength(94);
-      expect(identity()).toHaveLength(148);
+      expect(identity()).toHaveLength(144);
       expect(await readProject()).toMatchObject({
         template_key: PRODUCT_DEV_FLOW_TEMPLATE_KEY, template_name: '产品开发流程', stage: '发布',
         source: 'meegle', project_members: [member], lpdt_role_code: member,
@@ -82,7 +82,7 @@ describe('Meegle workflow isolation', () => {
       });
       const snapshot = await buildSnapshotFromDb(db);
       expect(snapshot.workflows[projectId].stages).toEqual(localStages);
-      expect(snapshot.workflows[projectId].nodes).toHaveLength(148);
+      expect(snapshot.workflows[projectId].nodes).toHaveLength(144);
       expect(snapshot.projects.find(p => p.id === projectId)?.stageSummaries).toHaveLength(6);
     };
 
@@ -115,7 +115,7 @@ describe('Meegle workflow isolation', () => {
     const rollback = await rollbackProjectTemplateRematch(db, {
       projectId, legacySnapshotId: rematch.legacySnapshotId, dryRun: false,
     }, actor);
-    expect(rollback).toMatchObject({ restoredLegacyNodes: 94, archivedRematchedNodes: 148, businessDataIntact: true });
+    expect(rollback).toMatchObject({ restoredLegacyNodes: 94, archivedRematchedNodes: 144, businessDataIntact: true });
     expect(identity()).toEqual(original);
     expect(await readProject()).toMatchObject({
       stage: '试产PVT', project_members: ['成员丁'], raw_json: { workflowMeta: { stages } },
@@ -251,7 +251,7 @@ describe('软研与 CBB 流程', () => {
       expect(mock._tables).toEqual(before);
     }
     const preview = await rematchLegacyProjectsToTemplate(db, { projectIds: [projectId], targetTemplate: '产品开发流程' }, actor);
-    expect(preview.items[0].newNodesCreated).toBe(148);
+    expect(preview.items[0].newNodesCreated).toBe(144);
   });
 });
 

@@ -8,7 +8,7 @@ import {
   type AiPrereviewVerdict,
 } from '../../shared/ai-prereview/index';
 import { errorText } from '../api/feedback';
-import { FormalReviewStep4RoleSection, ReviewerConflictNotice } from './FormalReviewStep4RoleSection';
+import { FormalReviewStep4RoleSection, ReviewerConflictNotice, RoleOpinions } from './FormalReviewStep4RoleSection';
 import type {
   FormalReviewDetailResponse,
   FormalReviewItemRecord,
@@ -188,7 +188,7 @@ export function FormalReviewSignoffPanel({
     }
   };
 
-  const handleRoleVote = async (roleKey: string, decision: 'yes' | 'no') => {
+  const handleRoleVote = async (roleKey: string, decision: 'yes' | 'no', opinion?: string) => {
     if (review.status !== 'pending' || readonly || submittingKey || loadingRound) return;
     const roundKeyAtStart = `${review.projectId}::${review.nodeKey}::${review.roundId}::${review.roundNo}`;
     setSubmittingKey(`role:${roleKey}`);
@@ -201,6 +201,7 @@ export function FormalReviewSignoffPanel({
         roundNo: review.roundNo,
         roleKey,
         decision,
+        ...(opinion !== undefined && { opinion }),
       });
       if (!mountedRef.current || activeRoundKeyRef.current !== roundKeyAtStart) return;
       setNoticeMsg(`已提交本人表决：${decision === 'yes' ? '√ 是' : '× 否'}。`);
@@ -525,6 +526,15 @@ export function FormalReviewSignoffPanel({
                 <StatusPill key={role.roleKey} tone={role.decision === 'yes' ? 'ok' : role.decision === 'no' ? 'danger' : 'quiet'}>
                   {role.roleName}：{role.decision === 'yes' ? '√ 是' : role.decision === 'no' ? '× 否' : '待表决'}
                 </StatusPill>
+              ))}
+              {review.report.roleAssessments!.map((role) => (
+                <RoleOpinions
+                  key={`opinion:${role.roleKey}`}
+                  role={role}
+                  showRole
+                  reviewerNameMap={reviewerNameMap}
+                  testId={`formal-review-report-opinions-${role.roleKey}`}
+                />
               ))}
             </div>
           )}

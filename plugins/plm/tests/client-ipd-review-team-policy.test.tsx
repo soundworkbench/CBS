@@ -533,6 +533,30 @@ describe('Item #1287: 评审人职责冲突展示', () => {
     expect(within(start).getByTestId('formal-review-conflict-notice').textContent).toBe(notice);
   });
 
+  it('Item #1304: 仅本人角色可填评审意见并随表决提交，其他角色意见只读可见', async () => {
+    const other = { userId: 'u-102', memberId: null, displayName: '王工' };
+    const submitFormalReview = vi.fn().mockResolvedValue({ roundNo: 1, report: null, nodeLockVersion: 6 });
+    show({
+      getFormalReview: vi.fn().mockResolvedValue({
+        ...round,
+        roleAssessments: [...round.roleAssessments!, {
+          roleKey: 'hardware_engineer', roleName: '硬件工程师', reviewerIds: ['u-102'], reviewers: [other], decision: 'yes', mine: false,
+          votes: [{ reviewerUserId: 'u-102', displayName: '王工', decision: 'yes', votedAt: null, mine: false, opinion: '接口已核对' }],
+        }],
+      }),
+      submitFormalReview,
+    });
+    const box = await screen.findByTestId('step4-role-opinion-system_engineer') as HTMLTextAreaElement;
+    expect(box.maxLength).toBe(2000);
+    expect(screen.queryByTestId('step4-role-opinion-hardware_engineer')).toBeNull();
+    expect(screen.getByTestId('step4-role-opinions-hardware_engineer').textContent).toContain('接口已核对');
+    fireEvent.change(box, { target: { value: ' 请补充热设计 ' } });
+    fireEvent.click(screen.getByTestId('step4-role-no-system_engineer'));
+    await waitFor(() => expect(submitFormalReview).toHaveBeenCalledWith({
+      projectId: 'PRJ-878', nodeKey: 'node_3_10', roundNo: 1, roleKey: 'system_engineer', decision: 'no', opinion: '请补充热设计',
+    }));
+  });
+
   it('严格互斥拦截时原样展示冲突人员、原因和角色', async () => {
     const message = '存在职责冲突，请调整对应角色评审人：张工（原因：交付件绑定人；涉及角色：系统工程师）';
     show({

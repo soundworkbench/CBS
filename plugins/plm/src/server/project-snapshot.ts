@@ -3,6 +3,7 @@ import { weeklyColumns, weeklyFromRow } from './weekly';
 import type { Database } from '@nocobase/database';
 import { manualReleaseDay, projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
+import { currentReviewName } from '../shared/ipd/reviewRenames';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { PROJECT_STAGES, reviewEvidence, stageTemplateKey, summarizeStages, workflowStatus } from '../shared/projectStages';
 import { projectTemplateKey, resolveNodeDeliverables, snapshotDeliverables } from './ipd/node-deliverables';
@@ -422,6 +423,8 @@ export async function buildSnapshotFromDb(
     const list = nodesByProj.get(pid) ?? [];
     const node = nodeRowToWorkflowNode(plain);
     if (node.k === 'node_1_13') node.st = '立项';
+    node.n = currentReviewName(node.k, node.n);
+    node.pk = currentReviewName(node.k, node.pk);
     applyEvidence?.(pid, node, plain);
     if (approvals?.size) {
       // Writeback uses project::node or the row ID. Older review flows used : and /.

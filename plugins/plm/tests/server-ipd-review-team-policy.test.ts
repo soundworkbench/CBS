@@ -68,7 +68,7 @@ async function setupFixture(nodeKey: (typeof AI_PREREVIEW_STAGE_CODES)[number] =
     status: 'in_progress',
     lock_version: 1,
     source: 'native',
-    raw_json: { preReviewStage: '立项', deliverables: ['市场立项评审决议'] },
+    raw_json: { preReviewStage: '立项', deliverables: ['任务书评审决议'] },
   });
 
   const users = db.collection({ name: 'users', fields: [] }).model;
@@ -751,6 +751,50 @@ describe('Issue #875 Batch 1 后端底座：项目团队、评审角色配置与
       const archivedMd = [...store.values()][0].toString('utf8');
       expect(archivedMd).toContain('角色会签表决');
       expect(archivedMd).toContain('跟进试产夹具确认');
+    } finally {
+      unregister();
+    }
+  });
+
+  it('Item #1304: 评审意见随本人表决保存、结束前可改、所有查看者可见并汇总到决议，禁止代填和隐私信息', async () => {
+    const { db, app, rows, projectId, nodeKey, store, unregister } = await setupFixture('node_1_13');
+    try {
+      const role = (roleKey: string, userId: string, displayName: string) => ({ roleKey, reviewers: [{ userId, displayName }] });
+      const roleAssessments = [role('product_line_owner', '8', '张伟'), role('system_engineer', '9', '李娜')];
+      const start = { projectId, nodeKey, expectedLockVersion: 1 };
+      await expect(startFormalReview(db, { ...start,
+        roleAssessments: [{ ...roleAssessments[0], opinion: '代填意见' }, roleAssessments[1]] }, pmoActor, app))
+        .rejects.toMatchObject({ status: 400 });
+      const { roundId } = await startFormalReview(db, { ...start, roleAssessments }, pmoActor, app);
+      const vote = (roleKey: string, actor: typeof pmoActor, more: Record<string, unknown> = {}) =>
+        signFormalReview(db, { projectId, nodeKey, roundNo: 1, roleKey, decision: 'yes', ...more }, actor);
+      const opinions = async () => (await getFormalReview(db, { roundId }, pmoActor))
+        .roleAssessments!.map(r => r.votes[0].opinion);
+
+      await expect(vote('system_engineer', memberActor, { opinion: '代填意见' })).rejects.toMatchObject({ status: 403 });
+      await expect(vote('product_line_owner', memberActor, { opinion: '联系 13' + '800138000' }))
+        .rejects.toMatchObject({ code: 'PII_VIOLATION' });
+      await expect(vote('product_line_owner', memberActor, { opinion: '长'.repeat(2001) })).rejects.toMatchObject({ status: 400 });
+      expect(await opinions()).toEqual([undefined, undefined]);
+
+      await vote('product_line_owner', memberActor, { decision: 'no', opinion: '目标市场需补充' });
+      await vote('system_engineer', reviewer2Actor, { opinion: '方案可行' });
+      expect(await opinions()).toEqual(['目标市场需补充', '方案可行']);
+      await vote('product_line_owner', memberActor, { opinion: '目标市场已补充' });
+      await vote('system_engineer', reviewer2Actor);
+      expect(await opinions()).toEqual(['目标市场已补充', '方案可行']);
+      await vote('system_engineer', reviewer2Actor, { opinion: '' });
+      expect(await opinions()).toEqual(['目标市场已补充', undefined]);
+      await vote('system_engineer', reviewer2Actor, { opinion: '接口已核对' });
+
+      const done = await signFormalReview(db, { projectId, nodeKey, roundNo: 1, overallDecision: 'pass' }, pmoActor);
+      expect(done.report?.roleAssessments?.map(r => r.votes?.[0].opinion)).toEqual(['目标市场已补充', '接口已核对']);
+      const archived = [...store.values()][0].toString('utf8');
+      expect(archived).toContain('# 任务书评审决议');
+      expect(archived).toContain('评审意见（张伟）：目标市场已补充');
+      expect(archived).toContain('评审意见（李娜）：接口已核对');
+      expect(rows('rd_node_deliverables')[0].deliverable_name).toBe('任务书评审决议');
+      await expect(vote('system_engineer', reviewer2Actor, { opinion: '事后修改' })).rejects.toMatchObject({ status: 409 });
     } finally {
       unregister();
     }

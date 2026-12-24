@@ -6,6 +6,7 @@ import { getOrgConfig } from './org-config';
 import { seedPlmP2P3Collections } from './seed-p2p3';
 import { seedInsightsIssues } from './insights-seed';
 import { seedPmoPreReviewData } from './ipd/pmo-prereview-seed';
+import { migrateReviewStages } from './ipd/review-stage-migration';
 
 export function resolveBundledDataPath(fileName: string): string {
   const candidates = [
@@ -240,6 +241,14 @@ export async function seedWorkbenchCollections(
         `[@soundworkbench/plugin-plm] Seeded PMO Pre-Review V2.0 templates: ${ipdSeed.insertedTemplates} inserted (${ipdSeed.stats.activeGatesCount} gates, ${ipdSeed.stats.deliverablesCount} deliverables, ${ipdSeed.stats.criteriaCount} criteria, ${ipdSeed.stats.vetoCriteriaCount} vetoes, ${ipdSeed.stats.guardrailsCount} guardrails).`,
       );
     }
+  }
+
+  // 5. Bring stored flows, archived decisions and review history to the current stage review names
+  const reviews = await migrateReviewStages(db);
+  if (Object.keys(reviews.updated).length > 0) {
+    logger?.info?.(
+      `[@soundworkbench/plugin-plm] Upgraded stage reviews: ${JSON.stringify(reviews)}`,
+    );
   }
 
   return result;

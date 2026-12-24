@@ -1,6 +1,7 @@
 import { nodeAttributes, unarchivedNodes } from '../workflow-node-query';
 import { criterionNodeKeys } from '../ipd/node-criteria';
 import { normalizeProjectStage } from '../../shared/projectStages';
+import { currentReviewName } from '../../shared/ipd/reviewRenames';
 import type { Database } from '@nocobase/database';
 import type {
   IpdPreReviewCriterionTemplate,
@@ -159,7 +160,7 @@ export async function listProjectReviewGates(
       projectId: String(row.project_work_item_id ?? '').trim(),
       nodeKey: String(row.node_key ?? '').trim(),
       nodeCode: String(row.code ?? '').trim(),
-      nodeName: String(row.name ?? row.node_key ?? '').trim(),
+      nodeName: currentReviewName(row.node_key, String(row.name ?? row.node_key ?? '').trim()),
     }))
     .filter((gate) => gate.projectId && gate.nodeKey);
 }
@@ -337,7 +338,7 @@ export async function listIpdReviewFlows(
       projectSource,
       nodeKey,
       nodeCode,
-      nodeName: String(node.name ?? nodeKey),
+      nodeName: currentReviewName(nodeKey, String(node.name ?? nodeKey)),
       stage,
       rawStage: nodeKey === 'node_1_13' ? '立项' : rawStage,
       status,

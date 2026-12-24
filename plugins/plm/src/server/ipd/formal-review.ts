@@ -27,6 +27,7 @@ import { projectTemplateKey, reviewDeliverables } from './node-deliverables';
 import { requireReviewInitiator } from './review-initiator';
 import { archiveSlots, reviewTransaction } from './review-archive';
 import { loadIpdTemplate } from './pmo-prereview-seed';
+import { currentReviewSnapshot } from './review-stage-upgrade';
 import { assertUpstreamReviews, latestRound, rounds, signatures } from './formal-review-state';
 import { notifyReviewers, reviewMaterials, type NotificationApp } from './formal-review-materials';
 import { accountAttributes, fillAccountIds, isEnabledAccount } from './employee-directory-service';
@@ -73,6 +74,7 @@ const roleVoteInput = target.extend({
   roundNo: version,
   roleKey: z.string().trim().min(1).max(80),
   decision: z.enum(['yes', 'no']),
+  opinion: z.string().trim().max(2000).optional(),
 }).strict();
 const concludeReviewInput = target.extend({
   roundNo: version,
@@ -626,6 +628,7 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
       if (!targetRole) invalid();
       if (!targetRole.reviewerIds.includes(reviewer)) forbidden();
       await requireActiveReviewer(db, reviewer, transaction);
+      if (input.opinion) assertZeroPiiPayload(input.opinion, '评审意见');
 
       const nowIso = new Date().toISOString();
       const updatedRoleAssessments = snapshot.roleAssessments.map(role => {
@@ -634,12 +637,15 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
         const nextVotes: IpdRoleReviewerVote[] = role.reviewerIds.map(uid => {
           const ref = role.reviewers.find(r => r.userId === uid);
           const prev = existingVotes.get(uid);
+          // Older clients send no opinion, which keeps the saved one. An empty string clears it.
+          const opinion = uid === reviewer ? input.opinion ?? prev?.opinion : prev?.opinion;
           if (uid === reviewer) {
             return {
               reviewerUserId: uid,
               displayName: prev?.displayName || ref?.displayName || '',
               decision: input.decision,
               votedAt: nowIso,
+              ...(opinion && { opinion }),
             };
           }
           return {
@@ -647,6 +653,7 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
             displayName: prev?.displayName || ref?.displayName || '',
             decision: prev?.decision ?? 'pending',
             votedAt: prev?.votedAt ?? null,
+            ...(opinion && { opinion }),
           };
         });
         return {
@@ -664,7 +671,8 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
       if (updated !== 1) conflict();
       const nodeLockVersion = await recordChange(
         db, input, node, project, actor, transaction,
-        { roundNo: input.roundNo, roleKey: input.roleKey, decision: input.decision },
+        { roundNo: input.roundNo, roleKey: input.roleKey, decision: input.decision,
+          ...(input.opinion !== undefined && { opinion: input.opinion }) },
       );
       return { roundNo: input.roundNo, report: null, nodeLockVersion, roleAssessments: updatedRoleAssessments };
     });
@@ -915,6 +923,7 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
             displayName: saved?.displayName || ref?.displayName || '',
             decision: saved?.decision ?? (role.decision === 'yes' || role.decision === 'no' ? role.decision : 'pending'),
             votedAt: saved?.votedAt ?? null,
+            ...(saved?.opinion && { opinion: saved.opinion }),
             mine: uid === id,
           };
         });
@@ -941,7 +950,8 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
   }
   return {
     roundId: String(round.id), projectId, nodeKey, roundNo: round.round_no, status: round.status,
-    startedAt: round.started_at, closedAt: round.closed_at, snapshot: round.snapshot_json, report: round.report_json,
+    startedAt: round.started_at, closedAt: round.closed_at, snapshot: currentReviewSnapshot(round.snapshot_json),
+    report: currentReviewSnapshot(round.report_json),
     presetRoleReviewers,
     roleAssessments,
     overallDecision: snapshotObj?.overallDecision ?? null,

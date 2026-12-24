@@ -85,6 +85,8 @@ export interface IpdRoleReviewerVote {
   reviewerUserId: string;
   displayName?: string;
   decision: IpdRoleAssessmentDecision;
+  /** Written only by this reviewer, together with their own vote. */
+  opinion?: string;
   votedAt?: string | null;
   mine?: boolean;
 }
@@ -128,7 +130,7 @@ const defaultIpdReviewRoleCatalog: readonly IpdReviewRoleDef[] = [
 export const DEFAULT_IPD_REVIEW_ROLES: readonly IpdReviewRoleDef[] = defaultIpdReviewRoleCatalog;
 
 export const DEFAULT_IPD_NODE_REVIEW_ROLES: Readonly<Record<ReviewNodeKey, readonly string[]>> = {
-  // 1.13 市场立项（任务书评审）
+  // 1.13 任务书评审
   node_1_13: [
     'product_line_owner',
     'general_manager',
@@ -138,7 +140,7 @@ export const DEFAULT_IPD_NODE_REVIEW_ROLES: Readonly<Record<ReviewNodeKey, reado
     'product_manager',
     'system_engineer',
   ],
-  // 2.17 方案立项（市场评审）
+  // 2.17 市场评审
   node_2_17: [
     'product_line_owner',
     'general_manager',
@@ -160,7 +162,7 @@ export const DEFAULT_IPD_NODE_REVIEW_ROLES: Readonly<Record<ReviewNodeKey, reado
     'test_lead',
     'quality_engineer',
   ],
-  // 3.22 研发立项（计划决策评审）
+  // 3.22 研发评审
   node_3_22: [
     'product_line_owner',
     'general_manager',
@@ -184,7 +186,7 @@ export const DEFAULT_IPD_NODE_REVIEW_ROLES: Readonly<Record<ReviewNodeKey, reado
     'quality_engineer',
     'manufacturing',
   ],
-  // 4.17 验证立项（研发决策评审）
+  // 4.17 验证评审
   node_4_17: [
     'product_line_owner',
     'project_manager',
@@ -210,7 +212,7 @@ export const DEFAULT_IPD_NODE_REVIEW_ROLES: Readonly<Record<ReviewNodeKey, reado
     'manufacturing',
     'service_rep',
   ],
-  // 6.15 推广立项（发布决策评审）
+  // 6.15 发布评审
   node_6_15: [
     'product_line_owner',
     'general_manager',

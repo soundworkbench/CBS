@@ -32,6 +32,7 @@ import {
   validateArtifactEligibility,
 } from './plm-link-verifier';
 
+import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import { assertAuthenticatedNodeOperator } from './node-operator';
 
 export { togglePreReviewItem, type TogglePreReviewItemResult } from './checklist-service';
@@ -185,7 +186,7 @@ export async function bindNodeDeliverable(
     const payload = {
       project_work_item_id: input.projectId,
       node_key: input.nodeKey,
-      deliverable_name: input.deliverableName,
+      deliverable_name: currentReviewText(input.deliverableName),
       artifact_kind: input.artifactKind,
       artifact_ref_id: input.artifactRefId,
       is_required: input.isRequired,

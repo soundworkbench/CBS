@@ -22,17 +22,17 @@ describe('P1-2: Exact AI Pre-Review Stage Mapping & Manual Selection Guard', () 
   it('offers exactly the eight formal gates and prefers the actual node over a legacy code', async () => {
     render(<FlowNodeAiPrereviewBox projectCode="P-1" nodeKey="node_3_22" nodeCode="TR5" defaultExpanded />);
     const trigger = screen.getByTestId('ai-prereview-stage-select');
-    expect(trigger.textContent).toContain('3.22 研发立项');
+    expect(trigger.textContent).toContain('3.22 研发评审');
     const options = await inspectOptions(trigger);
     expect(options.map(o => [o.value, o.label])).toEqual([
-      ['node_1_13', '1.13 市场立项（任务书评审）'],
-      ['node_2_17', '2.17 方案立项（市场评审）'],
+      ['node_1_13', '1.13 任务书评审'],
+      ['node_2_17', '2.17 市场评审'],
       ['node_3_10', '3.10 产品总设计方案评审'],
-      ['node_3_22', '3.22 研发立项（计划决策评审）'],
+      ['node_3_22', '3.22 研发评审'],
       ['node_4_9', '4.9 详设方案评审'],
-      ['node_4_17', '4.17 验证立项（研发决策评审）'],
+      ['node_4_17', '4.17 验证评审'],
       ['node_5_24', '5.24 研发交付评审'],
-      ['node_6_15', '6.15 推广立项（发布决策评审）'],
+      ['node_6_15', '6.15 发布评审'],
     ]);
   });
 

@@ -374,7 +374,7 @@ export async function evaluateSingleAutoPlmRule(
 ): Promise<AutoRuleEvalResult> {
   if (rule === 'ebom_frozen') {
     if (isReleaseReview(node)) return evaluateReleaseBom(db, project, txOpts);
-    return { rule, passed: true, label: 'BOM 冻结核验', detail: '仅适用于发布决策评审', refIds: [] };
+    return { rule, passed: true, label: 'BOM 冻结核验', detail: '仅适用于发布评审', refIds: [] };
   }
   const hints = await collectPlmHints(db, project, node, txOpts);
   const label = AUTO_RULE_LABELS[rule];

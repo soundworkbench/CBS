@@ -29,14 +29,14 @@ interface CoreReviewNodeMeta {
 }
 
 const CORE_REVIEW_NODES: ReadonlyArray<CoreReviewNodeMeta> = [
-  { code: 'node_1_13', nodeNo: '1.13', shortLabel: '市场立项', fullLabel: '1.13 市场立项（任务书评审）' },
-  { code: 'node_2_17', nodeNo: '2.17', shortLabel: '方案立项', fullLabel: '2.17 方案立项（市场评审）' },
+  { code: 'node_1_13', nodeNo: '1.13', shortLabel: '任务书评审', fullLabel: '1.13 任务书评审' },
+  { code: 'node_2_17', nodeNo: '2.17', shortLabel: '市场评审', fullLabel: '2.17 市场评审' },
   { code: 'node_3_10', nodeNo: '3.10', shortLabel: '总设方案', fullLabel: '3.10 产品总设计方案评审' },
-  { code: 'node_3_22', nodeNo: '3.22', shortLabel: '研发立项', fullLabel: '3.22 研发立项（计划决策评审）' },
+  { code: 'node_3_22', nodeNo: '3.22', shortLabel: '研发评审', fullLabel: '3.22 研发评审' },
   { code: 'node_4_9', nodeNo: '4.9', shortLabel: '详设方案', fullLabel: '4.9 详设方案评审' },
-  { code: 'node_4_17', nodeNo: '4.17', shortLabel: '验证立项', fullLabel: '4.17 验证立项（研发决策评审）' },
+  { code: 'node_4_17', nodeNo: '4.17', shortLabel: '验证评审', fullLabel: '4.17 验证评审' },
   { code: 'node_5_24', nodeNo: '5.24', shortLabel: '研发交付', fullLabel: '5.24 研发交付评审' },
-  { code: 'node_6_15', nodeNo: '6.15', shortLabel: '推广立项', fullLabel: '6.15 推广立项（发布决策评审）' },
+  { code: 'node_6_15', nodeNo: '6.15', shortLabel: '发布评审', fullLabel: '6.15 发布评审' },
 ];
 
 const CONFLICT_POLICY_OPTIONS: ReadonlyArray<{ value: IpdReviewerConflictPolicy; label: string }> = [

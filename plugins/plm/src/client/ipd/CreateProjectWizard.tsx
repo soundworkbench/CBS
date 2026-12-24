@@ -440,7 +440,7 @@ export function CreateProjectWizard({
                     const isSixStageTpl = tpl.templateKey === 'ipd_product_dev_flow_20260923';
                     const isLegacySevenStageTpl = tpl.templateKey === DEFAULT_IPD_TEMPLATE_KEY;
                     const suffix = isSixStageTpl
-                      ? '（6阶段·148节点）'
+                      ? '（6阶段·144节点）'
                       : isLegacySevenStageTpl && !/7\s*阶段/.test(tpl.name)
                         ? '（旧7阶段）'
                         : '';

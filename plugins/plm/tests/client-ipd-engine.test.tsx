@@ -322,7 +322,7 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
       nextBtn.click();
     });
 
-    // Default template is the new 6-stage/148-node flow; switch to legacy pdp_demo_v1 for 24-node tailoring checks
+    // Default template is the new 6-stage/144-node flow; switch to legacy pdp_demo_v1 for 24-node tailoring checks
     const defaultTplBtn = container.querySelector('[data-testid="wizard-template-ipd_product_dev_flow_20260923"]') as HTMLButtonElement;
     expect(defaultTplBtn?.getAttribute('aria-pressed')).toBe('true');
     await act(async () => {

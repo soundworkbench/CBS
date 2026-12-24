@@ -43,6 +43,8 @@ export {
   PRODUCT_DEV_FLOW_DELIVERABLES,
 };
 
+import { upgradeReviewTemplate } from './review-stage-upgrade';
+
 export const defaultInitiators = {
   allowAdmin: true, allowPmo: true, allowLineOwner: true, allowProjectOwner: true,
 };
@@ -287,7 +289,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       : !managed && templateKey === DEFAULT_IPD_TEMPLATE_KEY && isLegacySixStageSeed(rawPhases)
         ? [...IPD_STANDARD_PHASES]
         : (rawPhases as IpdTemplate['phases']);
-  return reviewDefaults({
+  return reviewDefaults(upgradeReviewTemplate({
     templateKey,
     reviewInitiatorPolicy: managed?.reviewInitiatorPolicy,
     name: String(plain.name ?? defaults.name),
@@ -304,7 +306,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...defaults.criteria],
     guardrails: (Array.isArray(rules) ? rules : managed?.guardrails) ?? [...defaults.guardrails],
     ...(managed && { maxRegularFailBeforeBlock: managed.maxRegularFailBeforeBlock, lockVersion: managed.lockVersion }),
-  });
+  }));
 }
 
 export async function loadIpdTemplate(
