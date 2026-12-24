@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
+import { EcrQuickSignoff } from '../src/client/plm/EcrQuickSignoff';
 import { PlmEcrDetailContent } from '../src/client/plm/PlmEcrDetail';
 import { PlmView } from '../src/client/plm/PlmView';
 import { usePlmEcrActions } from '../src/client/plm/usePlmEcrActions';
@@ -58,6 +59,33 @@ it('shows a hint without controls when there are no personal assignments', () =>
   expect(box.queryByRole('combobox')).toBeNull();
   expect(box.queryByRole('button')).toBeNull();
   expect(box.queryByText(/其他复核/)).toBeNull();
+});
+
+it.each([
+  ['rd_member', { applicantUserId: 'u_new' }, true, /本人为申请人或提交人/],
+  ['rd_member', { submittedByUserId: 'u_new' }, true, /本人为申请人或提交人/],
+  ['rd_viewer', {}, true, /当前角色缺少工程变更签批权限/],
+  ['rd_member', {}, false, /当前账号尚未关联企业通讯录/],
+  ['rd_member', {}, true, /当前没有分配给本人的可签节点/],
+])('explains why %s cannot sign (%j, linked: %s)', (role, fields, directoryLinked, message) => {
+  const record = { ...ecr, ...fields, signoffScope: { userId: 'u_new', nodeIds: [], directoryLinked },
+    reviewNodes: [{ ...other, assigneeUserId: null, assigneeMemberKey: 'a'.repeat(64) }] };
+  const { container } = render(
+    <AccessControlProvider initialProfile={profile(role, 'u_new')}><Detail record={record} /></AccessControlProvider>,
+  );
+  const box = within(container.querySelector<HTMLElement>('[data-plm-ecr-quick-signoff]')!);
+  expect(box.getByText(message)).toBeTruthy();
+  expect(box.queryByRole('button')).toBeNull();
+});
+
+it('reports when every node is already signed', () => {
+  const record = { ...ecr, reviewNodes: [{ ...mine, status: 'approved' as const }] };
+  const { getByText } = render(
+    <AccessControlProvider initialProfile={profile('rd_member', 'u_new')}>
+      <EcrQuickSignoff ecr={record} signingNode={false} onSignoffNode={vi.fn()} />
+    </AccessControlProvider>,
+  );
+  expect(getByText('当前无待签节点')).toBeTruthy();
 });
 
 it('respects server directory ownership and rejects stale hints from a different user', async () => {

@@ -33,7 +33,7 @@ export async function ensureOrgDirectory(db: Database) {
   )`);
 }
 
-async function accounts(db: Database, transaction?: unknown) {
+export async function directoryAccounts(db: Database, transaction?: unknown) {
   const rows = await db.getCollection('users')!.model.findAll({
     attributes: ['id', 'nickname'], raw: true, transaction,
   });
@@ -89,7 +89,7 @@ export async function syncOrgDirectory(db: Database, input: unknown, actorId: st
   }
   const { items } = parsed.data;
   return db.sequelize.transaction(async transaction => {
-    const users = await accounts(db, transaction);
+    const users = await directoryAccounts(db, transaction);
     const prior = await directoryRows(db, transaction);
     const byKey = new Map(prior.map(m => [m.memberKey, m]));
     const claimed = new Map(prior.filter(m => m.linkedUserId).map(m => [m.linkedUserId, m.memberKey]));
@@ -138,7 +138,7 @@ export async function syncOrgDirectory(db: Database, input: unknown, actorId: st
 
 async function mergedDirectory(db: Database, transaction?: unknown, allowUniqueMatch = true) {
   const rows = await directoryRows(db, transaction);
-  const users = await accounts(db, transaction);
+  const users = await directoryAccounts(db, transaction);
   const names = new Map<string, string | null>();
   for (const [id, name] of users) names.set(name, names.has(name) ? null : id);
   const counts = new Map<string, number>();

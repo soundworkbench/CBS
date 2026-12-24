@@ -6,6 +6,7 @@ import { AccessControlError } from '../access-control/errors';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { PlmServiceError } from './common';
 import type { NotificationApp } from './ecr-department-notice';
+import { linkDirectoryAccount } from './directory-account-link';
 import { signoffEcrReviewNode } from './ecr-review-service';
 import { personalActor, readSignoff } from './signoff-access';
 import { manualRun, reminderSettings, runReminders, saveRule } from './signoff-reminders';
@@ -43,10 +44,14 @@ export function signoffActions(db: Database): Record<string, ResourcerActionHand
   }
 
   return {
-    plmEcrSignoffSummary: endpoint('GET', async ctx =>
-      readSignoff(db, await personalActor(ctx, db), getQueryString(ctx, 'ecrId')?.trim() ?? '')),
+    plmEcrSignoffSummary: endpoint('GET', async ctx => {
+      const actor = await personalActor(ctx, db);
+      await linkDirectoryAccount(ctx, db);
+      return readSignoff(db, actor, getQueryString(ctx, 'ecrId')?.trim() ?? '');
+    }),
     plmEcrSignoffDecision: endpoint('POST', async ctx => {
       const actor = await personalActor(ctx, db);
+      await linkDirectoryAccount(ctx, db);
       await signoffEcrReviewNode(db, getRequestBody(ctx), actor, { personal: actor, app: ctx.app });
       return { ok: true };
     }),

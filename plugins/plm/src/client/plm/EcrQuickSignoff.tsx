@@ -8,6 +8,9 @@ import { RdSelect } from '../ui/RdSelect';
 import { CARD_BOX_STYLE } from './ecrPresentation';
 import type { PlmEcrDetailProps } from './PlmEcrDetail';
 
+// The server adds this hint to the list when it can check the company directory.
+type SignoffScope = NonNullable<PlmEcrDetailProps['ecr']['signoffScope']> & { directoryLinked?: boolean };
+
 type Props = Required<Pick<PlmEcrDetailProps, 'ecr' | 'signingNode' | 'onSignoffNode'>>;
 
 function toSignoffStatus(status: 'pending' | 'approved' | 'rejected'): SignoffStatus {
@@ -25,7 +28,7 @@ export function EcrQuickSignoff({ ecr, signingNode, onSignoffNode }: Props) {
   const [selection, setSelection] = useState('');
   const [comment, setComment] = useState('');
   const [error, setError] = useState('');
-  const scope = ecr.signoffScope;
+  const scope: SignoffScope | undefined = ecr.signoffScope;
   const eligible = Boolean(userId && canWrite && (!scope || scope.userId === userId) &&
     userId !== ecr.applicantUserId && userId !== ecr.submittedByUserId);
   const pending = (ecr.reviewNodes ?? []).filter(node => eligible && node.status === 'pending' &&
@@ -59,6 +62,21 @@ export function EcrQuickSignoff({ ecr, signingNode, onSignoffNode }: Props) {
       note: node.comment || undefined,
     }));
   }, [ecr.reviewNodes, eligible, isProxy, mine, others, scope, userId]);
+
+  function emptyReason() {
+    const waiting = (ecr.reviewNodes ?? []).filter(node => node.status === 'pending');
+    if (!waiting.length) return '当前无待签节点';
+    if (!canWrite) return '当前角色缺少工程变更签批权限，请联系管理员开通';
+    if (userId && (userId === ecr.applicantUserId || userId === ecr.submittedByUserId)) {
+      return '本人为申请人或提交人，不可自行签批';
+    }
+    // An account link only matters for nodes assigned through the directory.
+    if (userId && scope?.userId === userId && scope.directoryLinked === false &&
+        waiting.some(node => node.assigneeMemberKey && !String(node.assigneeUserId ?? '').trim())) {
+      return '当前账号尚未关联企业通讯录在职成员，请联系管理员核对';
+    }
+    return '当前没有分配给本人的可签节点';
+  }
 
   function reset() {
     setSelection('');
@@ -103,7 +121,7 @@ export function EcrQuickSignoff({ ecr, signingNode, onSignoffNode }: Props) {
         />
       )}
       {!selected ? (
-        <span style={{ color: 'var(--sw-muted-text)' }}>当前没有分配给本人的可签节点</span>
+        <span style={{ color: 'var(--sw-muted-text)' }}>{emptyReason()}</span>
       ) : (
         <>
           <div className="plm-field">
