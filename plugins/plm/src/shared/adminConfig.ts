@@ -64,7 +64,17 @@ export type AdminData = {
 
 export const headings: Record<Ledger, Record<string, string>> = {
   projects: {
-    project: '项目', productLine: '产品线', category: '项目类别', stage: '阶段', owner: '负责人', date: '计划发布与延期',
+    project: '项目',
+    productLine: '产品线',
+    projectGrade: '项目等级',
+    category: '项目类别',
+    stage: '阶段',
+    owner: '负责人',
+    planCompletionRate: '计划完成率',
+    warningLevel: '预警等级',
+    stagePlannedEnd: '阶段计划完成日',
+    stageActualEnd: '阶段实际完成日',
+    date: '计划发布与延期',
     ...Object.fromEntries(PROJECT_STAGES.map(({ label }) => ['stage:' + label, label])), ai: '预审',
   },
   tasks: {
