@@ -41,7 +41,7 @@ async function fixture(roles: string[], owner: Record<string, unknown> = {}) {
     content_markdown: '任务书正文', last_verified_status: 'pass', bound_by_user_id: '6', lock_version: 1,
   }]);
   db._tables.set('rd_workflow_nodes', [{
-    ...keys, id: 1, name: '市场立项', owner_role: '产品经理', node_type: 'gate', status: 'in_progress', lock_version: 1,
+    ...keys, id: 1, name: '任务书评审', owner_role: '产品经理', node_type: 'gate', status: 'in_progress', lock_version: 1,
   }]);
   db._tables.set('rd_prereview_checklists', [{ ...keys, id: 2, item_key: 'check', title: '自检', verdict: 'pass' }]);
   db._tables.set('rd_ai_prereview_runs', [{

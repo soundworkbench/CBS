@@ -7,6 +7,7 @@ import {
   type AiPrereviewProjectOption,
   type AiPrereviewStageCode,
 } from '../../shared/ai-prereview/index';
+import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import { AiPrereviewPanel } from '../ai-prereview/index';
 
 export interface ResolveAiPrereviewStageInput {
@@ -34,6 +35,10 @@ const NATIVE_NODE_KEY_STAGE_MAP: Readonly<Record<string, AiPrereviewStageCode>> 
   gate_tr5: 'TR5',
   gate_tr6: 'GA',
   gate_ga: 'GA',
+};
+
+const STAGE_REVIEW_CODES: Readonly<Record<string, AiPrereviewStageCode>> = {
+  '1.13': 'node_1_13', '2.17': 'node_2_17', '3.22': 'node_3_22', '4.17': 'node_4_17', '6.15': 'node_6_15',
 };
 
 function hasExactToken(text: string, token: string): boolean {
@@ -78,6 +83,14 @@ export function resolveAiPrereviewStageCode(
   if (key && Object.prototype.hasOwnProperty.call(NATIVE_NODE_KEY_STAGE_MAP, key)) {
     return { stageCode: NATIVE_NODE_KEY_STAGE_MAP[key]!, requiresManualSelection: false };
   }
+
+  // The five stage reviews by number or name, including the names they had before the rename.
+  // Without this, 验证立项（研发决策评审） would match the 研发 rule below.
+  const reviewName = /^(?:(1\.13|2\.17|3\.22|4\.17|6\.15)\s*)?(.*)$/.exec(currentReviewText(primaryText));
+  if (reviewName?.[1] && STAGE_REVIEW_CODES[reviewName[1]]) {
+    return { stageCode: STAGE_REVIEW_CODES[reviewName[1]]!, requiresManualSelection: false };
+  }
+  if (reviewName?.[2] === '验证评审') return { stageCode: 'node_4_17', requiresManualSelection: false };
 
   // 3. Release / GA / DCP3 / TR6·GA MUST win over TR6 so TR6·GA and DCP3 发布 never misroute
   if (

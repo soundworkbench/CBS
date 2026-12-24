@@ -1,4 +1,4 @@
-// Auto-generated neutral standard IPD template (产品开发流程, 6 stages / 148 nodes / 21 reviews / 193 deliverables).
+// Auto-generated neutral standard IPD template (产品开发流程, 6 stages / 144 nodes / 17 reviews / 189 deliverables).
 import type { IpdTemplateDeliverableSpec, IpdTemplateNode, IpdTemplatePhase } from './types';
 
 export const PRODUCT_DEV_FLOW_TEMPLATE_KEY = 'ipd_product_dev_flow_20260923';
@@ -431,7 +431,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
   {
     "nodeKey": "node_1_13",
     "code": "1.13",
-    "name": "市场立项（任务书评审）",
+    "name": "任务书评审",
     "phaseKey": "charter",
     "phaseLabel": "立项",
     "laneKey": "gate",
@@ -462,7 +462,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     "durationDays": 1,
     "deliverables": [
       "产品开发项目任务书",
-      "市场立项评审决议"
+      "任务书评审决议"
     ],
     "foolproofTip": "市场调研/立项评审"
   },
@@ -976,7 +976,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
   {
     "nodeKey": "node_2_17",
     "code": "2.17",
-    "name": "方案立项（市场评审）",
+    "name": "市场评审",
     "phaseKey": "concept",
     "phaseLabel": "概念",
     "laneKey": "gate",
@@ -1340,7 +1340,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "node_3_7"
     ],
     "successors": [
-      "node_3_9"
+      "node_3_10"
     ],
     "parentNodeKey": null,
     "isSummary": false,
@@ -1351,39 +1351,6 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     "durationDays": 5,
     "deliverables": [
       "产品总体方案"
-    ]
-  },
-  {
-    "nodeKey": "node_3_9",
-    "code": "3.9",
-    "name": "总设计方案预评审",
-    "phaseKey": "plan",
-    "phaseLabel": "计划",
-    "laneKey": "gate",
-    "nodeType": "gate",
-    "ownerRole": "项目经理",
-    "order": 42,
-    "mandatoryGrades": [
-      "S",
-      "A",
-      "B"
-    ],
-    "preReviewStage": "总设计方案",
-    "predecessors": [
-      "node_3_8"
-    ],
-    "successors": [
-      "node_3_10"
-    ],
-    "parentNodeKey": null,
-    "isSummary": false,
-    "planLevel": "研发二级计划",
-    "wbsLevel": 2,
-    "isCritical": true,
-    "reviewType": "PRE_REVIEW",
-    "durationDays": 1,
-    "deliverables": [
-      "系统设计方案评审结论"
     ]
   },
   {
@@ -1403,7 +1370,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     ],
     "preReviewStage": "总设计方案",
     "predecessors": [
-      "node_3_9"
+      "node_3_8"
     ],
     "successors": [
       "node_3_15",
@@ -1783,7 +1750,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
   {
     "nodeKey": "node_3_22",
     "code": "3.22",
-    "name": "研发立项（计划决策评审）",
+    "name": "研发评审",
     "phaseKey": "plan",
     "phaseLabel": "计划",
     "laneKey": "gate",
@@ -1820,7 +1787,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "计划资源沟通要素表",
       "决策评审要素表",
       "内部项目合同书",
-      "研发立项评审决议"
+      "研发评审决议"
     ]
   },
   {
@@ -1964,7 +1931,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "node_3_22"
     ],
     "successors": [
-      "node_4_8"
+      "node_4_9"
     ],
     "parentNodeKey": null,
     "isSummary": true,
@@ -2056,7 +2023,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "node_3_22"
     ],
     "successors": [
-      "node_4_8"
+      "node_4_9"
     ],
     "parentNodeKey": null,
     "isSummary": false,
@@ -2088,7 +2055,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "node_3_22"
     ],
     "successors": [
-      "node_4_8"
+      "node_4_9"
     ],
     "parentNodeKey": null,
     "isSummary": false,
@@ -2099,41 +2066,6 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     "durationDays": 15,
     "deliverables": [
       "结构详细方案"
-    ]
-  },
-  {
-    "nodeKey": "node_4_8",
-    "code": "4.8",
-    "name": "详细设计方案预评审",
-    "phaseKey": "develop",
-    "phaseLabel": "开发",
-    "laneKey": "gate",
-    "nodeType": "gate",
-    "ownerRole": "项目经理",
-    "order": 65,
-    "mandatoryGrades": [
-      "S",
-      "A",
-      "B"
-    ],
-    "preReviewStage": "EVT",
-    "predecessors": [
-      "node_4_6",
-      "node_4_7",
-      "node_4_5"
-    ],
-    "successors": [
-      "node_4_9"
-    ],
-    "parentNodeKey": null,
-    "isSummary": false,
-    "planLevel": "研发三级计划",
-    "wbsLevel": 2,
-    "isCritical": true,
-    "reviewType": "PRE_REVIEW",
-    "durationDays": 1,
-    "deliverables": [
-      "详细设计方案评审结论"
     ]
   },
   {
@@ -2153,7 +2085,9 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     ],
     "preReviewStage": "EVT",
     "predecessors": [
-      "node_4_8"
+      "node_4_6",
+      "node_4_7",
+      "node_4_5"
     ],
     "successors": [
       "node_4_10",
@@ -2593,7 +2527,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "node_4_14"
     ],
     "successors": [
-      "node_4_16"
+      "node_4_17"
     ],
     "parentNodeKey": null,
     "isSummary": false,
@@ -2607,42 +2541,9 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     ]
   },
   {
-    "nodeKey": "node_4_16",
-    "code": "4.16",
-    "name": "原型机（EVT）预评审",
-    "phaseKey": "develop",
-    "phaseLabel": "开发",
-    "laneKey": "gate",
-    "nodeType": "gate",
-    "ownerRole": "项目经理",
-    "order": 81,
-    "mandatoryGrades": [
-      "S",
-      "A",
-      "B"
-    ],
-    "preReviewStage": "EVT",
-    "predecessors": [
-      "node_4_15"
-    ],
-    "successors": [
-      "node_4_17"
-    ],
-    "parentNodeKey": null,
-    "isSummary": false,
-    "planLevel": "研发二级计划",
-    "wbsLevel": 2,
-    "isCritical": true,
-    "reviewType": "PRE_REVIEW",
-    "durationDays": 1,
-    "deliverables": [
-      "原型机预评审结论"
-    ]
-  },
-  {
     "nodeKey": "node_4_17",
     "code": "4.17",
-    "name": "验证立项（研发决策评审）",
+    "name": "验证评审",
     "phaseKey": "develop",
     "phaseLabel": "开发",
     "laneKey": "gate",
@@ -2656,7 +2557,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     ],
     "preReviewStage": "EVT",
     "predecessors": [
-      "node_4_16"
+      "node_4_15"
     ],
     "successors": [
       "node_5_1"
@@ -3799,7 +3700,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "node_5_16"
     ],
     "successors": [
-      "node_5_23"
+      "node_5_24"
     ],
     "parentNodeKey": null,
     "isSummary": false,
@@ -3963,39 +3864,6 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     ]
   },
   {
-    "nodeKey": "node_5_23",
-    "code": "5.23",
-    "name": "研发交付预评审",
-    "phaseKey": "verify",
-    "phaseLabel": "验证",
-    "laneKey": "gate",
-    "nodeType": "gate",
-    "ownerRole": "项目经理",
-    "order": 125,
-    "mandatoryGrades": [
-      "S",
-      "A",
-      "B"
-    ],
-    "preReviewStage": "DVT",
-    "predecessors": [
-      "node_5_17"
-    ],
-    "successors": [
-      "node_5_24"
-    ],
-    "parentNodeKey": null,
-    "isSummary": false,
-    "planLevel": "研发二级计划",
-    "wbsLevel": 2,
-    "isCritical": true,
-    "reviewType": "PRE_REVIEW",
-    "durationDays": 1,
-    "deliverables": [
-      "研发交付评审结论"
-    ]
-  },
-  {
     "nodeKey": "node_5_24",
     "code": "5.24",
     "name": "研发交付评审",
@@ -4017,7 +3885,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "dvt_critical_zero"
     ],
     "predecessors": [
-      "node_5_23"
+      "node_5_17"
     ],
     "successors": [
       "node_6_1",
@@ -4699,7 +4567,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
   {
     "nodeKey": "node_6_15",
     "code": "6.15",
-    "name": "推广立项（发布决策评审）",
+    "name": "发布评审",
     "phaseKey": "release",
     "phaseLabel": "发布",
     "laneKey": "gate",
@@ -4864,16 +4732,16 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "产品开发项目任务书",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "1.13 市场立项（任务书评审）"
+    "description": "1.13 任务书评审"
   },
   {
     "key": "pdf26_1_13_2",
     "stage": "立项",
     "sortOrder": 14,
-    "name": "市场立项评审决议",
+    "name": "任务书评审决议",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "1.13 市场立项（任务书评审）"
+    "description": "1.13 任务书评审"
   },
   {
     "key": "pdf26_2_1_1",
@@ -5035,7 +4903,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "市场评审报告",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "2.17 方案立项（市场评审）"
+    "description": "2.17 市场评审"
   },
   {
     "key": "pdf26_3_1_1",
@@ -5126,15 +4994,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "isRequired": true,
     "suggestedArtifactKind": "document",
     "description": "3.8 产品总体方案设计"
-  },
-  {
-    "key": "pdf26_3_9_1",
-    "stage": "总设计方案",
-    "sortOrder": 43,
-    "name": "系统设计方案评审结论",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "3.9 总设计方案预评审"
   },
   {
     "key": "pdf26_3_10_1",
@@ -5314,7 +5173,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "研发评审报告",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "3.22 研发立项（计划决策评审）"
+    "description": "3.22 研发评审"
   },
   {
     "key": "pdf26_3_22_2",
@@ -5323,7 +5182,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "研发沟通要素表",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "3.22 研发立项（计划决策评审）"
+    "description": "3.22 研发评审"
   },
   {
     "key": "pdf26_3_22_3",
@@ -5332,7 +5191,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "财经沟通要素表",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "3.22 研发立项（计划决策评审）"
+    "description": "3.22 研发评审"
   },
   {
     "key": "pdf26_3_22_4",
@@ -5341,7 +5200,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "计划资源沟通要素表",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "3.22 研发立项（计划决策评审）"
+    "description": "3.22 研发评审"
   },
   {
     "key": "pdf26_3_22_5",
@@ -5350,7 +5209,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "决策评审要素表",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "3.22 研发立项（计划决策评审）"
+    "description": "3.22 研发评审"
   },
   {
     "key": "pdf26_3_22_6",
@@ -5359,16 +5218,16 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "内部项目合同书",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "3.22 研发立项（计划决策评审）"
+    "description": "3.22 研发评审"
   },
   {
     "key": "pdf26_3_22_7",
     "stage": "总设计方案",
     "sortOrder": 69,
-    "name": "研发立项评审决议",
+    "name": "研发评审决议",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "3.22 研发立项（计划决策评审）"
+    "description": "3.22 研发评审"
   },
   {
     "key": "pdf26_4_1_1",
@@ -5450,15 +5309,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "isRequired": true,
     "suggestedArtifactKind": "vault_file_3d",
     "description": "4.7 结构详细方案设计"
-  },
-  {
-    "key": "pdf26_4_8_1",
-    "stage": "EVT",
-    "sortOrder": 79,
-    "name": "详细设计方案评审结论",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "4.8 详细设计方案预评审"
   },
   {
     "key": "pdf26_4_9_1",
@@ -5596,22 +5446,13 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "description": "4.15 原型机测试"
   },
   {
-    "key": "pdf26_4_16_1",
-    "stage": "EVT",
-    "sortOrder": 95,
-    "name": "原型机预评审结论",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "4.16 原型机（EVT）预评审"
-  },
-  {
     "key": "pdf26_4_17_1",
     "stage": "EVT",
     "sortOrder": 96,
     "name": "硬件测试报告",
     "isRequired": true,
     "suggestedArtifactKind": "dvt_report",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_2",
@@ -5620,7 +5461,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "结构设计检查清单",
     "isRequired": true,
     "suggestedArtifactKind": "vault_file_3d",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_3",
@@ -5629,7 +5470,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "软件测试报告",
     "isRequired": true,
     "suggestedArtifactKind": "dvt_report",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_4",
@@ -5638,7 +5479,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "质量问题履历表",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_5",
@@ -5647,7 +5488,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "新增物料清单",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_6",
@@ -5656,7 +5497,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "测试用例",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_7",
@@ -5665,7 +5506,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "产品定义（更新）",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_8",
@@ -5674,7 +5515,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "BOM清单及成本核算",
     "isRequired": true,
     "suggestedArtifactKind": "ebom_baseline",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_9",
@@ -5683,7 +5524,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "风险清单",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_10",
@@ -5692,7 +5533,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "研发决策评审（原型机评审）报告",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_4_17_11",
@@ -5701,7 +5542,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "销售一纸禅&售前胶片初稿、早期定价策略",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "4.17 验证立项（研发决策评审）"
+    "description": "4.17 验证评审"
   },
   {
     "key": "pdf26_5_1_1",
@@ -6073,15 +5914,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "description": "5.22 成功案例总结"
   },
   {
-    "key": "pdf26_5_23_1",
-    "stage": "DVT",
-    "sortOrder": 148,
-    "name": "研发交付评审结论",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "5.23 研发交付预评审"
-  },
-  {
     "key": "pdf26_5_24_1",
     "stage": "DVT",
     "sortOrder": 149,
@@ -6385,7 +6217,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "BOM清单",
     "isRequired": true,
     "suggestedArtifactKind": "ebom_baseline",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_2",
@@ -6394,7 +6226,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "质量问题履历表",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_3",
@@ -6403,7 +6235,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "认证资料",
     "isRequired": true,
     "suggestedArtifactKind": "compliance_cert",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_4",
@@ -6412,7 +6244,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "材质证明",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_5",
@@ -6421,7 +6253,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_6",
@@ -6430,7 +6262,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "稳定性测试报告",
     "isRequired": true,
     "suggestedArtifactKind": "dvt_report",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_7",
@@ -6439,7 +6271,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "新增物料清单",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_8",
@@ -6448,7 +6280,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "中英文官网Blog",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_9",
@@ -6457,7 +6289,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "转量产评审报告",
     "isRequired": true,
     "suggestedArtifactKind": "release_package",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_10",
@@ -6466,7 +6298,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "BOM清单及成本核算",
     "isRequired": true,
     "suggestedArtifactKind": "ebom_baseline",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_11",
@@ -6475,7 +6307,7 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "CBB建议、销售工具包发布及培训",
     "isRequired": true,
     "suggestedArtifactKind": "release_package",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   },
   {
     "key": "pdf26_6_15_12",
@@ -6484,6 +6316,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "name": "产品量产准备评估",
     "isRequired": true,
     "suggestedArtifactKind": "release_package",
-    "description": "6.15 推广立项（发布决策评审）"
+    "description": "6.15 发布评审"
   }
 ];

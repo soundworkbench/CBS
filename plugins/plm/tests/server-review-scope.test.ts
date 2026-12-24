@@ -41,7 +41,7 @@ describe('IPD review scope', () => {
   it('requires only the charter at review even when an activity already submitted it', async () => {
     const key = 'node_1_13';
     const names = outputs(key);
-    expect(names).toEqual(['产品开发项目任务书', '市场立项评审决议']);
+    expect(names).toEqual(['产品开发项目任务书', '任务书评审决议']);
     await model('rd_prereview_checklists').update({ verdict: 'pass' }, { where: scope(key) });
     const submit = (node: string, name: string) => model('rd_node_deliverables').create({
       ...scope(node), deliverable_name: name, artifact_kind: 'document',

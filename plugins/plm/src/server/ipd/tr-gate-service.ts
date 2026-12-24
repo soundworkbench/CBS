@@ -30,10 +30,8 @@ import {
 } from './ipd-mappers';
 import { evaluateTrGateReadiness, resolveProjectAndNode } from './tr-readiness';
 export { evaluateTrGateReadiness } from './tr-readiness';
-import {
-  assertProjectTrlReadyForNpi,
-  CbbTrlScoreError,
-} from '../cbb-trl-score/index';
+import { CbbTrlScoreError } from '../cbb-trl-score/errors';
+import { assertProjectTrlReadyForNpi } from '../cbb-trl-score/tech-trl-service';
 
 export { evaluateSingleAutoPlmRule, type AutoRuleEvalResult } from './plm-link-verifier';
 
@@ -74,7 +72,7 @@ function assertActorAuthorizedForTrApproval(actor: IpdActor): string {
  * BFS over all successors skipping tailored-out nodes, activating each downstream active node
  * only when ALL of its active (non-tailored-out) predecessors are in 'done' status.
  */
-function findEligibleSuccessorsToActivate(
+export function findEligibleSuccessorsToActivate(
   approvedNodeKey: string,
   allProjectNodes: Array<Record<string, unknown>>,
 ): Array<Record<string, unknown>> {

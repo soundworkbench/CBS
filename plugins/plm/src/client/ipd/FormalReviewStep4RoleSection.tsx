@@ -34,6 +34,33 @@ export function ReviewerConflictNotice({ items }: { items?: ReadonlyArray<IpdRev
   );
 }
 
+/** Opinions of every reviewer in a role, visible to anyone who can open the round. */
+export function RoleOpinions({ role, reviewerNameMap, testId, showRole = false }: {
+  role: IpdRoleAssessment;
+  reviewerNameMap?: ReadonlyMap<string, string>;
+  testId: string;
+  showRole?: boolean;
+}) {
+  const votes = (role.votes ?? []).filter((v) => v.opinion);
+  if (!votes.length) return null;
+  return (
+    <div
+      data-testid={testId}
+      style={{
+        display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 100%', minWidth: 0,
+        fontSize: '12px', color: IPD_TOKENS.textSecondary, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+      }}
+    >
+      {votes.map((v) => (
+        <div key={v.reviewerUserId}>
+          {showRole ? `${role.roleName} · ` : ''}
+          {reviewerNameMap?.get(v.reviewerUserId) || v.displayName || '评审人'}：{v.opinion}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export interface FormalReviewStep4RoleSectionProps {
   roundKey: string;
   roleAssessments: ReadonlyArray<IpdRoleAssessment>;
@@ -44,7 +71,7 @@ export interface FormalReviewStep4RoleSectionProps {
   readonly?: boolean;
   busy?: boolean;
   reviewerNameMap?: ReadonlyMap<string, string>;
-  onSubmitRoleVote: (roleKey: string, decision: 'yes' | 'no') => Promise<void> | void;
+  onSubmitRoleVote: (roleKey: string, decision: 'yes' | 'no', opinion?: string) => Promise<void> | void;
   onSubmitConclusion: (
     overallDecision: IpdFormalReviewOverallDecision,
     reviewTodosText: string,
@@ -75,6 +102,10 @@ export function FormalReviewStep4RoleSection({
     setOverallDecision(initialOverallDecision ?? null);
     setReviewTodosText(initialReviewTodos.map((t) => t.text).join('\n'));
   }, [roundKey, initialOverallDecision, initialReviewTodos]);
+
+  // Reloading the same round keeps unsent text in the other roles.
+  const [opinionDrafts, setOpinionDrafts] = useState<Record<string, string>>({});
+  useEffect(() => setOpinionDrafts({}), [roundKey]);
 
   const conclusionDisabled = !roundPending || !canConclude || readonly || busy;
 
@@ -107,6 +138,15 @@ export function FormalReviewStep4RoleSection({
           const isMine = role.mine === true || Boolean(myVote);
           const myDecision: IpdRoleAssessmentDecision = myVote?.decision ?? (isMine ? role.decision ?? 'pending' : 'pending');
           const canVote = isMine && roundPending && !readonly;
+          const savedOpinion = myVote?.opinion ?? '';
+          const opinion = opinionDrafts[role.roleKey] ?? savedOpinion;
+          const vote = (decision: 'yes' | 'no') => {
+            const text = opinion.trim();
+            // An empty text is only sent to clear a saved opinion.
+            void (text || savedOpinion
+              ? onSubmitRoleVote(role.roleKey, decision, text)
+              : onSubmitRoleVote(role.roleKey, decision));
+          };
 
           return (
             <div
@@ -178,7 +218,7 @@ export function FormalReviewStep4RoleSection({
                       aria-pressed={myDecision === 'yes'}
                       disabled={busy}
                       data-testid={`step4-role-yes-${role.roleKey}`}
-                      onClick={() => void onSubmitRoleVote(role.roleKey, 'yes')}
+                      onClick={() => vote('yes')}
                     >
                       <span>√ 是</span>
                     </Button>
@@ -188,13 +228,51 @@ export function FormalReviewStep4RoleSection({
                       aria-pressed={myDecision === 'no'}
                       disabled={busy}
                       data-testid={`step4-role-no-${role.roleKey}`}
-                      onClick={() => void onSubmitRoleVote(role.roleKey, 'no')}
+                      onClick={() => vote('no')}
                     >
                       <span>× 否</span>
                     </Button>
                   </div>
                 )}
               </div>
+
+              <RoleOpinions
+                role={role}
+                reviewerNameMap={reviewerNameMap}
+                testId={`step4-role-opinions-${role.roleKey}`}
+              />
+              {canVote && (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 100%', minWidth: 0 }}>
+                  <span style={{ fontSize: '12px', color: IPD_TOKENS.textSecondary }}>
+                    评审意见（选填，随表决一并提交，本轮结束前可修改）
+                  </span>
+                  <textarea
+                    aria-label={`${role.roleName}评审意见`}
+                    data-testid={`step4-role-opinion-${role.roleKey}`}
+                    rows={2}
+                    maxLength={2000}
+                    disabled={busy}
+                    value={opinion}
+                    onChange={(e) => {
+                      const text = e.target.value;
+                      setOpinionDrafts((prev) => ({ ...prev, [role.roleKey]: text }));
+                    }}
+                    placeholder="填写评审意见，再点击「√ 是」或「× 否」提交"
+                    style={{
+                      width: '100%',
+                      padding: '7px 9px',
+                      border: `1px solid ${IPD_TOKENS.border}`,
+                      borderRadius: IPD_TOKENS.radius,
+                      backgroundColor: IPD_TOKENS.surface,
+                      color: IPD_TOKENS.textPrimary,
+                      fontSize: '12px',
+                      fontFamily: 'inherit',
+                      resize: 'vertical',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </label>
+              )}
             </div>
           );
         })}

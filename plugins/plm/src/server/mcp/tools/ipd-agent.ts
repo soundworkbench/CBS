@@ -12,6 +12,7 @@ import { assertReviewEditable, assertUpstreamReviews, latestRound } from '../../
 import { evaluateSingleAutoPlmRule } from '../../ipd/plm-link-verifier';
 import type { IpdAutoCheckRule } from '../../../shared/ipd';
 import { verificationFields } from '../../../shared/ipd/deliverableProgress';
+import { currentReviewText } from '../../../shared/ipd/reviewRenames';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
 import { deliverableStatuses, skillKinds } from '../../ipd/agent-collections';
@@ -508,7 +509,7 @@ function hasHumanChecklistDecision(row: Row, itemKey: string, auditRows: Row[]):
 
 export const ipdReviewEventTools = [
   readTool({
-    name: 'ipd_review_criteria_get', description: '查询节点评审要素、判定口径和人工核验状态。',
+    name: 'ipd_review_criteria_get', description: '查询任务书评审、市场评审、研发评审、验证评审、发布评审等节点的评审要素、判定口径和人工核验状态。',
     targetEntity: 'rd_prereview_checklists',
   }, nodeSchema, async (db, { project_id, node_key }) => {
     const project = await projectRow(db, project_id);
@@ -891,7 +892,8 @@ export const ipdAgentTools = [
     policyAction: 'mcp.deliverable',
     targetEntity: documents, invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
   }, documentInput, async (db, input, auth, transaction) => {
-    const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
+    const { project_id, node_key, deliverable_id, lock_version, deliverable_name: givenName, ...patch } = input;
+    const deliverable_name = givenName && currentReviewText(givenName);
     const project = await projectRow(db, project_id, transaction);
     const [node] = await nodeRows(db, project_id, node_key, transaction);
     await assertReviewEditable(db, project_id, node_key, transaction);

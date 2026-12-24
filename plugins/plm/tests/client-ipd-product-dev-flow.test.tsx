@@ -106,7 +106,7 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     vi.restoreAllMocks();
   });
 
-  it('CreateProjectWizard preserves PR #184 fields and defaults to 6-stage/148-node template with legacy optional', async () => {
+  it('CreateProjectWizard preserves PR #184 fields and defaults to 6-stage/144-node template with legacy optional', async () => {
     await act(async () => {
       root.render(
         <CreateProjectWizard
@@ -140,10 +140,10 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     const newTplBtn = container.querySelector(`[data-testid="wizard-template-${PRODUCT_DEV_FLOW_TEMPLATE_KEY}"]`);
     const legacyTplBtn = container.querySelector('[data-testid="wizard-template-pdp_demo_v1"]');
     expect(newTplBtn?.getAttribute('aria-pressed')).toBe('true');
-    expect(newTplBtn?.textContent).toContain('产品开发流程（6阶段·148节点）');
+    expect(newTplBtn?.textContent).toContain('产品开发流程（6阶段·144节点）');
     expect(legacyTplBtn).not.toBeNull();
     expect(legacyTplBtn?.textContent).toContain('7阶段');
-    expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('148 / 148');
+    expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('144 / 144');
     const customer = container.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${CUSTOMER_FLOW_TEMPLATE_KEY}"]`)!;
     expect(customer.textContent).toContain('客户定制流程');
     await act(async () => customer.click());

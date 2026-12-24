@@ -7,6 +7,7 @@ import {
 } from '../../../../workbench-shell/src/shared/server-registry';
 import { upload } from '../../../../workbench-shell/src/shared/attachments';
 import { deliverableMime, maxDeliverableBytes } from '../../shared/ipd/deliverableFiles';
+import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import { forProjectViewer, projectScope } from '../project-scope';
 import { resolveSafeUserDisplayName } from '../mcp/key-service';
 import { IpdServiceError, parseJsonArray, toPlainRow } from './ipd-error';
@@ -183,7 +184,7 @@ export async function syncMarkdownAttachment(
   const filename = buildAutoMarkdownFilename(String(deliverableRow.deliverable_name ?? ''));
   const contentBase64 = Buffer.from(sanitizedText, 'utf8').toString('base64');
   const previous = (await filesByDeliverable(db, [deliverableRow], transaction)).get(entityId) ?? [];
-  const retiredIds = previous.filter((f) => f.filename === filename).map((f) => f.id);
+  const retiredIds = previous.filter((f) => currentReviewText(f.filename) === filename).map((f) => f.id);
   const retiredSet = new Set(retiredIds);
   const uploaded = await attachFile(db, effectiveCtx, userId, entityId, { filename, contentBase64 });
   const activeIds = previous.filter((f) => !retiredSet.has(f.id)).map((f) => f.id);
