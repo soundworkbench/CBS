@@ -57,8 +57,8 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
 }) {
   const {
     isNative, canEditProject, isReadOnly, activeTab, activeTabGroup, setActiveTab, setCreateRequest, showAiPrereview, setShowAiPrereview,
-    linkedProducts, catalogProducts, linkedProductsLoading, trVerdict, criticalOpenCount, totalHours,
-    hoursScope, setGateKey, createRequest, togglingId, sendingFeishu, feishuReceipt,
+    linkedProducts, catalogProducts, linkedProductsLoading, trVerdict,
+    setGateKey, createRequest, togglingId, sendingFeishu, feishuReceipt,
     setFeishuReceipt, feishuError, setFeishuError, loadLinkedProducts,
     loadProjectDetailData, activeStageMeta, checklist,
     docTarget, openInDocsTab, overviewPreview, closeOverviewPreview,
@@ -216,7 +216,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
                     gap: 10,
                   }}
                 >
@@ -282,11 +282,15 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             />
           </div>
 
-          {/* Stage Progress Steps + Readiness & KPI Overview */}
-          <div className="rd-pd-cockpit">
+          {/* Stage Progress Steps + Readiness Overview (KPIs stay in left summary sidebar as single source) */}
+          <div className="rd-pd-cockpit rd-pd-cockpit--overview" data-overview-cockpit="true">
             {timeline}
 
-            <aside className="rd-pd-checklist-col" aria-label={`${activeStageMeta.shortLabel} 概览摘要`}>
+            <aside
+              className="rd-pd-checklist-col rd-pd-checklist-col--overview"
+              data-overview-readiness-aside="true"
+              aria-label={`${activeStageMeta.shortLabel} 概览摘要`}
+            >
               <div className="rd-pd-checklist-head">
                 <h2 className="rd-pd-section-title">
                   {activeStageMeta.shortLabel} 阶段准备度
@@ -342,21 +346,6 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
                   </div>
                 </div>
               )}
-
-              <div className="rd-pd-overview-kpis">
-                <div className="rd-pd-kpi" data-overview-kpi="critical-defects">
-                  <span className="rd-pd-kpi-label">未结严重缺陷</span>
-                  <span className="rd-pd-kpi-value" data-danger={(criticalOpenCount ?? 0) > 0 ? 'true' : 'false'}>
-                    {criticalOpenCount ?? '—'}
-                  </span>
-                </div>
-                <div className="rd-pd-kpi" data-overview-kpi="total-hours">
-                  <span className="rd-pd-kpi-label">{hoursScope === 'self' ? '本人累计工时' : '累计工时'}</span>
-                  <span className="rd-pd-kpi-value">
-                    {totalHours == null ? '—' : `${totalHours} h`}
-                  </span>
-                </div>
-              </div>
             </aside>
           </div>
         </div>
