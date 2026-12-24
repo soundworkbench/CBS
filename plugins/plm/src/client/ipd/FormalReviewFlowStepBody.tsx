@@ -10,12 +10,10 @@ import type {
   FormalReviewNotificationsReceipt,
   IpdAgentDeliverableRecord,
   IpdEmployeeDirectoryItem,
-  IpdFormalReviewOverallDecision,
   IpdPresetRoleReviewers,
   IpdReviewFindingRecord,
   IpdReviewTodoItem,
   IpdRoleAssessment,
-  IpdRoleAssessmentDecision,
   IpdRoleReviewerRef,
   SubmitFormalReviewInput,
   SubmitFormalReviewResult,
@@ -31,7 +29,6 @@ export function defaultRoleRowsForNode(nodeKey: ReviewNodeKey): Step3RoleRowDraf
     roleKey,
     roleName: nameByKey.get(roleKey) ?? roleKey,
     reviewers: [],
-    decision: 'yes' as const,
   }));
 }
 
@@ -46,7 +43,6 @@ export function buildRoleRows(
           roleKey: p.roleKey,
           roleName: p.roleName,
           reviewers: p.reviewers.map((r) => ({ ...r })),
-          decision: 'yes' as const,
         }))
       : defaultRoleRowsForNode(nodeKey);
 
@@ -58,7 +54,6 @@ export function buildRoleRows(
     return {
       ...row,
       reviewers: saved.reviewers.length > 0 ? saved.reviewers.map((r) => ({ ...r })) : row.reviewers,
-      decision: saved.decision,
     };
   });
 }
@@ -95,8 +90,6 @@ export interface FormalReviewFlowStepBodyProps {
   isReadonly: boolean;
   roleRows: ReadonlyArray<Step3RoleRowDraft>;
   selectableReviewers: ReadonlyArray<IpdEmployeeDirectoryItem>;
-  overallDecision: IpdFormalReviewOverallDecision;
-  reviewTodosText: string;
   uniqueReviewerCount: number;
   canSubmitStep3: boolean;
   startingReview: boolean;
@@ -115,9 +108,6 @@ export interface FormalReviewFlowStepBodyProps {
   onRunPrereview: () => void;
   onAddRoleReviewer: (roleKey: string, item: IpdEmployeeDirectoryItem) => void;
   onRemoveRoleReviewer: (roleKey: string, target: IpdRoleReviewerRef) => void;
-  onRoleDecisionChange: (roleKey: string, decision: IpdRoleAssessmentDecision) => void;
-  onOverallDecisionChange: (decision: IpdFormalReviewOverallDecision) => void;
-  onReviewTodosChange: (text: string) => void;
   onStartFormalReview: () => void;
   onSubmitVote: (input: SubmitFormalReviewInput) => Promise<SubmitFormalReviewResult>;
   onSignoffSubmitted: (result: SubmitFormalReviewResult) => Promise<void>;
@@ -142,8 +132,6 @@ export function FormalReviewFlowStepBody({
   isReadonly,
   roleRows,
   selectableReviewers,
-  overallDecision,
-  reviewTodosText,
   uniqueReviewerCount,
   canSubmitStep3,
   startingReview,
@@ -162,9 +150,6 @@ export function FormalReviewFlowStepBody({
   onRunPrereview,
   onAddRoleReviewer,
   onRemoveRoleReviewer,
-  onRoleDecisionChange,
-  onOverallDecisionChange,
-  onReviewTodosChange,
   onStartFormalReview,
   onSubmitVote,
   onSignoffSubmitted,
@@ -211,8 +196,6 @@ export function FormalReviewFlowStepBody({
       <FormalReviewStep3RoleSection
         roleRows={roleRows}
         selectableReviewers={selectableReviewers}
-        overallDecision={overallDecision}
-        reviewTodosText={reviewTodosText}
         uniqueReviewerCount={uniqueReviewerCount}
         canSubmit={canSubmitStep3}
         disabled={nodeCompleted || roundPending || isReadonly}
@@ -220,9 +203,6 @@ export function FormalReviewFlowStepBody({
         lastReceipt={lastReceipt}
         onAddReviewer={onAddRoleReviewer}
         onRemoveReviewer={onRemoveRoleReviewer}
-        onDecisionChange={onRoleDecisionChange}
-        onOverallDecisionChange={onOverallDecisionChange}
-        onReviewTodosChange={onReviewTodosChange}
         onStart={onStartFormalReview}
         onPrev={() => onSelectStep('prereview')}
         onGoSignoff={() => onSelectStep('signoff')}

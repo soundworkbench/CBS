@@ -4,8 +4,6 @@ import { Send, Users, X } from 'lucide-react';
 import type {
   FormalReviewNotificationsReceipt,
   IpdEmployeeDirectoryItem,
-  IpdFormalReviewOverallDecision,
-  IpdRoleAssessmentDecision,
   IpdRoleReviewerRef,
 } from './ipdClientTypes.js';
 import { cardSurfaceStyle, IPD_TOKENS, subtleCardStyle } from './ipdStyles.js';
@@ -15,14 +13,11 @@ export interface Step3RoleRowDraft {
   roleKey: string;
   roleName: string;
   reviewers: IpdRoleReviewerRef[];
-  decision: IpdRoleAssessmentDecision;
 }
 
 export interface FormalReviewStep3RoleSectionProps {
   roleRows: ReadonlyArray<Step3RoleRowDraft>;
   selectableReviewers: ReadonlyArray<IpdEmployeeDirectoryItem>;
-  overallDecision: IpdFormalReviewOverallDecision;
-  reviewTodosText: string;
   uniqueReviewerCount: number;
   canSubmit: boolean;
   disabled: boolean;
@@ -30,9 +25,6 @@ export interface FormalReviewStep3RoleSectionProps {
   lastReceipt: FormalReviewNotificationsReceipt | null;
   onAddReviewer: (roleKey: string, item: IpdEmployeeDirectoryItem) => void;
   onRemoveReviewer: (roleKey: string, reviewer: IpdRoleReviewerRef) => void;
-  onDecisionChange: (roleKey: string, decision: IpdRoleAssessmentDecision) => void;
-  onOverallDecisionChange: (decision: IpdFormalReviewOverallDecision) => void;
-  onReviewTodosChange: (text: string) => void;
   onStart: () => void;
   onPrev: () => void;
   onGoSignoff: () => void;
@@ -47,8 +39,6 @@ function reviewerKey(r: IpdRoleReviewerRef): string {
 export function FormalReviewStep3RoleSection({
   roleRows,
   selectableReviewers,
-  overallDecision,
-  reviewTodosText,
   uniqueReviewerCount,
   canSubmit,
   disabled,
@@ -56,9 +46,6 @@ export function FormalReviewStep3RoleSection({
   lastReceipt,
   onAddReviewer,
   onRemoveReviewer,
-  onDecisionChange,
-  onOverallDecisionChange,
-  onReviewTodosChange,
   onStart,
   onPrev,
   onGoSignoff,
@@ -98,91 +85,62 @@ export function FormalReviewStep3RoleSection({
                   gap: '6px',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1, minWidth: '180px' }}>
-                    <span style={{ fontSize: '12.5px', fontWeight: 600, color: IPD_TOKENS.textPrimary, minWidth: '84px' }}>
-                      {row.roleName}
-                    </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 600, color: IPD_TOKENS.textPrimary, minWidth: '84px' }}>
+                    {row.roleName}
+                  </span>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                      {row.reviewers.length === 0 ? (
-                        <StatusPill tone="warn">未指定评审人</StatusPill>
-                      ) : (
-                        row.reviewers.map((rev) => (
-                          <span
-                            key={reviewerKey(rev)}
-                            data-testid={`step3-role-reviewer-${row.roleKey}-${rev.userId ?? rev.displayName}`}
-                            style={{
-                              ...subtleCardStyle,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '2px 7px',
-                              fontSize: '12px',
-                            }}
-                          >
-                            <span>{rev.displayName || rev.userId}</span>
-                            {!disabled && (
-                              <button
-                                type="button"
-                                aria-label={`移除${row.roleName}评审人${rev.displayName || rev.userId}`}
-                                data-testid={`step3-role-remove-${row.roleKey}-${rev.userId ?? rev.displayName}`}
-                                onClick={() => onRemoveReviewer(row.roleKey, rev)}
-                                style={{
-                                  border: 'none',
-                                  background: 'transparent',
-                                  padding: 0,
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  color: IPD_TOKENS.textMuted,
-                                }}
-                              >
-                                <X size={12} aria-hidden="true" />
-                              </button>
-                            )}
-                          </span>
-                        ))
-                      )}
-
-                      {!disabled && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          data-testid={`step3-role-adjust-${row.roleKey}`}
-                          onClick={() => setEditingRoleKey(isEditing ? null : row.roleKey)}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', flex: 1 }}>
+                    {row.reviewers.length === 0 ? (
+                      <StatusPill tone="warn">未指定评审人</StatusPill>
+                    ) : (
+                      row.reviewers.map((rev) => (
+                        <span
+                          key={reviewerKey(rev)}
+                          data-testid={`step3-role-reviewer-${row.roleKey}-${rev.userId ?? rev.displayName}`}
+                          style={{
+                            ...subtleCardStyle,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 7px',
+                            fontSize: '12px',
+                          }}
                         >
-                          {isEditing ? '收起' : '+ 微调'}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
+                          <span>{rev.displayName || rev.userId}</span>
+                          {!disabled && (
+                            <button
+                              type="button"
+                              aria-label={`移除${row.roleName}评审人${rev.displayName || rev.userId}`}
+                              data-testid={`step3-role-remove-${row.roleKey}-${rev.userId ?? rev.displayName}`}
+                              onClick={() => onRemoveReviewer(row.roleKey, rev)}
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                padding: 0,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                color: IPD_TOKENS.textMuted,
+                              }}
+                            >
+                              <X size={12} aria-hidden="true" />
+                            </button>
+                          )}
+                        </span>
+                      ))
+                    )}
 
-                  <div
-                    role="group"
-                    aria-label={`${row.roleName}评审结论`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}
-                  >
-                    <Button
-                      size="sm"
-                      variant={row.decision === 'yes' ? 'default' : 'outline'}
-                      aria-pressed={row.decision === 'yes'}
-                      disabled={disabled}
-                      data-testid={`step3-role-yes-${row.roleKey}`}
-                      onClick={() => onDecisionChange(row.roleKey, 'yes')}
-                    >
-                      <span>√ 是</span>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={row.decision === 'no' ? 'destructive' : 'outline'}
-                      aria-pressed={row.decision === 'no'}
-                      disabled={disabled}
-                      data-testid={`step3-role-no-${row.roleKey}`}
-                      onClick={() => onDecisionChange(row.roleKey, 'no')}
-                    >
-                      <span>× 否</span>
-                    </Button>
+                    {!disabled && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        data-testid={`step3-role-adjust-${row.roleKey}`}
+                        onClick={() => setEditingRoleKey(isEditing ? null : row.roleKey)}
+                      >
+                        {isEditing ? '收起' : '+ 微调'}
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -209,63 +167,6 @@ export function FormalReviewStep3RoleSection({
         </div>
       )}
 
-      {/* Overall decision & Review Todos */}
-      <div style={{ ...cardSurfaceStyle, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '12.5px', fontWeight: 600, color: IPD_TOKENS.textPrimary }}>评审结论</span>
-          <div role="radiogroup" aria-label="评审结论" style={{ display: 'inline-flex', alignItems: 'center', gap: '14px' }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12.5px', cursor: disabled ? 'not-allowed' : 'pointer' }}>
-              <input
-                type="radio"
-                name="formal-review-overall-decision"
-                value="pass"
-                checked={overallDecision === 'pass'}
-                disabled={disabled}
-                data-testid="step3-overall-pass"
-                onChange={() => onOverallDecisionChange('pass')}
-              />
-              <span>通过（转入审核人会签）</span>
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12.5px', cursor: disabled ? 'not-allowed' : 'pointer' }}>
-              <input
-                type="radio"
-                name="formal-review-overall-decision"
-                value="fail"
-                checked={overallDecision === 'fail'}
-                disabled={disabled}
-                data-testid="step3-overall-fail"
-                onChange={() => onOverallDecisionChange('fail')}
-              />
-              <span>不通过（回退至实时预审）</span>
-            </label>
-          </div>
-        </div>
-
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={{ fontSize: '12px', fontWeight: 600, color: IPD_TOKENS.textPrimary }}>评审待办</span>
-          <textarea
-            aria-label="评审待办"
-            data-testid="step3-review-todos"
-            rows={3}
-            disabled={disabled}
-            value={reviewTodosText}
-            onChange={(e) => onReviewTodosChange(e.target.value)}
-            placeholder="每行一条待整改或跟进事项；若选择「不通过」，提交后将自动回退至「2. 实时预审」并留存展示。"
-            style={{
-              width: '100%',
-              padding: '7px 9px',
-              border: `1px solid ${IPD_TOKENS.border}`,
-              borderRadius: IPD_TOKENS.radius,
-              backgroundColor: IPD_TOKENS.surface,
-              color: IPD_TOKENS.textPrimary,
-              fontSize: '12px',
-              resize: 'vertical',
-              boxSizing: 'border-box',
-            }}
-          />
-        </label>
-      </div>
-
       {lastReceipt && (
         <div role="status" data-testid="step3-notify-receipt" style={{ ...subtleCardStyle, padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '12px', color: IPD_TOKENS.textPrimary }}>
@@ -284,17 +185,13 @@ export function FormalReviewStep3RoleSection({
         </Button>
         <Button
           size="sm"
-          variant={overallDecision === 'fail' ? 'destructive' : 'default'}
+          variant="default"
           disabled={starting || disabled || !canSubmit}
           data-testid="step3-start-review"
           onClick={onStart}
         >
           <Send size={12} aria-hidden="true" />
-          {starting
-            ? '提交中…'
-            : overallDecision === 'fail'
-              ? '提交不通过并退回预审'
-              : '发起正式评审'}
+          {starting ? '发起中…' : '发起正式评审'}
         </Button>
       </div>
     </div>

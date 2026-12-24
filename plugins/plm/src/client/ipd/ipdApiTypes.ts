@@ -16,7 +16,9 @@ import type {
   IpdReviewTodoItem,
   IpdRoleAssessment,
   IpdRoleAssessmentDecision,
+  IpdRoleAssessmentVote,
   IpdRoleReviewerRef,
+  IpdRoleVoteDecision,
 } from '../../shared/ipd/reviewRoles';
 import type { ReviewNodeKey } from '../../shared/ai-prereview/index';
 
@@ -32,7 +34,9 @@ export type {
   IpdReviewTodoItem,
   IpdRoleAssessment,
   IpdRoleAssessmentDecision,
+  IpdRoleAssessmentVote,
   IpdRoleReviewerRef,
+  IpdRoleVoteDecision,
 };
 
 // ==================== Request & Response DTOs (Track A .strict() aligned) ====================
@@ -308,7 +312,7 @@ export interface StartFormalReviewRoleAssessmentInput {
     memberId?: string | null;
     displayName?: string;
   }>;
-  decision: IpdRoleAssessmentDecision;
+  decision?: IpdRoleAssessmentDecision;
 }
 
 export interface StartFormalReviewInput {
@@ -398,19 +402,39 @@ export interface FormalReviewReport {
   failedRoles?: string[];
 }
 
-export interface SubmitFormalReviewInput {
-  projectId: string;
-  nodeKey: string;
-  roundNo: number;
-  itemKey: string;
-  verdict: FormalReviewVerdict;
-  opinion: string;
-}
+export type SubmitFormalReviewInput =
+  | {
+      projectId: string;
+      nodeKey: string;
+      roundNo: number;
+      itemKey: string;
+      verdict: FormalReviewVerdict;
+      opinion: string;
+    }
+  | {
+      projectId: string;
+      nodeKey: string;
+      roundNo: number;
+      roleKey: string;
+      decision: IpdRoleVoteDecision;
+    }
+  | {
+      projectId: string;
+      nodeKey: string;
+      roundNo: number;
+      overallDecision: IpdFormalReviewOverallDecision;
+      reviewTodos?: string | IpdReviewTodoItem[];
+    };
 
 export interface SubmitFormalReviewResult {
   roundNo: number;
   report: FormalReviewReport | null;
   nodeLockVersion: number;
+  status?: FormalReviewRoundStatus;
+  overallDecision?: IpdFormalReviewOverallDecision;
+  reviewStepStatus?: IpdFormalReviewStepStatus;
+  roleAssessments?: IpdRoleAssessment[];
+  reviewTodos?: IpdReviewTodoItem[];
 }
 
 export interface FormalReviewItemRecord {
@@ -438,6 +462,7 @@ export interface FormalReviewDetailResponse {
   overallDecision?: IpdFormalReviewOverallDecision | null;
   reviewTodos?: IpdReviewTodoItem[];
   reviewStepStatus?: IpdFormalReviewStepStatus;
+  canConclude?: boolean;
 }
 
 export type GetFormalReviewParams =

@@ -52,9 +52,16 @@ export interface IpdPresetRoleReviewers {
   reviewers: IpdRoleReviewerRef[];
 }
 
-export type IpdRoleAssessmentDecision = 'yes' | 'no';
+export type IpdRoleVoteDecision = 'yes' | 'no';
+export type IpdRoleAssessmentDecision = 'pending' | IpdRoleVoteDecision;
 export type IpdFormalReviewOverallDecision = 'pass' | 'fail';
 export type IpdFormalReviewStepStatus = 'deliverables' | 'prereview' | 'start' | 'signoff' | 'summary';
+
+export interface IpdRoleAssessmentVote {
+  reviewerUserId: string;
+  decision: IpdRoleVoteDecision;
+  submittedAt: string | null;
+}
 
 export interface IpdRoleAssessment {
   roleKey: string;
@@ -62,6 +69,9 @@ export interface IpdRoleAssessment {
   reviewerIds: string[];
   reviewers: IpdRoleReviewerRef[];
   decision: IpdRoleAssessmentDecision;
+  votes?: IpdRoleAssessmentVote[];
+  mine?: boolean;
+  myDecision?: IpdRoleVoteDecision | null;
 }
 
 export interface IpdReviewTodoItem {

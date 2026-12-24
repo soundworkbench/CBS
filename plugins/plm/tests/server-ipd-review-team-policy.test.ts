@@ -411,4 +411,100 @@ describe('Issue #875 Batch 1 后端底座：项目团队、评审角色配置与
       unregister();
     }
   });
+
+  it('第 3 步仅定人发起不预选结论，第 4 步按角色本人 √ 是/× 否表决并由有权角色提交整体通过归档或不通过退回第 2 步', async () => {
+    const { db, app, send, rows, projectId, nodeKey, store, unregister } = await setupFixture('node_1_13');
+    try {
+      // Step 3: Start without per-role decision or overallDecision
+      const started = await startFormalReview(db, {
+        projectId,
+        nodeKey,
+        expectedLockVersion: 1,
+        roleAssessments: [
+          { roleKey: 'product_line_owner', reviewers: [{ userId: '8', displayName: '张伟' }] },
+          { roleKey: 'system_engineer', reviewers: [{ userId: '9', displayName: '李娜' }] },
+        ],
+      }, pmoActor, app);
+
+      expect(started.roundNo).toBe(1);
+      expect(started.status).toBe('pending');
+      expect(started.reviewStepStatus).toBe('signoff');
+      expect(started.roleAssessments?.every(r => r.decision === 'pending')).toBe(true);
+      expect(send).toHaveBeenCalledTimes(2);
+
+      // getFormalReview decorates mine / myDecision / canConclude per actor
+      const pmoView = await getFormalReview(db, { roundId: started.roundId }, pmoActor);
+      expect(pmoView.canConclude).toBe(true);
+      expect(pmoView.roleAssessments?.every(r => r.mine === false && r.decision === 'pending')).toBe(true);
+
+      const reviewer1View = await getFormalReview(db, { roundId: started.roundId }, memberActor);
+      expect(reviewer1View.canConclude).toBe(false);
+      expect(reviewer1View.roleAssessments?.find(r => r.roleKey === 'product_line_owner')?.mine).toBe(true);
+      expect(reviewer1View.roleAssessments?.find(r => r.roleKey === 'system_engineer')?.mine).toBe(false);
+
+      // Strict self-only voting: initiator & other reviewers rejected with 403
+      await expect(signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, roleKey: 'product_line_owner', decision: 'yes',
+      }, pmoActor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+      await expect(signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, roleKey: 'product_line_owner', decision: 'yes',
+      }, reviewer2Actor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+      await expect(signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, roleKey: 'product_line_owner', decision: 'yes', reviewerUserId: '8',
+      }, reviewer2Actor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+
+      // Bound reviewers save their own √ 是 / × 否 votes
+      const vote1 = await signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, roleKey: 'product_line_owner', decision: 'yes',
+      }, memberActor);
+      expect(vote1.report).toBeNull();
+      expect(vote1.roleAssessments?.find(r => r.roleKey === 'product_line_owner')?.decision).toBe('yes');
+
+      const vote2 = await signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, roleKey: 'system_engineer', decision: 'no',
+      }, reviewer2Actor);
+      expect(vote2.report).toBeNull();
+      expect(vote2.roleAssessments?.find(r => r.roleKey === 'system_engineer')?.decision).toBe('no');
+
+      // Regular reviewer cannot submit overall conclusion
+      await expect(signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, overallDecision: 'fail', reviewTodos: '补充热设计方案',
+      }, memberActor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+
+      // PMO submits overall fail + reviewTodos -> returns to Step 2 prereview
+      const concludedFail = await signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, overallDecision: 'fail', reviewTodos: '补充热设计方案\n核对成本目标',
+      }, pmoActor);
+      expect(concludedFail.status).toBe('returned');
+      expect(concludedFail.overallDecision).toBe('fail');
+      expect(concludedFail.reviewStepStatus).toBe('prereview');
+      expect(concludedFail.reviewTodos).toEqual([{ text: '补充热设计方案' }, { text: '核对成本目标' }]);
+      expect(rows('rd_workflow_nodes')[0].status).toBe('in_progress');
+      expect((rows('rd_workflow_nodes')[0].raw_json as any).reviewStepStatus).toBe('prereview');
+
+      // Round 2: start again -> both vote yes -> PMO concludes pass -> Step 5 auto-archive & node done
+      const round2 = await startFormalReview(db, {
+        projectId,
+        nodeKey,
+        expectedLockVersion: concludedFail.nodeLockVersion,
+        roleAssessments: [
+          { roleKey: 'product_line_owner', reviewers: [{ userId: '8', displayName: '张伟' }] },
+          { roleKey: 'system_engineer', reviewers: [{ userId: '9', displayName: '李娜' }] },
+        ],
+      }, pmoActor, app);
+      await signFormalReview(db, { projectId, nodeKey, roundNo: 2, roleKey: 'product_line_owner', decision: 'yes' }, memberActor);
+      await signFormalReview(db, { projectId, nodeKey, roundNo: 2, roleKey: 'system_engineer', decision: 'yes' }, reviewer2Actor);
+
+      const concludedPass = await signFormalReview(db, {
+        projectId, nodeKey, roundNo: 2, overallDecision: 'pass', reviewTodos: '跟踪样机验证排期',
+      }, pmoActor);
+      expect(concludedPass.status).toBe('passed');
+      expect(concludedPass.reviewStepStatus).toBe('summary');
+      expect(concludedPass.report?.passed).toBe(true);
+      expect(rows('rd_workflow_nodes')[0].status).toBe('done');
+      expect(store.size).toBe(1);
+    } finally {
+      unregister();
+    }
+  });
 });

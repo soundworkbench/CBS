@@ -135,8 +135,8 @@ describe('Item #1171 Batch 2: ProjectTeamConfigCard', () => {
   });
 });
 
-describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 role-based review & fail rollback', () => {
-  it('auto-fills preset role reviewers, supports role decision toggle & overall fail rollback to Step 2 with retained todos', async () => {
+describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 pure start & Step 4 role voting + conclusion rollback', () => {
+  it('keeps Step 3 pure (role reviewers + adjust + start), moves per-role √ 是/× 否 voting and overall conclusion + todos to Step 4', async () => {
     const prefillRes: FormalReviewDetailResponse = {
       roundId: null,
       projectId: 'PRJ-878',
@@ -166,29 +166,115 @@ describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 role-based review & f
       reviewStepStatus: 'start',
     };
 
-    const startFormalReview = vi.fn().mockResolvedValue({
-      roundNo: 1,
-      roundId: 'round-fail-1',
-      status: 'returned',
-      nodeLockVersion: 6,
-      overallDecision: 'fail',
-      reviewStepStatus: 'prereview',
-      reviewTodos: [{ text: '补齐 EMC 预扫数据' }, { text: '明确主控备选物料' }],
-      snapshot: {
-        prereview: { runId: '', verdict: 'failed', score: 0, vetoFailures: 0, createdAt: '', risk: true },
-        deliverables: [],
-        criteria: [],
-        threshold: 2,
-      },
-      notifications: { sent: 0, queued: 0, failed: 0, suppressed: 0 },
+    let currentRound: FormalReviewDetailResponse | null = null;
+
+    const startFormalReview = vi.fn().mockImplementation(async () => {
+      currentRound = {
+        roundId: 'round-1',
+        projectId: 'PRJ-878',
+        nodeKey: 'node_3_10',
+        roundNo: 1,
+        status: 'pending',
+        startedAt: '2026-12-24T01:00:00.000Z',
+        closedAt: null,
+        snapshot: {
+          prereview: { runId: 'run-1', verdict: 'ready', score: 95, vetoFailures: 0, createdAt: '2026-12-24T00:00:00.000Z', risk: false },
+          deliverables: [],
+          criteria: [],
+          threshold: 2,
+        },
+        report: null,
+        items: [],
+        presetRoleReviewers: prefillRes.presetRoleReviewers,
+        roleAssessments: [
+          {
+            roleKey: 'system_engineer',
+            roleName: '系统工程师',
+            reviewerIds: ['u-101'],
+            reviewers: [{ userId: 'u-101', memberId: null, displayName: '张工' }],
+            decision: 'pending',
+            votes: [],
+            mine: false,
+            myDecision: null,
+          },
+          {
+            roleKey: 'hardware_engineer',
+            roleName: '硬件工程师',
+            reviewerIds: ['u-102'],
+            reviewers: [{ userId: 'u-102', memberId: null, displayName: '李工' }],
+            decision: 'pending',
+            votes: [],
+            mine: true,
+            myDecision: null,
+          },
+        ],
+        overallDecision: null,
+        reviewTodos: [],
+        reviewStepStatus: 'signoff',
+        canConclude: true,
+      };
+      return {
+        roundNo: 1,
+        roundId: 'round-1',
+        status: 'pending',
+        nodeLockVersion: 6,
+        reviewStepStatus: 'signoff',
+        roleAssessments: currentRound.roleAssessments,
+        reviewTodos: [],
+        snapshot: currentRound.snapshot,
+        notifications: { sent: 2, queued: 0, failed: 0, suppressed: 0 },
+      };
+    });
+
+    const submitFormalReview = vi.fn().mockImplementation(async (input: any) => {
+      if ('roleKey' in input) {
+        currentRound = {
+          ...currentRound!,
+          roleAssessments: currentRound!.roleAssessments!.map((r) =>
+            r.roleKey === input.roleKey
+              ? { ...r, decision: input.decision, myDecision: input.decision }
+              : r,
+          ),
+        };
+        return {
+          roundNo: 1,
+          report: null,
+          nodeLockVersion: 7,
+          roleAssessments: currentRound.roleAssessments,
+        };
+      }
+      const todos = [{ text: '补齐 EMC 预扫数据' }, { text: '明确主控备选物料' }];
+      currentRound = {
+        ...currentRound!,
+        status: 'returned',
+        overallDecision: 'fail',
+        reviewStepStatus: 'prereview',
+        reviewTodos: todos,
+        report: {
+          passed: false,
+          overallDecision: 'fail',
+          reviewStepStatus: 'prereview',
+          reviewTodos: todos,
+        },
+      };
+      return {
+        roundNo: 1,
+        status: 'returned',
+        overallDecision: 'fail',
+        reviewStepStatus: 'prereview',
+        reviewTodos: todos,
+        report: currentRound.report,
+        nodeLockVersion: 8,
+      };
     });
 
     const api: FormalReviewFlowApi = {
       loadAgentDrawer: vi.fn().mockResolvedValue(EMPTY_DRAWER),
       listPrereviewHistory: vi.fn().mockResolvedValue({ rows: [], total: 0, projects: [] }),
       loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
-      getFormalReview: vi.fn().mockResolvedValue(prefillRes),
+      getFormalReview: vi.fn().mockImplementation(async () => currentRound ?? prefillRes),
       startFormalReview,
+      submitFormalReview,
     };
 
     render(
@@ -208,8 +294,13 @@ describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 role-based review & f
     fireEvent.click(screen.getByTestId('step2-next-start'));
     await screen.findByTestId('formal-review-step-start');
 
-    // Preset role reviewer auto-populated
+    // Preset role reviewer auto-populated; Step 3 must NOT render per-role yes/no or overall conclusion/todos
     expect(screen.getByTestId('step3-role-reviewer-system_engineer-u-101')).toBeTruthy();
+    expect(screen.queryByTestId('step3-role-yes-system_engineer')).toBeNull();
+    expect(screen.queryByTestId('step3-role-no-hardware_engineer')).toBeNull();
+    expect(screen.queryByTestId('step3-overall-pass')).toBeNull();
+    expect(screen.queryByTestId('step3-overall-fail')).toBeNull();
+    expect(screen.queryByTestId('step3-review-todos')).toBeNull();
 
     // On-the-spot adjust hardware_engineer reviewer
     fireEvent.click(screen.getByTestId('step3-role-adjust-hardware_engineer'));
@@ -218,37 +309,76 @@ describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 role-based review & f
     fireEvent.mouseDown(await screen.findByText('李工'));
     expect(screen.getByTestId('step3-role-reviewer-hardware_engineer-u-102')).toBeTruthy();
 
-    // Mark hardware_engineer as × 否 and verify no duplicate icon alongside symbol
-    const yesBtn = screen.getByTestId('step3-role-yes-system_engineer');
-    const noBtn = screen.getByTestId('step3-role-no-hardware_engineer');
-    expect(yesBtn.textContent?.trim()).toBe('√ 是');
-    expect(yesBtn.querySelector('svg')).toBeNull();
-    expect(noBtn.textContent?.trim()).toBe('× 否');
-    expect(noBtn.querySelector('svg')).toBeNull();
-    fireEvent.click(noBtn);
-    expect(noBtn.getAttribute('aria-pressed')).toBe('true');
-
-    // Choose overall fail and enter review todos
-    fireEvent.click(screen.getByTestId('step3-overall-fail'));
-    fireEvent.change(screen.getByTestId('step3-review-todos'), {
-      target: { value: '补齐 EMC 预扫数据\n明确主控备选物料' },
-    });
-
-    // Submit -> should call startFormalReview and auto-return to Step 2 with retained todos
+    // Start formal review -> sends role reviewers only, no pre-selected decisions -> auto-switches to Step 4
     fireEvent.click(screen.getByTestId('step3-start-review'));
     await waitFor(() => {
-      expect(startFormalReview).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'PRJ-878',
-          nodeKey: 'node_3_10',
-          overallDecision: 'fail',
-          reviewTodos: '补齐 EMC 预扫数据\n明确主控备选物料',
-          roleAssessments: expect.arrayContaining([
-            expect.objectContaining({ roleKey: 'system_engineer', decision: 'yes', reviewerIds: ['u-101'] }),
-            expect.objectContaining({ roleKey: 'hardware_engineer', decision: 'no', reviewerIds: ['u-102'] }),
-          ]),
-        }),
-      );
+      expect(startFormalReview).toHaveBeenCalledWith({
+        projectId: 'PRJ-878',
+        nodeKey: 'node_3_10',
+        expectedLockVersion: 5,
+        roleAssessments: [
+          {
+            roleKey: 'system_engineer',
+            roleName: '系统工程师',
+            reviewerIds: ['u-101'],
+            reviewers: [{ userId: 'u-101', memberId: null, displayName: '张工' }],
+          },
+          {
+            roleKey: 'hardware_engineer',
+            roleName: '硬件工程师',
+            reviewerIds: ['u-102'],
+            reviewers: [{ userId: 'u-102', memberId: null, displayName: '李工' }],
+          },
+        ],
+      });
+    });
+
+    // Step 4: per-role voting shows 待表决 initially; non-mine role is strictly read-only, mine role has √ 是 / × 否
+    await screen.findByTestId('step4-role-signoff-section');
+    expect(screen.getByTestId('step4-role-status-system_engineer').textContent?.trim()).toBe('待表决');
+    expect(screen.getByTestId('step4-role-status-hardware_engineer').textContent?.trim()).toBe('待表决');
+    expect(screen.getByTestId('step4-role-row-system_engineer').getAttribute('data-readonly-reviewer')).toBe('true');
+    expect(screen.queryByTestId('step4-role-yes-system_engineer')).toBeNull();
+    expect(screen.getByTestId('step4-role-row-hardware_engineer').getAttribute('data-readonly-reviewer')).toBe('false');
+
+    const yesBtn = screen.getByTestId('step4-role-yes-hardware_engineer');
+    const noBtn = screen.getByTestId('step4-role-no-hardware_engineer');
+    expect(yesBtn.textContent?.trim()).toBe('√ 是');
+    expect(yesBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(yesBtn.querySelector('svg')).toBeNull();
+    expect(noBtn.textContent?.trim()).toBe('× 否');
+    expect(noBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(noBtn.querySelector('svg')).toBeNull();
+
+    // Vote × 否 as bound reviewer
+    fireEvent.click(noBtn);
+    await waitFor(() => {
+      expect(submitFormalReview).toHaveBeenCalledWith({
+        projectId: 'PRJ-878',
+        nodeKey: 'node_3_10',
+        roundNo: 1,
+        roleKey: 'hardware_engineer',
+        decision: 'no',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('step4-role-status-hardware_engineer').textContent?.trim()).toBe('× 否');
+    });
+
+    // Step 4 overall conclusion = fail + review todos -> submits and auto-returns to Step 2 with retained todos
+    fireEvent.click(screen.getByTestId('step4-overall-fail'));
+    fireEvent.change(screen.getByTestId('step4-review-todos'), {
+      target: { value: '补齐 EMC 预扫数据\n明确主控备选物料' },
+    });
+    fireEvent.click(screen.getByTestId('step4-submit-conclusion'));
+    await waitFor(() => {
+      expect(submitFormalReview).toHaveBeenCalledWith({
+        projectId: 'PRJ-878',
+        nodeKey: 'node_3_10',
+        roundNo: 1,
+        overallDecision: 'fail',
+        reviewTodos: '补齐 EMC 预扫数据\n明确主控备选物料',
+      });
     });
 
     // Automatically rolled back to Step 2 with retained todos visible

@@ -386,28 +386,28 @@ describe('FormalReviewFlowPanel 5-step closed loop', () => {
     expect(screen.getByTestId('step3-role-reviewer-hardware_engineer-u-102')).toBeTruthy();
     expect(screen.getByTestId('formal-review-notify-count').textContent).toContain('共 2 个评审角色 · 已绑定 2 位评委');
 
-    // Submit Step 3 with overall pass -> transitions directly to Step 4 Sign-off
+    // Submit Step 3 (pure reviewer binding + start, no pre-selected decisions) -> transitions directly to Step 4 Sign-off
+    expect(screen.queryByTestId('step3-role-yes-system_engineer')).toBeNull();
+    expect(screen.queryByTestId('step3-overall-pass')).toBeNull();
+    expect(screen.queryByTestId('step3-review-todos')).toBeNull();
     fireEvent.click(screen.getByTestId('step3-start-review'));
     await waitFor(() => {
       expect(startFormalReview).toHaveBeenCalledWith({
         projectId: 'PRJ-705',
         nodeKey: 'node_3_10',
         expectedLockVersion: 5,
-        overallDecision: 'pass',
         roleAssessments: [
           {
             roleKey: 'system_engineer',
             roleName: '系统工程师',
             reviewerIds: ['u-101'],
             reviewers: [{ userId: 'u-101', memberId: null, displayName: '张工' }],
-            decision: 'yes',
           },
           {
             roleKey: 'hardware_engineer',
             roleName: '硬件工程师',
             reviewerIds: ['u-102'],
             reviewers: [{ userId: 'u-102', memberId: null, displayName: '李工' }],
-            decision: 'yes',
           },
         ],
       });
