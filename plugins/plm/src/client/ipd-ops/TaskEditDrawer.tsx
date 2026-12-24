@@ -6,8 +6,10 @@ import { assigneeFields, ResponsiblePersonPicker, type Person } from './Responsi
 import { FormField, FormSection } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
+import { TaskDrawerBridge } from './TaskDrawerBridge';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
 import {
   IPD_TASK_PRIORITIES,
   IPD_TASK_PRIORITY_LABELS,
@@ -15,13 +17,18 @@ import {
   IPD_TASK_STATUS_LABELS,
   IPD_TASK_TYPES,
   IPD_TASK_TYPE_LABELS,
+  type IpdDeriveResult,
+  type IpdLinkEntityType,
   type IpdTaskPriority,
   type IpdTaskRecord,
   type IpdTaskStatus,
   type IpdTaskType,
   type IpdTaskUpdateInput,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import { EntityCommentThread } from '../collab-ops/index';
+import { WorkItemLinksSection } from './WorkItemLinksSection';
+import { handleWorkItemLinkClick, safeInternalReturnPath } from './workItemNavigation';
 import {
   DeleteRecordButton,
   INPUT_STYLE,
@@ -41,6 +48,10 @@ export interface TaskEditDrawerProps {
   submitting: boolean;
   errorMsg?: string | null;
   isVersionConflict?: boolean;
+  fromPath?: string;
+  onNavigatePath?: (path: string) => void;
+  onDerived?: (result: IpdDeriveResult) => void;
+  onLinksLoaded?: (res: IpdWorkItemLinksResponse) => void;
   onReload?: () => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -76,6 +87,10 @@ export interface TaskEditDrawerBodyProps {
   errorMsg?: string | null;
   isVersionConflict?: boolean;
   bridgeDrawerKey?: string;
+  fromPath?: string;
+  onNavigatePath?: (path: string) => void;
+  onDerived?: (result: IpdDeriveResult) => void;
+  onLinksLoaded?: (res: IpdWorkItemLinksResponse) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onReload?: () => void;
   onDelete?: () => void;
@@ -83,96 +98,20 @@ export interface TaskEditDrawerBodyProps {
   onSave: (taskId: number, input: IpdTaskUpdateInput) => Promise<void>;
 }
 
-function taskControlValue(el: Element): string {
-  if (el instanceof HTMLInputElement) {
-    return el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : el.value;
-  }
-  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
-    return el.value;
-  }
-  return el.getAttribute('aria-valuetext') ?? el.textContent?.trim() ?? '';
-}
-
-function TaskDrawerBridge({
-  drawerKey,
-  onDirtyChange,
-}: {
-  drawerKey: string;
-  onDirtyChange?: (dirty: boolean) => void;
-}) {
-  const markerRef = useRef<HTMLSpanElement | null>(null);
-
-  useLayoutEffect(() => {
-    const drawerEl = markerRef.current?.closest<HTMLElement>('[role="dialog"]');
-    if (!drawerEl) return;
-    drawerEl.setAttribute('data-ipd-ops-drawer', drawerKey);
-    const selector = 'input:not([type="hidden"]), textarea, select:not([aria-hidden="true"]), [data-rd-select-trigger]';
-    const initialValues = new Map<Element, string>();
-    const changedInputs = new Set<Element>();
-    let changedUnknown = false;
-
-    for (const input of drawerEl.querySelectorAll(selector)) {
-      if (input.closest('[role="dialog"]') === drawerEl) {
-        initialValues.set(input, taskControlValue(input));
-      }
-    }
-    onDirtyChange?.(false);
-
-    const rememberControl = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof Element) || target.closest('[role="dialog"]') !== drawerEl) return;
-      if (target.matches(selector) && !initialValues.has(target)) {
-        initialValues.set(target, taskControlValue(target));
-      }
-    };
-    const markChanged = (event: Event) => {
-      if (!(event.target instanceof Element) || event.target.closest('[role="dialog"]') !== drawerEl) return;
-      let source: Element = event.target;
-      if (source instanceof HTMLSelectElement && source.getAttribute('aria-hidden') === 'true') {
-        if (!event.bubbles) return;
-        source = source.closest('.sw-select')?.querySelector('[data-rd-select-trigger]') ?? source;
-      }
-      const baseline = initialValues.get(source);
-      if (baseline === undefined) changedUnknown = true;
-      else if (baseline === taskControlValue(source)) changedInputs.delete(source);
-      else changedInputs.add(source);
-      onDirtyChange?.(changedUnknown || changedInputs.size > 0);
-    };
-    const handleEscapeCapture = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-      const target = event.target instanceof Element ? event.target : drawerEl.ownerDocument.activeElement;
-      if (!(target instanceof Element) || target.closest('[role="dialog"]') !== drawerEl) return;
-      const expandedCombobox = target.closest('[role="combobox"][aria-expanded="true"]:not([data-state="open"])');
-      if (expandedCombobox && drawerEl.contains(expandedCombobox)) {
-        event.preventDefault();
-      }
-    };
-    const win = drawerEl.ownerDocument.defaultView;
-    win?.addEventListener('keydown', handleEscapeCapture, true);
-    drawerEl.addEventListener('focusin', rememberControl, true);
-    drawerEl.addEventListener('input', markChanged, true);
-    drawerEl.addEventListener('change', markChanged, true);
-    return () => {
-      win?.removeEventListener('keydown', handleEscapeCapture, true);
-      drawerEl.removeEventListener('focusin', rememberControl, true);
-      drawerEl.removeEventListener('input', markChanged, true);
-      drawerEl.removeEventListener('change', markChanged, true);
-      onDirtyChange?.(false);
-    };
-  }, [drawerKey, onDirtyChange]);
-
-  return <span ref={markerRef} hidden aria-hidden="true" />;
-}
-
 export function TaskEditDrawerBody({
   task,
   readOnly = false,
+  projectName,
   projectOptions = [],
   allTasks,
   submitting,
   errorMsg,
   isVersionConflict = false,
   bridgeDrawerKey,
+  fromPath,
+  onNavigatePath,
+  onDerived,
+  onLinksLoaded,
   onDirtyChange,
   onReload,
   onClose,
@@ -191,6 +130,13 @@ export function TaskEditDrawerBody({
   const [assignee, setAssignee] = useState<Person | null>(null);
   const [plannedStart, setPlannedStart] = useState(task.plannedStart ?? '');
   const [plannedEnd, setPlannedEnd] = useState(task.plannedEnd ?? '');
+  const [overdueDismissed, setOverdueDismissed] = useState(false);
+  const [externalDeriveTarget, setExternalDeriveTarget] = useState<IpdLinkEntityType | null>(null);
+
+  useEffect(() => {
+    setOverdueDismissed(false);
+    setExternalDeriveTarget(null);
+  }, [task.id]);
 
   useEffect(() => {
     setTitle(task.title);
@@ -232,9 +178,71 @@ export function TaskEditDrawerBody({
     });
   };
 
+  const safeReturn = safeInternalReturnPath(fromPath);
+  const showOverdueBanner =
+    !overdueDismissed &&
+    typeof task.overdueDays === 'number' &&
+    task.overdueDays > 0 &&
+    task.status !== 'done' &&
+    task.status !== 'cancelled';
+
   return (
     <>
       {bridgeDrawerKey ? <TaskDrawerBridge drawerKey={bridgeDrawerKey} onDirtyChange={onDirtyChange} /> : null}
+      {safeReturn ? (
+        <div style={{ marginBottom: 8 }}>
+          <a
+            href={safeReturn}
+            data-action="return-source-item"
+            onClick={(e) => handleWorkItemLinkClick(e, safeReturn, onNavigatePath)}
+            style={{ fontSize: 12.5, color: IPD_OPS_TOKENS.brand, textDecoration: 'none' }}
+          >
+            ← 返回来源单据
+          </a>
+        </div>
+      ) : null}
+      {showOverdueBanner ? (
+        <div
+          data-task-overdue-banner={task.taskCode}
+          style={{
+            padding: '10px 12px',
+            marginBottom: 10,
+            border: NEUTRAL_BORDER,
+            borderRadius: 8,
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            fontSize: 12.5,
+          }}
+        >
+          <span style={{ color: IPD_OPS_TOKENS.textPrimary, lineHeight: 1.5 }}>
+            该任务已超期 {task.overdueDays} 天，系统不会自动建单，请由负责人判断是否需要派生问题或风险
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {!readOnly ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-action="overdue-derive-issue"
+                onClick={() => setExternalDeriveTarget('issue')}
+              >
+                一键派生问题
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-action="dismiss-overdue-banner"
+              onClick={() => setOverdueDismissed(true)}
+            >
+              暂不派生（忽略本次提醒）
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {task.sourceRiskId && <a href={`/plm/ipd/risks?riskId=${task.sourceRiskId}`}>查看来源风险</a>}
       {readOnly ? (
         <div
@@ -437,6 +445,30 @@ export function TaskEditDrawerBody({
           )}
         </div>
       </form>
+      <WorkItemLinksSection
+        source={{
+          entityType: 'task',
+          id: task.id,
+          code: task.taskCode,
+          title: task.title,
+          status: task.status,
+          lockVersion: task.lockVersion,
+          projectId: task.projectId,
+          projectName,
+          stageName: task.phase,
+          description: task.description ?? '',
+          assigneeName: task.assigneeName,
+          assigneeUserId: task.assigneeUserId,
+          assigneeDepartmentName: task.assigneeDepartmentName,
+          priority: task.priority,
+        }}
+        readOnly={readOnly}
+        externalDeriveTarget={externalDeriveTarget}
+        onExternalDeriveHandled={() => setExternalDeriveTarget(null)}
+        onDerived={onDerived}
+        onNavigatePath={onNavigatePath}
+        onLinksLoaded={onLinksLoaded}
+      />
       <div style={{ marginTop: 12 }} data-drawer-comments="task">
         <EntityCommentThread
           entityType="task"
@@ -476,6 +508,10 @@ export function TaskEditDrawer({
   submitting,
   errorMsg,
   isVersionConflict = false,
+  fromPath,
+  onNavigatePath,
+  onDerived,
+  onLinksLoaded,
   onReload,
   onClose, onDelete,
   onSave,
@@ -498,6 +534,10 @@ export function TaskEditDrawer({
           submitting={submitting}
           errorMsg={errorMsg}
           isVersionConflict={isVersionConflict}
+          fromPath={fromPath}
+          onNavigatePath={onNavigatePath}
+          onDerived={onDerived}
+          onLinksLoaded={onLinksLoaded}
           onReload={onReload}
           onClose={onClose}
           onDelete={onDelete}

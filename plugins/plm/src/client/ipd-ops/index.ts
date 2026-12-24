@@ -5,4 +5,8 @@ export * from './TaskEditDrawer';
 export * from './TasksWbsView';
 export * from './TimesheetSummaryStrip';
 export * from './TimesheetView';
+export * from './UnclosedLinksCloseDialog';
 export * from './UnifiedIssuesView';
+export * from './WorkItemDeriveModal';
+export * from './WorkItemLinksSection';
+export * from './workItemNavigation';

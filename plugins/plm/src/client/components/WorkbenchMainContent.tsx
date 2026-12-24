@@ -495,8 +495,11 @@ function renderPanel(props: WorkbenchMainContentProps) {
       <TasksWbsView
         readOnly={props.canWrite === false}
         initialTaskCode={props.initialTaskCode}
+        initialTaskId={props.routeQuery?.taskId}
+        fromPath={props.routeQuery?.from}
+        onNavigatePath={props.onNavigatePath}
         currentUserId={currentUser?.id}
-        projectId={props.initialTaskCode ? undefined : ipdOpsProjectId || undefined}
+        projectId={props.initialTaskCode || props.routeQuery?.taskId ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
       />
     );
@@ -517,6 +520,8 @@ function renderPanel(props: WorkbenchMainContentProps) {
       <RisksView
         key={props.routeQuery?.riskId ?? ipdOpsProjectId}
         initialRiskId={props.routeQuery?.riskId}
+        fromPath={props.routeQuery?.from}
+        onNavigatePath={props.onNavigatePath}
         readOnly={props.canWrite === false}
         projectId={props.routeQuery?.riskId ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
@@ -531,7 +536,10 @@ function renderPanel(props: WorkbenchMainContentProps) {
         complaintAdmin={currentUser?.isAdmin}
         initialSubTab={props.routeQuery?.tab === 'complaints' ? 'customer_complaint' : 'ALL'}
         complaintId={props.routeQuery?.complaintId}
-        projectId={props.routeQuery?.complaintId ? undefined : ipdOpsProjectId || undefined}
+        initialIssueId={props.routeQuery?.issueId}
+        fromPath={props.routeQuery?.from}
+        onNavigatePath={props.onNavigatePath}
+        projectId={props.routeQuery?.complaintId || props.routeQuery?.issueId ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
       />
     );

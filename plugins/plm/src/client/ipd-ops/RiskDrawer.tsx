@@ -8,9 +8,11 @@ import {
   IPD_RISK_LEVEL_LABELS,
   IPD_RISK_STATUSES,
   IPD_RISK_STATUS_LABELS,
+  type IpdDeriveResult,
   type IpdRiskLevel,
   type IpdRiskRecord,
   type IpdRiskStatus,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import type { useDictionary } from '../admin-config/runtime';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
@@ -18,6 +20,8 @@ import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { RdSelect } from '../ui/RdSelect';
 import type { IpdProjectOption } from './RequirementsView';
 import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import { WorkItemLinksSection } from './WorkItemLinksSection';
+import { handleWorkItemLinkClick, safeInternalReturnPath } from './workItemNavigation';
 import {
   DeleteRecordButton,
   INPUT_STYLE,
@@ -73,6 +77,10 @@ export interface RiskDrawerProps {
   onSave: (e: React.FormEvent) => void;
   onDelete: () => void;
   onClose: () => void;
+  fromPath?: string;
+  onNavigatePath?: (path: string) => void;
+  onDerived?: (result: IpdDeriveResult) => void;
+  onLinksLoaded?: (res: IpdWorkItemLinksResponse) => void;
 }
 
 export function RiskDrawer({
@@ -114,7 +122,15 @@ export function RiskDrawer({
   onSave,
   onDelete,
   onClose,
+  fromPath,
+  onNavigatePath,
+  onDerived,
+  onLinksLoaded,
 }: RiskDrawerProps) {
+  const safeReturn = safeInternalReturnPath(fromPath);
+  const projectName = editing?.projectId
+    ? projectOptions.find((p) => p.projectId === editing.projectId)?.projectName
+    : undefined;
   return (
     <RightDrawer
       open={open}
@@ -123,6 +139,18 @@ export function RiskDrawer({
       drawerKey="risk-drawer"
       onClose={onClose}
     >
+      {safeReturn ? (
+        <div style={{ marginBottom: 8 }}>
+          <a
+            href={safeReturn}
+            data-action="return-source-item"
+            onClick={(e) => handleWorkItemLinkClick(e, safeReturn, onNavigatePath)}
+            style={{ fontSize: 12.5, color: IPD_OPS_TOKENS.brand, textDecoration: 'none' }}
+          >
+            ← 返回来源单据
+          </a>
+        </div>
+      ) : null}
       <form onSubmit={onSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {synced && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
@@ -256,22 +284,47 @@ export function RiskDrawer({
           </div>
         </div>
         {editing ? (
-          <div
-            data-drawer-sync-meta="risk"
-            style={{
-              marginTop: 8,
-              padding: '8px 10px',
-              borderTop: NEUTRAL_BORDER,
-              fontSize: 11.5,
-              color: IPD_OPS_TOKENS.textSecondary,
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '4px 12px',
-            }}
-          >
-            <span>风险编号：{editing.riskCode}</span>
-            <span>同步来源：{synced ? '飞书同步' : '本地登记'}</span>
-          </div>
+          <>
+            <WorkItemLinksSection
+              source={{
+                entityType: 'risk',
+                id: editing.id,
+                code: editing.riskCode,
+                title: editing.title,
+                status: editing.status,
+                lockVersion: editing.lockVersion,
+                projectId: editing.projectId ?? '',
+                projectName,
+                stageName: editing.verificationNode ?? '',
+                description: editing.description,
+                assigneeName: editing.ownerName,
+                assigneeUserId: editing.ownerUserId,
+                assigneeDepartmentName: editing.ownerDepartmentName,
+                riskLevel: editing.riskLevel,
+                dueDate: editing.dueDate,
+              }}
+              readOnly={isDrawerReadOnly}
+              onDerived={onDerived}
+              onNavigatePath={onNavigatePath}
+              onLinksLoaded={onLinksLoaded}
+            />
+            <div
+              data-drawer-sync-meta="risk"
+              style={{
+                marginTop: 8,
+                padding: '8px 10px',
+                borderTop: NEUTRAL_BORDER,
+                fontSize: 11.5,
+                color: IPD_OPS_TOKENS.textSecondary,
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '4px 12px',
+              }}
+            >
+              <span>风险编号：{editing.riskCode}</span>
+              <span>同步来源：{synced ? '飞书同步' : '本地登记'}</span>
+            </div>
+          </>
         ) : null}
       </form>
     </RightDrawer>

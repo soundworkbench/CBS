@@ -25,6 +25,7 @@ import {
   IPD_RISK_LEVEL_LABELS,
   IPD_RISK_STATUSES,
   IPD_RISK_STATUS_LABELS,
+  type IpdDeriveResult,
   type IpdRiskCreateInput,
   type IpdRiskLevel,
   type IpdRiskListFilter,
@@ -32,6 +33,8 @@ import {
   type IpdRiskRecord,
   type IpdRiskStatus,
   type IpdRiskUpdateInput,
+  type IpdWorkItemLink,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { pages, getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
@@ -46,7 +49,16 @@ import {
   type ListGroupBy,
 } from '../ui/listGrouping';
 import { useListPage } from '../ui/useListPage';
-import { convertIpdRiskToTaskApi, createIpdRiskApi, deleteIpdRiskApi, fetchIpdRisks, updateIpdRiskApi } from './ipdOpsApi';
+import {
+  convertIpdRiskToTaskApi,
+  createIpdRiskApi,
+  deleteIpdRiskApi,
+  extractUnclosedLinksFromError,
+  fetchIpdRisks,
+  updateIpdRiskApi,
+} from './ipdOpsApi';
+import { UnclosedLinksCloseDialog } from './UnclosedLinksCloseDialog';
+import { buildWorkItemSelfPath } from './workItemNavigation';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
 import { RiskDrawer } from './RiskDrawer';
@@ -70,6 +82,8 @@ function projectLabelFor(projectId: string | null | undefined, map: Map<string, 
 
 export interface RisksViewProps {
   initialRiskId?: string;
+  fromPath?: string;
+  onNavigatePath?: (path: string) => void;
   onConvertRisk?: typeof convertIpdRiskToTaskApi;
   projectId?: string;
   projectOptions?: IpdProjectOption[];
@@ -84,6 +98,8 @@ export interface RisksViewProps {
 
 export function RisksView({
   initialRiskId,
+  fromPath,
+  onNavigatePath,
   onConvertRisk = convertIpdRiskToTaskApi,
   projectId,
   projectOptions = [],
@@ -134,6 +150,15 @@ export function RisksView({
   const [formDueDate, setFormDueDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [pendingClose, setPendingClose] = useState<{
+    riskId: number;
+    payload: IpdRiskUpdateInput;
+    unclosedLinks: IpdWorkItemLink[];
+  } | null>(null);
+  const [editingLinksMeta, setEditingLinksMeta] = useState<{
+    inbound: Set<number>;
+    outbound: Set<number>;
+  }>({ inbound: new Set(), outbound: new Set() });
 
   const projectMap = useMemo(
     () => new Map(projectOptions.map((p) => [p.projectId, p.projectName || p.projectId])),
@@ -272,45 +297,87 @@ export function RisksView({
   const canMove = synced && allowSyncedMove && !editing.linkedTaskId;
   const moved = canMove && formProjectId && formProjectId !== editing.projectId;
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if ((readOnly && !moved) || busy || converting || !formTitle.trim()) return;
+  const handleRiskDerived = (result: IpdDeriveResult) => {
+    if (result.sourceType === 'risk' && result.source) {
+      const updated = result.source as IpdRiskRecord;
+      setData((prev) => prev && { ...prev, items: prev.items.map((x) => (x.id === updated.id ? updated : x)) });
+      setEditing((prev) => (prev?.id === updated.id ? updated : prev));
+      setFormStatus(updated.status);
+    }
+    invalidateSwr('ipd:risks');
+    pages.tasks.invalidate(viewer);
+    pages.issues.invalidate(viewer);
+    if (!initialData) void loadList(true);
+  };
+
+  const handleRiskLinksLoaded = (res: IpdWorkItemLinksResponse) => {
+    setEditingLinksMeta({
+      inbound: new Set(res.inboundLinks.map((l) => l.linkId)),
+      outbound: new Set(res.outboundLinks.map((l) => l.linkId)),
+    });
+  };
+
+  const submitRiskUpdate = async (riskId: number, payload: IpdRiskUpdateInput) => {
     setBusy(true);
     setDrawerError(null);
     try {
-      if (editing) {
-        const updated = await onUpdateRisk(editing.id, readOnly ? { projectId: formProjectId, lockVersion: editing.lockVersion } : {
-          ...(formTitle !== editing.title && { title: formTitle.trim() }),
-          ...(probability !== (editing.probability ?? null) && { probability }),
-          ...(impact !== (editing.impact ?? null) && { impact }),
-          ...(formLevel !== editing.riskLevel && { riskLevel: formLevel }),
-          ...(formMitigation !== editing.mitigationPlan && { mitigationPlan: formMitigation.trim() }),
-          ...(formOwner && ownerFields(formOwner)),
-          ...(riskType && riskType !== editing.riskType && { riskType }),
-          ...(formDesc !== editing.description && { description: formDesc.trim() }),
-          ...(formProjectId !== (editing.projectId ?? '') && { projectId: formProjectId.trim() || null }),
-          ...(formStatus !== editing.status && { status: formStatus }),
-          ...(formDueDate !== (editing.dueDate ?? '') && { dueDate: formDueDate || null }),
-          lockVersion: editing.lockVersion,
-        });
-        setData(prev => prev && projectId && updated.projectId !== projectId
-          ? { ...prev, total: prev.total - 1, items: prev.items.filter(x => x.id !== updated.id) }
-          : prev && { ...prev, items: prev.items.map(x => x.id === updated.id ? updated : x) });
-      } else {
-        const created = await onCreateRisk({
-          title: formTitle.trim(),
-          description: formDesc.trim(),
-          projectId: formProjectId.trim() || null,
-          ...(riskType && { riskType }),
-          riskLevel: formLevel,
-          probability, impact,
-          status: formStatus,
-          mitigationPlan: formMitigation.trim(),
-          ...(formOwner && ownerFields(formOwner)),
-          dueDate: formDueDate || null,
-        });
-        setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
+      const updated = await onUpdateRisk(riskId, payload);
+      setPendingClose(null);
+      setData(prev => prev && projectId && updated.projectId !== projectId
+        ? { ...prev, total: prev.total - 1, items: prev.items.filter(x => x.id !== updated.id) }
+        : prev && { ...prev, items: prev.items.map(x => x.id === updated.id ? updated : x) });
+      invalidateSwr('ipd:risks');
+      setDrawerOpen(false);
+      if (!initialData) void loadList(true);
+    } catch (err) {
+      const unclosed = !payload.forceClose ? extractUnclosedLinksFromError(err) : null;
+      if (unclosed) {
+        setPendingClose({ riskId, payload, unclosedLinks: unclosed.unclosedLinks });
+        return;
       }
+      setDrawerError(errorText(err, '保存风险失败'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if ((readOnly && !moved) || busy || converting || !formTitle.trim()) return;
+    if (editing) {
+      const payload: IpdRiskUpdateInput = readOnly ? { projectId: formProjectId, lockVersion: editing.lockVersion } : {
+        ...(formTitle !== editing.title && { title: formTitle.trim() }),
+        ...(probability !== (editing.probability ?? null) && { probability }),
+        ...(impact !== (editing.impact ?? null) && { impact }),
+        ...(formLevel !== editing.riskLevel && { riskLevel: formLevel }),
+        ...(formMitigation !== editing.mitigationPlan && { mitigationPlan: formMitigation.trim() }),
+        ...(formOwner && ownerFields(formOwner)),
+        ...(riskType && riskType !== editing.riskType && { riskType }),
+        ...(formDesc !== editing.description && { description: formDesc.trim() }),
+        ...(formProjectId !== (editing.projectId ?? '') && { projectId: formProjectId.trim() || null }),
+        ...(formStatus !== editing.status && { status: formStatus }),
+        ...(formDueDate !== (editing.dueDate ?? '') && { dueDate: formDueDate || null }),
+        lockVersion: editing.lockVersion,
+      };
+      await submitRiskUpdate(editing.id, payload);
+      return;
+    }
+    setBusy(true);
+    setDrawerError(null);
+    try {
+      const created = await onCreateRisk({
+        title: formTitle.trim(),
+        description: formDesc.trim(),
+        projectId: formProjectId.trim() || null,
+        ...(riskType && { riskType }),
+        riskLevel: formLevel,
+        probability, impact,
+        status: formStatus,
+        mitigationPlan: formMitigation.trim(),
+        ...(formOwner && ownerFields(formOwner)),
+        dueDate: formDueDate || null,
+      });
+      setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
       invalidateSwr('ipd:risks');
       setDrawerOpen(false);
       if (!initialData) void loadList(true);
@@ -599,6 +666,26 @@ export function RisksView({
         onSave={handleSave}
         onDelete={handleDelete}
         onClose={() => setDrawerOpen(false)}
+        fromPath={fromPath}
+        onNavigatePath={onNavigatePath}
+        onDerived={handleRiskDerived}
+        onLinksLoaded={handleRiskLinksLoaded}
+      />
+
+      <UnclosedLinksCloseDialog
+        open={Boolean(pendingClose)}
+        entityLabel="项目风险"
+        unclosedLinks={pendingClose?.unclosedLinks ?? []}
+        inboundLinkIds={editingLinksMeta.inbound}
+        outboundLinkIds={editingLinksMeta.outbound}
+        selfPath={editing ? buildWorkItemSelfPath('risk', editing.id, editing.riskCode) : undefined}
+        busy={busy}
+        onCancel={() => setPendingClose(null)}
+        onForceClose={() => {
+          if (!pendingClose) return;
+          void submitRiskUpdate(pendingClose.riskId, { ...pendingClose.payload, forceClose: true });
+        }}
+        onNavigatePath={onNavigatePath}
       />
     </section>
   );

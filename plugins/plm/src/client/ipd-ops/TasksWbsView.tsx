@@ -26,6 +26,7 @@ import {
   IPD_TASK_PRIORITY_LABELS,
   IPD_TASK_STATUSES,
   IPD_TASK_STATUS_LABELS,
+  type IpdDeriveResult,
   type IpdTaskCreateInput,
   type IpdTaskListFilter,
   type IpdTaskListResponse,
@@ -33,9 +34,19 @@ import {
   type IpdTaskRecord,
   type IpdTaskType,
   type IpdTaskUpdateInput,
+  type IpdWorkItemLink,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
-import { createIpdTaskApi, deleteIpdTaskApi, fetchIpdTasks, updateIpdTaskApi } from './ipdOpsApi';
+import {
+  createIpdTaskApi,
+  deleteIpdTaskApi,
+  extractUnclosedLinksFromError,
+  fetchIpdTasks,
+  updateIpdTaskApi,
+} from './ipdOpsApi';
+import { UnclosedLinksCloseDialog } from './UnclosedLinksCloseDialog';
+import { buildWorkItemSelfPath } from './workItemNavigation';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { CONTAINER_STYLE } from './sharedStyles';
 import { readTaskText } from './TaskTextFields';
@@ -76,6 +87,9 @@ export interface TasksWbsViewProps {
   projectOptions?: TaskProjectOption[];
   initialData?: IpdTaskListResponse;
   initialTaskCode?: string;
+  initialTaskId?: string;
+  fromPath?: string;
+  onNavigatePath?: (path: string) => void;
   initialViewMode?: TasksWbsDisplayMode;
   onFetchTasks?: (filter: IpdTaskListFilter) => Promise<IpdTaskListResponse>;
   onCreateTask?: (input: IpdTaskCreateInput) => Promise<IpdTaskRecord>;
@@ -94,6 +108,9 @@ export function TasksWbsView({
   projectOptions,
   initialData,
   initialTaskCode,
+  initialTaskId,
+  fromPath,
+  onNavigatePath,
   initialViewMode = 'list',
   onFetchTasks = fetchIpdTasks,
   onCreateTask = createIpdTaskApi,
@@ -152,6 +169,15 @@ export function TasksWbsView({
   const [inlineOwner, setInlineOwner] = useState<Person>({ name: '' });
   const [submitting, setSubmitting] = useState(false);
   const [editingTask, setEditingTask] = useState<IpdTaskRecord | null>(null);
+  const [pendingClose, setPendingClose] = useState<{
+    taskId: number;
+    input: IpdTaskUpdateInput;
+    unclosedLinks: IpdWorkItemLink[];
+  } | null>(null);
+  const [editingLinksMeta, setEditingLinksMeta] = useState<{
+    inbound: Set<number>;
+    outbound: Set<number>;
+  }>({ inbound: new Set(), outbound: new Set() });
 
   useEffect(() => {
     if (projectId) {
@@ -168,19 +194,22 @@ export function TasksWbsView({
     }
   }, [readOnly, createRequest]);
 
-  const openedTaskCode = useRef<string | undefined>(undefined);
+  const openedTaskKey = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!initialTaskCode) {
-      openedTaskCode.current = undefined;
+    const key = initialTaskCode || (initialTaskId ? `id:${initialTaskId}` : undefined);
+    if (!key) {
+      openedTaskKey.current = undefined;
       return;
     }
-    if (!data || openedTaskCode.current === initialTaskCode) return;
-    const task = data.flat.find(({ taskCode }) => taskCode === initialTaskCode);
+    if (!data || openedTaskKey.current === key) return;
+    const task = initialTaskCode
+      ? data.flat.find(({ taskCode }) => taskCode === initialTaskCode)
+      : data.flat.find(({ id }) => String(id) === initialTaskId);
     if (!task) return;
-    openedTaskCode.current = initialTaskCode;
+    openedTaskKey.current = key;
     setQuery(task.taskCode);
     setEditingTask(task);
-  }, [data, initialTaskCode]);
+  }, [data, initialTaskCode, initialTaskId]);
 
   const scheduleModel = useMemo(
     () => buildProjectScheduleModel(filteredFlat),
@@ -237,30 +266,59 @@ export function TasksWbsView({
     }
   };
 
+  const applyUpdatedTask = (updated: IpdTaskRecord, keepOpen = false) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      const nextFlat = prev.flat.map((item) => (item.id === updated.id ? updated : item));
+      return {
+        total: nextFlat.length,
+        summary: computeSummary(nextFlat),
+        flat: nextFlat,
+        tree: buildClientTree(nextFlat),
+      };
+    });
+    if (keepOpen) {
+      setEditingTask((prev) => (prev?.id === updated.id ? updated : prev));
+    }
+  };
+
+  const handleTaskDerived = (result: IpdDeriveResult) => {
+    if (result.sourceType === 'task' && result.source) {
+      applyUpdatedTask(result.source as IpdTaskRecord, true);
+    }
+    pages.tasks.invalidate(viewer);
+    pages.issues.invalidate(viewer);
+    if (!initialData) void loadTasks();
+  };
+
+  const handleLinksLoaded = (res: IpdWorkItemLinksResponse) => {
+    setEditingLinksMeta({
+      inbound: new Set(res.inboundLinks.map((l) => l.linkId)),
+      outbound: new Set(res.outboundLinks.map((l) => l.linkId)),
+    });
+  };
+
   const handleSaveEdit = async (taskId: number, input: IpdTaskUpdateInput) => {
     setSubmitting(true);
     setDrawerError(null);
     setDrawerConflict(false);
     try {
       const updated = await onUpdateTask(taskId, input);
+      setPendingClose(null);
       setDrawerDirty(false);
       setEditingTask(null);
       if (initialData) {
-        setData((prev) => {
-          if (!prev) return prev;
-          const nextFlat = prev.flat.map((item) => (item.id === updated.id ? updated : item));
-          return {
-            total: nextFlat.length,
-            summary: computeSummary(nextFlat),
-            flat: nextFlat,
-            tree: buildClientTree(nextFlat),
-          };
-        });
+        applyUpdatedTask(updated);
       } else {
         pages.tasks.invalidate(viewer);
         await loadTasks();
       }
     } catch (err: any) {
+      const unclosed = !input.forceClose ? extractUnclosedLinksFromError(err) : null;
+      if (unclosed) {
+        setPendingClose({ taskId, input, unclosedLinks: unclosed.unclosedLinks });
+        return;
+      }
       setDrawerError(errorText(err, '更新研发任务失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
     } finally {
@@ -595,6 +653,10 @@ export function TasksWbsView({
             errorMsg={drawerError}
             isVersionConflict={drawerConflict}
             bridgeDrawerKey="task"
+            fromPath={fromPath}
+            onNavigatePath={onNavigatePath}
+            onDerived={handleTaskDerived}
+            onLinksLoaded={handleLinksLoaded}
             onDirtyChange={setDrawerDirty}
             onReload={() => void handleReloadEditingTask()}
             onClose={close}
@@ -644,6 +706,22 @@ export function TasksWbsView({
             />
           ) : undefined
         }
+      />
+
+      <UnclosedLinksCloseDialog
+        open={Boolean(pendingClose)}
+        entityLabel="研发任务"
+        unclosedLinks={pendingClose?.unclosedLinks ?? []}
+        inboundLinkIds={editingLinksMeta.inbound}
+        outboundLinkIds={editingLinksMeta.outbound}
+        selfPath={editingTask ? buildWorkItemSelfPath('task', editingTask.id, editingTask.taskCode) : undefined}
+        busy={submitting}
+        onCancel={() => setPendingClose(null)}
+        onForceClose={() => {
+          if (!pendingClose) return;
+          void handleSaveEdit(pendingClose.taskId, { ...pendingClose.input, forceClose: true });
+        }}
+        onNavigatePath={onNavigatePath}
       />
     </section>
   );

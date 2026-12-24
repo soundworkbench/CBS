@@ -23,6 +23,7 @@ import {
   IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_STATUSES,
   IPD_ISSUE_STATUS_LABELS,
+  type IpdDeriveResult,
   type IpdIssueCreateInput,
   type IpdIssueEscalateEcrInput,
   type IpdIssueEscalateEcrResponse,
@@ -34,14 +35,20 @@ import {
   type IpdIssueSourceType,
   type IpdIssueStatus,
   type IpdIssueUpdateInput,
+  type IpdWorkItemLink,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
 import {
   createIpdIssueApi, deleteIpdIssueApi,
   escalateIpdIssueToEcrApi,
+  extractUnclosedLinksFromError,
   fetchIpdIssues,
   updateIpdIssueApi,
 } from './ipdOpsApi';
+import { UnclosedLinksCloseDialog } from './UnclosedLinksCloseDialog';
+import { buildWorkItemSelfPath } from './workItemNavigation';
+import { invalidateSwr } from '../api/routeCache';
 import { ComplaintDrawer, ComplaintRuleDrawer } from './ComplaintDrawers';
 import { complaintColumns, IpdIssuesTable } from './IpdIssuesTable';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
@@ -68,6 +75,9 @@ export interface UnifiedIssuesViewProps {
   projectOptions?: IssueProjectOption[];
   complaintAdmin?: boolean;
   complaintId?: string;
+  initialIssueId?: string;
+  fromPath?: string;
+  onNavigatePath?: (path: string) => void;
   initialSubTab?: IssuesHubSubTab;
   initialData?: IpdIssueListResponse;
   onFetchIssues?: (filter: IpdIssueListFilter) => Promise<IpdIssueListResponse>;
@@ -111,6 +121,9 @@ export function UnifiedIssuesView({
   projectOptions,
   complaintAdmin = false,
   complaintId,
+  initialIssueId,
+  fromPath,
+  onNavigatePath,
   initialSubTab = 'ALL',
   initialData,
   onFetchIssues = fetchIpdIssues,
@@ -173,6 +186,24 @@ export function UnifiedIssuesView({
   const [detailSeverity, setDetailSeverity] = useState<IpdIssueSeverity>('S1');
   const [detailOwner, setDetailOwner] = useState<Person | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingClose, setPendingClose] = useState<{
+    nextStatus?: IpdIssueStatus;
+    target?: string;
+    unclosedLinks: IpdWorkItemLink[];
+  } | null>(null);
+  const [editingLinksMeta, setEditingLinksMeta] = useState<{
+    inbound: Set<number>;
+    outbound: Set<number>;
+  }>({ inbound: new Set(), outbound: new Set() });
+  const openedIssueId = React.useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!initialIssueId || initialIssueId === openedIssueId.current) return;
+    const found = data?.items.find((item) => String(item.id) === initialIssueId);
+    if (found) {
+      openedIssueId.current = initialIssueId;
+      openDetail(found);
+    }
+  }, [data, initialIssueId]);
   useEffect(() => {
     if (projectId) setNewProjectId(projectId);
     else if (!newProjectId && availableProjects.length === 1) {
@@ -272,7 +303,24 @@ export function UnifiedIssuesView({
     }
   };
 
-  const handleSaveDetail = async (nextStatus?: IpdIssueStatus, target?: string) => {
+  const handleIssueDerived = (result: IpdDeriveResult) => {
+    if (result.sourceType === 'issue' && result.source) {
+      applyLocalIssueUpdate(result.source as IpdIssueRecord);
+    }
+    pages.issues.invalidate(viewer);
+    pages.tasks.invalidate(viewer);
+    invalidateSwr('ipd:risks');
+    if (!initialData) void loadIssues();
+  };
+
+  const handleIssueLinksLoaded = (res: IpdWorkItemLinksResponse) => {
+    setEditingLinksMeta({
+      inbound: new Set(res.inboundLinks.map((l) => l.linkId)),
+      outbound: new Set(res.outboundLinks.map((l) => l.linkId)),
+    });
+  };
+
+  const handleSaveDetail = async (nextStatus?: IpdIssueStatus, target?: string, forceClose?: boolean) => {
     if (!selectedIssue || (readOnly && !(allowSyncedMove && target && selectedIssue.sourceSystem === 'meegle'))) return;
     setBusy(true);
     setDrawerError(null);
@@ -289,14 +337,21 @@ export function UnifiedIssuesView({
         ...(!target && canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
         ...(detailOwner && selectedIssue.sourceType !== 'customer_complaint' && ownerFields(detailOwner)),
         ...(!synced && nextStatus ? { status: nextStatus } : {}),
+        ...(forceClose ? { forceClose: true } : {}),
         lockVersion: selectedIssue.lockVersion,
       });
+      setPendingClose(null);
       applyLocalIssueUpdate(updated);
       if (target && projectId && target !== projectId) {
         setSelectedIssue(null);
         setData(prev => prev && rebuildIssueListResponse(prev.items.filter(i => i.id !== updated.id), prev.createOptions));
       }
     } catch (err: any) {
+      const unclosed = !forceClose ? extractUnclosedLinksFromError(err) : null;
+      if (unclosed) {
+        setPendingClose({ nextStatus, target, unclosedLinks: unclosed.unclosedLinks });
+        return;
+      }
       setDrawerError(errorText(err, '保存问题变更失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
     } finally {
@@ -571,11 +626,31 @@ export function UnifiedIssuesView({
           setDrawerError(errorText(err, '删除问题失败')))}
         onEscalateEcr={() => void handleEscalateEcr()}
         onReload={() => void handleReloadAfterConflict()}
+        fromPath={fromPath}
+        onNavigatePath={onNavigatePath}
+        onDerived={handleIssueDerived}
+        onLinksLoaded={handleIssueLinksLoaded}
         onClose={() => {
           setSelectedIssue(null);
           setDrawerError(null);
           setDrawerConflict(false);
         }}
+      />
+
+      <UnclosedLinksCloseDialog
+        open={Boolean(pendingClose)}
+        entityLabel="问题缺陷"
+        unclosedLinks={pendingClose?.unclosedLinks ?? []}
+        inboundLinkIds={editingLinksMeta.inbound}
+        outboundLinkIds={editingLinksMeta.outbound}
+        selfPath={selectedIssue ? buildWorkItemSelfPath('issue', selectedIssue.id, selectedIssue.issueCode) : undefined}
+        busy={busy}
+        onCancel={() => setPendingClose(null)}
+        onForceClose={() => {
+          if (!pendingClose) return;
+          void handleSaveDetail(pendingClose.nextStatus, pendingClose.target, true);
+        }}
+        onNavigatePath={onNavigatePath}
       />
     </section>
   );

@@ -295,11 +295,23 @@ const taskColumns: TaskColumnSpec[] = [
   {
     id: 'status',
     header: '状态',
-    render: ({ node }) => (
-      <span className="rd-col-nowrap">
-        <SemanticPill label={IPD_TASK_STATUS_LABELS[node.status]} tone={STATUS_TONE[node.status]} />
-      </span>
-    ),
+    render: ({ node }) => {
+      const overdue =
+        typeof node.overdueDays === 'number' &&
+        node.overdueDays > 0 &&
+        node.status !== 'done' &&
+        node.status !== 'cancelled';
+      return (
+        <span className="rd-col-nowrap" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <SemanticPill label={IPD_TASK_STATUS_LABELS[node.status]} tone={STATUS_TONE[node.status]} />
+          {overdue ? (
+            <span data-task-overdue={node.taskCode}>
+              <SemanticPill label={`超期 ${node.overdueDays} 天`} tone="warning" />
+            </span>
+          ) : null}
+        </span>
+      );
+    },
   },
   {
     id: 'ownerName',
