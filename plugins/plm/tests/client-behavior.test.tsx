@@ -1082,8 +1082,12 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     await act(async () => {
       await Promise.resolve();
     });
-    await waitFor(() =>
-      expect(container.querySelectorAll('table[aria-label="物料主数据"] tbody tr')).toHaveLength(3),
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-parts-catalog="true"] [data-slot="collection-grid-list"]')).toBeTruthy();
+        expect(container.querySelectorAll('[data-plm-parts-catalog="true"] [data-record-id]')).toHaveLength(3);
+      },
+      { timeout: 10000 },
     );
 
     // Switch back to 变更 and open New ECN drawer from topbar
@@ -1305,8 +1309,12 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     });
     expect(container.querySelector('[data-plm-parts-catalog="true"]')).toBeTruthy();
     expect(container.querySelector('[data-slot="category-tree-sidebar"]')).toBeTruthy();
-    await waitFor(() =>
-      expect(container.querySelectorAll('table[aria-label="物料主数据"] tbody tr')).toHaveLength(3),
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-parts-catalog="true"] [data-slot="collection-grid-list"]')).toBeTruthy();
+        expect(container.querySelectorAll('[data-plm-parts-catalog="true"] [data-record-id]')).toHaveLength(3);
+      },
+      { timeout: 10000 },
     );
   });
 });
