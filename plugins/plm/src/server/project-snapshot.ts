@@ -1,3 +1,5 @@
+import { projectPlans } from './ipd/stage-baseline-service';
+import { resolvePlanLevel } from '../shared/ipd/planCompletionRate';
 import { nodeAttributes, unarchivedNodes } from './workflow-node-query';
 import { weeklyColumns, weeklyFromRow } from './weekly';
 import type { Database } from '@nocobase/database';
@@ -61,8 +63,15 @@ export function computeWorkflowSummary(wf: WorkflowData): RdProject['ws'] {
 function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
   const rawJson = rawRow.raw_json as Partial<WorkflowNode> & Record<string, any> | null | undefined;
   const status = workflowStatus(String(rawRow.status || rawJson?.s || '').trim());
+  const storedLevel = typeof rawRow.plan_level === 'string' && rawRow.plan_level.trim()
+    ? rawRow.plan_level.trim()
+    : typeof rawJson?.planLevel === 'string' ? rawJson.planLevel.trim() : undefined;
+  const planLevel = storedLevel || (rawRow.source !== 'native'
+    ? resolvePlanLevel(String(rawRow.node_key || rawJson?.k || ''), String(rawRow.code || rawJson?.t || ''))
+    : undefined);
   if (rawJson && typeof rawJson === 'object' && rawJson.k) {
     return {
+      ...(planLevel && { planLevel }),
       k: rawRow.node_key || rawJson.k,
       n: rawRow.name || rawJson.n || rawRow.node_key,
       pk: rawJson.pk || rawRow.name || rawRow.node_key,
@@ -98,12 +107,6 @@ function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
         ? meta.parentNodeKey.trim()
         : null;
   const isSummary = rawRow.is_summary === true || meta.isSummary === true;
-  const planLevel =
-    typeof rawRow.plan_level === 'string' && rawRow.plan_level.trim()
-      ? rawRow.plan_level.trim()
-      : typeof meta.planLevel === 'string' && meta.planLevel.trim()
-        ? meta.planLevel.trim()
-        : undefined;
   const wbsLevel =
     typeof meta.wbsLevel === 'number' && Number.isFinite(meta.wbsLevel)
       ? meta.wbsLevel
@@ -397,8 +400,8 @@ export async function buildSnapshotFromDb(
       : db.getCollection('rd_workflow_nodes')!.model.findAll({
           order: [['sync_order', 'ASC'], ['id', 'ASC']], raw: true, where: unarchivedNodes(db),
           attributes: nodeAttributes(db, [
-            'id', 'project_work_item_id', 'archived', 'is_tailored_out', 'node_key', 'name', 'stage_label',
-            'stage_key', 'lane_key', 'node_type', 'status', 'code', 'owner_role', 'owner_name', 'planned_start',
+            'id', 'project_work_item_id', 'archived', 'deleted_at', 'is_tailored_out', 'node_key', 'name', 'stage_label',
+            'stage_key', 'lane_key', 'node_type', 'source', 'status', 'code', 'owner_role', 'owner_name', 'planned_start',
             'planned_end', 'actual_start', 'actual_end', 'delay_days', 'progress_total', 'progress_done',
             'parent_node_key', 'is_summary', 'plan_level',
           ], [
@@ -411,7 +414,19 @@ export async function buildSnapshotFromDb(
   ]);
 
   const projectRows = projRowsRaw.map(row => toPlain(row)).filter(row => !row.deleted_at);
-  const schedules = await projectSchedules(db, projectRows, view === 'projects' ? undefined : nodeRowsRaw, nowMs);
+  const planNodes = view === 'projects' && projectRows.length
+    ? await db.getCollection('rd_workflow_nodes')!.model.findAll({
+        where: { project_work_item_id: projectRows.map(p => p.work_item_id), ...unarchivedNodes(db) },
+        order: [['id', 'ASC']], raw: true,
+        attributes: nodeAttributes(db, [
+          'project_work_item_id', 'node_key', 'name', 'stage_label', 'stage_key', 'code', 'node_type',
+          'lane_key', 'planned_start', 'planned_end', 'actual_end', 'status', 'is_tailored_out', 'archived', 'deleted_at',
+        ], ['archivedOriginalNodeKey', 'k', 'n', 'st', 't', 'g', 'es', 'ef', 'af', 's']),
+      })
+    : nodeRowsRaw;
+  const [schedules, plans] = await Promise.all([
+    projectSchedules(db, projectRows, planNodes, nowMs), projectPlans(db, projectRows, planNodes, nowMs),
+  ]);
   const applyEvidence = view === 'full' && nodeRowsRaw.length ? await loadNodeEvidence(db, projectRows) : undefined;
   const nodesByProj = new Map<string, WorkflowNode[]>();
   for (const r of nodeRowsRaw) {
@@ -467,7 +482,7 @@ export async function buildSnapshotFromDb(
         project.activeTasks = workflow.nodes.filter(node => node.s === 'doing').map(node => node.n);
       }
       if (view === 'full') project.stageSummaries = summarizeStages(workflow?.nodes ?? [], stageTemplateKey(project));
-      projects.push(project);
+      projects.push({ ...project, ...plans.get(pid) });
     }
     if (view !== 'projects' && rm) roadmap.push(rm);
     // Flow owns the deep dependency graph and deliverables. The roadmap uses

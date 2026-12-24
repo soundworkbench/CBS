@@ -1,0 +1,131 @@
+import { calendarDay } from './calendarDay';
+import { PRODUCT_DEV_FLOW_NODES } from './productDevFlowTemplate';
+
+export const PLAN_REVIEWS = [
+  { stageKey: 'charter', nodeKey: 'node_1_13', label: '任务书评审' },
+  { stageKey: 'concept', nodeKey: 'node_2_17', label: '市场评审' },
+  { stageKey: 'plan', nodeKey: 'node_3_22', label: '研发评审' },
+  { stageKey: 'develop', nodeKey: 'node_4_17', label: '验证评审' },
+  { stageKey: 'verify', nodeKey: 'node_5_24', label: '研发交付评审' },
+  { stageKey: 'release', nodeKey: 'node_6_15', label: '发布评审' },
+] as const;
+
+export type StageKey = typeof PLAN_REVIEWS[number]['stageKey'];
+export type WarningLevel = 'none' | 'level3' | 'level2' | 'level1';
+
+export function warningLevelForRate(rate: number | null): WarningLevel {
+  if (rate === null || rate >= 90) return 'none';
+  if (rate >= 80) return 'level3';
+  return rate >= 70 ? 'level2' : 'level1';
+}
+
+const levels = new Map(PRODUCT_DEV_FLOW_NODES.map(node => [node.code, node.planLevel]));
+export function resolvePlanLevel(nodeKey: string, code?: string, planLevel?: string | null) {
+  const number = nodeKey.replace(/^node_/, '').replaceAll('_', '.');
+  return planLevel?.trim() || levels.get(number) || levels.get(code?.trim() ?? '') || undefined;
+}
+
+export function classifyPlanNode(nodeKey: string, code?: string, planLevel?: string | null) {
+  if (PLAN_REVIEWS.some(review => review.nodeKey === nodeKey)) return 'decision_review';
+  return resolvePlanLevel(nodeKey, code, planLevel)?.startsWith('营销二级') ? 'mkt_plan' : 'eng_plan';
+}
+
+export interface StageDates {
+  plannedEnd?: string | null;
+  actualEnd?: string | null;
+}
+export type StageOverrides = Partial<Record<StageKey, StageDates>>;
+export interface PlanNode {
+  nodeKey: string;
+  status: string;
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
+  actualEnd?: string | null;
+  isTailoredOut?: boolean;
+}
+export interface PlanInput {
+  nodes: readonly PlanNode[];
+  asOf: string;
+  scheduledStart?: string | null;
+  mergedReview?: boolean;
+  terminated?: boolean;
+  stage?: string;
+  baselines?: StageOverrides;
+  unapprovedChangeAnomaly?: boolean;
+}
+
+// Only formal passes and the first open review are eligible. A missing row
+// still occupies its place in the sequence, unlike an approved exclusion.
+export function calculatePlanCompletionRate(input: PlanInput) {
+  const asOf = calendarDay(input.asOf);
+  const merged = !!input.mergedReview;
+  const anomalies: string[] = [];
+  if (input.unapprovedChangeAnomaly) anomalies.push('公司级项目存在未经审批的基线改期');
+  const nodes = new Map(input.nodes.map(node => [node.nodeKey, node]));
+  let start = calendarDay(input.scheduledStart);
+  for (const node of input.nodes) {
+    const date = !node.isTailoredOut && calendarDay(node.plannedStart);
+    if (date && (!start || date < start)) start = date;
+  }
+  const reviews = PLAN_REVIEWS.map((review, index) => {
+    const node = nodes.get(review.nodeKey);
+    const override = input.baselines?.[review.stageKey];
+    const applicable = !(merged && index < 2) && !node?.isTailoredOut;
+    const passed = !!node && ['passed', 'done', 'finished', 'completed', '已通过'].includes(node.status);
+    const passedAt = passed ? calendarDay(node?.actualEnd) : null;
+    const plannedEnd = calendarDay(override?.plannedEnd === undefined ? node?.plannedEnd : override.plannedEnd);
+    const actualEnd = calendarDay(override?.actualEnd === undefined ? node?.actualEnd : override.actualEnd);
+    if (applicable && !node) anomalies.push(review.label + '节点缺失');
+    if (applicable && passed && !passedAt) anomalies.push(review.label + '缺少实际通过日');
+    return { ...review, applicable, missing: !node, passed, passedAt, plannedEnd, actualEnd };
+  });
+  const charter = reviews[0];
+  const t0 = merged ? start : charter.plannedEnd ?? charter.passedAt ?? start;
+  const entered = !charter.applicable || charter.passed;
+  const current = reviews.find(review => review.applicable && !review.passed);
+  const expectedStage = current?.stageKey ?? 'release';
+  if (input.stage && input.stage !== expectedStage) anomalies.push('项目阶段与评审记录不一致，请核对');
+  let sum = 0, scoredCount = 0, placeholderCount = 0;
+  const items = reviews.slice(1).map((review, offset) => {
+    const base = offset === 0 || (merged && offset === 1) ? t0 : reviews[offset].plannedEnd;
+    const isCurrent = current === review;
+    const end = review.passed ? review.passedAt : isCurrent && !review.missing && entered ? asOf : null;
+    const plan = review.plannedEnd;
+    let score: number | null = null;
+    if (review.applicable && !review.missing) {
+      if (review.passed && current && reviews.indexOf(current) < offset + 1) {
+        anomalies.push(review.label + '跳级通过，请核对前序评审');
+      }
+      if (!plan || !base) anomalies.push(review.label + '缺少' + (!plan ? '计划完成日' : '基准日'));
+      else if (plan < base) anomalies.push(review.label + '计划完成日早于基准日');
+      else {
+        if (plan === base) anomalies.push(review.label + '起止同日，请复核');
+        if (end && entered && !input.terminated) {
+          score = end <= plan ? 100 : 100 * (Date.parse(plan) - Date.parse(base)) / (Date.parse(end) - Date.parse(base));
+          sum += score;
+          scoredCount++;
+        }
+      }
+    }
+    const isPlaceholder = isCurrent && score === 100;
+    if (isPlaceholder) placeholderCount++;
+    return { ...review, base, end, score, isCurrent, isPlaceholder };
+  });
+  const rate = scoredCount ? Math.round(sum * 10 / scoredCount) / 10 : null;
+  return {
+    rate, warningLevel: warningLevelForRate(rate), t0, asOf, scoredCount, placeholderCount,
+    totalCount: items.filter(item => item.applicable).length, items, anomalies,
+    unapprovedChangeAnomaly: !!input.unapprovedChangeAnomaly,
+    stageBaselines: reviews.map(({ stageKey, nodeKey, plannedEnd, actualEnd }) =>
+      ({ stageKey, nodeKey, plannedEnd, actualEnd })),
+  };
+}
+
+export type PlanCompletionSummary = ReturnType<typeof calculatePlanCompletionRate>;
+export interface ProjectPlanFields {
+  projectGradeLabel: '公司级' | '部门级';
+  planCompletionRate: number | null;
+  warningLevel: WarningLevel;
+  planCompletionSummary: PlanCompletionSummary;
+  stageBaselines: PlanCompletionSummary['stageBaselines'];
+}
