@@ -411,6 +411,8 @@ export const rdIpdIssuesCollection = defineCollection({
     },
     { type: 'string', name: 'owner_department_name', allowNull: true, interface: 'input',
       uiSchema: { type: 'string', title: '责任人部门', readOnly: true } },
+    { type: 'string', name: 'stage_name', allowNull: true, interface: 'input',
+      uiSchema: { type: 'string', title: '所属阶段', readOnly: true } },
     {
       type: 'string',
       name: 'linked_ecr_no',

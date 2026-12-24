@@ -8,12 +8,14 @@ import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  IPD_TASK_STATUS_LABELS, MEEGLE_TASK_PRIORITIES, IpdTaskCreateSchema, IpdTaskUpdateSchema,
+  IPD_TASK_STATUS_LABELS, MEEGLE_TASK_PRIORITIES, IpdTaskCreateSchema, IpdTaskUpdateSchema, isValidCalendarDate,
   type IpdTaskListFilter, type IpdTaskListResponse, type IpdTaskPriority, type IpdTaskRecord,
   type IpdTaskRollupHint, type IpdTaskStatus, type IpdTaskSummary, type IpdTaskTreeNode, type IpdTaskType,
 } from '../../shared/ipd-ops/index';
 import type { WorkbenchActor } from '../auth-helpers';
 import { buildLocalEditTrackingPatch, parseLocalEditedFields, RD_TASK_EDITABLE_COLUMNS } from '../../shared/local-edit-fields';
+import { shanghaiDay } from '../project-release';
+import { assertLinksClosed, isClosedStatus } from './entity-links';
 import { IpdOpsServiceError, isUniqueConstraintError, nextSeqNumber, runInIpdOpsTransaction, toIso, toPlain } from './errors';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 
@@ -49,8 +51,17 @@ function getTasksModel(db: Database) {
   return col.model;
 }
 
+/** Whole days past the due date on the Beijing calendar. Finished tasks are never overdue. */
+export function taskOverdueDays(status: unknown, plannedEnd: unknown, nowMs = Date.now()): number {
+  if (!plannedEnd || isClosedStatus('task', status)) return 0;
+  const due = String(plannedEnd).slice(0, 10);
+  if (!isValidCalendarDate(due)) return 0;
+  return Math.max(0, Math.round((Date.parse(shanghaiDay(nowMs)) - Date.parse(due)) / 86_400_000));
+}
+
 export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
   const localEditedFields = Array.from(parseLocalEditedFields(raw.local_edited_fields)).sort();
+  const overdueDays = taskOverdueDays(raw.status, raw.planned_end);
   return {
     id: Number(raw.id ?? 0),
     taskCode: String(raw.task_code ?? ''),
@@ -73,6 +84,7 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
     plannedStart: raw.planned_start ? String(raw.planned_start) : null,
     plannedEnd: raw.planned_end ? String(raw.planned_end) : null,
     actualEnd: raw.actual_end ? String(raw.actual_end) : null,
+    ...(overdueDays > 0 && { overdueDays }),
     estimatedHours:
       raw.estimated_hours !== null && raw.estimated_hours !== undefined && Number.isFinite(Number(raw.estimated_hours))
         ? Number(raw.estimated_hours)
@@ -250,7 +262,7 @@ export async function createIpdTask(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
-  conversion?: { transaction: unknown; riskId: number },
+  conversion?: { transaction: unknown; riskId?: number },
   // Callers that send their own assignment reminder turn this one off.
   sendAssignmentNotice = true,
 ): Promise<IpdTaskRecord> {
@@ -272,7 +284,7 @@ export async function createIpdTask(
   const actualEnd =
     data.actualEnd ?? (data.status === 'done' ? new Date(nowMs).toISOString().slice(0, 10) : null);
 
-  // Conversion owns the transaction and the source risk lock.
+  // Conversion and derivation own the transaction and the source record lock.
   const insert = (fn: (transaction?: unknown) => Promise<IpdTaskRecord>) => conversion
     ? fn(conversion.transaction)
     : runInIpdOpsTransaction(db, `rd_ipd_tasks:${data.projectId}`, fn);
@@ -342,7 +354,7 @@ export async function createIpdTask(
         const created = await model.create(
           {
             task_code: taskCode,
-            ...(conversion && { source_risk_id: conversion.riskId }),
+            ...(conversion?.riskId && { source_risk_id: conversion.riskId }),
             parent_task_id: data.parentTaskId ?? null,
             project_id: data.projectId,
             phase: data.phase,
@@ -521,6 +533,10 @@ export async function updateIpdTask(
       nextActualEnd = new Date(nowMs).toISOString().slice(0, 10);
     } else if (data.status && data.status !== 'done' && data.actualEnd === undefined) {
       nextActualEnd = null;
+    }
+
+    if (!data.forceClose && isClosedStatus('task', nextStatus) && !isClosedStatus('task', existing.status)) {
+      await assertLinksClosed(db, 'task', id, transaction);
     }
 
     const nextVersion = existing.lockVersion + 1;

@@ -23,6 +23,9 @@ import {
   type ResourcerActionHandler,
 } from '../plugin-action-helpers';
 import { PlmServiceError } from '../plm/common';
+import type { IpdLinkEntityType } from '../../shared/ipd-ops/links';
+import { deriveWorkItem } from './derive-service';
+import { checkUnclosedLinks, getWorkItemLinks, linkTables } from './entity-links';
 import { IpdOpsServiceError, isUniqueConstraintError } from './errors';
 import {
   createIpdIssue,
@@ -172,12 +175,65 @@ export interface CreateIpdOpsActionsOptions {
   createEcrHook?: IpdIssueEcrCreateHook;
 }
 
+function createLinkActions(db: Database): Record<string, ResourcerActionHandler> {
+  const read = (load: typeof getWorkItemLinks | typeof checkUnclosedLinks): ResourcerActionHandler =>
+    async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(ctx, db, IPD_WAVE2A_READ_ALLOWED_ROLES, '关联单查询', 'FORBIDDEN_READ_ROLE');
+        const type = getQueryString(ctx, 'entityType') ?? '';
+        if (!Object.hasOwn(linkTables, type)) {
+          throw new IpdOpsServiceError('INVALID_ENTITY_TYPE', 400, '记录类型须为 task、risk 或 issue');
+        }
+        const id = Number(getQueryString(ctx, 'entityId'));
+        sendJson(ctx, await load(db, type as IpdLinkEntityType, id));
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    };
+  const derive = (target: IpdLinkEntityType, fixedSource?: IpdLinkEntityType): ResourcerActionHandler =>
+    async (ctx, next) => {
+      try {
+        if (ctx.request?.method?.toUpperCase() !== 'POST') {
+          throw new IpdOpsServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST 提交');
+        }
+        let input: Record<string, unknown> = getRequestBody(ctx);
+        let source = fixedSource;
+        if (!source) {
+          const { sourceType, ...rest } = input;
+          if (sourceType !== 'issue' && sourceType !== 'risk') {
+            throw new IpdOpsServiceError('INVALID_DERIVATION', 400, '派生任务的来源须为 issue 或 risk');
+          }
+          source = sourceType;
+          input = rest;
+        }
+        // Risks have a narrower writer list than tasks and issues.
+        const roles = source === 'risk' || target === 'risk'
+          ? IPD_WAVE2A_WRITE_ALLOWED_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES;
+        await requireIpdWave2aRole(ctx, db, roles, '派生关联单', 'FORBIDDEN_WRITE_ROLE');
+        sendJson(ctx, await deriveWorkItem(db, source, target, input, getActorFromContext(ctx)), 201);
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    };
+  return {
+    ipdWorkItemLinks: read(getWorkItemLinks),
+    ipdWorkItemCloseCheck: read(checkUnclosedLinks),
+    ipdTaskDeriveIssue: derive('issue', 'task'),
+    ipdRiskDeriveIssue: derive('issue', 'risk'),
+    ipdIssueDeriveRisk: derive('risk', 'issue'),
+    ipdWorkItemDeriveTask: derive('task'),
+  };
+}
+
 export function createIpdOpsActions(
   db: Database,
   options: CreateIpdOpsActionsOptions = {},
 ): Record<string, ResourcerActionHandler> {
   return {
     ...createDeleteActions(db, handleIpdOpsActionError),
+    ...createLinkActions(db),
     ...createComplaintActions(db, handleIpdOpsActionError),
     // ---- Unified WBS Tasks ----
     ipdTasksList: async (ctx, next) => {

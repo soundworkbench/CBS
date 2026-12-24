@@ -18,6 +18,7 @@ import {
   type IpdIssueStatus,
 } from '../../shared/ipd-ops/index';
 import type { WorkbenchActor } from '../auth-helpers';
+import { assertLinksClosed } from './entity-links';
 import {
   IpdOpsServiceError,
   isUniqueConstraintError,
@@ -109,14 +110,16 @@ export async function createIpdIssue(
   actor: WorkbenchActor,
   nowMs = Date.now(),
   transaction?: unknown,
+  // Derived records stay local and are never queued for Meegle creation.
+  localOnly = false,
 ): Promise<IpdIssueRecord> {
-  if (transaction) return createIssueInTransaction(db, input, actor, nowMs, transaction);
+  if (transaction) return createIssueInTransaction(db, input, actor, nowMs, transaction, localOnly);
   return runInIpdOpsTransaction(db, 'rd_ipd_issues:create', tx =>
-    createIssueInTransaction(db, input, actor, nowMs, tx));
+    createIssueInTransaction(db, input, actor, nowMs, tx, localOnly));
 }
 
 async function createIssueInTransaction(db: Database, input: unknown, actor: WorkbenchActor,
-  nowMs: number, transaction?: unknown): Promise<IpdIssueRecord> {
+  nowMs: number, transaction: unknown, localOnly: boolean): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueCreateSchema.extend({ sourceType: optionCode.default('hardware_dvt') }).safeParse(input);
   if (!parsed.success) {
@@ -167,6 +170,7 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
           ...(data.sourceType === 'customer_complaint'
             ? { owner_name: data.ownerName?.trim() || actor.name }
             : await itemAssignment(db, transaction, data, actor)),
+          ...(data.stageName && { stage_name: data.stageName }),
           linked_ecr_no: null,
           source_system: 'native',
           created_by_user_id: actor.userId,
@@ -174,10 +178,11 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
         },
         txOpts,
       );
-      await enqueueItem(db, transaction, actor, 'issue', toPlain(created));
+      if (!localOnly) await enqueueItem(db, transaction, actor, 'issue', toPlain(created));
       return mapIssueRow(toPlain(created));
     } catch (err) {
-      if (!data.issueCode && isUniqueConstraintError(err) && attempt < 2) {
+      // A derivation retries in a fresh transaction, because this one is already aborted.
+      if (!localOnly && !data.issueCode && isUniqueConstraintError(err) && attempt < 2) {
         continue;
       }
       if (isUniqueConstraintError(err)) {
@@ -267,6 +272,10 @@ export async function updateIpdIssue(
       );
     }
 
+    if (nextStatus === 'closed' && existing.status !== 'closed' && !data.forceClose) {
+      await assertLinksClosed(db, 'issue', id, transaction);
+    }
+
     // Note: linked_ecr_no is intentionally excluded here (P1-5) — only escalateIpdIssueToEcr sets it.
     const updates = {
       ...(data.sourceType !== undefined && { source_type: data.sourceType }),
@@ -331,6 +340,7 @@ export async function transitionIpdIssue(
     {
       status: parsed.data.targetStatus,
       ...(parsed.data.rootCause !== undefined ? { rootCause: parsed.data.rootCause } : {}),
+      ...(parsed.data.forceClose !== undefined ? { forceClose: parsed.data.forceClose } : {}),
       lockVersion: parsed.data.lockVersion,
     },
     actor,

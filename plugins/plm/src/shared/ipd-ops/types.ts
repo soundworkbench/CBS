@@ -53,6 +53,8 @@ export interface IpdTaskRecord {
   actualEnd: string | null;
   estimatedHours?: number | null;
   loggedHours?: number | null;
+  /** Calendar days past plannedEnd. Only set on unfinished tasks, as a read-only hint. */
+  overdueDays?: number;
   assigneeUserId?: string | null;
   requirementId?: string | null;
   sourceSystem?: 'native' | 'meegle';
@@ -177,6 +179,8 @@ export const IpdTaskUpdateSchema = z
     plannedStart: PartialDateStringSchema,
     plannedEnd: PartialDateStringSchema,
     actualEnd: PartialDateStringSchema,
+    /** Confirms closing while linked records are still open. */
+    forceClose: z.boolean().optional(),
     lockVersion: z.number().int().positive(),
   })
   .strict();
@@ -275,6 +279,7 @@ export interface IpdIssueRecord extends WritebackCapabilities {
   ownerName: string;
   ownerDepartmentName?: string;
   ownerUserId?: string | null;
+  stageName?: string;
   linkedEcrNo: string | null;
   sourceSystem?: 'native' | 'meegle';
   externalWorkItemId?: string | null;
@@ -336,6 +341,7 @@ export const IpdIssueCreateSchema = z
     ownerUserId: z.string().trim().max(64).nullable().optional(),
     ownerName: z.string().trim().max(80).optional(),
     ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
+    stageName: z.string().trim().min(1).max(64).optional(),
   })
   .strict();
 
@@ -355,6 +361,7 @@ export const IpdIssueUpdateSchema = z
     ownerUserId: z.string().trim().max(64).nullable().optional(),
     ownerName: z.string().trim().max(80).optional(),
     ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
+    forceClose: z.boolean().optional(),
     lockVersion: z.number().int().positive(),
   })
   .strict();
@@ -365,6 +372,7 @@ export const IpdIssueTransitionSchema = z
   .object({
     targetStatus: z.enum(IPD_ISSUE_STATUSES),
     rootCause: z.string().trim().max(4000).optional(),
+    forceClose: z.boolean().optional(),
     lockVersion: z.number().int().positive(),
   })
   .strict();

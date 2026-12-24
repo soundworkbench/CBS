@@ -238,6 +238,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'plmReleasePkgFileDownload',
   'drawingPkgDownload',
   'ipdTimesheetExport',
+  'ipdWorkItemLinks', 'ipdWorkItemCloseCheck',
   'cbbExportCatalog',
   'commandPaletteSearch',
   'gtmSalesKitExportCheck',
@@ -353,6 +354,10 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   ipdRiskConvertToTask: ['ipd', 'projects', 'inbox', 'overview'],
   ipdRisksUpdate: ['ipd', 'projects'],
   ipdRisksDelete: ['ipd', 'projects'],
+  ipdTaskDeriveIssue: ['ipd', 'projects', 'inbox', 'overview', 'insights', 'tests'],
+  ipdRiskDeriveIssue: ['ipd', 'projects', 'inbox', 'overview', 'insights', 'tests'],
+  ipdIssueDeriveRisk: ['ipd', 'projects', 'inbox', 'overview', 'insights', 'tests'],
+  ipdWorkItemDeriveTask: ['ipd', 'projects', 'inbox', 'overview', 'insights', 'tests'],
 
   // ---- Native Test Management writes ----
   testSuiteCreate: ['tests'],
