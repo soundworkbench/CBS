@@ -576,6 +576,8 @@ it('recalculates the acoustic quote and highlights the selected module in the la
 it('spreads the hits of a search over the catalogue and narrows a category by its own parameters', async () => {
   history.replaceState(null, '', '/kit-lab/?page=catalog')
   render(<Lab />)
+  expect(new URLSearchParams(location.search).get('page')).toBe('collection')
+  expect(new URLSearchParams(location.search).get('view')).toBe('catalog')
   const tree = screen.getByRole('tree', { name: '分类目录' })
   const row = (id: string) => tree.querySelector<HTMLElement>(`[data-id="${id}"]`)!
   const count = (id: string) => row(id).querySelector('.sw-ct-count')!.textContent

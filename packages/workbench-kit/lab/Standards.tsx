@@ -26,7 +26,7 @@ const guidelines: { id: string; title: string; description: string; examples: Ex
     examples: [{ page: 'collection', label: '分页列表' }, { page: 'compare', label: '数值对比' }] },
   { id: 'cells', title: '表格单元格',
     description: '同一行的编码、名称、数量和空值统一用 14px 正文。编码保留前导零，使用等宽数字，不缩小也不变暗。数值的列头和正文都靠右，实测为 0 时照常显示 0。长型号单行省略，悬停可看全文。状态只用共享的 StatusPill，不在单元格里另写 11px 胶囊，也不改它的内边距。',
-    examples: [{ page: 'catalog', label: '长型号、零库存和空值' }, { page: 'tree', label: '树表的数值与空值' }] },
+    examples: [{ page: 'collection', link: { params: { view: 'catalog' } }, label: '长型号、零库存和空值' }, { page: 'tree', label: '树表的数值与空值' }] },
   { id: 'bulk', title: '批量操作',
     description: '选中记录后显示操作栏和数量。更换筛选条件时清空选择，避免误改隐藏记录。加载或出错时停用批量操作。',
     examples: [{ page: 'collection', label: '勾选项目' }] },
