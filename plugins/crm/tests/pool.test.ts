@@ -125,11 +125,18 @@ describe('return', () => {
 });
 
 describe('browsing', () => {
-  it('shows a masked profile on every way in and never looks a contact up', async () => {
+  it('shows full company name on every way in while keeping contacts and notes Zero-PII', async () => {
     const { accountId, contactId, account } = await f.pooled();
     const actor = await f.actor(5);
     const list = await f.pool.listPool(actor, { keyword: account.name });
-    expect(list).toMatchObject({ total: 1, items: [{ accountId, contactCount: 1, dealBand: '无历史成交', reasonLabel: '客户暂无需求', version: 1 }] });
+    expect(list).toMatchObject({
+      total: 1,
+      items: [{ accountId, name: account.name, contactCount: 1, dealBand: '无历史成交', reasonLabel: '客户暂无需求', version: 1, claimableAt: null }],
+    });
+    expect(list.items[0].name).not.toContain('***');
+    const returnedList = await f.pool.listPool(await f.actor(4), { keyword: account.name });
+    expect(returnedList.items[0].claimableAt).toBeTruthy();
+
     const registry = createMcpRegistry();
     registry.register(crmMcpProvider(f.read, f.deals, f.service));
     const tool = (name: string, args: Row) => {
@@ -138,9 +145,13 @@ describe('browsing', () => {
       if (found.status !== 'ok') throw new Error(found.status);
       return found.tool.execute(args, { actor: who, signal: new AbortController().signal });
     };
-    const answers = JSON.stringify([list, await f.pool.getPoolAccount(actor, { accountId }), await f.pool.listPool(await f.actor(1), {}),
-      await tool('crm_pool_search', { keyword: '示例' }), await tool('crm_pool_get', { account_id: accountId })]);
-    for (const secret of [mobile, mobile.slice(-4), mail, handle, account.name, '示例联系人']) expect(answers).not.toContain(secret);
+    const detail = await f.pool.getPoolAccount(actor, { accountId });
+    expect(detail.item.name).toBe(account.name);
+    const search = await tool('crm_pool_search', { keyword: '示例' });
+    const fetched = await tool('crm_pool_get', { account_id: accountId });
+    const answers = JSON.stringify([list, detail, await f.pool.listPool(await f.actor(1), {}), search, fetched]);
+    expect(answers).toContain(account.name);
+    for (const secret of [mobile, mobile.slice(-4), mail, handle, '示例联系人']) expect(answers).not.toContain(secret);
     for (const key of ['phone', 'mobile', 'wechat', 'email', 'imHandle', 'recording', 'requirementSummary']) expect(answers).not.toContain('"' + key);
     for (const keyword of [mobile, mail]) await expect(f.pool.listPool(actor, { keyword })).rejects.toMatchObject({ status: 400, code: 'CONTACT_DATA_FORBIDDEN' });
     expect((await f.pool.listPool(actor, { keyword: handle })).total).toBe(0);

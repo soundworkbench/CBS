@@ -226,7 +226,9 @@ export function createPoolService(db: Database, read: ActorReader, deps: PoolDep
       }
       const where = POOL_FROM + parts.join(' AND ');
       const [count] = await run('SELECT count(*)::int AS total' + where, [...binds.values]);
-      const rows = await run('SELECT ' + POOL_COLUMNS + where + ' ORDER BY r.entered_at DESC, crm_accounts.id DESC LIMIT ' + binds.add(pageSize) +
+      const cooldownSql = ', (SELECT c.claimable_at FROM crm_pool_cooldowns c WHERE c.account_id = crm_accounts.id AND c.user_id = ' +
+        binds.add(scoped.id) + '::bigint AND c.claimable_at > ' + binds.add(now.toISOString()) + '::timestamptz) AS claimable_at';
+      const rows = await run('SELECT ' + POOL_COLUMNS + cooldownSql + where + ' ORDER BY r.entered_at DESC, crm_accounts.id DESC LIMIT ' + binds.add(pageSize) +
         '::int OFFSET ' + binds.add((page - 1) * pageSize) + '::int', binds.values);
       return { page, pageSize, total: Number(count.total), items: rows.map(row => publicPoolItem(row, now)) };
     },
@@ -242,8 +244,9 @@ export function createPoolService(db: Database, read: ActorReader, deps: PoolDep
       const events = await run('SELECT action, actor_id, detail, created_at FROM crm_pool_events WHERE account_id = $1::bigint ' +
         "AND action IN ('enter', 'return', 'force', 'claim', 'assign', 'release') ORDER BY id DESC LIMIT 50", [accountId]);
       const names = await people.names(events.map(event => String(event.actor_id)));
+      const claimableAt = await store.cooldown(accountId, actor.id, now);
       return {
-        item: publicPoolItem(row, now), claimableAt: await store.cooldown(accountId, actor.id, now),
+        item: publicPoolItem(row, now, claimableAt), claimableAt,
         history: events.map(({ action, actor_id: by, detail, created_at: at }) => {
           const { reason } = detail as Row;
           return {
