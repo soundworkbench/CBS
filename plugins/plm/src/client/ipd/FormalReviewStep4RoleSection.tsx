@@ -1,0 +1,269 @@
+import React, { useEffect, useState } from 'react';
+import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { CheckCircle2, Users } from 'lucide-react';
+import type {
+  IpdFormalReviewOverallDecision,
+  IpdReviewTodoItem,
+  IpdRoleAssessment,
+  IpdRoleAssessmentDecision,
+} from './ipdClientTypes.js';
+import { cardSurfaceStyle, IPD_TOKENS, subtleCardStyle } from './ipdStyles.js';
+
+const ROLE_DECISION_META: Record<
+  IpdRoleAssessmentDecision,
+  { label: string; tone: 'quiet' | 'ok' | 'danger' }
+> = {
+  pending: { label: '待表决', tone: 'quiet' },
+  yes: { label: '√ 是', tone: 'ok' },
+  no: { label: '× 否', tone: 'danger' },
+};
+
+export interface FormalReviewStep4RoleSectionProps {
+  roundKey: string;
+  roleAssessments: ReadonlyArray<IpdRoleAssessment>;
+  initialOverallDecision?: IpdFormalReviewOverallDecision | null;
+  initialReviewTodos?: ReadonlyArray<IpdReviewTodoItem>;
+  roundPending: boolean;
+  canConclude: boolean;
+  readonly?: boolean;
+  busy?: boolean;
+  reviewerNameMap?: ReadonlyMap<string, string>;
+  onSubmitRoleVote: (roleKey: string, decision: 'yes' | 'no') => Promise<void> | void;
+  onSubmitConclusion: (
+    overallDecision: IpdFormalReviewOverallDecision,
+    reviewTodosText: string,
+  ) => Promise<void> | void;
+}
+
+export function FormalReviewStep4RoleSection({
+  roundKey,
+  roleAssessments,
+  initialOverallDecision = null,
+  initialReviewTodos = [],
+  roundPending,
+  canConclude,
+  readonly = false,
+  busy = false,
+  reviewerNameMap,
+  onSubmitRoleVote,
+  onSubmitConclusion,
+}: FormalReviewStep4RoleSectionProps) {
+  const [overallDecision, setOverallDecision] = useState<IpdFormalReviewOverallDecision | null>(
+    initialOverallDecision ?? null,
+  );
+  const [reviewTodosText, setReviewTodosText] = useState(() =>
+    initialReviewTodos.map((t) => t.text).join('\n'),
+  );
+
+  useEffect(() => {
+    setOverallDecision(initialOverallDecision ?? null);
+    setReviewTodosText(initialReviewTodos.map((t) => t.text).join('\n'));
+  }, [roundKey, initialOverallDecision, initialReviewTodos]);
+
+  const conclusionDisabled = !roundPending || !canConclude || readonly || busy;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div
+        style={{
+          ...subtleCardStyle,
+          padding: '8px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+          flexWrap: 'wrap',
+        }}
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600 }}>
+          <Users size={13} aria-hidden="true" />
+          角色会签表决（仅限对应角色本人表决，默认待表决）
+        </span>
+        <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
+          已表决 {roleAssessments.filter((r) => r.decision !== 'pending').length}/{roleAssessments.length} 个角色
+        </span>
+      </div>
+
+      <div data-testid="step4-role-signoff-list" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        {roleAssessments.map((role) => {
+          const decisionMeta = ROLE_DECISION_META[role.decision ?? 'pending'] ?? ROLE_DECISION_META.pending;
+          const myVote = role.votes?.find((v) => v.mine);
+          const isMine = role.mine === true || Boolean(myVote);
+          const myDecision: IpdRoleAssessmentDecision = myVote?.decision ?? (isMine ? role.decision ?? 'pending' : 'pending');
+          const canVote = isMine && roundPending && !readonly;
+
+          return (
+            <div
+              key={role.roleKey}
+              data-testid={`step4-role-row-${role.roleKey}`}
+              data-readonly-reviewer={isMine ? 'false' : 'true'}
+              style={{
+                ...cardSurfaceStyle,
+                padding: '8px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1, minWidth: '180px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 600, color: IPD_TOKENS.textPrimary, minWidth: '84px' }}>
+                  {role.roleName}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                  {role.reviewers.length === 0 ? (
+                    <StatusPill tone="quiet">未指定评审人</StatusPill>
+                  ) : (
+                    role.reviewers.map((rev) => {
+                      const uid = rev.userId ?? '';
+                      const vote = role.votes?.find((v) => uid && v.reviewerUserId === uid);
+                      const label = (uid && reviewerNameMap?.get(uid)) || rev.displayName || uid;
+                      const voteMeta = ROLE_DECISION_META[vote?.decision ?? 'pending'] ?? ROLE_DECISION_META.pending;
+                      return (
+                        <span
+                          key={uid || rev.memberId || rev.displayName}
+                          style={{
+                            ...subtleCardStyle,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 7px',
+                            fontSize: '12px',
+                          }}
+                        >
+                          <span>{label}</span>
+                          {vote?.mine ? (
+                            <StatusPill tone="info">本人</StatusPill>
+                          ) : (
+                            <StatusPill tone="quiet">仅查看</StatusPill>
+                          )}
+                          <StatusPill tone={voteMeta.tone}>{voteMeta.label}</StatusPill>
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                <span data-testid={`step4-role-status-${role.roleKey}`}>
+                  <StatusPill tone={decisionMeta.tone}>{decisionMeta.label}</StatusPill>
+                </span>
+                {canVote && (
+                  <div
+                    role="group"
+                    aria-label={`${role.roleName}本人表决`}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <Button
+                      size="sm"
+                      variant={myDecision === 'yes' ? 'default' : 'outline'}
+                      aria-pressed={myDecision === 'yes'}
+                      disabled={busy}
+                      data-testid={`step4-role-yes-${role.roleKey}`}
+                      onClick={() => void onSubmitRoleVote(role.roleKey, 'yes')}
+                    >
+                      <span>√ 是</span>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={myDecision === 'no' ? 'destructive' : 'outline'}
+                      aria-pressed={myDecision === 'no'}
+                      disabled={busy}
+                      data-testid={`step4-role-no-${role.roleKey}`}
+                      onClick={() => void onSubmitRoleVote(role.roleKey, 'no')}
+                    >
+                      <span>× 否</span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Overall decision & Review Todos */}
+      <div
+        data-testid="step4-overall-conclusion-section"
+        style={{ ...cardSurfaceStyle, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '12.5px', fontWeight: 600, color: IPD_TOKENS.textPrimary }}>评审结论</span>
+          <div role="radiogroup" aria-label="评审结论" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <Button
+              size="sm"
+              role="radio"
+              aria-checked={overallDecision === 'pass'}
+              variant={overallDecision === 'pass' ? 'default' : 'outline'}
+              disabled={conclusionDisabled}
+              data-testid="step4-overall-pass"
+              onClick={() => setOverallDecision('pass')}
+            >
+              通过（进入第 5 步自动归档决议）
+            </Button>
+            <Button
+              size="sm"
+              role="radio"
+              aria-checked={overallDecision === 'fail'}
+              variant={overallDecision === 'fail' ? 'destructive' : 'outline'}
+              disabled={conclusionDisabled}
+              data-testid="step4-overall-fail"
+              onClick={() => setOverallDecision('fail')}
+            >
+              不通过（携带待办退回第 2 步实时预审）
+            </Button>
+          </div>
+        </div>
+
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <span style={{ fontSize: '12px', fontWeight: 600, color: IPD_TOKENS.textPrimary }}>评审待办</span>
+          <textarea
+            aria-label="评审待办"
+            data-testid="step4-review-todos"
+            rows={3}
+            disabled={conclusionDisabled}
+            value={reviewTodosText}
+            onChange={(e) => setReviewTodosText(e.target.value)}
+            placeholder="每行一条待整改或跟进事项；若选择「不通过」，提交后将携带待办自动退回至「2. 实时预审」并留存展示。"
+            style={{
+              width: '100%',
+              padding: '7px 9px',
+              border: `1px solid ${IPD_TOKENS.border}`,
+              borderRadius: IPD_TOKENS.radius,
+              backgroundColor: IPD_TOKENS.surface,
+              color: IPD_TOKENS.textPrimary,
+              fontSize: '12px',
+              resize: 'vertical',
+              boxSizing: 'border-box',
+            }}
+          />
+        </label>
+
+        {roundPending && canConclude && !readonly && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button
+              size="sm"
+              variant={overallDecision === 'fail' ? 'destructive' : 'default'}
+              disabled={busy || !overallDecision}
+              data-testid="step4-submit-conclusion"
+              onClick={() => {
+                if (overallDecision) void onSubmitConclusion(overallDecision, reviewTodosText);
+              }}
+            >
+              <CheckCircle2 size={12} aria-hidden="true" />
+              {busy
+                ? '提交中…'
+                : overallDecision === 'fail'
+                  ? '确认不通过并退回预审'
+                  : overallDecision === 'pass'
+                    ? '确认通过并归档决议'
+                    : '提交评审结论'}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

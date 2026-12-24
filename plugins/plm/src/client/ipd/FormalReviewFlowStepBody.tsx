@@ -11,12 +11,10 @@ import type {
   IpdAgentDeliverableRecord,
   IpdEmployeeDirectoryItem,
   IpdEmployeeDirectoryResponse,
-  IpdFormalReviewOverallDecision,
   IpdPresetRoleReviewers,
   IpdReviewFindingRecord,
   IpdReviewTodoItem,
   IpdRoleAssessment,
-  IpdRoleAssessmentDecision,
   IpdRoleReviewerRef,
   SubmitFormalReviewInput,
   SubmitFormalReviewResult,
@@ -32,7 +30,6 @@ export function defaultRoleRowsForNode(nodeKey: ReviewNodeKey): Step3RoleRowDraf
     roleKey,
     roleName: nameByKey.get(roleKey) ?? roleKey,
     reviewers: [],
-    decision: 'yes' as const,
   }));
 }
 
@@ -47,7 +44,6 @@ export function buildRoleRows(
           roleKey: p.roleKey,
           roleName: p.roleName,
           reviewers: p.reviewers.map((r) => ({ ...r })),
-          decision: 'yes' as const,
         }))
       : defaultRoleRowsForNode(nodeKey);
 
@@ -59,7 +55,6 @@ export function buildRoleRows(
     return {
       ...row,
       reviewers: saved.reviewers.length > 0 ? saved.reviewers.map((r) => ({ ...r })) : row.reviewers,
-      decision: saved.decision,
     };
   });
 }
@@ -97,8 +92,6 @@ export interface FormalReviewFlowStepBodyProps {
   roleRows: ReadonlyArray<Step3RoleRowDraft>;
   selectableReviewers: ReadonlyArray<IpdEmployeeDirectoryItem>;
   onSearchReviewers?: (query: string, signal?: AbortSignal) => Promise<IpdEmployeeDirectoryResponse | null>;
-  overallDecision: IpdFormalReviewOverallDecision;
-  reviewTodosText: string;
   uniqueReviewerCount: number;
   canSubmitStep3: boolean;
   startingReview: boolean;
@@ -117,9 +110,6 @@ export interface FormalReviewFlowStepBodyProps {
   onRunPrereview: () => void;
   onAddRoleReviewer: (roleKey: string, item: IpdEmployeeDirectoryItem) => void;
   onRemoveRoleReviewer: (roleKey: string, target: IpdRoleReviewerRef) => void;
-  onRoleDecisionChange: (roleKey: string, decision: IpdRoleAssessmentDecision) => void;
-  onOverallDecisionChange: (decision: IpdFormalReviewOverallDecision) => void;
-  onReviewTodosChange: (text: string) => void;
   onStartFormalReview: () => void;
   onSubmitVote: (input: SubmitFormalReviewInput) => Promise<SubmitFormalReviewResult>;
   onSignoffSubmitted: (result: SubmitFormalReviewResult) => Promise<void>;
@@ -145,8 +135,6 @@ export function FormalReviewFlowStepBody({
   roleRows,
   selectableReviewers,
   onSearchReviewers,
-  overallDecision,
-  reviewTodosText,
   uniqueReviewerCount,
   canSubmitStep3,
   startingReview,
@@ -165,9 +153,6 @@ export function FormalReviewFlowStepBody({
   onRunPrereview,
   onAddRoleReviewer,
   onRemoveRoleReviewer,
-  onRoleDecisionChange,
-  onOverallDecisionChange,
-  onReviewTodosChange,
   onStartFormalReview,
   onSubmitVote,
   onSignoffSubmitted,
@@ -215,8 +200,6 @@ export function FormalReviewFlowStepBody({
         roleRows={roleRows}
         selectableReviewers={selectableReviewers}
         onSearchReviewers={onSearchReviewers}
-        overallDecision={overallDecision}
-        reviewTodosText={reviewTodosText}
         uniqueReviewerCount={uniqueReviewerCount}
         canSubmit={canSubmitStep3}
         disabled={nodeCompleted || roundPending || isReadonly}
@@ -224,9 +207,6 @@ export function FormalReviewFlowStepBody({
         lastReceipt={lastReceipt}
         onAddReviewer={onAddRoleReviewer}
         onRemoveReviewer={onRemoveRoleReviewer}
-        onDecisionChange={onRoleDecisionChange}
-        onOverallDecisionChange={onOverallDecisionChange}
-        onReviewTodosChange={onReviewTodosChange}
         onStart={onStartFormalReview}
         onPrev={() => onSelectStep('prereview')}
         onGoSignoff={() => onSelectStep('signoff')}
@@ -243,6 +223,7 @@ export function FormalReviewFlowStepBody({
             mode="signoff"
             maxRoundNo={maxRoundNo}
             reviewerNameMap={reviewerNameMap}
+            readonly={isReadonly || nodeCompleted}
             loadingRound={loadingRound}
             onSubmitVote={onSubmitVote}
             onSubmitted={onSignoffSubmitted}
@@ -250,7 +231,7 @@ export function FormalReviewFlowStepBody({
           />
         ) : (
           <div style={{ ...subtleCardStyle, padding: '10px 12px', fontSize: '12px', color: IPD_TOKENS.textMuted }}>
-            尚未发起正式评审，请先在第 3 步确认评审角色与结论并发起正式评审。
+            尚未发起正式评审，请先在第 3 步确认评审角色与评委并发起正式评审。
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>

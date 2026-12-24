@@ -308,7 +308,7 @@ export interface StartFormalReviewRoleAssessmentInput {
     memberId?: string | null;
     displayName?: string;
   }>;
-  decision: IpdRoleAssessmentDecision;
+  decision?: IpdRoleAssessmentDecision;
 }
 
 export interface StartFormalReviewInput {
@@ -370,7 +370,7 @@ export interface StartFormalReviewResult {
   nodeLockVersion: number;
   snapshot: FormalReviewSnapshot;
   report?: unknown;
-  overallDecision?: IpdFormalReviewOverallDecision;
+  overallDecision?: IpdFormalReviewOverallDecision | null;
   reviewStepStatus?: IpdFormalReviewStepStatus;
   roleAssessments?: IpdRoleAssessment[];
   reviewTodos?: IpdReviewTodoItem[];
@@ -398,17 +398,37 @@ export interface FormalReviewReport {
   failedRoles?: string[];
 }
 
-export interface SubmitFormalReviewInput {
-  projectId: string;
-  nodeKey: string;
-  roundNo: number;
-  itemKey: string;
-  verdict: FormalReviewVerdict;
-  opinion: string;
-}
+export type SubmitFormalReviewInput =
+  | {
+      projectId: string;
+      nodeKey: string;
+      roundNo: number;
+      itemKey: string;
+      verdict: FormalReviewVerdict;
+      opinion: string;
+    }
+  | {
+      projectId: string;
+      nodeKey: string;
+      roundNo: number;
+      roleKey: string;
+      decision: 'yes' | 'no';
+    }
+  | {
+      projectId: string;
+      nodeKey: string;
+      roundNo: number;
+      overallDecision: IpdFormalReviewOverallDecision;
+      reviewTodos?: string | IpdReviewTodoItem[];
+    };
 
 export interface SubmitFormalReviewResult {
   roundNo: number;
+  status?: FormalReviewRoundStatus;
+  overallDecision?: IpdFormalReviewOverallDecision | null;
+  reviewStepStatus?: IpdFormalReviewStepStatus;
+  roleAssessments?: IpdRoleAssessment[];
+  reviewTodos?: IpdReviewTodoItem[];
   report: FormalReviewReport | null;
   nodeLockVersion: number;
 }
@@ -438,6 +458,7 @@ export interface FormalReviewDetailResponse {
   overallDecision?: IpdFormalReviewOverallDecision | null;
   reviewTodos?: IpdReviewTodoItem[];
   reviewStepStatus?: IpdFormalReviewStepStatus;
+  canConclude?: boolean;
 }
 
 export type GetFormalReviewParams =

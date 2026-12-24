@@ -8,12 +8,14 @@ import {
   type AiPrereviewVerdict,
 } from '../../shared/ai-prereview/index';
 import { errorText } from '../api/feedback';
+import { FormalReviewStep4RoleSection } from './FormalReviewStep4RoleSection';
 import type {
   FormalReviewDetailResponse,
   FormalReviewItemRecord,
   FormalReviewItemVerdict,
   FormalReviewRoundStatus,
   FormalReviewVerdict,
+  IpdFormalReviewOverallDecision,
   SubmitFormalReviewInput,
   SubmitFormalReviewResult,
 } from './ipdClientTypes.js';
@@ -70,6 +72,7 @@ export interface FormalReviewSignoffPanelProps {
   mode?: 'signoff' | 'summary' | 'full';
   maxRoundNo?: number;
   reviewerNameMap?: ReadonlyMap<string, string>;
+  readonly?: boolean;
   onSubmitVote?: (input: SubmitFormalReviewInput) => Promise<SubmitFormalReviewResult>;
   onSubmitted?: (result: SubmitFormalReviewResult) => Promise<void> | void;
   onSelectRoundNo?: (roundNo: number) => Promise<void> | void;
@@ -82,6 +85,7 @@ export function FormalReviewSignoffPanel({
   mode = 'full',
   maxRoundNo,
   reviewerNameMap,
+  readonly = false,
   onSubmitVote = submitIpdFormalReview,
   onSubmitted,
   onSelectRoundNo,
@@ -184,34 +188,72 @@ export function FormalReviewSignoffPanel({
     }
   };
 
+  const handleRoleVote = async (roleKey: string, decision: 'yes' | 'no') => {
+    if (review.status !== 'pending' || readonly || submittingKey || loadingRound) return;
+    const roundKeyAtStart = `${review.projectId}::${review.nodeKey}::${review.roundId}::${review.roundNo}`;
+    setSubmittingKey(`role:${roleKey}`);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const result = await onSubmitVote({
+        projectId: review.projectId,
+        nodeKey: review.nodeKey,
+        roundNo: review.roundNo,
+        roleKey,
+        decision,
+      });
+      if (!mountedRef.current || activeRoundKeyRef.current !== roundKeyAtStart) return;
+      setNoticeMsg(`已提交本人表决：${decision === 'yes' ? '√ 是' : '× 否'}。`);
+      await onSubmitted?.(result);
+    } catch (err) {
+      if (mountedRef.current && activeRoundKeyRef.current === roundKeyAtStart) {
+        setErrorMsg(errorText(err, '提交角色表决失败，请刷新后重试。'));
+      }
+    } finally {
+      if (mountedRef.current && activeRoundKeyRef.current === roundKeyAtStart) setSubmittingKey(null);
+    }
+  };
+
+  const handleSubmitConclusion = async (overallDecision: IpdFormalReviewOverallDecision, reviewTodosText: string) => {
+    if (review.status !== 'pending' || readonly || submittingKey || loadingRound) return;
+    const roundKeyAtStart = `${review.projectId}::${review.nodeKey}::${review.roundId}::${review.roundNo}`;
+    setSubmittingKey('conclusion');
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const trimmedTodos = reviewTodosText.trim();
+      const result = await onSubmitVote({
+        projectId: review.projectId,
+        nodeKey: review.nodeKey,
+        roundNo: review.roundNo,
+        overallDecision,
+        ...(trimmedTodos ? { reviewTodos: trimmedTodos } : {}),
+      });
+      if (!mountedRef.current || activeRoundKeyRef.current !== roundKeyAtStart) return;
+      setNoticeMsg(
+        overallDecision === 'pass'
+          ? '正式评审已通过，决议已自动归档并置节点为已完成。'
+          : '正式评审结论为「不通过」，已携带待办退回至「2. 实时预审」。',
+      );
+      await onSubmitted?.(result);
+    } catch (err) {
+      if (mountedRef.current && activeRoundKeyRef.current === roundKeyAtStart) {
+        setErrorMsg(errorText(err, '提交评审结论失败，请刷新后重试。'));
+      }
+    } finally {
+      if (mountedRef.current && activeRoundKeyRef.current === roundKeyAtStart) setSubmittingKey(null);
+    }
+  };
+
+  const roleAssessments = review.roleAssessments ?? review.snapshot?.roleAssessments ?? [];
+  const hasRoleAssessments = roleAssessments.length > 0;
   const showSignoff = mode === 'signoff' || mode === 'full';
   const showSummary = mode === 'summary' || mode === 'full';
 
   return (
-    <div
-      data-testid="formal-review-signoff-panel"
-      data-round-id={review.roundId}
-      data-round-no={review.roundNo}
-      style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
-    >
-      <div
-        style={{
-          ...subtleCardStyle,
-          padding: '10px 12px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '8px',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            flexWrap: 'wrap',
-          }}
-        >
+    <div data-testid="formal-review-signoff-panel" data-round-id={review.roundId} data-round-no={review.roundNo} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ ...subtleCardStyle, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <strong style={{ fontSize: '13px', color: IPD_TOKENS.textPrimary }}>
               {nodeLabel} · 第 {review.roundNo} 轮正式评审
@@ -219,27 +261,15 @@ export function FormalReviewSignoffPanel({
             <StatusPill tone={roundStatus.tone}>{roundStatus.label}</StatusPill>
           </div>
           <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
-            会签进度：{completedVotes}/{totalVotes} 人次
-            {review.status === 'pending' && myPendingCount > 0
-              ? ` · 待本人会签 ${myPendingCount} 项`
-              : ''}
+            {hasRoleAssessments
+              ? `角色表决：${roleAssessments.filter((r) => r.decision !== 'pending').length}/${roleAssessments.length} 个角色`
+              : `会签进度：${completedVotes}/${totalVotes} 人次${review.status === 'pending' && myPendingCount > 0 ? ` · 待本人会签 ${myPendingCount} 项` : ''}`}
           </span>
         </div>
 
         {review.snapshot?.prereview && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              flexWrap: 'wrap',
-              fontSize: '12px',
-              color: IPD_TOKENS.textSecondary,
-            }}
-          >
-            <span>
-              预审快照：{prereviewVerdict} · {review.snapshot.prereview.score} 分
-            </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '12px', color: IPD_TOKENS.textSecondary }}>
+            <span>预审快照：{prereviewVerdict} · {review.snapshot.prereview.score} 分</span>
             <span>否决项失败：{review.snapshot.prereview.vetoFailures}</span>
             <span>常规失败退回阈值：{review.snapshot.threshold} 项</span>
             <span>交付件快照：{review.snapshot.deliverables?.length ?? 0} 项</span>
@@ -247,20 +277,10 @@ export function FormalReviewSignoffPanel({
         )}
 
         {roundNumbers.length > 1 && onSelectRoundNo && (
-          <div
-            data-testid="formal-review-round-switcher"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
-          >
+          <div data-testid="formal-review-round-switcher" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>历史轮次：</span>
             {roundNumbers.map((no) => (
-              <Button
-                key={no}
-                size="sm"
-                variant={no === review.roundNo ? 'default' : 'outline'}
-                disabled={loadingRound || submittingKey !== null}
-                data-testid={`formal-review-round-btn-${no}`}
-                onClick={() => void onSelectRoundNo(no)}
-              >
+              <Button key={no} size="sm" variant={no === review.roundNo ? 'default' : 'outline'} disabled={loadingRound || submittingKey !== null} data-testid={`formal-review-round-btn-${no}`} onClick={() => void onSelectRoundNo(no)}>
                 第 {no} 轮
               </Button>
             ))}
@@ -270,25 +290,29 @@ export function FormalReviewSignoffPanel({
 
       {errorMsg && <Alert variant="destructive">{errorMsg}</Alert>}
       {noticeMsg && (
-        <div
-          role="status"
-          data-testid="formal-review-signoff-notice"
-          style={{
-            ...subtleCardStyle,
-            padding: '8px 10px',
-            fontSize: '12px',
-            color: IPD_TOKENS.okText,
-          }}
-        >
+        <div role="status" data-testid="formal-review-signoff-notice" style={{ ...subtleCardStyle, padding: '8px 10px', fontSize: '12px', color: IPD_TOKENS.okText }}>
           {noticeMsg}
         </div>
       )}
 
-      {showSignoff && (
-        <div
-          data-testid="formal-review-criteria-list"
-          style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
-        >
+      {showSignoff && hasRoleAssessments && (
+        <FormalReviewStep4RoleSection
+          roundKey={`${review.projectId}::${review.nodeKey}::${review.roundId}::${review.roundNo}`}
+          roleAssessments={roleAssessments}
+          initialOverallDecision={review.overallDecision ?? review.snapshot?.overallDecision ?? null}
+          initialReviewTodos={review.reviewTodos ?? review.snapshot?.reviewTodos ?? []}
+          roundPending={review.status === 'pending'}
+          canConclude={review.canConclude !== false}
+          readonly={readonly}
+          busy={submittingKey !== null || loadingRound}
+          reviewerNameMap={reviewerNameMap}
+          onSubmitRoleVote={handleRoleVote}
+          onSubmitConclusion={handleSubmitConclusion}
+        />
+      )}
+
+      {showSignoff && !hasRoleAssessments && (
+        <div data-testid="formal-review-criteria-list" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {(review.snapshot?.criteria ?? []).map((criterion) => {
             const votes = review.items.filter((item) => item.itemKey === criterion.itemKey);
             const aggregated = aggregateCriterionVerdict(votes);
@@ -468,100 +492,61 @@ export function FormalReviewSignoffPanel({
       )}
 
       {showSummary && review.report && (
-        <div
-          data-testid="formal-review-summary-report"
-          style={{
-            ...cardSurfaceStyle,
-            padding: '12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-              flexWrap: 'wrap',
-            }}
-          >
+        <div data-testid="formal-review-summary-report" style={{ ...cardSurfaceStyle, padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               {review.report.passed ? (
                 <CheckCircle2 size={16} style={{ color: IPD_TOKENS.okText }} aria-hidden="true" />
               ) : (
                 <ShieldAlert size={16} style={{ color: IPD_TOKENS.errText }} aria-hidden="true" />
               )}
-              <strong style={{ fontSize: '13px', color: IPD_TOKENS.textPrimary }}>
-                第 {review.roundNo} 轮汇总结论
-              </strong>
-              <StatusPill tone={review.report.passed ? 'ok' : 'danger'}>
-                {review.report.passed ? '通过' : '退回整改'}
-              </StatusPill>
+              <strong style={{ fontSize: '13px', color: IPD_TOKENS.textPrimary }}>第 {review.roundNo} 轮汇总结论</strong>
+              <StatusPill tone={review.report.passed ? 'ok' : 'danger'}>{review.report.passed ? '通过' : '退回整改'}</StatusPill>
             </div>
             {!review.report.passed && onStartNextRound && (
-              <Button
-                size="sm"
-                variant="outline"
-                data-testid="formal-review-next-round-btn"
-                onClick={onStartNextRound}
-              >
+              <Button size="sm" variant="outline" data-testid="formal-review-next-round-btn" onClick={onStartNextRound}>
                 <RotateCcw size={13} aria-hidden="true" />
                 返回第 1 步发起下一轮
               </Button>
             )}
           </div>
 
-          <div
-            data-testid="formal-review-summary-banner"
-            style={{
-              ...subtleCardStyle,
-              padding: '8px 10px',
-              fontSize: '12px',
-              color: review.report.passed ? IPD_TOKENS.okText : IPD_TOKENS.errText,
-            }}
-          >
+          <div data-testid="formal-review-summary-banner" style={{ ...subtleCardStyle, padding: '8px 10px', fontSize: '12px', color: review.report.passed ? IPD_TOKENS.okText : IPD_TOKENS.errText }}>
             {review.report.passed
-              ? `正式评审通过（否决项失败 0 项，常规项失败 ${review.report.regularFailures} 项 < 阈值 ${review.report.threshold} 项），节点已自动置为已完成。`
-              : `本轮评审未通过（否决项失败 ${review.report.vetoFailures} 项，常规项失败 ${review.report.regularFailures} 项，退回阈值 ${review.report.threshold} 项），请整改交付件后发起下一轮复审。`}
+              ? `正式评审通过（否决项失败 0 项，常规项失败 ${review.report.regularFailures ?? 0} 项 < 阈值 ${review.report.threshold ?? 0} 项），节点已自动置为已完成。`
+              : `本轮评审未通过（否决项失败 ${review.report.vetoFailures ?? 0} 项，常规项失败 ${review.report.regularFailures ?? 0} 项，退回阈值 ${review.report.threshold ?? 0} 项），请整改交付件后发起下一轮复审。`}
           </div>
+
+          {(review.report.roleAssessments?.length ?? 0) > 0 && (
+            <div data-testid="formal-review-report-roles" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {review.report.roleAssessments!.map((role) => (
+                <StatusPill key={role.roleKey} tone={role.decision === 'yes' ? 'ok' : role.decision === 'no' ? 'danger' : 'quiet'}>
+                  {role.roleName}：{role.decision === 'yes' ? '√ 是' : role.decision === 'no' ? '× 否' : '待表决'}
+                </StatusPill>
+              ))}
+            </div>
+          )}
+
+          {(review.report.reviewTodos?.length ?? 0) > 0 && (
+            <ul data-testid="formal-review-report-todos" style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: IPD_TOKENS.textSecondary }}>
+              {review.report.reviewTodos!.map((t, idx) => <li key={`${t.text}-${idx}`}>{t.text}</li>)}
+            </ul>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {(review.report.elements ?? []).map((el) => {
               const meta = FORMAL_REVIEW_VERDICT_META[el.verdict];
               return (
-                <div
-                  key={el.itemKey}
-                  data-testid={`formal-review-report-el-${el.itemKey}`}
-                  style={{
-                    ...subtleCardStyle,
-                    padding: '8px 10px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                    }}
-                  >
+                <div key={el.itemKey} data-testid={`formal-review-report-el-${el.itemKey}`} style={{ ...subtleCardStyle, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <span style={{ fontSize: '12.5px', fontWeight: 500 }}>{el.title}</span>
-                      <StatusPill tone={el.isVeto ? 'danger' : 'quiet'}>
-                        {el.isVeto ? '一票否决' : '常规'}
-                      </StatusPill>
+                      <StatusPill tone={el.isVeto ? 'danger' : 'quiet'}>{el.isVeto ? '一票否决' : '常规'}</StatusPill>
                     </div>
                     <StatusPill tone={meta.tone}>{meta.label}</StatusPill>
                   </div>
                   {el.opinions.length > 0 && (
-                    <div style={{ fontSize: '12px', color: IPD_TOKENS.textSecondary }}>
-                      汇总意见：{el.opinions.join('；')}
-                    </div>
+                    <div style={{ fontSize: '12px', color: IPD_TOKENS.textSecondary }}>汇总意见：{el.opinions.join('；')}</div>
                   )}
                 </div>
               );
@@ -571,11 +556,10 @@ export function FormalReviewSignoffPanel({
       )}
 
       {showSummary && !review.report && (
-        <div
-          data-testid="formal-review-summary-pending"
-          style={{ ...subtleCardStyle, padding: '10px 12px', fontSize: '12px', color: IPD_TOKENS.textMuted }}
-        >
-          本轮会签尚未全部完成（已完成 {completedVotes}/{totalVotes} 人次），全部审核人提交后将自动生成汇总结论。
+        <div data-testid="formal-review-summary-pending" style={{ ...subtleCardStyle, padding: '10px 12px', fontSize: '12px', color: IPD_TOKENS.textMuted }}>
+          {hasRoleAssessments
+            ? '本轮评审尚未提交整体评审结论，请在第 4 步完成角色会签并提交评审结论。'
+            : `本轮会签尚未全部完成（已完成 ${completedVotes}/${totalVotes} 人次），全部审核人提交后将自动生成汇总结论。`}
         </div>
       )}
     </div>

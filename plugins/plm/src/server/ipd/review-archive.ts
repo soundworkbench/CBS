@@ -12,6 +12,8 @@ type Decision = {
   passed: boolean;
   elements: { title: string; isVeto: boolean; verdict: string; opinions: unknown[] }[];
   comment?: string;
+  roleAssessments?: Array<{ roleName: string; decision: string }>;
+  reviewTodos?: Array<{ text: string; owner?: string; dueDate?: string }>;
 };
 
 export function archiveSlots(specs: ReturnType<typeof reviewDeliverables>): Slot[] {
@@ -27,6 +29,10 @@ function literal(value: unknown) {
   return String(value ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/[\\`*_{}[\]()<>|#!~&]/g, '\\$&');
 }
 
+const roleDecisionLabels = new Map(Object.entries({
+  yes: '√ 是', no: '× 否', pending: '待表决',
+}));
+
 function markdown(name: string, project: Row, node: Row, decision: Decision) {
   const lines = [
     '# ' + literal(name), '',
@@ -41,6 +47,20 @@ function markdown(name: string, project: Row, node: Row, decision: Decision) {
     for (const opinion of item.opinions) lines.push('  - ' + literal(opinion));
   }
   if (!decision.elements.length) lines.push('无独立评审要素');
+  if (decision.roleAssessments?.length) {
+    lines.push('', '## 角色会签表决', '');
+    for (const role of decision.roleAssessments) {
+      lines.push('- ' + literal(role.roleName) + '：' + (roleDecisionLabels.get(role.decision) ?? literal(role.decision)));
+    }
+  }
+  if (decision.reviewTodos?.length) {
+    lines.push('', '## 评审待办', '');
+    for (const todo of decision.reviewTodos) {
+      const meta = [todo.owner ? `责任人：${literal(todo.owner)}` : '', todo.dueDate ? `截止：${literal(todo.dueDate)}` : '']
+        .filter(Boolean).join(' · ');
+      lines.push('- ' + literal(todo.text) + (meta ? `（${meta}）` : ''));
+    }
+  }
   lines.push('', '## 评审结论', '', decision.passed ? '通过' : '不通过，退回整改');
   if (decision.comment) lines.push('', '决策意见：' + literal(decision.comment));
   return lines.join('\n') + '\n';
