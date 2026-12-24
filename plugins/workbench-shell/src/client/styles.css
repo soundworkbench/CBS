@@ -168,7 +168,7 @@
 }
 .sw-shell-root .sw-command-footer kbd { border: 1px solid var(--sw-border); border-radius: 4px; margin-right: 3px; padding: 0px 4px; }
 .sw-shell-root .sw-command-shortcut { margin-left: auto; }
-.sw-shell-root .sw-drawer { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(440px, 100vw); max-width: none; border-radius: 12px 0 0 12px; }
+.sw-shell-root .sw-drawer:not(.sw-detail-drawer):not([data-slot="detail-drawer"]):not([data-layout="split"]) { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(440px, 100vw); max-width: none; border-radius: 12px 0 0 12px; }
 .sw-shell-root .sw-drawer[data-state="open"] { animation: sw-drawer-in 170ms ease-out; }
 @keyframes sw-drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { .sw-shell-root .sw-drawer[data-state="open"] { animation: none; } }
