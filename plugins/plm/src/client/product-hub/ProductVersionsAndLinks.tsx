@@ -25,8 +25,8 @@ import {
   type RdProductVersionRecord,
   type UnlinkedProjectSummary,
 } from '../../shared/product-workbench/types';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
-import { DetailSheet } from '../components/DetailSheet';
 import { Overlay } from '../ui/Overlay';
 import { RdSelect } from '../ui/RdSelect';
 import {
@@ -679,18 +679,44 @@ export const ProductProjectLinksSection: React.FC<ProductProjectLinksSectionProp
         </Table>
       )}
 
-      <DetailSheet
+      <DetailDrawer
         open={drawerOpen}
-        swapKey={drawerOpen ? `bind-project:${productId ?? 'none'}` : 'bind-project:closed'}
+        onOpenChange={(next) => {
+          if (!next && !submitting) setDrawerOpen(false);
+        }}
+        recordKey={drawerOpen ? `bind-project:${productId ?? 'none'}` : 'bind-project:closed'}
         title="显式绑定研发项目（N:M 治理）"
-        subtitle={`目标产品：${productName}`}
-        width={500}
-        onRequestClose={() => !submitting && setDrawerOpen(false)}
-        body={
-          <form
-            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            onSubmit={(e) => void handleBindSubmit(e)}
-          >
+        description={`目标产品：${productName}`}
+        size="sm"
+        busy={submitting}
+        nonModal
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={submitting}
+              onClick={() => setDrawerOpen(false)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={submitting}
+              data-submit-project-link="true"
+              onClick={() => void handleBindSubmit()}
+            >
+              {submitting ? '绑定中…' : '确认显式绑定'}
+            </Button>
+          </div>
+        }
+      >
+        <form
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+          onSubmit={(e) => void handleBindSubmit(e)}
+        >
             {formError && (
               <div className="rd-ph-error-box" role="alert">
                 {formError}
@@ -778,30 +804,7 @@ export const ProductProjectLinksSection: React.FC<ProductProjectLinksSectionProp
               />
             </label>
           </form>
-        }
-        footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={submitting}
-              onClick={() => setDrawerOpen(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={submitting}
-              data-submit-project-link="true"
-              onClick={() => void handleBindSubmit()}
-            >
-              {submitting ? '绑定中…' : '确认显式绑定'}
-            </Button>
-          </div>
-        }
-      />
+      </DetailDrawer>
     </div>
   );
 };

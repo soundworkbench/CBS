@@ -8,7 +8,7 @@ import { DualSourceSelectorPanel } from '../src/client/part-selector/DualSourceS
 import { PartDetailPage } from '../src/client/part-selector/PartDetailPage';
 import { ExternalPartImportModal } from '../src/client/part-selector/ExternalPartImportModal';
 import { AccessControlProvider } from '../src/client/access-control';
-import { DetailSheet } from '../src/client/components/DetailSheet';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import type { PlmDrawerPayload } from '../src/client/plm/PlmDetailContent';
 import { PlmView } from '../src/client/plm/PlmView';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control/types';
@@ -365,9 +365,17 @@ describe('part detail and external import', () => {
       return <>
         <PlmView initialTab="parts" partSapCode={SAP_PART.sapCode} apiClient={apiClient}
           drawerOpen={open} onOpenDrawer={setDrawer} onOpenPartDetail={onOpenPartDetail} />
-        <DetailSheet open={open} swapKey={drawer?.swapKey ?? ''} title={drawer?.title ?? ''}
-          subtitle={drawer?.subtitle ?? ''} body={drawer?.body} footer={drawer?.footer}
-          onRequestClose={() => setDrawer(null)} />
+        <DetailDrawer
+          open={open}
+          onOpenChange={(next) => { if (!next) setDrawer(null); }}
+          recordKey={drawer?.swapKey ?? ''}
+          title={drawer?.title ?? ''}
+          description={drawer?.subtitle || undefined}
+          footer={drawer?.footer || undefined}
+          nonModal
+        >
+          {drawer?.body}
+        </DetailDrawer>
       </>;
     }
 
@@ -377,18 +385,15 @@ describe('part detail and external import', () => {
     const trigger = await screen.findByRole('button', { name: '工程主数据补录' });
     trigger.focus();
     fireEvent.click(trigger);
-    const sheet = await screen.findByRole('dialog', { name: '详情抽屉' });
+    const sheet = await screen.findByRole('dialog');
     const closeButton = within(sheet).getByRole('button', { name: '关闭' });
-    expect(document.activeElement).toBe(closeButton);
-    await waitFor(() => expect(sheet.style.transform).toBe('translate3d(0.00px, 0, 0)'));
     const refocus = vi.fn();
     closeButton.addEventListener('focus', refocus);
 
     fireEvent.keyDown(closeButton, { key: 'Escape' });
-    await waitFor(() => expect(sheet.classList.contains('is-visible')).toBe(false));
-    expect(screen.queryByRole('dialog', { name: '详情抽屉' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(refocus).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it('keeps a dirty import dialog open until discard is confirmed and restores focus', async () => {

@@ -15,8 +15,9 @@ import {
 } from '../api/workbenchApi';
 import type { ActivityPackage, WaistSelection } from '../lib/ipd';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
+import { DetailDrawer, type DetailDrawerSize } from '@soundworkbench/workbench-kit';
 import { injectWorkbenchStyles } from '../styles/injectStyles';
-import { DetailSheet } from './DetailSheet';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useDocumentTheme } from './useInsetShell';
 import { RdWorkbenchApp } from './RdWorkbenchApp';
 import type { NavKey } from './Sidebar';
@@ -29,6 +30,17 @@ const ProjectSheet = deferPanel(() => import('./FlowDomainContainer').then(m => 
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
 const WaistView = deferPanel(() => import('./WaistView').then(m => m.WaistView));
+
+function resolveBlockDrawerSize(width?: number, swapKey?: string): DetailDrawerSize {
+  if (typeof width === 'number') {
+    if (width >= 720) return 'xl';
+    if (width >= 640) return 'lg';
+    if (width >= 560) return 'md';
+    return 'sm';
+  }
+  if (swapKey?.includes('plm-baseline')) return 'xl';
+  return 'md';
+}
 
 function useSyncApiAndStyles() {
   let apiClient: ReturnType<typeof useAPIClient> | null = null;
@@ -46,6 +58,7 @@ function useSyncApiAndStyles() {
 
   useEffect(() => {
     injectWorkbenchStyles();
+    ensureKitRecordsStyles();
   }, []);
 
   useEffect(() => {
@@ -94,7 +107,7 @@ export function RdRoadmapBlock() {
             {error ? (
               <div className="cs-alert cs-alert--danger">{error}</div>
             ) : !snapshot ? (
-              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
+              <div style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
                 正在加载研发项目路线图…
               </div>
             ) : (
@@ -197,39 +210,39 @@ export function RdFlowBlock() {
                 }}
               />
             ) : (
-              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
+              <div style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
                 正在加载项目开发流程…
               </div>
             )}
           </main>
         </div>
-        <DetailSheet
+        <DetailDrawer
           open={Boolean(selectedPkg)}
-          immediateClose={false}
-          swapKey={selectedPkg ? `blk-pkg-${projectId}-${selectedPkg.id}` : 'none'}
-          title={selectedPkg?.title ?? ''}
-          subtitle={selectedPkg ? `${selectedPkg.stage}阶段 · ${selectedPkg.nodes.length} 项活动` : ''}
-          body={
-            selectedPkg ? (
-              <div>
-                {selectedPkg.nodes.map((n) => (
-                  <div className="cs-node-row" key={n.k}>
-                    <div className="cs-node-name">{n.n}</div>
-                    <div className="cs-node-meta">
-                      {n.rl} · {n.ow.join('、') || '未指派'}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : null
-          }
-          footer={null}
-          focusNodeKey={null}
-          onRequestClose={() => {
-            setSelectedPkg(null);
-            setRoleFilter('ALL');
+          onOpenChange={(next) => {
+            if (!next) {
+              setSelectedPkg(null);
+              setRoleFilter('ALL');
+            }
           }}
-        />
+          recordKey={selectedPkg ? `blk-pkg-${projectId}-${selectedPkg.id}` : 'none'}
+          title={selectedPkg?.title ?? ''}
+          description={selectedPkg ? `${selectedPkg.stage}阶段 · ${selectedPkg.nodes.length} 项活动` : undefined}
+          size="sm"
+          nonModal
+        >
+          {selectedPkg ? (
+            <div>
+              {selectedPkg.nodes.map((n) => (
+                <div className="cs-node-row" key={n.k}>
+                  <div className="cs-node-name">{n.n}</div>
+                  <div className="cs-node-meta">
+                    {n.rl} · {n.ow.join('、') || '未指派'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </DetailDrawer>
       </div>
     </div>
   );
@@ -257,19 +270,21 @@ export function RdPlmBlock() {
             onToast={setToast}
           />
         </div>
-        <DetailSheet
+        <DetailDrawer
           open={Boolean(drawer)}
-          immediateClose={false}
-          swapKey={drawer?.swapKey ?? 'none'}
+          onOpenChange={(next) => {
+            if (!next) setDrawer(null);
+          }}
+          recordKey={drawer?.swapKey ?? 'none'}
           title={drawer?.title ?? ''}
-          subtitle={drawer?.subtitle ?? ''}
-          headerAction={drawer?.headerAction}
-          body={drawer?.body ?? null}
-          footer={drawer?.footer ?? null}
-          width={drawer?.width}
-          focusNodeKey={null}
-          onRequestClose={() => setDrawer(null)}
-        />
+          description={drawer?.subtitle || undefined}
+          headerExtra={drawer?.headerAction || undefined}
+          footer={drawer?.footer || undefined}
+          size={resolveBlockDrawerSize(drawer?.width, drawer?.swapKey)}
+          nonModal
+        >
+          {drawer?.body ?? null}
+        </DetailDrawer>
         {toast && <div className="cs-toast is-show">{toast}</div>}
       </div>
     </div>
@@ -329,7 +344,7 @@ export function RdPlanningBlock() {
           </header>
           <main className="ops-content">
             {!planning ? (
-              <div className="cs-sheet-panel" style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
+              <div style={{ padding: '20px', color: 'var(--muted-foreground)' }}>
                 正在加载规划中心架构数据…
               </div>
             ) : view === 'waist' ? (

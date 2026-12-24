@@ -75,7 +75,7 @@ import {
 } from './ProductThumbImage';
 import { ProductTreeSsotDrawer, type TreeSsotDrawerTarget } from './ProductTreeSsotDrawer';
 
-import { DetailSheet } from '../components/DetailSheet';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { ProductReconciliation } from '../components/ProductReconciliation';
 
 export type ProductsDirectoryViewMode = 'tree' | 'list' | 'cards' | 'lifecycle' | 'issues';
@@ -1603,74 +1603,20 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       </Tabs>
 
       {/* Plan B Right Quick-Preview Drawer */}
-      <DetailSheet
+      <DetailDrawer
         open={Boolean(previewProduct)}
-        swapKey={previewProduct ? `product-preview:${resolveProductKey(previewProduct)}` : 'product-preview:closed'}
+        onOpenChange={(next) => {
+          if (!next) setPreviewProduct(null);
+        }}
+        recordKey={previewProduct ? `product-preview:${resolveProductKey(previewProduct)}` : 'product-preview:closed'}
         title={previewProduct?.display_name ?? ''}
-        subtitle={
+        description={
           previewProduct
             ? `${!isInternalProductCode(previewProduct.product_code) ? `${previewProduct.product_code} · ` : ''}${resolveCleanLineLabel(previewProduct)}`
-            : ''
+            : undefined
         }
-        onRequestClose={() => setPreviewProduct(null)}
-        body={
-          previewProduct ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-product-preview-drawer="true">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <ProductThumbImage
-                  api={api}
-                  imageId={resolvePrimaryImageId(previewProduct)}
-                  imageUrl={resolvePrimaryImageUrl(previewProduct)}
-                  productCode={previewProduct.product_code}
-                  hasImage={resolveHasImage(previewProduct)}
-                  size="thumb"
-                  alt={previewProduct.display_name}
-                />
-                <div className="rd-ph-meta-chips">
-                  <StatusPill tone={LIFECYCLE_KIND_LABELS[previewProduct.lifecycle_kind].tone}>
-                    {LIFECYCLE_KIND_LABELS[previewProduct.lifecycle_kind].label}
-                  </StatusPill>
-                  <StatusPill tone={LIFECYCLE_STAGE_LABELS[previewProduct.lifecycle_stage].tone}>
-                    {LIFECYCLE_STAGE_LABELS[previewProduct.lifecycle_stage].label}
-                  </StatusPill>
-                  {renderMaturityPill(previewProduct)}
-                </div>
-              </div>
-              <div className="rd-ph-drawer-meta-grid">
-                <div className="rd-ph-drawer-kv">
-                  <span className="rd-ph-drawer-kv-label">产品线</span>
-                  <span className="rd-ph-drawer-kv-value">{resolveCleanLineLabel(previewProduct)}</span>
-                </div>
-                <div className="rd-ph-drawer-kv">
-                  <span className="rd-ph-drawer-kv-label">分类层级</span>
-                  <span className="rd-ph-drawer-kv-value">{resolveTaxonomyLabel(previewProduct)}</span>
-                </div>
-                <div className="rd-ph-drawer-kv">
-                  <span className="rd-ph-drawer-kv-label">主 SAP 料号</span>
-                  <span className="rd-ph-drawer-kv-value">{previewProduct.primary_sap_code || '—'}</span>
-                </div>
-                <div className="rd-ph-drawer-kv">
-                  <span className="rd-ph-drawer-kv-label">质量状态</span>
-                  <span className="rd-ph-drawer-kv-value">{renderQualityAndEol(previewProduct)}</span>
-                </div>
-                <div className="rd-ph-drawer-kv">
-                  <span className="rd-ph-drawer-kv-label">产品版本</span>
-                  <span className="rd-ph-drawer-kv-value">{renderVersionBadges(previewProduct)}</span>
-                </div>
-                <div className="rd-ph-drawer-kv">
-                  <span className="rd-ph-drawer-kv-label">绑定研发项目</span>
-                  <span className="rd-ph-drawer-kv-value">{renderProjectLinkBadge(previewProduct)}</span>
-                </div>
-              </div>
-              {resolveProductSpecSummary(previewProduct) && (
-                <div className="rd-ph-drawer-kv">
-                  <span className="rd-ph-drawer-kv-label">规格摘要</span>
-                  <span className="rd-ph-drawer-kv-value">{resolveProductSpecSummary(previewProduct)}</span>
-                </div>
-              )}
-            </div>
-          ) : null
-        }
+        size="sm"
+        nonModal
         footer={
           previewProduct ? (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}>
@@ -1702,9 +1648,66 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                 进入全屏详情
               </Button>
             </div>
-          ) : null
+          ) : undefined
         }
-      />
+      >
+        {previewProduct ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-product-preview-drawer="true">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <ProductThumbImage
+                api={api}
+                imageId={resolvePrimaryImageId(previewProduct)}
+                imageUrl={resolvePrimaryImageUrl(previewProduct)}
+                productCode={previewProduct.product_code}
+                hasImage={resolveHasImage(previewProduct)}
+                size="thumb"
+                alt={previewProduct.display_name}
+              />
+              <div className="rd-ph-meta-chips">
+                <StatusPill tone={LIFECYCLE_KIND_LABELS[previewProduct.lifecycle_kind].tone}>
+                  {LIFECYCLE_KIND_LABELS[previewProduct.lifecycle_kind].label}
+                </StatusPill>
+                <StatusPill tone={LIFECYCLE_STAGE_LABELS[previewProduct.lifecycle_stage].tone}>
+                  {LIFECYCLE_STAGE_LABELS[previewProduct.lifecycle_stage].label}
+                </StatusPill>
+                {renderMaturityPill(previewProduct)}
+              </div>
+            </div>
+            <div className="rd-ph-drawer-meta-grid">
+              <div className="rd-ph-drawer-kv">
+                <span className="rd-ph-drawer-kv-label">产品线</span>
+                <span className="rd-ph-drawer-kv-value">{resolveCleanLineLabel(previewProduct)}</span>
+              </div>
+              <div className="rd-ph-drawer-kv">
+                <span className="rd-ph-drawer-kv-label">分类层级</span>
+                <span className="rd-ph-drawer-kv-value">{resolveTaxonomyLabel(previewProduct)}</span>
+              </div>
+              <div className="rd-ph-drawer-kv">
+                <span className="rd-ph-drawer-kv-label">主 SAP 料号</span>
+                <span className="rd-ph-drawer-kv-value">{previewProduct.primary_sap_code || '—'}</span>
+              </div>
+              <div className="rd-ph-drawer-kv">
+                <span className="rd-ph-drawer-kv-label">质量状态</span>
+                <span className="rd-ph-drawer-kv-value">{renderQualityAndEol(previewProduct)}</span>
+              </div>
+              <div className="rd-ph-drawer-kv">
+                <span className="rd-ph-drawer-kv-label">产品版本</span>
+                <span className="rd-ph-drawer-kv-value">{renderVersionBadges(previewProduct)}</span>
+              </div>
+              <div className="rd-ph-drawer-kv">
+                <span className="rd-ph-drawer-kv-label">绑定研发项目</span>
+                <span className="rd-ph-drawer-kv-value">{renderProjectLinkBadge(previewProduct)}</span>
+              </div>
+            </div>
+            {resolveProductSpecSummary(previewProduct) && (
+              <div className="rd-ph-drawer-kv">
+                <span className="rd-ph-drawer-kv-label">规格摘要</span>
+                <span className="rd-ph-drawer-kv-value">{resolveProductSpecSummary(previewProduct)}</span>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </DetailDrawer>
 
       {/* SSOT Tree Node & Product Metadata Maintenance Drawer */}
       {canWrite && drawerTarget && (

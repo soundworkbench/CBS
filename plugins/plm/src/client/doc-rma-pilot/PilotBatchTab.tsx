@@ -1,5 +1,6 @@
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
-import { DetailSheet } from '../components/DetailSheet';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
@@ -81,6 +82,9 @@ export function PilotBatchTab({
   onUpdateBatch,
 }: PilotBatchTabProps) {
   const canWrite = useWorkbenchRoleAccess(DOC_RMA_PILOT_WRITE_ROLES);
+  React.useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
   const [opened, setOpened] = useState<PilotBatchRecord | null>(null);
   const showBaseline = rows.some(item => item.hw_rev?.trim() || item.fw_version?.trim());
   const [showCreate, setShowCreate] = useState(false);
@@ -358,12 +362,20 @@ export function PilotBatchTab({
         </Table>
       </div>
       {selected && (
-        <DetailSheet
+        <DetailDrawer
           open
-          swapKey={`batch_code-${selected.id}${edit ? `-edit-${edit.session}` : ''}`}
+          onOpenChange={(next) => {
+            if (!next) {
+              setEdit(null);
+              setOpened(null);
+            }
+          }}
+          recordKey={`batch_code-${selected.id}${edit ? `-edit-${edit.session}` : ''}`}
           title={selected.batch_code}
-          subtitle={`试制批次 · ${PILOT_PHASE_LABELS[selected.phase]} · ${PILOT_BATCH_STATUS_LABELS[selected.status]}`}
-          headerAction={canWrite && onUpdateBatch && !edit && (
+          description={`试制批次 · ${PILOT_PHASE_LABELS[selected.phase]} · ${PILOT_BATCH_STATUS_LABELS[selected.status]}`}
+          size="sm"
+          nonModal
+          headerExtra={canWrite && onUpdateBatch && !edit ? (
             <button
               type="button"
               className="cs-sheet-ghost-action"
@@ -374,12 +386,10 @@ export function PilotBatchTab({
               <Pencil size={14} aria-hidden="true" />
               <span>编辑</span>
             </button>
-          )}
-          onRequestClose={() => {
-            setEdit(null);
-            setOpened(null);
-          }}
-          body={canWrite && edit ? (
+          ) : undefined}
+          footer={<span className="cs-node-meta">试制责任角色 · {selected.owner_name}</span>}
+        >
+          {canWrite && edit ? (
             <PilotBatchForm
               testId="pilot-batch-edit-form"
               autoFocus
@@ -408,8 +418,7 @@ export function PilotBatchTab({
               ) : null)}
             </dl>
           )}
-          footer={<span className="cs-node-meta">试制责任角色 · {selected.owner_name}</span>}
-        />
+        </DetailDrawer>
       )}
     </div>
   );

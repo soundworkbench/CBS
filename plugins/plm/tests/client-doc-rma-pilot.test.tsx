@@ -399,10 +399,10 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   });
 
   const buttonByText = (text: string) =>
-    Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+    Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
   const field = (label: string) =>
-    container.querySelector<HTMLInputElement>(`[data-testid="pilot-batch-edit-form"] [aria-label="${label}"]`)!;
-  const drawer = () => container.querySelector('#detailSheet');
+    document.querySelector<HTMLInputElement>(`[data-testid="pilot-batch-edit-form"] [aria-label="${label}"]`)!;
+  const drawer = () => document.querySelector('[data-slot="detail-drawer"]');
 
   async function click(element: Element | undefined | null) {
     expect(element).toBeTruthy();
@@ -413,7 +413,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
 
   async function submitEdit() {
     await act(async () => {
-      container.querySelector('[data-testid="pilot-batch-edit-form"]')!
+      document.querySelector('[data-testid="pilot-batch-edit-form"]')!
         .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
   }
@@ -444,12 +444,12 @@ describe('Client DocRmaPilotPanel & API Client', () => {
 
     setNativeValue(field('一次通过数'), '21');
     await submitEdit();
-    expect(container.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('不能大于实际试制数量');
+    expect(document.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('不能大于实际试制数量');
     expect(api.upsertPilotBatch).not.toHaveBeenCalled();
 
     setNativeValue(field('一次通过数'), '19');
     setNativeValue(field('试制总结备注'), '返修后复测通过');
-    expect(container.querySelector('[data-testid="pilot-preview-fpy"]')?.textContent).toBe('95.0%');
+    expect(document.querySelector('[data-testid="pilot-preview-fpy"]')?.textContent).toBe('95.0%');
 
     const { pilotList, pilotTrend } = makeFixtures();
     const saved = {
@@ -483,7 +483,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
       owner_name: '试产负责人',
       summary_notes: '返修后复测通过',
     });
-    expect(container.querySelector('[data-testid="pilot-batch-edit-form"]')).toBeNull();
+    expect(document.querySelector('[data-testid="pilot-batch-edit-form"]')).toBeNull();
     expect(drawer()?.textContent).toContain('20 / 20 / 19');
     expect(drawer()?.textContent).toContain('返修后复测通过');
     expect(container.querySelector('tbody tr')?.textContent).toContain('95.0%');
@@ -509,7 +509,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     await submitEdit();
     await submitEdit();
 
-    expect(container.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('已被并发修改');
+    expect(document.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('已被并发修改');
     expect(field('试制总结备注').value).toBe('我的备注');
     expect(vi.mocked(api.upsertPilotBatch).mock.calls.map(([input]) => input.expected_lock_version)).toEqual([1, 1]);
 
@@ -527,11 +527,11 @@ describe('Client DocRmaPilotPanel & API Client', () => {
 
     await click(buttonByText('DVT-1500-01'));
     expect(field('试制总结备注').value).toBe('未保存');
-    expect(container.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('请先保存或取消');
+    expect(document.querySelector('[data-testid="pilot-form-error"]')?.textContent).toContain('请先保存或取消');
 
     await click(buttonByText('取消'));
     await click(buttonByText('DVT-1500-01'));
-    expect(container.querySelector('[data-testid="pilot-batch-edit-form"]')).toBeNull();
+    expect(document.querySelector('[data-testid="pilot-batch-edit-form"]')).toBeNull();
     expect(drawer()?.textContent).toContain('DVT 良率爬坡达标');
   });
 

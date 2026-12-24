@@ -3,8 +3,8 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { DualSourceSelectorPanel } from '../src/client/part-selector/DualSourceSelectorPanel';
-import { DetailSheet } from '../src/client/components/DetailSheet';
 import type { PlmDrawerPayload } from '../src/client/plm/PlmDetailContent';
 import type { PartSelectorApi } from '../src/client/part-selector/partSelectorApi';
 import type { CompanyPart, ExternalPart, PartSearchResult } from '../src/shared/part-selector';
@@ -128,16 +128,20 @@ describe('part selection dual-track interaction', () => {
             drawerOpen={open}
             onOpenDrawer={setDrawer}
           />
-          <DetailSheet
+          <DetailDrawer
             open={open}
-            swapKey={drawer?.swapKey ?? ''}
+            onOpenChange={(next) => {
+              if (!next) setDrawer(null);
+            }}
+            recordKey={drawer?.swapKey ?? ''}
             title={drawer?.title ?? ''}
-            subtitle={drawer?.subtitle ?? ''}
-            headerAction={drawer?.headerAction}
-            body={drawer?.body}
-            footer={drawer?.footer}
-            onRequestClose={() => setDrawer(null)}
-          />
+            description={drawer?.subtitle || undefined}
+            headerExtra={drawer?.headerAction || undefined}
+            footer={drawer?.footer || undefined}
+            nonModal
+          >
+            {drawer?.body}
+          </DetailDrawer>
         </>
       );
     }
@@ -156,7 +160,7 @@ describe('part selection dual-track interaction', () => {
     const extRow = mpnLink.closest('tr')!;
     fireEvent.click(within(extRow).getByText(EXTERNAL.lifecycle));
 
-    const sheet = await screen.findByRole('dialog', { name: '详情抽屉' });
+    const sheet = await screen.findByRole('dialog');
     await act(async () => { await vi.dynamicImportSettled(); });
     expect(within(sheet).getByRole('button', { name: '完整详情' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: '一键引入' })).toBeTruthy();
