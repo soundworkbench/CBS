@@ -1,4 +1,4 @@
-import { projectPlans } from './ipd/stage-baseline-service';
+import { needsPlanNodes, projectPlans } from './ipd/stage-baseline-service';
 import { resolvePlanLevel } from '../shared/ipd/planCompletionRate';
 import { nodeAttributes, unarchivedNodes } from './workflow-node-query';
 import { weeklyColumns, weeklyFromRow } from './weekly';
@@ -414,9 +414,10 @@ export async function buildSnapshotFromDb(
   ]);
 
   const projectRows = projRowsRaw.map(row => toPlain(row)).filter(row => !row.deleted_at);
-  const planNodes = view === 'projects' && projectRows.length
+  const planIds = view === 'projects' ? projectRows.filter(needsPlanNodes).map(p => p.work_item_id) : [];
+  const planNodes = planIds.length
     ? await db.getCollection('rd_workflow_nodes')!.model.findAll({
-        where: { project_work_item_id: projectRows.map(p => p.work_item_id), ...unarchivedNodes(db) },
+        where: { project_work_item_id: planIds, ...unarchivedNodes(db) },
         order: [['id', 'ASC']], raw: true,
         attributes: nodeAttributes(db, [
           'project_work_item_id', 'node_key', 'name', 'stage_label', 'stage_key', 'code', 'node_type',

@@ -7,8 +7,10 @@ import {
   type ProjectPlanFields, type StageKey, type StageOverrides,
 } from '../../shared/ipd/planCompletionRate';
 import { PRODUCT_DEV_FLOW_TEMPLATE_KEY } from '../../shared/ipd/productDevFlowTemplate';
+import { DEFAULT_IPD_TEMPLATE_KEY } from '../../shared/ipd/demo';
 import type { IpdActor } from '../../shared/ipd/types';
 import { normalizeProjectStage } from '../../shared/projectStages';
+import { manualReleaseDay } from '../project-release';
 import { projectScope } from '../project-scope';
 import { nodeAttributes, unarchivedNodes } from '../workflow-node-query';
 import {
@@ -38,9 +40,9 @@ function planInput(project: Row, asOf: string, evidence: Evidence): PlanInput {
   const category = project.project_category || snapshot?.category || raw?.projectCategory;
   const flow = [project.template_key, project.template_name, snapshot?.tpl, category, snapshot?.projectType];
   const start = calendarDay(parseJsonObject(raw?.roadmap)?.start);
-  const { earliestStart, nodes, baselines, unapprovedChangeAnomaly } = evidence;
+  const { earliestStart, nodes, baselines, unapprovedChangeAnomaly, recordAnomalies } = evidence;
   return {
-    asOf, nodes, baselines, unapprovedChangeAnomaly,
+    asOf, nodes, baselines, unapprovedChangeAnomaly, recordAnomalies,
     scheduledStart: earliestStart && (!start || earliestStart < start) ? earliestStart : start,
     mergedReview: flow.some(value => /趋势|老产品改进|\btrend\b|legacy_improvement/i.test(String(value))),
     terminated: [project.status, stage, category].some(value => /^(?:terminated|cancell?ed|已?终止|已?取消)$/i.test(String(value))),
@@ -62,14 +64,31 @@ type Evidence = {
   earliestStart: string | null;
   baselines: StageOverrides;
   unapprovedChangeAnomaly: boolean;
+  recordAnomalies: string[];
 };
+
+// Legacy rows may have no version. Reads and writes must agree on version 1.
+function projectVersion(project: Row) {
+  return Number(project.lock_version ?? 1);
+}
+
+// The list can skip workflow nodes only when neither the release schedule nor
+// the plan can use them. Bundled projects own their schedule and have no formal
+// reviews until a local template is applied (any sync marks the row live). The
+// legacy native template has none either, but an undated one derives its release.
+export function needsPlanNodes(project: Row) {
+  if (project.data_source === 'seed') return !!project.template_key;
+  return !(project.source === 'native' && project.template_key === DEFAULT_IPD_TEMPLATE_KEY && manualReleaseDay(project));
+}
 
 // Batch by visible project IDs. The immutable audit stream stores only explicit
 // overrides, so an actual-only edit never freezes a future upstream plan date.
 async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], audits?: unknown[], transaction?: unknown) {
   const groups = new Map<string, Evidence>();
   for (const row of projects) {
-    groups.set(String(row.work_item_id), { nodes: [], earliestStart: null, baselines: {}, unapprovedChangeAnomaly: false });
+    groups.set(String(row.work_item_id), {
+      nodes: [], earliestStart: null, baselines: {}, unapprovedChangeAnomaly: false, recordAnomalies: [],
+    });
   }
   for (const record of nodes) {
     const row = toPlainRow(record);
@@ -87,6 +106,9 @@ async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], aud
       actualEnd: calendarDay(row.actual_end ?? raw?.af),
     });
   }
+  // Without a formal review there is nothing to schedule from. This also keeps
+  // T0 identical whether or not the caller loaded the project's other nodes.
+  for (const group of groups.values()) if (!group.nodes.length) group.earliestStart = null;
 
   const reviewIds = [...groups.keys()].filter(id => groups.get(id)!.nodes.length);
   // A manual baseline increments the project version even if its workflow
@@ -116,11 +138,18 @@ async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], aud
     const row = toPlainRow(record);
     if (row.action !== action) continue;
     const group = groups.get(String(row.project_work_item_id));
-    const stage = PLAN_REVIEWS.find(review => review.nodeKey === row.node_key)?.stageKey;
-    if (!group || !stage) continue;
+    const review = PLAN_REVIEWS.find(item => item.nodeKey === row.node_key);
+    if (!group || !review) continue;
     const after = parseJsonObject(row.after_json);
     if (after?.unapprovedChangeAnomaly === true) group.unapprovedChangeAnomaly = true;
-    if (!group.baselines[stage]) group.baselines[stage] = dates.parse(after?.overrides);
+    if (group.baselines[review.stageKey]) continue;
+    // A malformed record falls back to the previous valid one and is reported.
+    const overrides = dates.safeParse(after?.overrides);
+    if (overrides.success) group.baselines[review.stageKey] = overrides.data;
+    else {
+      const message = review.label + '基线变更记录无效，请核对';
+      if (!group.recordAnomalies.includes(message)) group.recordAnomalies.push(message);
+    }
   }
   return groups;
 }
@@ -179,7 +208,7 @@ export async function getStageBaseline(db: Database, id: unknown, now = Date.now
   const project = await readProject(db, projectId);
   const { evidence, changes } = await stageEvidence(db, project);
   return {
-    projectId, lockVersion: Number(project.lock_version ?? 1),
+    projectId, lockVersion: projectVersion(project),
     ...projectPlan(project, planInput(project, shanghaiDay(now), evidence)),
     changes: changes.map(mapChange),
   };
@@ -204,7 +233,7 @@ export async function updateStageBaseline(db: Database, body: unknown, actor: Ip
   const conflict = () => new IpdServiceError('VERSION_CONFLICT', 409, '项目已更新，请刷新后重试');
   return runInTransaction(db, async transaction => {
     const project = await readProject(db, projectId, transaction);
-    if (Number(project.lock_version) !== expectedLockVersion) throw conflict();
+    if (projectVersion(project) !== expectedLockVersion) throw conflict();
     const { evidence } = await stageEvidence(db, project, transaction);
     const input = planInput(project, shanghaiDay(now), evidence);
     const before = snapshot(projectPlan(project, input), stageKey, expectedLockVersion);
@@ -217,7 +246,8 @@ export async function updateStageBaseline(db: Database, body: unknown, actor: Ip
     });
     const lockVersion = expectedLockVersion + 1;
     const [count] = await requireCollection(db, 'rd_projects').model.update(
-      { lock_version: lockVersion }, { where: { work_item_id: projectId, lock_version: expectedLockVersion }, transaction },
+      { lock_version: lockVersion },
+      { where: { work_item_id: projectId, lock_version: project.lock_version ?? null }, transaction },
     );
     if (count !== 1) throw conflict();
     const change = await requireCollection(db, 'rd_node_audit_logs').model.create({

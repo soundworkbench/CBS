@@ -10,6 +10,13 @@ export const PLAN_REVIEWS = [
   { stageKey: 'release', nodeKey: 'node_6_15', label: '发布评审' },
 ] as const;
 
+// Filter scope only. The five milestones here never contribute to the score,
+// which is driven solely by PLAN_REVIEWS.
+export const DECISION_REVIEW_NODE_KEYS: readonly string[] = [
+  'node_1_13', 'node_2_17', 'node_3_10', 'node_3_22', 'node_4_9', 'node_4_17',
+  'node_5_1', 'node_5_12', 'node_5_24', 'node_6_3', 'node_6_15',
+];
+
 export type StageKey = typeof PLAN_REVIEWS[number]['stageKey'];
 export type WarningLevel = 'none' | 'level3' | 'level2' | 'level1';
 
@@ -26,7 +33,7 @@ export function resolvePlanLevel(nodeKey: string, code?: string, planLevel?: str
 }
 
 export function classifyPlanNode(nodeKey: string, code?: string, planLevel?: string | null) {
-  if (PLAN_REVIEWS.some(review => review.nodeKey === nodeKey)) return 'decision_review';
+  if (DECISION_REVIEW_NODE_KEYS.includes(nodeKey)) return 'decision_review';
   return resolvePlanLevel(nodeKey, code, planLevel)?.startsWith('营销二级') ? 'mkt_plan' : 'eng_plan';
 }
 
@@ -52,6 +59,7 @@ export interface PlanInput {
   stage?: string;
   baselines?: StageOverrides;
   unapprovedChangeAnomaly?: boolean;
+  recordAnomalies?: readonly string[];
 }
 
 // Only formal passes and the first open review are eligible. A missing row
@@ -59,7 +67,7 @@ export interface PlanInput {
 export function calculatePlanCompletionRate(input: PlanInput) {
   const asOf = calendarDay(input.asOf);
   const merged = !!input.mergedReview;
-  const anomalies: string[] = [];
+  const anomalies: string[] = [...input.recordAnomalies ?? []];
   if (input.unapprovedChangeAnomaly) anomalies.push('公司级项目存在未经审批的基线改期');
   const nodes = new Map(input.nodes.map(node => [node.nodeKey, node]));
   let start = calendarDay(input.scheduledStart);

@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import bundled from '../src/server/data/dev-meegle-snapshot.json';
 import { createIpdProjectActions } from '../src/server/ipd-project-actions';
 import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
 import { getStageBaseline, updateStageBaseline } from '../src/server/ipd/stage-baseline-service';
@@ -26,7 +27,7 @@ async function setup() {
   for (const id of ['A', 'B']) {
     await model('rd_projects').create({
       work_item_id: id, name: '项目' + id, template_name: '产品开发流程', is_key_project: id === 'A',
-      source: 'meegle', stage: '概念', status: 'open', project_members: [{ userId: id === 'A' ? '7' : '8' }],
+      source: 'meegle', data_source: 'live', stage: '概念', status: 'open', project_members: [{ userId: id === 'A' ? '7' : '8' }],
     });
     for (const [i, review] of PLAN_REVIEWS.entries()) {
       await model('rd_workflow_nodes').create({
@@ -93,6 +94,62 @@ describe('项目阶段基线', () => {
     expect(project.stageBaselines?.[1].plannedEnd).toBe(edit.plannedEnd);
     expect(project.planCompletionSummary).toMatchObject({ totalCount: 5, scoredCount: 0, placeholderCount: 0, rate: null });
     expect(project.planCompletionSummary?.anomalies.join()).toContain('节点缺失');
+  });
+
+  it('存量项目版本为空时读写均按 1 处理，保存后正常递增', async () => {
+    const { db, model } = await setup();
+    await model('rd_projects').update({ lock_version: null }, { where: { work_item_id: 'A' } });
+    expect((await getStageBaseline(db, 'A', now)).lockVersion).toBe(1);
+    await expect(updateStageBaseline(db, { ...edit, expectedLockVersion: 2 }, actor, now))
+      .rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect((await updateStageBaseline(db, edit, actor, now)).lockVersion).toBe(2);
+    await expect(updateStageBaseline(db, edit, actor, now)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect((await getStageBaseline(db, 'A', now)).lockVersion).toBe(2);
+  });
+
+  it('单条审计日期异常时沿用上一条有效基线并提示，不影响清单其他项目', async () => {
+    const { db, model } = await setup();
+    await updateStageBaseline(db, edit, actor, now);
+    for (const overrides of [{ plannedEnd: '2026-02-30' }, undefined]) {
+      await model('rd_node_audit_logs').create({
+        project_work_item_id: 'A', node_key: 'node_2_17', action: 'stage_baseline_updated', after_json: { overrides },
+      });
+    }
+    const { projects } = await buildSnapshotFromDb(db, now, 'projects');
+    expect(projects.map(project => project.planCompletionRate)).toEqual([100, 50]);
+    expect(projects[0].stageBaselines?.[1].plannedEnd).toBe(edit.plannedEnd);
+    const reported = projects.map(project => project.planCompletionSummary!.anomalies
+      .filter(text => text.includes('变更记录无效')).length);
+    expect(reported).toEqual([1, 0]);
+  });
+
+  it('清单仅为可能含正式评审或需推算发布日的项目查询节点', async () => {
+    const { db, model } = await setup();
+    const legacy = { source: 'native', data_source: 'native', template_key: 'pdp_demo_v1' };
+    const projects = model('rd_projects');
+    await projects.create({ work_item_id: 'dated', ...legacy, planned_release_date: '2027-01-01' });
+    await projects.create({ work_item_id: 'undated', ...legacy });
+    await projects.create({ work_item_id: 'flow', ...legacy, planned_release_date: '2027-01-01',
+      template_key: 'ipd_product_dev_flow_20260923' });
+    await projects.create({ work_item_id: 'seed', source: 'meegle', data_source: 'seed' });
+    await projects.create({ work_item_id: 'seed-flow', source: 'meegle', data_source: 'seed',
+      template_key: 'ipd_product_dev_flow_20260923' });
+    // 随包示例流程不含正式评审节点，跳过查询不会漏算完成率。
+    const keys = Object.values(bundled.workflows).flatMap(flow => flow.nodes.map(node => node.k));
+    expect(keys.filter(key => PLAN_REVIEWS.some(review => review.nodeKey === key))).toEqual([]);
+    await model('rd_workflow_nodes').create({
+      project_work_item_id: 'dated', node_key: 'gate_charter', planned_start: dates[0],
+    });
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const read = vi.spyOn(model('rd_workflow_nodes'), 'findAll');
+    const list = await buildSnapshotFromDb(db, now, 'projects');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0][0]).toMatchObject({
+      where: { project_work_item_id: ['A', 'B', 'undated', 'flow', 'seed-flow'] },
+    });
+    const detail = await loadIpdProjectDetail(db, 'dated');
+    expect(list.projects.find(project => project.id === 'dated')?.planCompletionSummary)
+      .toEqual(detail.project.planCompletionSummary);
   });
 
   it('最新正式轮次优先，按北京时间通过日计算，退回不沿用旧通过日', async () => {

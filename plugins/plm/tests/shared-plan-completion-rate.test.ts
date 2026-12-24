@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  calculatePlanCompletionRate, classifyPlanNode, PLAN_REVIEWS, resolvePlanLevel, warningLevelForRate,
-  type PlanNode,
+  calculatePlanCompletionRate, classifyPlanNode, DECISION_REVIEW_NODE_KEYS, PLAN_REVIEWS, resolvePlanLevel,
+  warningLevelForRate, type PlanNode,
 } from '../src/shared/ipd/planCompletionRate';
 import { PRODUCT_DEV_FLOW_NODES } from '../src/shared/ipd/productDevFlowTemplate';
 
@@ -129,7 +129,7 @@ describe('异常、时间与预警', () => {
       .toMatchObject({ rate: null, scoredCount: 0, placeholderCount: 0 });
   });
 
-  it('编号补齐所有模板节点层级，仅六个决策评审，九个一级里程碑归研发', () => {
+  it('编号补齐所有模板节点层级，决策评审筛选为十一个节点，其余四个一级里程碑归研发', () => {
     const decisions: string[] = [], milestones: string[] = [];
     for (const node of PRODUCT_DEV_FLOW_NODES) {
       expect(resolvePlanLevel(node.nodeKey, node.code)).toBe(node.planLevel);
@@ -138,8 +138,13 @@ describe('异常、时间与预警', () => {
       else expect(group).toBe(node.planLevel === '营销二级计划' ? 'mkt_plan' : 'eng_plan');
       if (group === 'eng_plan' && node.planLevel === '研发一级计划') milestones.push(node.nodeKey);
     }
-    expect(decisions).toEqual(PLAN_REVIEWS.map(item => item.nodeKey));
-    expect(milestones).toHaveLength(9);
+    expect(decisions).toEqual([
+      'node_1_13', 'node_2_17', 'node_3_10', 'node_3_22', 'node_4_9', 'node_4_17',
+      'node_5_1', 'node_5_12', 'node_5_24', 'node_6_3', 'node_6_15',
+    ]);
+    expect(DECISION_REVIEW_NODE_KEYS).toEqual(decisions);
+    expect(milestones).toEqual(['node_3_18', 'node_3_20', 'node_5_9', 'node_6_1']);
+    expect(PLAN_REVIEWS).toHaveLength(6);
     expect(classifyPlanNode('legacy', '5.21')).toBe('mkt_plan');
     expect(classifyPlanNode('task', '1.13', '决策评审')).toBe('eng_plan');
   });
