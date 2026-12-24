@@ -41,6 +41,8 @@ export function loadPluginChunk<Module>(id: string): Promise<Module> {
       return import('../../../plugins/qms/src/client/pages/SupplierQualityPage') as Promise<Module>;
     case 'training':
       return import('../../../plugins/qms/src/client/pages/TrainingPage') as Promise<Module>;
+    case 'deals':
+      return import('../../../plugins/crm/src/client/DealsPage') as Promise<Module>;
     default:
       return Promise.reject(new Error(`Unknown workbench chunk: ${id}`));
   }
