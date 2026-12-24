@@ -87,7 +87,11 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
   const people = createPeople(db, read);
   const clock = deps.now ?? (() => new Date());
   const ready = () => ensureDealKeys(db);
-  const blockers = createBlockerActions(accounts, store, settings, read, deps, ready, clock);
+  const blockers = createBlockerActions(accounts, store, settings, read, deps, ready, clock, people.names);
+
+  async function withOwner<R extends { deal: { ownerId: string } }>(result: R): Promise<R & { deal: R['deal'] & { ownerName: string | null } }> {
+    return { ...result, deal: (await people.named([result.deal]))[0] };
+  }
 
   // Lock, scope, version, change, derived figures and audit entry, in this order and in one transaction.
   async function mutate(actor: CrmActor, action: DealAction, input: Input,
@@ -97,7 +101,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
     const scoped = await settings.authorize(actor, action);
     const config = await settings.deal();
     await ready();
-    return transact(async tx => {
+    return withOwner(await transact(async tx => {
       const deal = await store.deal(scoped, dealId, tx);
       if (deal.version !== version) throw new LeadError(409, 'VERSION_CONFLICT');
       const now = clock();
@@ -110,7 +114,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
         action: 'crm.deal.' + name, targetType: 'crm_deal', targetId: deal.id, before: pick(before), after: { ...pick(after), ...detail },
       }, now, tx);
       return { deal: publicDeal(updated) };
-    });
+    }));
   }
 
   const requireOpen = (deal: Deal) => {
@@ -255,11 +259,15 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
 
   type Loaded = Awaited<ReturnType<typeof scopeOf>>;
   async function present(rows: Row[], { scope, config, calendar, now }: Loaded) {
-    const accountOf = await accountNames(scope.actor, rows.map(row => String(row.account_id)));
+    const [accountOf, ownerNames] = await Promise.all([
+      accountNames(scope.actor, rows.map(row => String(row.account_id))),
+      people.names(rows.map(row => String(row.owner_id))),
+    ]);
     return rows.map(row => {
       const deal = toDeal(row);
       return {
-        ...publicDeal(deal), account: accountOf(deal.accountId), starred: row.starred === true,
+        ...publicDeal(deal), ownerName: ownerNames.get(deal.ownerId) ?? null,
+        account: accountOf(deal.accountId), starred: row.starred === true,
         health: dealHealth(deal, now, calendar, config.health),
       };
     });
@@ -281,7 +289,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
 
     actions: {
       ...blockers.actions,
-      ...createTimelineActions(accounts, store, settings, clock),
+      ...createTimelineActions(accounts, store, settings, clock, people.names),
 
       async dealMetadata(actor: CrmActor, raw: unknown) {
         strictInput(raw, []);
@@ -305,7 +313,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
         const owner = await people.owner(scoped, optionalId(input, 'ownerId'), territory);
         const config = await settings.deal();
         await ready();
-        return transact(async tx => {
+        return withOwner(await transact(async tx => {
           await accounts.lock('deal-create:' + actor.id + ':' + eventKey, tx);
           const known = await store.byCreateKey(actor.id, eventKey, tx);
           if (known) {
@@ -322,7 +330,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
           if (!deal) throw new LeadError(409, 'WRITE_CONFLICT');
           await auditCreate(actor, deal, eventKey, now, tx);
           return { deal: publicDeal(deal), replayed: false };
-        });
+        }));
       },
 
       // Computed fields are no part of the input. Sending one is an invalid request, not a silent change.

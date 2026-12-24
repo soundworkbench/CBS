@@ -215,7 +215,7 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
       const rows = await run('SELECT *, ' + CHILDREN + ' FROM crm_accounts WHERE ' + where + ' ORDER BY updated_at DESC, id DESC LIMIT ' +
         binds.add(pageSize) + '::int OFFSET ' + binds.add((page - 1) * pageSize) + '::int', binds.values);
       const now = clock();
-      return { view, page, pageSize, total: Number(count.total), items: rows.map(row => present(row, now)) };
+      return { view, page, pageSize, total: Number(count.total), items: await people.named(rows.map(row => present(row, now))) };
     },
 
     async getAccount(actor: CrmActor, raw: unknown) {
@@ -224,13 +224,22 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
         'ORDER BY id', [account.id]);
       const links = await run('SELECT partner_id, kind, notes FROM crm_account_links WHERE account_id = $1::bigint ORDER BY id', [account.id]);
       const { parentGroupId } = account;
-      const names = await namesOf(actor, [...links.map(row => String(row.partner_id)), ...(parentGroupId ? [parentGroupId] : [])]);
+      const [names, userNames] = await Promise.all([
+        namesOf(actor, [...links.map(row => String(row.partner_id)), ...(parentGroupId ? [parentGroupId] : [])]),
+        people.names([account.ownerId, account.createdBy, ...collaborators.map(row => String(row.user_id))]),
+      ]);
       const reference = (id: string) => ({ id, name: names.get(id) ?? null, masked: !names.has(id) });
       return {
-        account: publicAccount(account, clock(), await childCount(account.id)),
+        account: {
+          ...publicAccount(account, clock(), await childCount(account.id)),
+          ownerName: userNames.get(account.ownerId) ?? null,
+          createdByName: userNames.get(account.createdBy) ?? null,
+        },
         parent: parentGroupId ? reference(parentGroupId) : null,
-        collaborators: collaborators.map(row =>
-          ({ userId: String(row.user_id), accessLevel: row.access_level }) as Collaborator),
+        collaborators: collaborators.map(row => {
+          const userId = String(row.user_id);
+          return { userId, userName: userNames.get(userId) ?? null, accessLevel: row.access_level } as Collaborator & { userName: string | null };
+        }),
         partners: links.map(row => {
           const partnerId = String(row.partner_id);
           const link = { partnerId, kind: row.kind, notes: row.notes ?? null } as PartnerLink;
@@ -251,15 +260,15 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
       const rows = await run('SELECT *, ' + CHILDREN + ' FROM crm_accounts WHERE ' + where +
         ' ORDER BY COALESCE(parent_group_id, id), parent_group_id NULLS FIRST, bg_name, bu_name, id LIMIT ' + (TREE_LIMIT + 1), binds.values);
       const now = clock();
-      const accounts = rows.slice(0, TREE_LIMIT).map(row => present(row, now));
+      const accounts = await people.named(rows.slice(0, TREE_LIMIT).map(row => present(row, now)));
 
-      type Leaf = Pick<typeof accounts[number], 'id' | 'accountCode' | 'name' | 'grade' | 'status' | 'ownerId' |
+      type Leaf = Pick<typeof accounts[number], 'id' | 'accountCode' | 'name' | 'grade' | 'status' | 'ownerId' | 'ownerName' |
         'ownershipType' | 'entityIsolated' | 'isolation' | 'signable'>;
       interface Node { level: 'group' | 'legal_entity' | 'bg' | 'bu'; name: string | null; accounts: Leaf[]; children: Node[] }
       interface Root extends Node { id: string | null; masked: boolean; signable: boolean }
-      const leaf = ({ id, accountCode, name, grade, status, ownerId, ownershipType, entityIsolated, isolation, signable }:
+      const leaf = ({ id, accountCode, name, grade, status, ownerId, ownerName, ownershipType, entityIsolated, isolation, signable }:
         typeof accounts[number]): Leaf =>
-        ({ id, accountCode, name, grade, status, ownerId, ownershipType, entityIsolated, isolation, signable });
+        ({ id, accountCode, name, grade, status, ownerId, ownerName, ownershipType, entityIsolated, isolation, signable });
       const child = (parent: Node, level: Node['level'], name: string | null) => {
         let node = parent.children.find(item => item.level === level && item.name === name);
         if (!node) parent.children.push(node = { level, name, accounts: [], children: [] });
@@ -308,14 +317,22 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
         input.productLine ?? (actor.productLines.length === 1 ? actor.productLines[0] : undefined));
       const fields = parse(input, EDITABLE.filter(key => key === 'name' || input[key] !== undefined));
       const owner = await people.owner(actor, optionalId(input, 'ownerId'), territory);
-      return store.transact(async tx => {
+      const created = await store.transact(async tx => {
         const now = clock();
         const account = await insertAccount(actor, { ...fields, name: fields.name!, ...recordFor(owner, territory) }, now, tx);
         await store.audit(actor, {
           action: 'crm.account.create', targetType: 'crm_account', targetId: account.id, after: account,
         }, now, tx);
-        return { account: publicAccount(account, now) };
+        return publicAccount(account, now);
       });
+      const userNames = await people.names([created.ownerId, created.createdBy]);
+      return {
+        account: {
+          ...created,
+          ownerName: userNames.get(created.ownerId) ?? null,
+          createdByName: userNames.get(created.createdBy) ?? null,
+        },
+      };
     },
 
     async updateAccount(actor: CrmActor, raw: unknown) {
@@ -326,7 +343,7 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
       const keys = EDITABLE.filter(key => input[key] !== undefined);
       if (!keys.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
       const patch = parse(input, keys);
-      return store.transact(async tx => {
+      const saved = await store.transact(async tx => {
         // Every write that needs the tree lock takes it before any row lock.
         const structural = patch.parentGroupId !== undefined || patch.ownershipType !== undefined;
         if (structural) await store.lock('account-tree', tx);
@@ -351,8 +368,16 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
           action: 'crm.account.update', targetType: 'crm_account', targetId: account.id,
           before: snapshot(account, touched), after: snapshot(updated, touched),
         }, now, tx);
-        return { account: publicAccount(updated, now, await childCount(account.id, tx)) };
+        return publicAccount(updated, now, await childCount(account.id, tx));
       });
+      const userNames = await people.names([saved.ownerId, saved.createdBy]);
+      return {
+        account: {
+          ...saved,
+          ownerName: userNames.get(saved.ownerId) ?? null,
+          createdByName: userNames.get(saved.createdBy) ?? null,
+        },
+      };
     },
 
     async setCollaborator(actor: CrmActor, raw: unknown) {
@@ -556,7 +581,7 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
       return { scope: { ownerId, department, team, region, productLine: scopeKey(productLine) }, reference: accountCode };
     },
   };
-  return { ...service, ...createContactActions(store, clock), ...createMergeActions(store, clock) };
+  return { ...service, ...createContactActions(store, clock, people.names), ...createMergeActions(store, clock) };
 }
 
 export type AccountService = ReturnType<typeof createAccountService>;

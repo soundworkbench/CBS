@@ -69,12 +69,19 @@ function requireReportingLine(contacts: Contact[], id: string | null, target: st
   }
 }
 
-export function createContactActions(store: AccountStore, clock: () => Date) {
+type NameReader = (ids: readonly (string | null | undefined)[]) => Promise<Map<string, string>>;
+
+export function createContactActions(store: AccountStore, clock: () => Date, names: NameReader = async () => new Map()) {
+  const withCreator = async <T extends { createdBy: string }>(items: readonly T[]) => {
+    const creators = await names(items.map(item => item.createdBy));
+    return items.map(item => ({ ...item, createdByName: creators.get(item.createdBy) ?? null }));
+  };
+
   return {
     async listContacts(actor: CrmActor, raw: unknown) {
       const account = await store.account(actor, requiredId(strictInput(raw, ['accountId']), 'accountId'), 'read');
       const contacts = await store.contacts(account.id);
-      return { accountId: account.id, total: contacts.length, items: contacts.map(publicContact) };
+      return { accountId: account.id, total: contacts.length, items: await withCreator(contacts.map(publicContact)) };
     },
 
     async createContact(actor: CrmActor, raw: unknown) {
@@ -82,7 +89,7 @@ export function createContactActions(store: AccountStore, clock: () => Date) {
       const input = strictInput(raw, ['accountId', ...FIELDS]);
       const accountId = requiredId(input, 'accountId');
       const fields = parse({ decisionRole: '日常对接', ...input }, FIELDS);
-      return store.transact(async tx => {
+      const created = await store.transact(async tx => {
         const account = await store.account(actor, accountId, 'write', tx);
         requireReportingLine(await store.contacts(account.id, tx), null, fields.reportsToContactId ?? null);
         const now = clock();
@@ -94,8 +101,9 @@ export function createContactActions(store: AccountStore, clock: () => Date) {
           action: 'crm.contact.create', targetType: 'crm_contact', targetId: contact.id,
           after: { accountId: account.id, decisionRole: contact.decisionRole },
         }, now, tx);
-        return { contact: publicContact(contact) };
+        return publicContact(contact);
       });
+      return { contact: (await withCreator([created]))[0] };
     },
 
     // Somebody who left is marked and stays in the list. There is no way to delete a contact.
@@ -107,7 +115,7 @@ export function createContactActions(store: AccountStore, clock: () => Date) {
       const keys = FIELDS.filter(field => input[field] !== undefined);
       if (!keys.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
       const patch = parse(input, keys);
-      return store.transact(async tx => {
+      const changed = await store.transact(async tx => {
         const { account, contact } = await store.contact(actor, contactId, 'write', tx);
         if (contact.version !== version) throw new LeadError(409, 'VERSION_CONFLICT');
         if (patch.reportsToContactId) {
@@ -121,8 +129,9 @@ export function createContactActions(store: AccountStore, clock: () => Date) {
           before: { accountId: account.id, version: contact.version, isDeparted: contact.isDeparted },
           after: { version: updated.version, isDeparted: updated.isDeparted, changed: keys },
         }, now, tx);
-        return { contact: publicContact(updated) };
+        return publicContact(updated);
       });
+      return { contact: (await withCreator([changed]))[0] };
     },
 
     // One contact at a time and only for the owner of the account. The values leave the server after the

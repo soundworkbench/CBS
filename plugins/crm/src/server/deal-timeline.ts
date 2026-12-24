@@ -14,15 +14,18 @@ export interface TimelineEntry {
   kind: string;
   dealId: string | null;
   actorId: string;
+  actorName: string | null;
   at: string;
   note: string | null;
 }
 
 const iso = (value: unknown) => (value instanceof Date ? value : new Date(String(value))).toISOString();
+type NameReader = (ids: readonly (string | null | undefined)[]) => Promise<Map<string, string>>;
 
 // One timeline per customer. Notes, lead events and deal changes stay where they are written and meet here by
 // their event key, so an entry made on the deal shows on the customer and the other way round, once.
-export function createTimelineActions(accounts: AccountStore, store: DealStore, settings: DealSettingsReader, clock: () => Date) {
+export function createTimelineActions(accounts: AccountStore, store: DealStore, settings: DealSettingsReader, clock: () => Date,
+  names: NameReader = async () => new Map()) {
   const { run, transact, lock, audit } = accounts;
 
   function target(input: Input) {
@@ -98,17 +101,21 @@ export function createTimelineActions(accounts: AccountStore, store: DealStore, 
             eventKey: typeof after.eventKey === 'string' ? after.eventKey : 'audit:' + String(row.id), source: note ? 'note' : 'deal',
             kind: String(row.action).replace(/^crm\.(?:deal|timeline)\./, ''),
             dealId: note ? (after.dealId as string | null) ?? null : String(row.target_id),
-            actorId: String(row.actor_user_id), at: iso(row.created_at), note: note ? String(after.note) : null,
+            actorId: String(row.actor_user_id), actorName: null, at: iso(row.created_at), note: note ? String(after.note) : null,
           };
         }),
         ...events.map((row): TimelineEntry => ({
           eventKey: String(row.event_key), source: 'lead', kind: String(row.kind), dealId: null,
-          actorId: String(row.actor_id), at: iso(row.created_at), note: null,
+          actorId: String(row.actor_id), actorName: null, at: iso(row.created_at), note: null,
         })),
       ];
       const seen = new Set<string>();
-      const items = entries.sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)
+      const ordered = entries.sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)
         .filter(entry => !seen.has(entry.eventKey) && !!seen.add(entry.eventKey)).slice(0, LIMIT);
+      const actorNames = await names(ordered.map(entry => entry.actorId));
+      const items = ordered.map(entry => ({
+        ...entry, actorName: entry.actorId === '0' ? null : (actorNames.get(entry.actorId) ?? null),
+      }));
       return { accountId: owner, dealId, items };
     },
   };

@@ -920,7 +920,7 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
                                     <span>
                                       {factor.label}：{factor.reason}
                                     </span>
-                                    <strong className="sw-crm-num">
+                                    <strong className="sw-crm-num sw-crm-factor-score">
                                       {factor.points}/{factor.weight}
                                     </strong>
                                   </li>

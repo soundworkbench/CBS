@@ -96,9 +96,8 @@ export function formatCurrencyAmount(amount: number | null | undefined): string 
   return `¥${Math.round(num).toLocaleString('zh-CN')}`;
 }
 
-export function formatAccountOwner(account: Pick<AccountRecord, 'ownerId' | 'ownerName'>): string {
-  if (account.ownerName && account.ownerName.trim()) return account.ownerName.trim();
-  return `负责人 #${account.ownerId}`;
+export function formatAccountOwner(account: Pick<AccountRecord, 'ownerName'>): string {
+  return account.ownerName?.trim() || '待指定';
 }
 
 export function formatPoolProtection(account: Pick<AccountRecord, 'erpSummary'>): string {
@@ -211,6 +210,7 @@ export interface AccountTreeRowData {
   isGroup: boolean;
   masked: boolean;
   ownerId: string | null;
+  ownerName: string | null;
 }
 
 const TREE_LEVEL_LABELS: Record<AccountTreeRowData['level'], string> = {
@@ -238,6 +238,7 @@ function makeLeafTreeNode(leaf: AccountTreeLeaf, keyPrefix: string): HierarchyTr
       isGroup: false,
       masked: false,
       ownerId: leaf.ownerId,
+      ownerName: leaf.ownerName ?? null,
     },
   };
 }
@@ -317,6 +318,7 @@ export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): Hier
               isGroup: false,
               masked: false,
               ownerId: null,
+              ownerName: null,
             },
             children: leaves.map(leaf => makeLeafTreeNode(leaf, `${rootKey}:bg:${bgName}:bu:${buName}`)),
           });
@@ -342,6 +344,7 @@ export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): Hier
           isGroup: false,
           masked: false,
           ownerId: null,
+          ownerName: null,
         },
         children: bgChildren,
       });
@@ -369,6 +372,7 @@ export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): Hier
         isGroup,
         masked: root.masked,
         ownerId: primaryLeaf?.ownerId ?? null,
+        ownerName: primaryLeaf?.ownerName ?? null,
       },
       ...(childNodes.length ? { children: childNodes } : {}),
     };
@@ -424,7 +428,7 @@ export function buildAccountTimeline(
       id: `contact-${contact.id}`,
       category: 'relation',
       status: contact.isDeparted ? 'pending' : 'info',
-      actor: `成员 #${contact.createdBy}`,
+      actor: contact.createdBy === '0' ? '系统' : contact.createdByName?.trim() || '系统',
       role: '联系人变更',
       time: formatDateTime(contact.updatedAt),
       dateTime: contact.updatedAt,
@@ -453,7 +457,7 @@ export function buildAccountTimeline(
     id: `created-${account.id}`,
     category: 'relation',
     status: 'info',
-    actor: `成员 #${account.createdBy}`,
+    actor: account.createdBy === '0' ? '系统' : account.createdByName?.trim() || '系统',
     role: '客户建档',
     time: formatDateTime(account.createdAt),
     dateTime: account.createdAt,

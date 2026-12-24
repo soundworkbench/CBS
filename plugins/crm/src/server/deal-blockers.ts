@@ -29,8 +29,10 @@ export interface BlockerDependencies {
 
 export type NoticeResult = { status: 'sent' | 'queued' | 'none' } | { status: 'deferred'; deliverAt: string };
 
+type NameReader = (ids: readonly (string | null | undefined)[]) => Promise<Map<string, string>>;
+
 export function createBlockerActions(accounts: AccountStore, store: DealStore, settings: DealSettingsReader, read: ActorReader,
-  deps: BlockerDependencies, ready: () => Promise<void>, clock: () => Date) {
+  deps: BlockerDependencies, ready: () => Promise<void>, clock: () => Date, names: NameReader = async () => new Map()) {
   const { run, transact, audit } = accounts;
 
   async function messageOf(blocker: Blocker): Promise<NotificationInput | null> {
@@ -86,8 +88,8 @@ export function createBlockerActions(accounts: AccountStore, store: DealStore, s
     await store.deal(await settings.authorize(actor, 'deal.blocker'), blocker.dealId);
   }
 
-  const present = (blocker: Blocker, now: Date, offset: { utcOffsetMinutes: number }) =>
-    ({ ...publicBlocker(blocker), pastDue: blocker.status === 'open' && isPastDue(blocker.dueDate, now, offset) });
+  const present = (blocker: Blocker, now: Date, offset: { utcOffsetMinutes: number }, assigneeName: string | null = null) =>
+    ({ ...publicBlocker(blocker), assigneeName, pastDue: blocker.status === 'open' && isPastDue(blocker.dueDate, now, offset) });
 
   const actions = {
     async createBlocker(actor: CrmActor, raw: unknown) {
@@ -129,7 +131,8 @@ export function createBlockerActions(accounts: AccountStore, store: DealStore, s
         return { blocker, replayed: false };
       });
       const notice = result.replayed ? { status: 'none' as const } : await deliver(result.blocker, now);
-      return { blocker: present(result.blocker, now, calendar), replayed: result.replayed, notice };
+      const assigneeName = (await names([result.blocker.assigneeId])).get(result.blocker.assigneeId) ?? null;
+      return { blocker: present(result.blocker, now, calendar, assigneeName), replayed: result.replayed, notice };
     },
 
     async nudgeBlocker(actor: CrmActor, raw: unknown) {
@@ -155,7 +158,8 @@ export function createBlockerActions(accounts: AccountStore, store: DealStore, s
         }, now, tx);
         return toBlocker(row);
       });
-      return { blocker: present(claimed, now, calendar), notice: await deliver(claimed, now) };
+      const assigneeName = (await names([claimed.assigneeId])).get(claimed.assigneeId) ?? null;
+      return { blocker: present(claimed, now, calendar, assigneeName), notice: await deliver(claimed, now) };
     },
 
     async resolveBlocker(colleague: Colleague, raw: unknown) {
@@ -216,7 +220,10 @@ export function createBlockerActions(accounts: AccountStore, store: DealStore, s
     async ofDeal(deal: Deal) {
       const rows = await run('SELECT * FROM crm_deal_blockers WHERE deal_id = $1::bigint ORDER BY status, due_date, id', [deal.id]);
       const calendar = await settings.calendar();
-      return rows.map(row => present(toBlocker(row), clock(), calendar));
+      const blockers = rows.map(toBlocker);
+      const assigneeNames = await names(blockers.map(blocker => blocker.assigneeId));
+      const now = clock();
+      return blockers.map(blocker => present(blocker, now, calendar, assigneeNames.get(blocker.assigneeId) ?? null));
     },
 
     async deliverWaiting() {

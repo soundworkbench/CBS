@@ -44,7 +44,10 @@ export const policyRules = () => DEAL_ACTIONS.map(action => ({
 export async function dealFixture() {
   const pg = new PGlite();
   const state = { clock: new Date(), tables: { roles: [] } as Record<string, Row[]>, statements: [] as string[], delegates: new Map<string, string>() };
-  const matches = (row: Row, filter: Row) => Object.entries(filter).every(([name, value]) => String(row[name]) === String(value));
+  const matches = (row: Row, filter: Row) => Object.entries(filter).every(([name, value]) => {
+    const listed = (value as { $in?: unknown[] } | null)?.$in;
+    return listed ? listed.map(String).includes(String(row[name])) : String(row[name]) === String(value);
+  });
   let sequence = 0;
   const key = () => 'event-' + ++sequence;
 
