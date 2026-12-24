@@ -12,6 +12,9 @@
     "LICENSE",
     "README.md"
   ],
+  "clientChunks": {
+    "weekly-meeting": "src/client/components/WeeklyMeetingBoard.tsx"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",

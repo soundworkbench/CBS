@@ -98,9 +98,20 @@ it.each([
     expect(next).toHaveBeenCalledOnce();
   }
 });
-it('gets UI and icons from the shell through AMD', () => {
+it('gets UI and icons from the shell through AMD and splits weekly meeting into a lazy chunk', () => {
   const define = Object.assign(vi.fn(), { amd: true });
-  runInNewContext(readFileSync('dist/client/index.js', 'utf8'), { define });
+  const mainBundle = readFileSync('dist/client/index.js', 'utf8');
+  runInNewContext(mainBundle, { define });
   expect(define).toHaveBeenCalledWith('@soundworkbench/plugin-hub-workbench',
-    ['@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', '@nocobase/client'], expect.any(Function));
+    ['require', '@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', '@nocobase/client'], expect.any(Function));
+  expect(mainBundle).not.toContain('ipdWeeklyHistory');
+
+  const chunkDefine = Object.assign(vi.fn(), { amd: true });
+  const chunkBundle = readFileSync('dist/client/chunks/weekly-meeting.js', 'utf8');
+  runInNewContext(chunkBundle, { define: chunkDefine });
+  expect(chunkDefine).toHaveBeenCalledWith(
+    '@soundworkbench/plugin-hub-workbench/dist/client/chunks/weekly-meeting',
+    ['@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', '@nocobase/client'],
+    expect.any(Function),
+  );
 });

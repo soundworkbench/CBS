@@ -160,3 +160,46 @@ export async function hubFetch(url: string, init: RequestInit = {}): Promise<Res
     return nativeResponse(response.status, response.data ?? {});
   }
 }
+
+export type PlmReadAction = 'snapshot' | 'ipdWeeklyHistory';
+
+export async function plmRead(
+  action: PlmReadAction,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
+  signal?.throwIfAborted();
+  if (action !== 'snapshot' && action !== 'ipdWeeklyHistory') {
+    throw new Error('仅允许调用只读周会接口');
+  }
+  const url = `plmWorkbench:${action}`;
+  if (!client) {
+    const query = new URLSearchParams(params).toString();
+    return fetch(`/api/${url}${query ? `?${query}` : ''}`, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      signal,
+    });
+  }
+  try {
+    const result = await client.request({
+      url,
+      skipNotify: true,
+      signal: signal ?? undefined,
+      method: 'GET',
+      params,
+    });
+    signal?.throwIfAborted();
+    const body = result.data;
+    const unwrap = body && Object.hasOwn(body, 'data') && !body.error && !body.errors && body.ok !== false && body.success !== false;
+    return Response.json(unwrap ? body.data : body, { status: result.status ?? 200 });
+  } catch (error) {
+    signal?.throwIfAborted();
+    const failure = error as { response?: { status?: number; data?: unknown }; name?: string; code?: string };
+    if (failure?.name === 'AbortError' || failure?.name === 'CanceledError' || failure?.code === 'ERR_CANCELED') throw error;
+    const response = failure?.response;
+    if (!response?.status) throw error;
+    return Response.json(response.data ?? {}, { status: response.status });
+  }
+}
