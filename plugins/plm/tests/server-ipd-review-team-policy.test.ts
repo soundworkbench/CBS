@@ -148,6 +148,136 @@ async function setupFixture(nodeKey: (typeof AI_PREREVIEW_STAGE_CODES)[number] =
   return { db, app, send, rows, model, projectId, foreignProjectId, nodeKey, store, unregister };
 }
 
+describe('Item #1287 评审人职责冲突策略', () => {
+  const conflictRoles = [
+    { roleKey: 'product_line_owner', reviewers: [{ userId: '7', displayName: '张鑫' }] },
+    { roleKey: 'project_manager', reviewers: [{ userId: '7', displayName: '张鑫' }, { userId: '8', displayName: '张伟' }] },
+    { roleKey: 'system_engineer', reviewers: [{ userId: '9', displayName: '李娜' }] },
+  ];
+  const conflictDisclosures = [
+    { userId: '7', displayName: '张鑫', reasons: ['initiator', 'deliverable_uploader'],
+      roleKeys: ['product_line_owner', 'project_manager'], roleNames: ['产品线负责人', '项目经理'] },
+    { userId: '8', displayName: '张伟', reasons: ['veto_checker'],
+      roleKeys: ['project_manager'], roleNames: ['项目经理'] },
+  ];
+
+  async function conflictFixture() {
+    const f = await setupFixture();
+    f.rows('rd_prereview_checklists')[0].checked_by_user_id = '8';
+    await f.model('rd_node_deliverables').create({
+      project_work_item_id: f.projectId, node_key: f.nodeKey, deliverable_name: '补充材料', bound_by_user_id: '7',
+    });
+    const setPolicy = async (reviewerConflictPolicy?: string) => {
+      const { roles, nodePolicies } = await getReviewRolePolicy(f.db);
+      return saveReviewRolePolicy(f.db, { roles, nodePolicies, reviewerConflictPolicy }, pmoActor);
+    };
+    const start = (roleAssessments: unknown = conflictRoles) => startFormalReview(f.db,
+      { projectId: f.projectId, nodeKey: f.nodeKey, expectedLockVersion: 1, roleAssessments }, pmoActor, f.app);
+    const vote = (roleKey: string, actor: typeof pmoActor) => signFormalReview(f.db,
+      { projectId: f.projectId, nodeKey: f.nodeKey, roundNo: 1, roleKey, decision: 'yes' }, actor);
+    return { ...f, setPolicy, start, vote };
+  }
+
+  it('策略默认允许兼任，可持久化，旧客户端省略字段时不重置，非法值和无权账号被拒绝', async () => {
+    const { db, rows, setPolicy, unregister } = await conflictFixture();
+    try {
+      expect((await getReviewRolePolicy(db)).reviewerConflictPolicy).toBe('allow_with_notice');
+      expect((await setPolicy('strict_block')).reviewerConflictPolicy).toBe('strict_block');
+      expect((await setPolicy()).reviewerConflictPolicy).toBe('strict_block');
+      expect((await getReviewRolePolicy(db)).reviewerConflictPolicy).toBe('strict_block');
+      await expect(setPolicy('off')).rejects.toMatchObject({ status: 400 });
+      const { roles, nodePolicies } = await getReviewRolePolicy(db);
+      await expect(saveReviewRolePolicy(db, { roles, nodePolicies, reviewerConflictPolicy: 'allow_with_notice' }, memberActor))
+        .rejects.toMatchObject({ status: 403 });
+      const config = rows('rd_admin_configs').find(row => row.module === 'ipd_review_role_policy')!;
+      delete (config.payload as Record<string, unknown>).reviewerConflictPolicy;
+      expect((await getReviewRolePolicy(db)).reviewerConflictPolicy).toBe('allow_with_notice');
+    } finally {
+      unregister();
+    }
+  });
+
+  it('默认策略下发起人、交付件绑定人和自检人可兼任并本人表决，快照和决议留痕，且不能代签', async () => {
+    const { db, projectId, nodeKey, rows, store, setPolicy, start, vote, unregister } = await conflictFixture();
+    try {
+      const started = await start();
+      expect(started.snapshot).toMatchObject({ reviewerConflictPolicy: 'allow_with_notice', conflictDisclosures });
+      expect((rows(rounds)[0].snapshot_json as any).conflictDisclosures).toEqual(conflictDisclosures);
+      // A later configuration change must not strand the reviewers of this round.
+      await setPolicy('strict_block');
+      for (const [roleKey, actor] of [['system_engineer', pmoActor], ['product_line_owner', memberActor]] as const) {
+        await expect(vote(roleKey, actor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+      }
+      await expect(signFormalReview(db, { projectId, nodeKey, roundNo: 1, roleKey: 'system_engineer', decision: 'yes',
+        reviewerUserId: '9' }, pmoActor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+      await vote('product_line_owner', pmoActor);
+      await vote('project_manager', pmoActor);
+      await vote('project_manager', memberActor);
+      const last = await vote('system_engineer', reviewer2Actor);
+      expect(last.roleAssessments?.map(role => role.decision)).toEqual(['yes', 'yes', 'yes']);
+      await signFormalReview(db, { projectId, nodeKey, roundNo: 1, overallDecision: 'pass' }, pmoActor);
+      const archived = [...store.values()][0].toString('utf8');
+      expect(archived).toContain('## 兼任留痕说明');
+      expect(archived).toContain('张鑫（原因：本轮发起人、交付件绑定人；涉及角色：产品线负责人、项目经理）');
+      expect(archived).toContain('张伟（原因：否决项自检人；涉及角色：项目经理）');
+      expect(archived).not.toContain('李娜（原因');
+    } finally {
+      unregister();
+    }
+  });
+
+  it('发起人兼任时也可签本人的评审要素', async () => {
+    const { db, projectId, nodeKey, start, unregister } = await conflictFixture();
+    try {
+      await start([conflictRoles[0]]);
+      const sign = (itemKey: string, actor: typeof pmoActor) => signFormalReview(db,
+        { projectId, nodeKey, roundNo: 1, itemKey, verdict: 'pass' }, actor);
+      await expect(sign('c_veto', memberActor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+      await sign('c_veto', pmoActor);
+      expect((await sign('c_reg', pmoActor)).report?.passed).toBe(true);
+    } finally {
+      unregister();
+    }
+  });
+
+  it('严格互斥时列出每位冲突人员、原因和角色，调整后可发起且仍禁止代签', async () => {
+    const { rows, send, setPolicy, start, vote, unregister } = await conflictFixture();
+    try {
+      await setPolicy('strict_block');
+      await expect(start()).rejects.toMatchObject({
+        status: 409, code: 'REVIEWER_CONFLICT', details: { conflictDisclosures },
+        message: '存在职责冲突，请调整对应角色评审人：' +
+          '张鑫（原因：本轮发起人、交付件绑定人；涉及角色：产品线负责人、项目经理）、' +
+          '张伟（原因：否决项自检人；涉及角色：项目经理）',
+      });
+      expect(rows(rounds)).toHaveLength(0);
+      expect(send).not.toHaveBeenCalled();
+      expect((await start([conflictRoles[2]])).snapshot).toMatchObject({ conflictDisclosures: [] });
+      await expect(vote('system_engineer', pmoActor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+      await expect(vote('system_engineer', memberActor)).rejects.toMatchObject({ status: 403, code: 'REVIEW_FORBIDDEN' });
+    } finally {
+      unregister();
+    }
+  });
+
+  it('未绑定评委、账号无效或未启用时指出具体角色和人员', async () => {
+    const { start, unregister } = await conflictFixture();
+    try {
+      await expect(start([{ roleKey: 'sales' }, { roleKey: 'project_manager' }])).rejects.toMatchObject({
+        status: 400, message: '以下评审角色尚未绑定评审人：销售、项目经理，请至少指定一位后再发起',
+      });
+      await expect(start([{ roleKey: 'sales', roleName: '销售', reviewers: [{ userId: 'bad id', displayName: '王磊' }] }]))
+        .rejects.toMatchObject({ status: 400, message: expect.stringContaining('王磊（销售）') });
+      await expect(start(['sales', 'project_manager'].map(roleKey =>
+        ({ roleKey, reviewers: [{ userId: '99', displayName: '王磊' }] })))).rejects.toMatchObject({
+        code: 'REVIEWER_UNAVAILABLE', message: expect.stringContaining('「王磊（销售、项目经理）」'),
+      });
+    } finally {
+      unregister();
+    }
+  });
+});
+
 describe('Issue #875 Batch 1 后端底座：项目团队、评审角色配置与正式评审流转', () => {
   it('所有新 PG 索引均显式命名且长度 <= 55 字节', () => {
     const teamCol = FORMAL_REVIEW_COLLECTIONS.find(c => c.name === PROJECT_TEAM_COLLECTION) as any;

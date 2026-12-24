@@ -11,6 +11,7 @@ import { updateWorkflowNode } from '../src/server/ipd/workflow-node-service';
 import { loadNodeAgentDrawer, saveNodeDeliverableContent } from '../src/server/ipd/node-agent-drawer-service';
 import { getFormalReview, signFormalReview, startFormalReview, summarizeReview } from '../src/server/ipd/formal-review';
 import { rounds, signatures } from '../src/server/ipd/formal-review-state';
+import { getReviewRolePolicy, saveReviewRolePolicy } from '../src/server/ipd/review-role-policy-service';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 import { previewProjectDeliverable } from '../src/server/ipd/project-docs-service';
 import { approveTrGate, evaluateTrGateReadiness } from '../src/server/ipd/tr-gate-service';
@@ -262,10 +263,14 @@ describe('正式评审', () => {
     await expect(startFormalReview(db, { ...input, assignments: input.assignments.slice(1) }, owner, app))
       .rejects.toMatchObject({ status: 400 });
     await expect(startFormalReview(db, input, first, app)).rejects.toMatchObject({ status: 403 });
-    for (const id of ['7', '10', '11']) {
+    for (const definition of configCollections) db.collection(definition);
+    const { roles, nodePolicies } = await getReviewRolePolicy(db);
+    await saveReviewRolePolicy(db, { roles, nodePolicies, reviewerConflictPolicy: 'strict_block' }, owner);
+    for (const [id, reason] of [['7', '本轮发起人'], ['10', '否决项自检人'], ['11', '交付件绑定人']]) {
       const assignments = input.assignments.map(a => ({ ...a, reviewerUserIds: [id] }));
       await expect(startFormalReview(db, { ...input, assignments }, owner, app)).rejects.toMatchObject({
-        status: 403, code: 'REVIEW_FORBIDDEN', message: expect.stringContaining('不能担任本轮评审人'),
+        status: 409, code: 'REVIEWER_CONFLICT',
+        message: `存在职责冲突，请调整对应角色评审人：账号 ${id}（原因：${reason}；涉及角色：要素评审人）`,
       });
     }
     vi.spyOn(model('rd_node_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit'));
@@ -281,7 +286,7 @@ describe('正式评审', () => {
     const { db, app, rows, send } = await fixture();
     const roleAssessments = [{ roleKey: 'sales', reviewers: [{ userId, displayName: '销售代表' }] }];
     await expect(startFormalReview(db, { ...input, roleAssessments }, owner, app)).rejects.toMatchObject({
-      status: 400, code: 'REVIEWER_UNAVAILABLE', message: expect.stringMatching(/销售代表.*登录/),
+      status: 400, code: 'REVIEWER_UNAVAILABLE', message: expect.stringMatching(/「销售代表（销售）」.*登录/),
     });
     const assignments = input.assignments.map(a => ({ ...a, reviewerUserIds: [userId ?? '99'] }));
     await expect(startFormalReview(db, { ...input, assignments }, owner, app)).rejects.toMatchObject({

@@ -3,10 +3,12 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
+import { chooseOption } from './rd-select';
 import { ConfigCenter } from '../src/client/admin-config/ConfigCenter';
 import { ReviewRolePolicyConfigSection } from '../src/client/admin-config/ReviewRolePolicyConfigSection';
 import { setAccessControlApiClient } from '../src/client/access-control/accessControlApi';
 import { FormalReviewFlowPanel, type FormalReviewFlowApi } from '../src/client/ipd/FormalReviewFlowPanel';
+import { IpdApiError } from '../src/client/ipd/ipdEngineApi';
 import { ProjectTeamConfigCard } from '../src/client/ipd/ProjectTeamConfigCard';
 import type {
   FormalReviewDetailResponse,
@@ -42,6 +44,7 @@ const SAMPLE_POLICY: IpdReviewRolePolicy = {
     node_5_24: ['project_manager'],
     node_6_15: ['general_manager'],
   },
+  reviewerConflictPolicy: 'allow_with_notice',
   updatedAt: '2026-12-23T00:00:00.000Z',
   updatedBy: 'u-admin',
 };
@@ -458,6 +461,65 @@ describe('Item #1171 / #1272: FormalReviewFlowPanel Step 3 role-only start & Ste
   });
 });
 
+describe('Item #1287: 评审人职责冲突展示', () => {
+  const disclosure = {
+    userId: 'u-101', displayName: '张工', reasons: ['initiator' as const, 'deliverable_uploader' as const],
+    roleKeys: ['system_engineer'], roleNames: ['系统工程师'],
+  };
+  const notice = '兼任留痕：张工（原因：本轮发起人、交付件绑定人；涉及角色：系统工程师）';
+  const reviewers = [{ userId: 'u-101', memberId: null, displayName: '张工' }];
+  const round: FormalReviewDetailResponse = {
+    roundId: 'round-1287', projectId: 'PRJ-878', nodeKey: 'node_3_10', roundNo: 1, status: 'pending',
+    startedAt: '2026-12-24T01:00:00.000Z', closedAt: null, report: null, items: [],
+    snapshot: {
+      prereview: { runId: 'r1', verdict: 'ready', score: 95, vetoFailures: 0, createdAt: '', risk: false },
+      deliverables: [], criteria: [], threshold: 2, conflictDisclosures: [disclosure],
+    },
+    roleAssessments: [{
+      roleKey: 'system_engineer', roleName: '系统工程师', reviewerIds: ['u-101'], reviewers, decision: 'pending', mine: true,
+      votes: [{ reviewerUserId: 'u-101', displayName: '张工', decision: 'pending', votedAt: null, mine: true }],
+    }],
+    overallDecision: null, reviewTodos: [], reviewStepStatus: 'signoff', canConclude: true,
+  };
+  const show = (api: FormalReviewFlowApi) => render(
+    <FormalReviewFlowPanel projectId="PRJ-878" nodeKey="node_3_10" nodeName="3.10 产品总设计方案评审"
+      nodeStatus="in_progress" lockVersion={5} criteria={[]} api={{
+        loadAgentDrawer: vi.fn().mockResolvedValue(EMPTY_DRAWER),
+        listPrereviewHistory: vi.fn().mockResolvedValue({ rows: [], total: 0, projects: [] }),
+        loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
+        ...api,
+      }} />,
+  );
+
+  it('第 3 步和第 4 步展示中性兼任留痕，本人仍可表决', async () => {
+    show({ getFormalReview: vi.fn().mockResolvedValue(round) });
+    const signoff = await screen.findByTestId('formal-review-step-signoff');
+    expect(within(signoff).getByTestId('formal-review-conflict-notice').textContent).toBe(notice);
+    expect((screen.getByTestId('step4-role-yes-system_engineer') as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByText('上一步：发起正式评审'));
+    const start = await screen.findByTestId('formal-review-step-start');
+    expect(within(start).getByTestId('formal-review-conflict-notice').textContent).toBe(notice);
+  });
+
+  it('严格互斥拦截时原样展示冲突人员、原因和角色', async () => {
+    const message = '存在职责冲突，请调整对应角色评审人：张工（原因：交付件绑定人；涉及角色：系统工程师）';
+    show({
+      getFormalReview: vi.fn().mockResolvedValue({
+        ...round, roundId: null, roundNo: 0, status: 'not_started', snapshot: null, roleAssessments: null,
+        presetRoleReviewers: [{ roleKey: 'system_engineer', roleName: '系统工程师', reviewers }], reviewStepStatus: 'start',
+      }),
+      startFormalReview: vi.fn().mockRejectedValue(new IpdApiError(409, 'REVIEWER_CONFLICT', message)),
+    });
+    fireEvent.click(await screen.findByTestId('step1-next-prereview'));
+    fireEvent.click(screen.getByTestId('step2-next-start'));
+    await screen.findByTestId('step3-role-reviewer-system_engineer-u-101');
+    expect(screen.queryByTestId('formal-review-conflict-notice')).toBeNull();
+    fireEvent.click(screen.getByTestId('step3-start-review'));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByTestId('formal-review-step-start')).toBeTruthy();
+  });
+});
+
 describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () => {
   it('allows PMO to manage review role matrix, toggle cells/rows/columns, add role and save', async () => {
     const full = defaults();
@@ -470,6 +532,7 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
           v.filter((rk) => DEFAULT_IPD_REVIEW_ROLES.slice(0, 5).some((r) => r.roleKey === rk)),
         ]),
       ) as IpdReviewRolePolicy['nodePolicies'],
+      reviewerConflictPolicy: 'allow_with_notice',
       updatedAt: null,
       updatedBy: null,
     };
@@ -586,6 +649,12 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     expect(within(matrix).getByTestId('policy-matrix-col-total-node_3_10').textContent).toBe('6');
     expect(checkbox.checked).toBe(true);
 
+    // Conflict policy defaults to allow, and the new choice is saved with the rest
+    const conflictPolicy = within(section).getByRole('combobox', { name: '评审人职责冲突策略' });
+    expect(conflictPolicy.textContent).toContain('允许一人多岗兼任并留痕（默认）');
+    await chooseOption(conflictPolicy, 'strict_block');
+    expect(conflictPolicy.textContent).toContain('严格互斥硬拦截');
+
     // Save
     fireEvent.click(within(section).getByTestId('review-role-policy-save-btn'));
     await waitFor(() => {
@@ -595,6 +664,7 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
           method: 'POST',
           data: expect.objectContaining({
             expectedVersion: 3,
+            reviewerConflictPolicy: 'strict_block',
             roles: expect.arrayContaining([
               expect.objectContaining({ roleKey: 'acoustics_lead', roleName: '声学主审', enabled: true }),
             ]),
@@ -628,6 +698,7 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     expect((within(matrix).getByTestId('policy-matrix-col-toggle-node_1_13') as HTMLButtonElement).disabled).toBe(true);
     expect((within(matrix).getByTestId('policy-matrix-row-toggle-product_line_owner') as HTMLButtonElement).disabled).toBe(true);
 
+    expect((within(section).getByRole('combobox', { name: '评审人职责冲突策略' }) as HTMLButtonElement).disabled).toBe(true);
     const cb = within(matrix).getByTestId('policy-node-node_3_10-role-product_line_owner') as HTMLInputElement;
     expect(cb.disabled).toBe(true);
     expect(cb.checked).toBe(false);

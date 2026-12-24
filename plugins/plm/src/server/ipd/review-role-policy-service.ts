@@ -6,6 +6,7 @@ import { AI_PREREVIEW_STAGE_CODES, type ReviewNodeKey } from '../../shared/ai-pr
 import {
   DEFAULT_IPD_NODE_REVIEW_ROLES,
   DEFAULT_IPD_REVIEW_ROLES,
+  DEFAULT_REVIEWER_CONFLICT_POLICY,
   type IpdActor,
   type IpdPresetRoleReviewers,
   type IpdReviewRoleDef,
@@ -35,10 +36,12 @@ const roleDefSchema = z.object({
 }).strict();
 
 const nodePoliciesSchema = z.record(z.string(), z.array(roleKeySchema).max(64));
+const conflictPolicySchema = z.enum(['allow_with_notice', 'strict_block']);
 
 const savePolicyInputSchema = z.object({
   roles: z.array(roleDefSchema).min(1).max(100),
   nodePolicies: nodePoliciesSchema,
+  reviewerConflictPolicy: conflictPolicySchema.optional(),
   expectedVersion: z.number().int().nonnegative().max(2147483646).optional(),
 }).strict();
 
@@ -68,6 +71,7 @@ function normalizeStoredPolicy(
   const payload = parseJsonObject<{
     roles?: unknown;
     nodePolicies?: unknown;
+    reviewerConflictPolicy?: unknown;
     updatedAt?: unknown;
     updatedBy?: unknown;
   }>(rawPayload);
@@ -120,6 +124,8 @@ function normalizeStoredPolicy(
     version,
     roles,
     nodePolicies,
+    reviewerConflictPolicy: conflictPolicySchema.catch(DEFAULT_REVIEWER_CONFLICT_POLICY)
+      .parse(payload?.reviewerConflictPolicy),
     updatedAt: typeof payload?.updatedAt === 'string' ? payload.updatedAt : null,
     updatedBy: typeof payload?.updatedBy === 'string' ? payload.updatedBy : null,
   };
@@ -144,6 +150,7 @@ export async function getReviewRolePolicy(
     version: 0,
     roles: defaultRoles(),
     nodePolicies: defaultNodePolicies(),
+    reviewerConflictPolicy: DEFAULT_REVIEWER_CONFLICT_POLICY,
     updatedAt: null,
     updatedBy: null,
   };
@@ -215,6 +222,7 @@ export async function saveReviewRolePolicy(
           version: 0,
           roles: defaultRoles(),
           nodePolicies: defaultNodePolicies(),
+          reviewerConflictPolicy: DEFAULT_REVIEWER_CONFLICT_POLICY,
           updatedAt: null,
           updatedBy: null,
         };
@@ -228,11 +236,14 @@ export async function saveReviewRolePolicy(
       }
     }
 
+    // Older clients omit this field. Keep the saved choice instead of resetting it.
+    const reviewerConflictPolicy = input.reviewerConflictPolicy ?? previous.reviewerConflictPolicy;
     const nextVersion = currentVersion + 1;
     const nowIso = new Date().toISOString();
     const payload = {
       roles: normalizedRoles,
       nodePolicies: mergedNodePolicies,
+      reviewerConflictPolicy,
       updatedAt: nowIso,
       updatedBy: actorUid,
     };
@@ -260,6 +271,7 @@ export async function saveReviewRolePolicy(
           previous: {
             roles: previous.roles,
             nodePolicies: previous.nodePolicies,
+            reviewerConflictPolicy: previous.reviewerConflictPolicy,
           },
           payload,
           operation: '保存评审角色配置',
@@ -274,6 +286,7 @@ export async function saveReviewRolePolicy(
       version: nextVersion,
       roles: normalizedRoles,
       nodePolicies: mergedNodePolicies,
+      reviewerConflictPolicy,
       updatedAt: nowIso,
       updatedBy: actorUid,
     };

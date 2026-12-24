@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { CheckCircle2, Users } from 'lucide-react';
+import { formatReviewerConflict } from '../../shared/ipd/reviewRoles';
 import type {
   IpdFormalReviewOverallDecision,
+  IpdReviewerConflictDisclosure,
   IpdReviewTodoItem,
   IpdRoleAssessment,
   IpdRoleAssessmentDecision,
@@ -17,6 +19,20 @@ const ROLE_DECISION_META: Record<
   yes: { label: '√ 是', tone: 'ok' },
   no: { label: '× 否', tone: 'danger' },
 };
+
+/** Neutral record of reviewers who also hold another duty in the round. Never blocks an action. */
+export function ReviewerConflictNotice({ items }: { items?: ReadonlyArray<IpdReviewerConflictDisclosure> }) {
+  if (!items?.length) return null;
+  return (
+    <div
+      role="note"
+      data-testid="formal-review-conflict-notice"
+      style={{ ...subtleCardStyle, padding: '8px 12px', fontSize: '12px', color: IPD_TOKENS.textSecondary, overflowWrap: 'anywhere' }}
+    >
+      兼任留痕：{items.map(formatReviewerConflict).join('、')}
+    </div>
+  );
+}
 
 export interface FormalReviewStep4RoleSectionProps {
   roundKey: string;

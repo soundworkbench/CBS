@@ -32,8 +32,33 @@ export interface IpdProjectTeamResponse {
   roles: IpdProjectTeamRoleGroup[];
 }
 
+export type IpdReviewerConflictPolicy = 'allow_with_notice' | 'strict_block';
+export const DEFAULT_REVIEWER_CONFLICT_POLICY: IpdReviewerConflictPolicy = 'allow_with_notice';
+
+export type IpdReviewerConflictReason = 'initiator' | 'deliverable_uploader' | 'veto_checker';
+
+export interface IpdReviewerConflictDisclosure {
+  userId: string;
+  displayName: string;
+  reasons: IpdReviewerConflictReason[];
+  roleKeys: string[];
+  roleNames: string[];
+}
+
+const conflictReasonLabels: Record<IpdReviewerConflictReason, string> = {
+  initiator: '本轮发起人',
+  deliverable_uploader: '交付件绑定人',
+  veto_checker: '否决项自检人',
+};
+
+export function formatReviewerConflict(item: IpdReviewerConflictDisclosure): string {
+  const reasons = item.reasons.map(reason => conflictReasonLabels[reason]).join('、');
+  return `${item.displayName}（原因：${reasons}；涉及角色：${item.roleNames.join('、') || '要素评审人'}）`;
+}
+
 export interface IpdReviewRolePolicy {
   version: number;
+  reviewerConflictPolicy: IpdReviewerConflictPolicy;
   roles: IpdReviewRoleDef[];
   nodePolicies: Record<ReviewNodeKey, string[]>;
   updatedAt: string | null;
