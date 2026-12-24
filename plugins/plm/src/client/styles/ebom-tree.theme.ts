@@ -63,7 +63,10 @@ export const EBOM_TREE_CSS = `
 .cry-rd-root .rd-ebom-name { padding: 0; height: auto; text-align: start; white-space: normal; min-width: 6em; }
 .cry-rd-root .rd-ebom-level-group { display: inline-flex; align-items: center; gap: 4px; }
 .cry-rd-root .rd-ebom-tree .sw-rc-tree .sw-table-frame :is(th, td) { padding-inline: 8px; }
-.cry-rd-root .rd-ebom-tree .sw-rc-tree .sw-table-frame .sw-tree-td { min-width: 13.5rem; width: 28%; }
+.cry-rd-root .rd-ebom-tree .sw-rc-tree .sw-table-frame .sw-tree-td { min-width: 15.5rem; width: 32%; }
+@media (max-width: 1360px) {
+  .cry-rd-root .rd-ebom-tree .sw-rc-tree .sw-table-frame .sw-tree-td { min-width: 13.5rem; width: 28%; }
+}
 
 `;
 

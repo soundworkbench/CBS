@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   Boxes,
@@ -138,6 +138,7 @@ export function PlmBomCatalogPane({
   const [error, setError] = useState<string | null>(null);
 
   const reqSeqRef = useRef(0);
+  const treeWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (split3dOpen && !prevSplit3dRef.current) {
@@ -238,6 +239,27 @@ export function PlmBomCatalogPane({
     return { shortcuts: mappedShortcuts, treeNodes: mappedNodes };
   }, [catalog, debouncedQuery, showHitCounts]);
 
+  const draftShortcutIds = useMemo(() => {
+    const rawShortcuts = Array.isArray(catalog?.shortcuts) ? catalog.shortcuts : [];
+    return rawShortcuts
+      .filter((entry) => entry.key === 'drafts' || entry.id === 'shortcut:drafts')
+      .map((entry) => entry.id);
+  }, [catalog]);
+
+  useLayoutEffect(() => {
+    const root = treeWrapRef.current;
+    if (!root) return;
+    const rows = root.querySelectorAll<HTMLElement>('.sw-ct-shortcuts [role="treeitem"]');
+    const idSet = new Set(draftShortcutIds);
+    rows.forEach((row) => {
+      if (row.dataset.id && idSet.has(row.dataset.id)) {
+        row.setAttribute('data-plm-bom-draft', 'true');
+      } else {
+        row.removeAttribute('data-plm-bom-draft');
+      }
+    });
+  }, [draftShortcutIds, shortcuts, collapsed]);
+
   const items = Array.isArray(catalog?.items) ? catalog.items : [];
   const total = typeof catalog?.total === 'number' ? catalog.total : items.length;
   const currentPage = typeof catalog?.page === 'number' ? catalog.page : page;
@@ -336,6 +358,7 @@ export function PlmBomCatalogPane({
       aria-label="工程 BOM 目录"
     >
       <div
+        ref={treeWrapRef}
         onChange={handleTreeSearchChange}
         onClick={handleTreeSearchClick}
         onKeyDownCapture={handleTreeSearchKeyDownCapture}
