@@ -128,6 +128,7 @@ type TableColumnId = (typeof TABLE_COLUMNS)[number]['id'];
 
 export interface DealsPageProps {
   onOpenBlueprint(): void;
+  onOpenAccount?(path: string): void;
 }
 
 function DealsBootShell({
@@ -152,7 +153,7 @@ function DealsBootShell({
   );
 }
 
-export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
+export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
   const [metadata, setMetadata] = useState<DealMetadata | null>(null);
   const [access, setAccess] = useState<CrmAccess | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
@@ -513,6 +514,7 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
           metadata={metadata}
           readOnly={readOnly}
           onBack={() => setFullDetailDealId(null)}
+          onOpenAccount={onOpenAccount}
           onRequestStageChange={(deal, toStage) => void handleStageChange(deal, toStage)}
           onRequestReopen={deal => setReopenTarget(deal)}
           onDealMutated={patched => {
@@ -553,11 +555,11 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
     ...metadata.stages.map(s => ({ value: s.key, label: s.label })),
   ];
   const controlFilterOptions = [
-    { value: '__all__', label: '全部级别' },
+    { value: '__all__', label: '管控级别' },
     ...CONTROL_LEVELS.map(lvl => ({ value: lvl, label: CONTROL_LEVEL_LABELS[lvl] })),
   ];
   const gradeFilterOptions = [
-    { value: '__all__', label: '全部分级' },
+    { value: '__all__', label: '重点标注' },
     ...PRIORITY_GRADES.map(g => ({ value: g, label: `${g} 级` })),
   ];
   const lineFilterOptions = [
@@ -695,7 +697,7 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
               options={stageFilterOptions}
             />
             <Select
-              label="按控制级别筛选"
+              label="按管控级别筛选"
               value={filters.controlLevel ?? '__all__'}
               onValueChange={val =>
                 setFilters(prev => ({
@@ -706,7 +708,7 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
               options={controlFilterOptions}
             />
             <Select
-              label="按优先级筛选"
+              label="按重点标注筛选"
               value={filters.priorityGrade ?? '__all__'}
               onValueChange={val =>
                 setFilters(prev => ({
@@ -773,6 +775,7 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
         <RecordCollectionView<DealRecord>
           items={displayedItems}
           getItemId={deal => deal.id}
+          showViewToggle={false}
           loading={listLoading}
           error={listError}
           onRetry={() => setRefreshTick(t => t + 1)}
@@ -936,14 +939,20 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
                         <TableCell>
                           <div className="sw-crm-cell-stack">
                             <div className="sw-crm-inline-row">
-                              <CellText>{deal.nextAction || '待补充下一步'}</CellText>
+                              {deal.nextAction ? (
+                                <CellText>{deal.nextAction}</CellText>
+                              ) : (
+                                <span className="sw-crm-cell-sub">待补充下一步</span>
+                              )}
                               {blockerCount > 0 && (
                                 <StatusPill tone="danger">卡点 {blockerCount}</StatusPill>
                               )}
                             </div>
-                            <span className="sw-crm-cell-sub sw-crm-num">
-                              {deal.nextActionDueAt ? formatShortDue(deal.nextActionDueAt) : '未定到期日'}
-                            </span>
+                            {deal.nextActionDueAt && (
+                              <span className="sw-crm-cell-sub sw-crm-num">
+                                {formatShortDue(deal.nextActionDueAt)}
+                              </span>
+                            )}
                           </div>
                         </TableCell>
                       )}
@@ -980,8 +989,9 @@ export function DealsPage({ onOpenBlueprint }: DealsPageProps) {
                               )}
                             </div>
                             <span className="sw-crm-cell-sub sw-crm-nowrap sw-crm-num">
-                              预计 {formatExpectedMonth(deal.expectedEndDate)} · 停{' '}
-                              {deal.health?.stageWorkdays ?? 0} 天
+                              {deal.expectedEndDate && formatExpectedMonth(deal.expectedEndDate) !== '未定'
+                                ? `预计 ${formatExpectedMonth(deal.expectedEndDate)} · 停 ${deal.health?.stageWorkdays ?? 0} 天`
+                                : `停 ${deal.health?.stageWorkdays ?? 0} 天`}
                             </span>
                           </div>
                         </TableCell>

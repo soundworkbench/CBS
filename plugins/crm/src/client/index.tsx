@@ -54,7 +54,7 @@ export default class CrmClient extends Plugin {
             ) : page.key === 'accounts' ? (
               <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
             ) : page.key === 'deals' ? (
-              <DeferredDealsPage onOpenBlueprint={() => openBlueprint(false)} />
+              <DeferredDealsPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
             ) : (
               <WorkbenchPage>
                 <PageHeader

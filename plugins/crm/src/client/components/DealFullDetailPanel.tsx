@@ -13,6 +13,7 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { isClosed, type DealStage } from '../../shared/deal-domain';
 import {
+  accountDetailPath,
   fetchDealDetail,
   fetchDealTimeline,
   type DealDetailResponse,
@@ -38,6 +39,7 @@ export interface DealFullDetailPanelProps {
   metadata: DealMetadata;
   readOnly: boolean;
   onBack(): void;
+  onOpenAccount?(path: string): void;
   onRequestStageChange(deal: DealRecord, toStage: DealStage): void;
   onRequestReopen(deal: DealRecord): void;
   onDealMutated(updated?: DealRecord): void;
@@ -48,6 +50,7 @@ export function DealFullDetailPanel({
   metadata,
   readOnly,
   onBack,
+  onOpenAccount,
   onRequestStageChange,
   onRequestReopen,
   onDealMutated,
@@ -58,10 +61,16 @@ export function DealFullDetailPanel({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [aiFactorsOpen, setAiFactorsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('timeline');
+  const [openBlockerRequest, setOpenBlockerRequest] = useState(0);
+  const [openContactRequest, setOpenContactRequest] = useState(0);
   const seqRef = useRef(0);
 
   useEffect(() => {
     setAiFactorsOpen(false);
+    setActiveTab('timeline');
+    setOpenBlockerRequest(0);
+    setOpenContactRequest(0);
   }, [dealId]);
 
   useEffect(() => {
@@ -109,9 +118,19 @@ export function DealFullDetailPanel({
 
   const { deal } = detail;
   const closed = isClosed(deal.stage);
+  const canWrite = !readOnly && hasDealAction(metadata, 'deal.write');
   const canStage = !readOnly && hasDealAction(metadata, 'deal.stage');
+  const canBlocker = !readOnly && hasDealAction(metadata, 'deal.blocker');
   const canReopen = !readOnly && hasDealAction(metadata, 'deal.reopen');
   const openBlockers = detail.blockers.filter(b => b.status === 'open');
+  const accountHref = deal.accountId && !deal.account?.masked ? accountDetailPath(deal.accountId) : null;
+
+  function handleOpenAccount(event: React.MouseEvent, path: string) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (onOpenAccount) onOpenAccount(path);
+    else window.location.assign(path);
+  }
 
   const stageOptions = [deal.stage, ...detail.transitions]
     .filter((val, idx, arr) => arr.indexOf(val) === idx)
@@ -171,6 +190,7 @@ export function DealFullDetailPanel({
           metadata={metadata}
           readOnly={readOnly}
           sections="items-blockers"
+          openBlockerTrigger={openBlockerRequest}
           onReload={() => {
             setReloadTick(t => t + 1);
             onDealMutated();
@@ -190,6 +210,7 @@ export function DealFullDetailPanel({
           metadata={metadata}
           readOnly={readOnly}
           sections="contacts"
+          openContactTrigger={openContactRequest}
           onReload={() => {
             setReloadTick(t => t + 1);
             onDealMutated();
@@ -251,7 +272,7 @@ export function DealFullDetailPanel({
                     <dd className="sw-crm-num">{deal.health?.stageWorkdays ?? 0} 天</dd>
                   </div>
                   <div className="sw-crm-kv-item">
-                    <dt>控制级别</dt>
+                    <dt>管控级别</dt>
                     <dd>{CONTROL_LEVEL_LABELS[deal.controlLevel]}</dd>
                   </div>
                   <div className="sw-crm-kv-item">
@@ -294,15 +315,43 @@ export function DealFullDetailPanel({
           },
         ]}
         tabs={tabs}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
         alertCount={openBlockers.length}
         related={
           <div className="sw-crm-stack">
             <div className="sw-crm-surface">
               <strong>归属客户</strong>
-              <p className="sw-crm-summary-text">{formatDealAccountLabel(deal)}</p>
+              {accountHref ? (
+                <a
+                  href={accountHref}
+                  className="sw-crm-account-link"
+                  onClick={event => handleOpenAccount(event, accountHref)}
+                >
+                  <span>{formatDealAccountLabel(deal)}</span>
+                  <span className="sw-crm-account-link-hint">查看公司全景 →</span>
+                </a>
+              ) : (
+                <p className="sw-crm-summary-text">{formatDealAccountLabel(deal)}</p>
+              )}
             </div>
             <div className="sw-crm-surface">
-              <strong>活跃跨部门卡点（{openBlockers.length}）</strong>
+              <div className="sw-crm-related-head">
+                <strong>活跃跨部门卡点（{openBlockers.length}）</strong>
+                {canBlocker && !closed && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setActiveTab('items');
+                      setOpenBlockerRequest(n => n + 1);
+                    }}
+                  >
+                    + 新建卡点
+                  </Button>
+                )}
+              </div>
               {openBlockers.length === 0 ? (
                 <p className="sw-crm-cell-sub">暂无活跃卡点</p>
               ) : (
@@ -319,7 +368,22 @@ export function DealFullDetailPanel({
               )}
             </div>
             <div className="sw-crm-surface">
-              <strong>已关联联系人（{detail.contacts.length}）</strong>
+              <div className="sw-crm-related-head">
+                <strong>已关联联系人（{detail.contacts.length}）</strong>
+                {canWrite && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setActiveTab('contacts');
+                      setOpenContactRequest(n => n + 1);
+                    }}
+                  >
+                    + 添加联系人
+                  </Button>
+                )}
+              </div>
               {detail.contacts.length === 0 ? (
                 <p className="sw-crm-cell-sub">暂未关联</p>
               ) : (

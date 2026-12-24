@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   CommentThread,
   MentionComposer,
-  TimelineList,
   type MentionCandidate,
 } from '@soundworkbench/workbench-kit';
 import {
@@ -101,6 +100,8 @@ export interface DealDetailContentProps {
   onReload(): void;
   onDealPatched?(deal: DealRecord): void;
   sections?: 'all' | 'overview' | 'items-blockers' | 'contacts' | 'timeline' | 'comments';
+  openBlockerTrigger?: number;
+  openContactTrigger?: number;
 }
 
 export function DealDetailContent({
@@ -112,6 +113,8 @@ export function DealDetailContent({
   onReload,
   onDealPatched,
   sections = 'all',
+  openBlockerTrigger = 0,
+  openContactTrigger = 0,
 }: DealDetailContentProps) {
   const { deal } = detail;
   const closed = isClosed(deal.stage);
@@ -162,6 +165,39 @@ export function DealDetailContent({
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const blockerTitleInputRef = useRef<HTMLInputElement>(null);
+  const contactNameInputRef = useRef<HTMLInputElement>(null);
+  const lastBlockerTriggerRef = useRef(0);
+  const lastContactTriggerRef = useRef(0);
+
+  useEffect(() => {
+    if (openBlockerTrigger > 0 && openBlockerTrigger !== lastBlockerTriggerRef.current && canBlocker && !closed) {
+      lastBlockerTriggerRef.current = openBlockerTrigger;
+      setBlockerOpen(true);
+    }
+  }, [openBlockerTrigger, canBlocker, closed]);
+
+  useEffect(() => {
+    if (blockerOpen && openBlockerTrigger > 0 && blockerTitleInputRef.current) {
+      blockerTitleInputRef.current.focus();
+      blockerTitleInputRef.current.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [blockerOpen, openBlockerTrigger]);
+
+  useEffect(() => {
+    if (openContactTrigger > 0 && openContactTrigger !== lastContactTriggerRef.current && canWrite) {
+      lastContactTriggerRef.current = openContactTrigger;
+      setContactAddOpen(true);
+    }
+  }, [openContactTrigger, canWrite]);
+
+  useEffect(() => {
+    if (contactAddOpen && openContactTrigger > 0 && contactNameInputRef.current) {
+      contactNameInputRef.current.focus();
+      contactNameInputRef.current.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [contactAddOpen, openContactTrigger]);
 
   useEffect(() => {
     setAmountInput(String(deal.amount ?? 0));
@@ -509,7 +545,7 @@ export function DealDetailContent({
               <dd className="sw-crm-num">{deal.health?.stageWorkdays ?? 0} 天</dd>
             </div>
             <div className="sw-crm-kv-item">
-              <dt>负责人 · 控制级别</dt>
+              <dt>负责人 · 管控级别</dt>
               <dd>
                 {formatDealOwnerLabel(deal)} · {CONTROL_LEVEL_LABELS[deal.controlLevel]}
               </dd>
@@ -821,6 +857,7 @@ export function DealDetailContent({
                   <label className="sw-crm-field">
                     <span className="sw-crm-field-label">卡点标题 *</span>
                     <Input
+                      ref={blockerTitleInputRef}
                       aria-label="卡点标题"
                       value={blockerTitle}
                       onChange={e => setBlockerTitle(e.target.value)}
@@ -973,6 +1010,7 @@ export function DealDetailContent({
                 <label className="sw-crm-field">
                   <span className="sw-crm-field-label">姓名 *</span>
                   <Input
+                    ref={contactNameInputRef}
                     aria-label="联系人姓名"
                     value={contactDraft.name}
                     onChange={e => setContactDraft(prev => ({ ...prev, name: e.target.value }))}
@@ -1062,6 +1100,10 @@ export function DealDetailContent({
             <div className="sw-crm-contact-list">
               {detail.contacts.map(contact => {
                 const revealed = revealedMap[contact.id];
+                const phoneVal = revealed?.phone ?? contact.phoneMasked;
+                const imVal = revealed?.imHandle ?? contact.imHandleMasked;
+                const emailVal = revealed?.email ?? contact.emailMasked;
+                const hasContactChannel = Boolean(phoneVal || imVal || emailVal);
                 return (
                   <div key={contact.id} className="sw-crm-contact-card">
                     <div className="sw-crm-contact-head">
@@ -1071,15 +1113,17 @@ export function DealDetailContent({
                         <StatusPill tone="neutral">{contact.decisionRole}</StatusPill>
                       </div>
                       <div className="sw-crm-inline-row">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={revealingId === contact.id}
-                          onClick={() => void handleRevealContact(contact)}
-                        >
-                          {revealed ? '已显明文' : '核权显隐'}
-                        </Button>
+                        {hasContactChannel && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={revealingId === contact.id}
+                            onClick={() => void handleRevealContact(contact)}
+                          >
+                            {revealed ? '已显明文' : '核权显隐'}
+                          </Button>
+                        )}
                         {revealed?.phone && (
                           <Button
                             type="button"
@@ -1103,20 +1147,28 @@ export function DealDetailContent({
                         )}
                       </div>
                     </div>
-                    <dl className="sw-crm-contact-meta">
-                      <div>
-                        <dt>手机</dt>
-                        <dd className="sw-crm-num">{revealed?.phone ?? contact.phoneMasked ?? '—'}</dd>
-                      </div>
-                      <div>
-                        <dt>IM</dt>
-                        <dd>{revealed?.imHandle ?? contact.imHandleMasked ?? '—'}</dd>
-                      </div>
-                      <div>
-                        <dt>邮箱</dt>
-                        <dd>{revealed?.email ?? contact.emailMasked ?? '—'}</dd>
-                      </div>
-                    </dl>
+                    {hasContactChannel && (
+                      <dl className="sw-crm-contact-meta">
+                        {phoneVal && (
+                          <div>
+                            <dt>手机</dt>
+                            <dd className="sw-crm-num">{phoneVal}</dd>
+                          </div>
+                        )}
+                        {imVal && (
+                          <div>
+                            <dt>IM</dt>
+                            <dd>{imVal}</dd>
+                          </div>
+                        )}
+                        {emailVal && (
+                          <div>
+                            <dt>邮箱</dt>
+                            <dd>{emailVal}</dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
                   </div>
                 );
               })}
@@ -1155,7 +1207,18 @@ export function DealDetailContent({
           {timelineItems.length === 0 ? (
             <span className="sw-crm-cell-sub">暂无时间轴动态</span>
           ) : (
-            <TimelineList items={timelineItems} label="商机共享时间轴" />
+            <ol aria-label="商机共享时间轴" data-slot="timeline-list" className="sw-rc-timeline">
+              {timelineItems.map(item => (
+                <li key={item.id} data-status={item.status}>
+                  <div className="sw-rc-event">
+                    <strong>{item.actor}</strong>
+                    {item.role != null && <span className="sw-rc-tag">{item.role}</span>}
+                    <time dateTime={item.dateTime}>{item.time}</time>
+                  </div>
+                  <div className="sw-rc-event-detail">{item.detail}</div>
+                </li>
+              ))}
+            </ol>
           )}
         </section>
       )}

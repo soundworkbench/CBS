@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import {
   RecordCard,
   StageKanbanBoard,
@@ -32,7 +33,7 @@ export function DealBoardView({
   onSelectDeal,
   onMoveDeal,
 }: DealBoardViewProps) {
-  const [wonCollapsed, setWonCollapsed] = useState(false);
+  const [wonCollapsed, setWonCollapsed] = useState(true);
 
   const visibleStages = useMemo(
     () => (wonCollapsed ? stages.filter(col => col.key !== 'won') : stages),
@@ -70,80 +71,84 @@ export function DealBoardView({
 
   return (
     <div className="sw-crm-stack" data-testid="deal-board-view">
-      <div className="sw-crm-toolbar-row">
-        <span className="sw-crm-cell-sub">
-          按阶段展示预计总额与赢单加权，支持拖拽或点击「推进至下一阶段」即时重算
-        </span>
-        {wonColumn && (
+      {wonColumn && !wonCollapsed && (
+        <div className="sw-crm-board-actions">
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => setWonCollapsed(prev => !prev)}
-            aria-expanded={!wonCollapsed}
+            onClick={() => setWonCollapsed(true)}
+            aria-expanded={true}
           >
-            {wonCollapsed
-              ? `展开已赢单 · 100%（${wonColumn.count} 笔 · ${formatDealMoney(wonColumn.amount)}）`
-              : '收起已赢单 · 100%'}
+            收起已赢单 · 100%
           </Button>
+        </div>
+      )}
+
+      <div className="sw-crm-board-layout">
+        <StageKanbanBoard<DealRecord>
+          aria-label="商机加权分阶段看板"
+          columns={columns}
+          items={allItems}
+          getItemId={deal => deal.id}
+          getColumnId={deal => deal.stage}
+          selectedId={selectedDealId}
+          onSelectItem={onSelectDeal}
+          onMoveItem={interactive ? (deal, targetColId) => onMoveDeal(deal, targetColId as DealStage) : undefined}
+          moveNextLabel="推进至下一阶段"
+          canMoveItem={(deal, targetColId) => {
+            if (!interactive || isClosed(deal.stage)) return false;
+            const allowed = transitionMap.get(deal.stage) ?? [];
+            return allowed.includes(targetColId as DealStage);
+          }}
+          renderCard={(deal, { selected, onSelect }) => {
+            const stageDays = deal.health?.stageWorkdays ?? 0;
+            const alerts = [];
+            if (deal.health?.stagnant) {
+              alerts.push({ label: `停滞 ${stageDays} 天`, tone: 'warn' as const });
+            } else if ((deal.openBlockerCount ?? 0) > 0) {
+              alerts.push({ label: `卡点 ${deal.openBlockerCount}`, tone: 'danger' as const });
+            }
+            return (
+              <RecordCard
+                title={deal.name}
+                account={formatDealAccountLabel(deal)}
+                starred={deal.starred || deal.isKeyDeal}
+                metric={<span className="sw-crm-num">{formatDealMoney(deal.amount)}</span>}
+                metricLabel={`加权 ${formatDealMoney(deal.weightedAmount)}`}
+                alerts={alerts}
+                owner={formatDealOwnerLabel(deal)}
+                metaStrip={{
+                  contact: deal.primaryContactName ?? undefined,
+                  closeDate: deal.expectedEndDate ? formatExpectedMonth(deal.expectedEndDate) : undefined,
+                  daysInStage: stageDays,
+                }}
+                nextActivity={
+                  deal.nextAction
+                    ? { label: deal.nextAction }
+                    : { label: '待补充下一步', missing: true }
+                }
+                selected={selected}
+                onClick={onSelect}
+              />
+            );
+          }}
+        />
+
+        {wonColumn && wonCollapsed && (
+          <button
+            type="button"
+            className="sw-crm-won-collapsed-rail"
+            onClick={() => setWonCollapsed(false)}
+            aria-expanded={false}
+            aria-label={`展开已赢单 · 100%（${wonColumn.count} 笔 · ${formatDealMoney(wonColumn.amount)}）`}
+          >
+            <ChevronLeft size={14} aria-hidden />
+            <span className="sw-crm-won-collapsed-title">已赢单 · 100%</span>
+            <span className="sw-crm-won-collapsed-meta sw-crm-num">{wonColumn.count}</span>
+          </button>
         )}
       </div>
-
-      <StageKanbanBoard<DealRecord>
-        aria-label="商机加权分阶段看板"
-        columns={columns}
-        items={allItems}
-        getItemId={deal => deal.id}
-        getColumnId={deal => deal.stage}
-        selectedId={selectedDealId}
-        onSelectItem={onSelectDeal}
-        onMoveItem={interactive ? (deal, targetColId) => onMoveDeal(deal, targetColId as DealStage) : undefined}
-        moveNextLabel="推进至下一阶段"
-        canMoveItem={(deal, targetColId) => {
-          if (!interactive || isClosed(deal.stage)) return false;
-          const allowed = transitionMap.get(deal.stage) ?? [];
-          return allowed.includes(targetColId as DealStage);
-        }}
-        renderCard={(deal, { selected, onSelect }) => {
-          const stageDays = deal.health?.stageWorkdays ?? 0;
-          const alerts = [];
-          if (deal.health?.stagnant) {
-            alerts.push({ label: `停滞 ${stageDays} 天`, tone: 'warn' as const });
-          } else if ((deal.openBlockerCount ?? 0) > 0) {
-            alerts.push({ label: `卡点 ${deal.openBlockerCount}`, tone: 'danger' as const });
-          }
-          return (
-            <RecordCard
-              title={deal.name}
-              account={formatDealAccountLabel(deal)}
-              starred={deal.starred || deal.isKeyDeal}
-              metric={<span className="sw-crm-num">{formatDealMoney(deal.amount)}</span>}
-              metricLabel={`加权 ${formatDealMoney(deal.weightedAmount)}`}
-              alerts={alerts}
-              owner={formatDealOwnerLabel(deal)}
-              fields={[
-                { label: '预计结单', value: formatExpectedMonth(deal.expectedEndDate) },
-                { label: '停留天数', value: `${stageDays} 天` },
-                ...(deal.primaryContactName
-                  ? [{ label: '联系人', value: deal.primaryContactName }]
-                  : []),
-              ]}
-              metaStrip={{
-                contact: deal.primaryContactName ?? undefined,
-                closeDate: deal.expectedEndDate ? formatExpectedMonth(deal.expectedEndDate) : undefined,
-                daysInStage: stageDays,
-              }}
-              nextActivity={
-                deal.nextAction
-                  ? { label: deal.nextAction }
-                  : { label: '待补充下一步', missing: true }
-              }
-              selected={selected}
-              onClick={onSelect}
-            />
-          );
-        }}
-      />
     </div>
   );
 }
