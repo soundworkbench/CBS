@@ -56,10 +56,7 @@ export type BomPartReuseCategory =
   | 'preferred_standard'
   | 'new_custom';
 
-/**
- * Controlled role/position title whitelist for `ownerName` (strict zero-PII enforcement).
- */
-export const ALLOWED_TECH_OWNER_ROLES = [
+const allowedTechOwnerTitles = [
   '预研负责人',
   '算法负责人',
   '信号架构师',
@@ -78,6 +75,11 @@ export const ALLOWED_TECH_OWNER_ROLES = [
   '研发架构师',
   '研发工程师',
 ] as const;
+
+/**
+ * Controlled role/position title whitelist for `ownerName` (strict zero-PII enforcement).
+ */
+export const ALLOWED_TECH_OWNER_ROLES = allowedTechOwnerTitles;
 
 export type AllowedTechOwnerRole = (typeof ALLOWED_TECH_OWNER_ROLES)[number];
 

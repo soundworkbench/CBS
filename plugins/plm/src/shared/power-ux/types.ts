@@ -337,38 +337,11 @@ export type BulkEditEntityType = (typeof BULK_EDIT_ENTITY_TYPES)[number];
 
 export const MAX_BULK_EDIT_IDS = 100;
 
-export const BULK_EDIT_ALLOWED_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_manager',
-  'rd_pm',
-  'rd_pmo',
-  'pdt_manager',
-  'rd_engineer',
-  'rd_builder',
-  'rd_member',
-  'plm_admin',
-  'plm_engineer',
-  'qa_lead',
-  'quality_admin',
-  'member',
-] as const;
+import { bulkEditAllowedRoles, commandSearchReadRoles } from '../access-control/roles';
 
-export const COMMAND_SEARCH_READ_ROLES = [
-  ...BULK_EDIT_ALLOWED_ROLES,
-  'viewer',
-  'readonly',
-  'rd_viewer',
-  'pmo',
-  'planning_lead',
-  'rd_lead',
-  'procurement_admin',
-  'compliance_admin',
-  'avl_admin',
-  'mcp_readonly',
-  'loggedIn',
-] as const;
+export const BULK_EDIT_ALLOWED_ROLES = bulkEditAllowedRoles;
+
+export const COMMAND_SEARCH_READ_ROLES = commandSearchReadRoles;
 
 export const SAVED_VIEWS_READ_ROLES: readonly string[] = COMMAND_SEARCH_READ_ROLES;
 

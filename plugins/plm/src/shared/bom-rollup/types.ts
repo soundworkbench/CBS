@@ -68,17 +68,16 @@ export type CostSourceApprovalStatus = (typeof COST_SOURCE_APPROVAL_STATUSES)[nu
 
 export const MAX_BOM_ROLLUP_DEPTH = 8;
 
+const bomRollupPolicy = {
+  costAdmin: ['rd_builder', 'admin', 'plm_admin', 'root'] as const,
+};
+
 /**
  * Only `rd_builder`, `admin`, `plm_admin` (and NocoBase superuser `root`) may maintain
  * engineering target reference costs, product BOM cost baselines, or save rollup snapshots.
  * Ordinary R&D members have strictly read-only access to redacted rollup summaries & risk heatmaps.
  */
-export const BOM_ROLLUP_COST_ADMIN_ROLES = [
-  'rd_builder',
-  'admin',
-  'plm_admin',
-  'root',
-] as const;
+export const BOM_ROLLUP_COST_ADMIN_ROLES = bomRollupPolicy.costAdmin;
 
 // ==================== Persistent Table Record Interfaces ====================
 

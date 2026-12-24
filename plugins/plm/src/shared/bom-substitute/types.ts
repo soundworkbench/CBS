@@ -57,28 +57,28 @@ export const SUBSTITUTE_AUDIT_ACTION_LABELS: Record<SubstituteAuditAction, strin
   lock_released: '解除防爆锁',
 };
 
+const bomSubstitutePolicy = {
+  exGuardAdmin: ['rd_builder', 'admin', 'plm_admin', 'root'] as const,
+  write: [
+    'rd_builder',
+    'rd_engineer',
+    'rd_admin',
+    'rd_manager',
+    'plm_admin',
+    'plm_engineer',
+    'pdt_manager',
+    'rd_pm',
+    'admin',
+    'root',
+  ] as const,
+};
+
 export const SUBSTITUTE_AUDIT_RESULTS = ['allowed', 'blocked'] as const;
 export type SubstituteAuditResult = (typeof SUBSTITUTE_AUDIT_RESULTS)[number];
 
-export const BOM_SUBSTITUTE_EX_GUARD_ADMIN_ROLES = [
-  'rd_builder',
-  'admin',
-  'plm_admin',
-  'root',
-] as const;
+export const BOM_SUBSTITUTE_EX_GUARD_ADMIN_ROLES = bomSubstitutePolicy.exGuardAdmin;
 
-export const BOM_SUBSTITUTE_WRITE_ROLES = [
-  'rd_builder',
-  'rd_engineer',
-  'rd_admin',
-  'rd_manager',
-  'plm_admin',
-  'plm_engineer',
-  'pdt_manager',
-  'rd_pm',
-  'admin',
-  'root',
-] as const;
+export const BOM_SUBSTITUTE_WRITE_ROLES = bomSubstitutePolicy.write;
 
 // ==================== Core Data Contracts ====================
 

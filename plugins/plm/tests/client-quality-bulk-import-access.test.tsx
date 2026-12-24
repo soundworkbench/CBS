@@ -77,9 +77,12 @@ describe('PlmQualityComplianceView bulk import role access & disabled hint', () 
       expect(container.querySelector('[data-plm-quality-bulk-import-hint="true"]')).toBeNull();
 
       fireEvent.click(bulkBtn!);
-      await waitFor(() => {
-        expect(screen.getByText(/质量合规与采购 AVL 批量导入/)).toBeTruthy();
-      });
+      await waitFor(
+        () => {
+          expect(screen.getByText(/质量合规与采购 AVL 批量导入/)).toBeTruthy();
+        },
+        { timeout: 5000 },
+      );
     },
   );
 

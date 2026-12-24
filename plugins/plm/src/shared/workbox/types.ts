@@ -24,7 +24,9 @@ export const DELEGATION_STATUS_LABELS: Record<DelegationStatus, string> = {
   expired: '已过期',
 };
 
-export const WORKBOX_ADMIN_ROLES = ['rd_builder', 'root'] as const;
+import { workboxAdminRoles } from '../access-control/roles';
+
+export const WORKBOX_ADMIN_ROLES = workboxAdminRoles;
 
 export type WorkboxUrgency = 'overdue' | 'due_soon' | 'normal';
 

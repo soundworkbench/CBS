@@ -71,24 +71,25 @@ export const ECN_IMPACT_RISK_LABELS: Record<EcnImpactRiskLevel, string> = {
 export const REVIEW_DEPARTMENTS = ['硬件', '结构', '安规防爆', '供应链'] as const;
 export type ReviewDepartment = (typeof REVIEW_DEPARTMENTS)[number];
 
-export const ECN_DISPOSITION_WRITE_ROLES = [
-  'rd_builder',
-  'rd_engineer',
-  'rd_admin',
-  'rd_manager',
-  'plm_admin',
-  'plm_engineer',
-  'pdt_manager',
-  'rd_pm',
-  'admin',
-  'root',
-] as const;
+const ecnImpactPolicy = {
+  dispositionWrite: [
+    'rd_builder',
+    'rd_engineer',
+    'rd_admin',
+    'rd_manager',
+    'plm_admin',
+    'plm_engineer',
+    'pdt_manager',
+    'rd_pm',
+    'admin',
+    'root',
+  ] as const,
+  massReplaceExec: ['rd_builder', 'admin', 'plm_admin'] as const,
+};
 
-export const ECN_MASS_REPLACE_EXEC_ROLES = [
-  'rd_builder',
-  'admin',
-  'plm_admin',
-] as const;
+export const ECN_DISPOSITION_WRITE_ROLES = ecnImpactPolicy.dispositionWrite;
+
+export const ECN_MASS_REPLACE_EXEC_ROLES = ecnImpactPolicy.massReplaceExec;
 
 export const MAX_IMPACT_TRAVERSAL_DEPTH = 8;
 

@@ -47,16 +47,20 @@ export const SAP_PROCUREMENT_TYPE_LABELS: Record<string, string> = {
   X: '自制/外购均可 (X)',
 };
 
-export const RD_PART_MASTER_EDIT_ROLES = [
-  'rd_builder',
-  'rd_engineer',
-  'rd_admin',
-  'root',
-  'admin',
-  'plm_admin',
-  'rd_pm',
-  'pdt_manager',
-] as const;
+const partMasterPolicy = {
+  edit: [
+    'rd_builder',
+    'rd_engineer',
+    'rd_admin',
+    'root',
+    'admin',
+    'plm_admin',
+    'rd_pm',
+    'pdt_manager',
+  ] as const,
+};
+
+export const RD_PART_MASTER_EDIT_ROLES = partMasterPolicy.edit;
 
 export const MAX_BULK_ENRICH_ROWS = 1000;
 

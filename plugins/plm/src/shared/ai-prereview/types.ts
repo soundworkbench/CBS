@@ -157,47 +157,11 @@ export const AI_PREREVIEW_DIMENSION_LABELS: Record<AiPrereviewDimensionKey, stri
   workflow_nodes: '项目节点超期核验',
 };
 
-export const AI_PREREVIEW_RUN_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_manager',
-  'rd_pm',
-  'rd_pmo',
-  'pmo',
-  'PMO',
-  'pdt_manager',
-  'PDT经理',
-  'LPDT',
-  'TR评审专家',
-  'rd_engineer',
-  'rd_builder',
-  'rd_member',
-  'plm_admin',
-  'plm_engineer',
-  'qa_lead',
-  'quality_admin',
-  'member',
-  '研发工程师',
-  '产品经理',
-  '测试负责人',
-  '硬件工程师',
-  '结构工程师',
-  '嵌入式工程师',
-] as const;
+import { aiPrereviewReadRoles, aiPrereviewRunRoles } from '../access-control/roles';
 
-export const AI_PREREVIEW_READ_ROLES = [
-  ...AI_PREREVIEW_RUN_ROLES,
-  'viewer',
-  'readonly',
-  'rd_viewer',
-  'planning_lead',
-  'rd_lead',
-  'procurement_admin',
-  'compliance_admin',
-  'avl_admin',
-  'mcp_readonly',
-] as const;
+export const AI_PREREVIEW_RUN_ROLES = aiPrereviewRunRoles;
+
+export const AI_PREREVIEW_READ_ROLES = aiPrereviewReadRoles;
 
 export type SafeBigIntId = number | string;
 

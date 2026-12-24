@@ -72,22 +72,9 @@ export const INTEL_SCORE_WEIGHTS = {
   effort: 0.1,
 } as const;
 
-export const INTEL_INTAKE_WRITE_ROLES = [
-  'rd_builder',
-  'rd_engineer',
-  'rd_member',
-  'rd_admin',
-  'rd_manager',
-  'plm_admin',
-  'plm_engineer',
-  'pdt_manager',
-  'rd_pm',
-  'pmo',
-  'product_manager',
-  'member',
-  'admin',
-  'root',
-] as const;
+import { intelIntakeWriteRoles } from '../access-control/roles';
+
+export const INTEL_INTAKE_WRITE_ROLES = intelIntakeWriteRoles;
 
 export interface IntelScoreDimensions {
   score_strategic: number;

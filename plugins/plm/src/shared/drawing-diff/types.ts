@@ -41,45 +41,52 @@ export const ECAD_DIFF_CHANGE_TYPES = [
 ] as const;
 export type EcadDiffChangeType = (typeof ECAD_DIFF_CHANGE_TYPES)[number];
 
+const drawingDiffPolicy = {
+  docControl: ['doc_control', 'plm_admin', 'root'] as const,
+  write: [
+    'rd_engineer',
+    'hw_engineer',
+    'me_engineer',
+    'qa_engineer',
+    'rd_builder',
+    'rd_member',
+    'member',
+    'pdt_manager',
+    'doc_control',
+    'plm_admin',
+    'admin',
+    'root',
+  ] as const,
+  convert: [
+    'rd_engineer',
+    'hw_engineer',
+    'me_engineer',
+    'qa_engineer',
+    'pdt_manager',
+    'doc_control',
+    'plm_admin',
+    'admin',
+    'root',
+  ] as const,
+  manageAnyMarkup: [
+    'pdt_manager',
+    'qa_engineer',
+    'doc_control',
+    'plm_admin',
+    'admin',
+    'root',
+  ] as const,
+};
+
 // ==================== Operation-Level RBAC Role Sets ====================
 
-export const DRAWING_DIFF_DOC_CONTROL_ROLES = ['doc_control', 'plm_admin', 'root'] as const;
+export const DRAWING_DIFF_DOC_CONTROL_ROLES = drawingDiffPolicy.docControl;
 
-export const DRAWING_DIFF_WRITE_ROLES = [
-  'rd_engineer',
-  'hw_engineer',
-  'me_engineer',
-  'qa_engineer',
-  'rd_builder',
-  'rd_member',
-  'member',
-  'pdt_manager',
-  'doc_control',
-  'plm_admin',
-  'admin',
-  'root',
-] as const;
+export const DRAWING_DIFF_WRITE_ROLES = drawingDiffPolicy.write;
 
-export const DRAWING_DIFF_CONVERT_ROLES = [
-  'rd_engineer',
-  'hw_engineer',
-  'me_engineer',
-  'qa_engineer',
-  'pdt_manager',
-  'doc_control',
-  'plm_admin',
-  'admin',
-  'root',
-] as const;
+export const DRAWING_DIFF_CONVERT_ROLES = drawingDiffPolicy.convert;
 
-export const DRAWING_DIFF_MANAGE_ANY_MARKUP_ROLES = [
-  'pdt_manager',
-  'qa_engineer',
-  'doc_control',
-  'plm_admin',
-  'admin',
-  'root',
-] as const;
+export const DRAWING_DIFF_MANAGE_ANY_MARKUP_ROLES = drawingDiffPolicy.manageAnyMarkup;
 
 // ==================== Strict Resource & Serialization Limits ====================
 

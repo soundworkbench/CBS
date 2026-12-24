@@ -69,11 +69,50 @@ export const DFMEA_SOD_MAX = 10;
 export const DFMEA_HIGH_RISK_RPN_THRESHOLD = 100;
 export const DFMEA_HIGH_RISK_SEVERITY_THRESHOLD = 9;
 
-/**
- * Controlled role/job-title whitelist for runtime Zero-PII enforcement.
- * Personal names, emails, phones, and Feishu personal IDs are strictly rejected.
- */
-export const DFMEA_CONTROLLED_OWNER_ROLES = [
+const dfmeaLabPolicy = {
+  read: [
+    'rd_member',
+    'rd_engineer',
+    'rd_builder',
+    'rd_admin',
+    'rd_manager',
+    'rd_pm',
+    'rd_pmo',
+    'pmo',
+    'rd_viewer',
+    'pdt_manager',
+    'plm_admin',
+    'plm_engineer',
+    'qa_engineer',
+    'test_engineer',
+    'test_lead',
+    'lab_engineer',
+    'admin',
+    'root',
+  ] as const,
+  write: [
+    'rd_member',
+    'rd_builder',
+    'admin',
+    'root',
+    'pmo',
+    'rd_pmo',
+    'plm_admin',
+    'plm_engineer',
+    'rd_engineer',
+    'rd_admin',
+    'rd_manager',
+    'rd_pm',
+    'pdt_manager',
+    'qa_engineer',
+    'test_engineer',
+    'test_lead',
+    'lab_engineer',
+  ] as const,
+  deleteAdmin: ['rd_builder', 'admin', 'root'] as const,
+};
+
+const dfmeaControlledOwnerTitles = [
   '研发工程师',
   '研发构建工程师',
   '硬件工程师',
@@ -97,6 +136,12 @@ export const DFMEA_CONTROLLED_OWNER_ROLES = [
   '只读评审角色',
   '系统管理员',
 ] as const;
+
+/**
+ * Controlled role/job-title whitelist for runtime Zero-PII enforcement.
+ * Personal names, emails, phones, and Feishu personal IDs are strictly rejected.
+ */
+export const DFMEA_CONTROLLED_OWNER_ROLES = dfmeaControlledOwnerTitles;
 export type DfmeaControlledOwnerRole = (typeof DFMEA_CONTROLLED_OWNER_ROLES)[number];
 
 /**
@@ -105,52 +150,11 @@ export type DfmeaControlledOwnerRole = (typeof DFMEA_CONTROLLED_OWNER_ROLES)[num
  * - Write: includes live Feishu OIDC roles `rd_member`, `rd_builder`, `admin`, `pmo`, `plm_admin`.
  * - Delete: strictly restricted to `rd_builder`, `admin`, `root`.
  */
-export const DFMEA_LAB_READ_ROLES = [
-  'rd_member',
-  'rd_engineer',
-  'rd_builder',
-  'rd_admin',
-  'rd_manager',
-  'rd_pm',
-  'rd_pmo',
-  'pmo',
-  'rd_viewer',
-  'pdt_manager',
-  'plm_admin',
-  'plm_engineer',
-  'qa_engineer',
-  'test_engineer',
-  'test_lead',
-  'lab_engineer',
-  'admin',
-  'root',
-] as const;
+export const DFMEA_LAB_READ_ROLES = dfmeaLabPolicy.read;
 
-export const DFMEA_LAB_WRITE_ROLES = [
-  'rd_member',
-  'rd_builder',
-  'admin',
-  'root',
-  'pmo',
-  'rd_pmo',
-  'plm_admin',
-  'plm_engineer',
-  'rd_engineer',
-  'rd_admin',
-  'rd_manager',
-  'rd_pm',
-  'pdt_manager',
-  'qa_engineer',
-  'test_engineer',
-  'test_lead',
-  'lab_engineer',
-] as const;
+export const DFMEA_LAB_WRITE_ROLES = dfmeaLabPolicy.write;
 
-export const DFMEA_LAB_DELETE_ADMIN_ROLES = [
-  'rd_builder',
-  'admin',
-  'root',
-] as const;
+export const DFMEA_LAB_DELETE_ADMIN_ROLES = dfmeaLabPolicy.deleteAdmin;
 
 // ==================== Project Reference Contract ====================
 

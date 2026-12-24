@@ -444,11 +444,13 @@ export const IPD_PROJECT_CATEGORIES: readonly IpdProjectCategory[] = [
   '已暂停',
 ];
 
-export const IPD_LPDT_ROLES: ReadonlyArray<{ code: string; label: string }> = [
+const ipdLpdtRoleOptions: ReadonlyArray<{ code: string; label: string }> = [
   { code: 'LPDT_ALPHA', label: 'PDT经理（示例甲 PDT）' },
   { code: 'LPDT_BETA', label: 'PDT经理（示例乙 PDT）' },
   { code: 'LPDT_GAMMA', label: 'PDT经理（示例丙 PDT）' },
 ];
+
+export const IPD_LPDT_ROLES = ipdLpdtRoleOptions;
 
 export {
   DEFAULT_IPD_TEMPLATE_KEY,

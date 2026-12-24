@@ -1,26 +1,21 @@
-import { VAULT_PRIVILEGED_ROLES, PLM_BOM_READ_ROLES, MCP_KEY_ADMIN_ROLES } from './roles';
+import {
+  VAULT_PRIVILEGED_ROLES,
+  PLM_BOM_READ_ROLES,
+  MCP_KEY_ADMIN_ROLES,
+  hostAdminRoles,
+  rdBlueprintRoles,
+  rdFinancialViewRoles,
+  rdGovernanceRoles,
+  standardWorkbenchRoles,
+} from './roles';
 
-export const STANDARD_WORKBENCH_ROLES = [
-  'rd_builder',
-  'rd_pmo',
-  'plm_admin',
-  'doc_control',
-  'rd_member',
-  'rd_viewer',
-] as const;
+export { rdGovernanceRoles };
+
+export const STANDARD_WORKBENCH_ROLES = standardWorkbenchRoles;
 
 export type StandardWorkbenchRole = (typeof STANDARD_WORKBENCH_ROLES)[number];
 
-export const RD_BLUEPRINT_ROLES = [
-  'root',
-  'admin',
-  'rd_builder',
-  'rd_pmo',
-  'plm_admin',
-  'doc_control',
-  'rd_member',
-  'rd_viewer',
-] as const;
+export const RD_BLUEPRINT_ROLES = rdBlueprintRoles;
 
 export type RdBlueprintRole = (typeof RD_BLUEPRINT_ROLES)[number];
 
@@ -30,22 +25,11 @@ export type RdBlueprintRole = (typeof RD_BLUEPRINT_ROLES)[number];
  * `rd_builder`, `rd_member`, `rd_engineer`, `rd_viewer`, `plm_admin`, `doc_control`,
  * `planning_reader`, `member`, `mcp_readonly`, `ontology_*`, or unmapped roles).
  */
-export const RD_FINANCIAL_VIEW_ROLES = [
-  'root',
-  'admin',
-  'hub_admin',
-  'hub_viewer',
-  'planning_admin',
-  'planning_approver',
-  'planning_editor',
-  'biz_exec',
-  'finance_viewer',
-  'product_business_viewer',
-] as const;
+export const RD_FINANCIAL_VIEW_ROLES = rdFinancialViewRoles;
 
 export type RdFinancialViewRole = (typeof RD_FINANCIAL_VIEW_ROLES)[number];
 
-export const FORBIDDEN_PRIVILEGED_ROLES = ['root', 'admin'] as const;
+export const FORBIDDEN_PRIVILEGED_ROLES = hostAdminRoles;
 
 export const LEGACY_ROLE_ALIASES: Readonly<Record<string, StandardWorkbenchRole>> = {
   pmo: 'rd_pmo',

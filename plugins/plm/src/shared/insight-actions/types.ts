@@ -93,16 +93,13 @@ export type InsightProductLine = SignalLine;
 
 export const INSIGHT_PRODUCT_LINE_LABELS = signalLineLabels;
 
+import { insightActionsWriteRoles } from '../access-control/roles';
+
 /**
  * Strictly scoped DB-backed write roles for Insight Actions Engine.
  * Read-only roles (`rd_viewer`, `mcp_readonly`), `guest`, and `root` are excluded.
  */
-export const INSIGHT_ACTIONS_WRITE_ROLES = [
-  'rd_builder',
-  'admin',
-  'rd_pmo',
-  'plm_admin',
-] as const;
+export const INSIGHT_ACTIONS_WRITE_ROLES = insightActionsWriteRoles;
 
 export interface InsightEvidenceItem {
   section: string;

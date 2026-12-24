@@ -1,11 +1,11 @@
 import type { ViewerScope } from '@soundworkbench/workbench-kit/viewer';
 import type { ResolveWorkbenchMenus } from '../../../workbench-shell/src/shared/registration';
-import { RD_BLUEPRINT_ROLES, type WorkbenchCapabilities } from './access-control/types';
+import { RD_BLUEPRINT_ROLES, rdGovernanceRoles, type WorkbenchCapabilities } from './access-control/types';
 import { GTM_SUB_TAB_LABELS } from './gtm/types';
 
 export { RD_BLUEPRINT_ROLES };
 
-export const RD_GOVERNANCE_ROLES = ['root', 'admin', 'rd_admin', 'rd_builder', 'rd_pmo', 'pmo'] as const;
+export const RD_GOVERNANCE_ROLES = rdGovernanceRoles;
 
 export function hasRdGovernanceRole(roles?: readonly string[]): boolean {
   return Array.isArray(roles) && roles.some((role) => (RD_GOVERNANCE_ROLES as readonly string[]).includes(role));

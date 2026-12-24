@@ -17,6 +17,7 @@ import type {
   SapMaterialType,
 } from '../../shared/adminConfig';
 import { GTM_APPEALS_DIMENSIONS, type GtmAppealsDimension } from '../../shared/gtm/types';
+import { getStandardRoleLabel, STANDARD_WORKBENCH_ROLES } from '../../shared/access-control/types';
 
 export interface PolicyMatrixConfigPanelProps {
   mcpPolicy: McpRolePolicy;
@@ -42,15 +43,10 @@ const TOOL_GROUPS: ReadonlyArray<{ key: ToolGroupKey; label: string; isWrite: bo
   { key: 'governance_tools', label: '系统治理', isWrite: true },
 ];
 
-const MATRIX_ROLES: ReadonlyArray<{ code: string; label: string }> = [
-  { code: 'rd_builder', label: '系统管理员' },
-  { code: 'rd_pmo', label: 'PMO 治理' },
-  { code: 'plm_admin', label: 'PLM 管理员' },
-  { code: 'doc_control', label: '文控管理员' },
-  { code: 'rd_member', label: '研发成员' },
-  { code: 'rd_viewer', label: '只读观察者' },
-  { code: 'ipd_agent', label: 'IPD 智能体' },
-];
+const MATRIX_ROLES: ReadonlyArray<{ code: string; label: string }> =
+  STANDARD_WORKBENCH_ROLES
+    .map((code): { code: string; label: string } => ({ code, label: getStandardRoleLabel(code) }))
+    .concat({ code: 'ipd_agent', label: 'IPD 智能体' });
 
 const APPEALS_CODE_HINTS: Record<GtmAppealsDimension, string> = {
   price: '价格维度',

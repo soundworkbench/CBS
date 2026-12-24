@@ -38,22 +38,9 @@ export const PRODUCT_DEV_FLOW_PHASES: readonly IpdTemplatePhase[] = [
   }
 ];
 
-export const PRODUCT_DEV_FLOW_ROLES: readonly string[] = [
-  "ID代表",
-  "产品经理",
-  "品质代表",
-  "工程代表",
-  "市场经理",
-  "测试代表",
-  "生产",
-  "硬件代表",
-  "系统工程师",
-  "结构代表",
-  "软件代表",
-  "采购代表",
-  "销售代表",
-  "项目经理"
-];
+import { productDevFlowRoleLabels } from '../access-control/roles';
+
+export const PRODUCT_DEV_FLOW_ROLES: readonly string[] = productDevFlowRoleLabels;
 
 export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
   {

@@ -24,7 +24,11 @@ export const SIGNOFF_DECISIONS = ['pending', 'approved', 'rejected'] as const;
 export type SignoffDecision = (typeof SIGNOFF_DECISIONS)[number];
 export const SignoffDecisionSchema = z.enum(SIGNOFF_DECISIONS);
 
-export const DOC_CONTROL_ROLES = ['doc_control', 'plm_admin', 'root'] as const;
+const drawingPkgPolicy = {
+  docControl: ['doc_control', 'plm_admin', 'root'] as const,
+};
+
+export const DOC_CONTROL_ROLES = drawingPkgPolicy.docControl;
 
 export const STAGE_STAMP_LABELS: Record<StageStamp, string> = {
   sample: 'SAMPLE 样机受控',
