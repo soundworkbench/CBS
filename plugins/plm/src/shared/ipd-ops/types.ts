@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { TaskProgressExtras, WorkItemDocLink } from './collaboration';
 
 // 1. Unified WBS Tasks (rd_ipd_tasks)
 
@@ -185,7 +186,7 @@ export const IpdTaskUpdateSchema = z
   })
   .strict();
 
-export type IpdTaskUpdateInput = z.input<typeof IpdTaskUpdateSchema>;
+export type IpdTaskUpdateInput = z.input<typeof IpdTaskUpdateSchema> & TaskProgressExtras;
 
 export interface IpdTaskListFilter {
   productLines?: string[];
@@ -280,6 +281,10 @@ export interface IpdIssueRecord extends WritebackCapabilities {
   ownerDepartmentName?: string;
   ownerUserId?: string | null;
   stageName?: string;
+  /** YYYY-MM-DD. Kept in the workbench only. */
+  dueDate?: string | null;
+  docLinks?: WorkItemDocLink[];
+  attachmentIds?: string[];
   linkedEcrNo: string | null;
   sourceSystem?: 'native' | 'meegle';
   externalWorkItemId?: string | null;
@@ -342,10 +347,11 @@ export const IpdIssueCreateSchema = z
     ownerName: z.string().trim().max(80).optional(),
     ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
     stageName: z.string().trim().min(1).max(64).optional(),
+    dueDate: OptionalDateStringSchema,
   })
   .strict();
 
-export type IpdIssueCreateInput = z.input<typeof IpdIssueCreateSchema>;
+export type IpdIssueCreateInput = z.input<typeof IpdIssueCreateSchema> & { docLinks?: WorkItemDocLink[] };
 
 export const IpdIssueUpdateSchema = z
   .object({
@@ -361,12 +367,13 @@ export const IpdIssueUpdateSchema = z
     ownerUserId: z.string().trim().max(64).nullable().optional(),
     ownerName: z.string().trim().max(80).optional(),
     ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
+    dueDate: PartialDateStringSchema,
     forceClose: z.boolean().optional(),
     lockVersion: z.number().int().positive(),
   })
   .strict();
 
-export type IpdIssueUpdateInput = z.input<typeof IpdIssueUpdateSchema>;
+export type IpdIssueUpdateInput = z.input<typeof IpdIssueUpdateSchema> & TaskProgressExtras;
 
 export const IpdIssueTransitionSchema = z
   .object({

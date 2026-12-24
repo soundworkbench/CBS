@@ -3,6 +3,10 @@ import { optionCode, optionGuard } from '../admin-config/runtime';
 import { buildTaskFilter } from './task-filters';
 import { onTaskAssigned } from './task-notification';
 import { taskAssignment } from './responsible-person';
+import { assertAttachments } from './work-item-attachments';
+import { recordWorkItem } from './work-item-history';
+import { notifyAssignees } from './work-item-notices';
+import { attachmentIdsSchema, docLinksSchema } from '../../shared/ipd-ops/collaboration';
 import { allocationCodes, projectScope } from '../project-scope';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
@@ -35,7 +39,11 @@ const IpdTaskUpdateServerSchema = IpdTaskUpdateSchema.extend({
   priority: z.enum(MEEGLE_TASK_PRIORITIES).optional(),
   estimatedHours: OptionalHoursSchema, loggedHours: OptionalHoursSchema,
   assigneeUserId: PartialTaskIdStrSchema, requirementId: PartialTaskIdStrSchema,
-}).strict();
+  // Both belong to the progress entry that the same update adds.
+  docLinks: docLinksSchema.optional(), attachmentIds: attachmentIdsSchema.optional(),
+}).strict().refine(data => !!data.progress || (!data.docLinks?.length && !data.attachmentIds?.length), {
+  message: '文档链接与附件须随任务进展提交', path: ['progress'],
+});
 
 export { MAX_WBS_DEPTH, assertNoTaskCycle } from './task-depth';
 
@@ -385,7 +393,11 @@ export async function createIpdTask(
             kind: 'create_subtask', row: saved, patch: saved, parentExternalId: parent.externalWorkItemId,
           }]);
         }
-        if (sendAssignmentNotice && (data.assigneeUserId || data.assigneeName?.trim())) await onTaskAssigned(db, transaction, saved);
+        await recordWorkItem(db, transaction, 'task', actor, undefined, saved);
+        if (sendAssignmentNotice && (data.assigneeUserId || data.assigneeName?.trim()) &&
+            !await onTaskAssigned(db, transaction, saved)) {
+          notifyAssignees(db, transaction, 'task', actor, [{ after: saved }]);
+        }
         return mapTaskRow(saved);
       });
     } catch (err) {
@@ -416,6 +428,8 @@ export async function updateIpdTask(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
+  // The MCP tool sends its own reminder, which its caller can turn off.
+  sendAssignmentNotice = false,
 ): Promise<IpdTaskRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_TASK_ID', 400, '任务 ID 无效');
@@ -535,6 +549,7 @@ export async function updateIpdTask(
       nextActualEnd = null;
     }
 
+    await assertAttachments(db, transaction, 'task', id, data.attachmentIds);
     if (!data.forceClose && isClosedStatus('task', nextStatus) && !isClosedStatus('task', existing.status)) {
       await assertLinksClosed(db, 'task', id, transaction);
     }
@@ -594,6 +609,11 @@ export async function updateIpdTask(
     if (existing.sourceSystem === 'meegle' && !projectChanged && !existing.localEditedFields?.includes('project_id')) {
       await enqueueEdits(db, transaction, actor, [{ kind: 'task', row: existingPlain, patch: updates }]);
     }
+    const after = { ...existingPlain, ...updates };
+    // Only an update that submits progress can add an entry for it.
+    await recordWorkItem(db, transaction, 'task', actor, existingPlain, after,
+      { docLinks: data.docLinks, attachmentIds: data.attachmentIds });
+    if (sendAssignmentNotice) notifyAssignees(db, transaction, 'task', actor, [{ before: existingPlain, after }]);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     return refreshed ? mapTaskRow(toPlain(refreshed)) : mapTaskRow({ ...toPlain(row), ...updates });
   });

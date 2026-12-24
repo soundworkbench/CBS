@@ -27,6 +27,10 @@ import {
   toPlain,
 } from './errors';
 import { itemAssignment } from './responsible-person';
+import { assertAttachments } from './work-item-attachments';
+import { recordWorkItem } from './work-item-history';
+import { notifyAssignees } from './work-item-notices';
+import { attachmentIdsSchema, docLinksSchema } from '../../shared/ipd-ops/collaboration';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 import {
   isClosedRetestTriggerStatus,
@@ -121,7 +125,9 @@ export async function createIpdIssue(
 async function createIssueInTransaction(db: Database, input: unknown, actor: WorkbenchActor,
   nowMs: number, transaction: unknown, localOnly: boolean): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
-  const parsed = IpdIssueCreateSchema.extend({ sourceType: optionCode.default('hardware_dvt') }).safeParse(input);
+  const parsed = IpdIssueCreateSchema.extend({
+    sourceType: optionCode.default('hardware_dvt'), docLinks: docLinksSchema.optional(),
+  }).safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE', 400, '研发问题参数校验失败', {
       issues: parsed.error.issues.slice(0, 8),
@@ -171,6 +177,8 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
             ? { owner_name: data.ownerName?.trim() || actor.name }
             : await itemAssignment(db, transaction, data, actor)),
           ...(data.stageName && { stage_name: data.stageName }),
+          ...(data.dueDate && { due_date: data.dueDate }),
+          ...(data.docLinks?.length && { doc_links: data.docLinks }),
           linked_ecr_no: null,
           source_system: 'native',
           created_by_user_id: actor.userId,
@@ -178,8 +186,11 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
         },
         txOpts,
       );
-      if (!localOnly) await enqueueItem(db, transaction, actor, 'issue', toPlain(created));
-      return mapIssueRow(toPlain(created));
+      const saved = toPlain(created);
+      if (!localOnly) await enqueueItem(db, transaction, actor, 'issue', saved);
+      await recordWorkItem(db, transaction, 'issue', actor, undefined, saved);
+      notifyAssignees(db, transaction, 'issue', actor, [{ after: saved }]);
+      return mapIssueRow(saved);
     } catch (err) {
       // A derivation retries in a fresh transaction, because this one is already aborted.
       if (!localOnly && !data.issueCode && isUniqueConstraintError(err) && attempt < 2) {
@@ -207,7 +218,9 @@ export async function updateIpdIssue(
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
   }
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
-  const parsed = IpdIssueUpdateSchema.extend({ sourceType: optionCode.optional() }).safeParse(input);
+  const parsed = IpdIssueUpdateSchema.extend({
+    sourceType: optionCode.optional(), docLinks: docLinksSchema.optional(), attachmentIds: attachmentIdsSchema.optional(),
+  }).safeParse(input);
   if (!parsed.success) {
     throw new IpdOpsServiceError('INVALID_IPD_ISSUE_UPDATE', 400, '更新研发问题参数无效', {
       issues: parsed.error.issues.slice(0, 8),
@@ -223,7 +236,8 @@ export async function updateIpdIssue(
     if (!row) {
       throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
     }
-    const existing = mapIssueRow(toPlain(row));
+    const before = toPlain(row);
+    const existing = mapIssueRow(before);
     if (data.projectId !== undefined && data.projectId !== existing.projectId) {
       await projectScope(db)?.requireProject(existing.projectId);
       await projectScope(db)?.requireProject(data.projectId);
@@ -275,6 +289,9 @@ export async function updateIpdIssue(
     if (nextStatus === 'closed' && existing.status !== 'closed' && !data.forceClose) {
       await assertLinksClosed(db, 'issue', id, transaction);
     }
+    // Files that are already referenced stay valid. Only new ones are checked.
+    await assertAttachments(db, transaction, 'issue', id,
+      data.attachmentIds?.filter(file => !existing.attachmentIds?.includes(file)));
 
     // Note: linked_ecr_no is intentionally excluded here (P1-5) — only escalateIpdIssueToEcr sets it.
     const updates = {
@@ -287,6 +304,9 @@ export async function updateIpdIssue(
       ...(data.reproSteps !== undefined && { repro_steps: data.reproSteps }),
       ...(data.rootCause !== undefined && { root_cause: nextRootCause }),
       ...(data.status !== undefined && { status: nextStatus }),
+      ...(data.dueDate !== undefined && { due_date: data.dueDate }),
+      ...(data.docLinks !== undefined && { doc_links: data.docLinks }),
+      ...(data.attachmentIds !== undefined && { attachment_ids: data.attachmentIds }),
       ...await itemAssignment(db, transaction, data),
       lock_version: existing.lockVersion + 1,
     };
@@ -315,8 +335,11 @@ export async function updateIpdIssue(
       await markLinkedTestRunsRetestNeeded(db, id, transaction);
     }
 
+    const after = { ...before, ...updates };
+    await recordWorkItem(db, transaction, 'issue', actor, before, after);
+    notifyAssignees(db, transaction, 'issue', actor, [{ before, after }]);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
-    const result = mapIssueRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+    const result = mapIssueRow(refreshed ? toPlain(refreshed) : after);
     return { ...result, ...hint };
   });
 }
@@ -406,7 +429,8 @@ export async function escalateIpdIssueToEcr(
     if (!row) {
       throw new IpdOpsServiceError('ISSUE_NOT_FOUND', 404, `未找到研发问题 #${id}`);
     }
-    const issue = mapIssueRow(toPlain(row));
+    const before = toPlain(row);
+    const issue = mapIssueRow(before);
 
     if (issue.sourceSystem === 'meegle') {
       throw new IpdOpsServiceError(
@@ -506,6 +530,8 @@ export async function escalateIpdIssueToEcr(
         await db.sequelize.query("INSERT INTO rd_complaint_audit(event,actor,issue_id,detail) VALUES('ecr',$1,$2,$3::jsonb)",
           { transaction, bind: [actor.userId, id, JSON.stringify({ version: claimedVersion, status: nextStatus })] });
       }
+      await recordWorkItem(db, transaction, 'issue', actor, before,
+        { ...before, linked_ecr_no: ecrNo, status: nextStatus, lock_version: claimedVersion });
       const refreshed = await model.findOne({ where: { id }, ...txOpts });
       const updatedIssue = refreshed
         ? mapIssueRow(toPlain(refreshed))
