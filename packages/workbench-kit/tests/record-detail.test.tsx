@@ -146,3 +146,11 @@ it('defines 252px/268px desktop columns with independent vertical scrolling and 
   expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs,\s*\.sw-rc-associations > \.sw-rc-panel-head\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;[^}]*flex-shrink:\s*0;[^}]*min-height:\s*max-content;[^}]*margin:\s*0;[^}]*padding-block-start:\s*var\(--sw-card-toolbar-pad-y, 14px\);[^}]*background:\s*var\(--sw-surface\);/s)
   expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*height:\s*auto;/s)
 })
+
+it('wraps quick-action buttons naturally without zero-basis flex compression', () => {
+  const css = readFileSync(join(__dirname, '../src/records.css'), 'utf8')
+  const quickActionRule = css.match(/\.sw-rc-quick-actions \[data-slot="button"\]\s*\{([^}]*)\}/)?.[1] ?? ''
+  expect(quickActionRule).toContain('flex: 1 1 auto;')
+  expect(quickActionRule).toContain('min-width: fit-content;')
+  expect(quickActionRule).not.toContain('flex: 1;')
+})
