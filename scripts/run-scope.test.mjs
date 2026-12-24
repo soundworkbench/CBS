@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { allPlugins } from './plugin-scope.mjs';
 import { runScope, shardFor } from './run-scope.mjs';
 
@@ -11,6 +12,7 @@ const guard = ['npm', 'run', 'check:guard'];
 const web = ['npm', 'run', 'test:web'];
 const shell = 'plugins/workbench-shell';
 const kit = 'packages/workbench-kit';
+const bundle = ['npm', 'run', 'test', '--workspace=' + kit, '--', 'tests/runtime-bundle.test.ts'];
 const workspace = (step, dirs) => ['npm', 'run', step, ...dirs.map(dir => '--workspace=' + dir)];
 const buildTest = dirs => [workspace('build', dirs), workspace('test', dirs)];
 const packShell = workspace('pack:tgz', [shell]);
@@ -91,9 +93,11 @@ test('shared paths, empty diffs and unknown workspaces restore the entire suite'
 test('NUL-separated PR diff intersects each shard and skips empty work without running npm', () => {
   const paths = ['plugins/auth-oidc/file\nname', 'plugins/auth-oidc/b', 'plugins/plm/file'];
   assert.deepEqual(unit(1, paths), {
-    git: [['diff', '--name-only', '--no-renames', '-z', base, 'HEAD', '--']], commands: [],
+    git: [['diff', '--name-only', '--no-renames', '-z', base, 'HEAD', '--']], commands: [bundle],
   });
-  assert.match(console.log.mock.calls[0].arguments.join(' '), /1\/4.*skip/);
+  assert.match(console.log.mock.calls[0].arguments.join(' '), /1\/4.*runtime-bundle/);
+  assert.deepEqual(unit(1, ['apps/workbench-web/src/App.tsx']).commands, []);
+  assert.match(console.log.mock.calls.at(-1).arguments.join(' '), /1\/4.*skip/);
   assert.deepEqual(unit(2, paths).commands, [...buildTest(['plugins/auth-oidc']), guard]);
   assert.deepEqual(unit(3, paths).commands, [...prepareShell, ...buildTest(['plugins/plm']), guard]);
   assert.deepEqual(unit(4, paths).commands, [web]);
@@ -124,7 +128,7 @@ for (const path of ['src/shared/server-registry.ts', 'src/server/roles.ts', 'pac
   test('shell ' + path + ' builds and tests every direct consumer and runs web tests', () => {
     const files = [shell + '/' + path];
     const business = ['plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/planning', 'plugins/qms'];
-    assert.deepEqual(unit(1, files).commands, []);
+    assert.deepEqual(unit(1, files).commands, [bundle]);
     assert.deepEqual(unit(2, files).commands, [...buildTest(['plugins/ontology-core', shell]), ...runtime, guard]);
     assert.deepEqual(unit(3, files).commands, [...prepareShell, ...buildTest(['plugins/plm']), guard]);
     assert.deepEqual(unit(4, files).commands, [
@@ -135,7 +139,7 @@ for (const path of ['src/shared/server-registry.ts', 'src/server/roles.ts', 'pac
 
 test('client-only shell changes keep the smaller consumer set', () => {
   const files = [shell + '/src/client/WorkbenchShell.tsx'];
-  assert.deepEqual(unit(1, files).commands, []);
+  assert.deepEqual(unit(1, files).commands, [bundle]);
   assert.deepEqual(unit(2, files).commands, [...buildTest(['plugins/ontology-core', shell]), ...runtime, guard]);
   assert.deepEqual(unit(3, files).commands, []);
   assert.deepEqual(unit(4, files).commands, [...buildTest(['plugins/hub']), web, guard]);
@@ -154,15 +158,61 @@ test('legacy commands retain local selection, plugin-only execution and typechec
   assert.deepEqual(local.commands, buildTest(['plugins/plm']));
   assert.deepEqual(local.git[2], ['ls-files', '--others', '--exclude-standard', '-z']);
   assert.deepEqual(simulate(['unit-test'], pr).commands, [
-    workspace('build', allPlugins), packShell, packInsights, workspace('test', allPlugins), ...runtime,
+    bundle, workspace('build', allPlugins), packShell, packInsights, workspace('test', allPlugins), ...runtime,
   ]);
   assert.deepEqual(simulate(['typecheck'], { CI_BASE_SHA: '' }).commands, [
     [...workspace('typecheck', allPlugins), '--', '--incremental', '--tsBuildInfoFile', '.typecheck.tsbuildinfo'],
   ]);
 });
 
+test('plugin PRs always run the runtime bundle once across either matrix, including unsharded selection', () => {
+  for (const plugin of allPlugins) {
+    const files = [plugin + '/src/client/index.tsx'];
+    for (const count of [4, 7]) {
+      const shards = Array.from({ length: count }, (_, i) =>
+        simulate(['unit-test', '--incremental', '--shard=' + (i + 1) + '/' + count], pr, files).commands);
+      assert.deepEqual(shards[0], [bundle], plugin);
+      assert.deepEqual(shards.flat().filter(command => command.includes('tests/runtime-bundle.test.ts')), [bundle]);
+    }
+    assert.deepEqual(simulate(['unit-test', '--incremental'], pr, files).commands[0], bundle);
+    assert.deepEqual(simulate(['affected'], pr, files).commands[0], bundle);
+  }
+  assert.deepEqual(simulate(['unit-test', '--incremental'], pr, ['apps/workbench-web/src/App.tsx']).commands, [web]);
+  assert.deepEqual(simulate(['unit-test', '--incremental', '--shard=1/7'], pr, [kit + '/src/index.tsx']).commands,
+    unit(1, [], {}, false).commands);
+});
+
+test('seven shards retain platform coverage, split PLM in its workspace and partition the other targets', () => {
+  const seven = n => simulate(['unit-test', '--shard=' + n + '/7'], {}).commands;
+  for (const n of [1, 2]) assert.deepEqual(seven(n), unit(n, [], {}, false).commands);
+  const plm = 'plugins/plm';
+  const runner = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
+  for (const n of [3, 4, 5]) {
+    const expected = [...prepareShell, workspace('build', [plm]),
+      ...(n === 3 ? [[node, 'scripts/verify-suite.mjs']] : []),
+      [node, runner, 'run', '--maxWorkers=2', '--shard=' + (n - 2) + '/3'], guard];
+    assert.deepEqual(seven(n), expected);
+    const args = ['unit-test', '--shard=' + n + '/7', '--incremental'];
+    assert.deepEqual(simulate(args, pr, [plm + '/src/change.ts']).commands, expected);
+    assert.deepEqual(simulate(args, pr, ['plugins/qms/src/change.ts']).commands, []);
+    runScope(args, pr, (command, argv, options) => {
+      if (command === 'git') return plm + '/src/change.ts\0';
+      if (command === node) assert.equal(options.cwd, fileURLToPath(new URL('../plugins/plm', import.meta.url)));
+    }, () => []);
+  }
+  const first = ['plugins/insights', 'plugins/planning'];
+  const rest = unit(4, [], {}, false).commands[0].slice(3).map(arg => arg.slice('--workspace='.length))
+    .filter(dir => !first.includes(dir));
+  assert.deepEqual(seven(6), [workspace('build', first), packInsights, workspace('test', first), web, guard]);
+  assert.deepEqual(seven(7), [...buildTest(rest), guard]);
+  const incremental = n => simulate(['unit-test', '--shard=' + n + '/7', '--incremental'], pr,
+    ['plugins/hub/src/file', 'plugins/crm/src/file', 'plugins/qms/src/file']).commands;
+  assert.deepEqual(incremental(6), [web]);
+  assert.deepEqual(incremental(7), [...buildTest(['plugins/crm', 'plugins/hub', 'plugins/qms']), guard]);
+});
+
 test('invalid shard options and command failures fail the job', () => {
-  for (const arg of ['--shard=0/4', '--shard=5/4', '--shard=1/3', '--shard=1', '--other']) {
+  for (const arg of ['--shard=0/4', '--shard=5/4', '--shard=0/7', '--shard=8/7', '--shard=1/3', '--shard=1', '--other']) {
     assert.throws(() => simulate(['unit-test', arg], {}), /Invalid scope option/);
   }
   assert.throws(() => simulate(['unit-test', '--shard=1/4', '--shard=2/4'], {}), /Invalid scope option/);

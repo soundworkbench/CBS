@@ -7,6 +7,7 @@ import { allPlugins, buildScope, selectBuildPlugins } from './plugin-scope.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const kit = 'packages/workbench-kit';
 const shell = 'plugins/workbench-shell';
+const plm = 'plugins/plm';
 const insights = 'plugins/insights';
 const web = 'apps/workbench-web';
 const rootTests = [
@@ -23,8 +24,15 @@ const targets = [...packages, ...allPlugins, web];
 export function shardFor(dir) {
   if (dir === kit) return 1;
   if ([shell, 'plugins/auth-oidc', 'plugins/ontology-core'].includes(dir)) return 2;
-  if (dir === 'plugins/plm') return 3;
+  if (dir === plm) return 3;
   return 4;
+}
+
+function inShard(dir, shard, count) {
+  const group = shardFor(dir);
+  if (count === 4 || group <= 2) return group === shard;
+  if (dir === plm) return shard >= 3 && shard <= 5;
+  return shard === (['plugins/planning', insights, web].includes(dir) ? 6 : 7);
 }
 
 function unitTargets(incremental, env, git) {
@@ -74,23 +82,36 @@ export function runScope([mode, ...args], env = process.env, exec = execFileSync
   const steps = { affected: ['build', 'test'], 'unit-test': ['build', 'test'], typecheck: ['typecheck'] };
   if (!Object.hasOwn(steps, mode)) throw new Error('Unknown scope command');
   let shard;
+  let count;
   let incremental = false;
   for (const arg of args) {
-    const match = /^--shard=([1-4])\/4$/.exec(arg);
-    if (mode === 'unit-test' && match && !shard) shard = Number(match[1]);
-    else if (mode === 'unit-test' && arg === '--incremental' && !incremental) incremental = true;
+    const match = /^--shard=([1-7])\/([47])$/.exec(arg);
+    if (mode === 'unit-test' && match && !shard && Number(match[1]) <= Number(match[2])) {
+      shard = Number(match[1]);
+      count = Number(match[2]);
+    } else if (mode === 'unit-test' && arg === '--incremental' && !incremental) incremental = true;
     else throw new Error('Invalid scope option: ' + arg);
   }
 
   const git = (...args) => exec('git', args, { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
-  const run = (command, args) => exec(command, args, { cwd: root, stdio: 'inherit' });
+  const run = (command, args, cwd = root) => exec(command, args, { cwd, stdio: 'inherit' });
   let selected;
   if (mode === 'affected') selected = affected(git);
   else if (mode === 'typecheck') selected = buildScope(env.CI_BASE_SHA);
   else if (!shard && !incremental) selected = allPlugins;
-  else selected = unitTargets(incremental, env, git).filter(dir => !shard || shardFor(dir) === shard);
+  else selected = unitTargets(incremental, env, git);
 
-  const label = shard ? mode + ' shard ' + shard + '/4' : mode;
+  // Shard 1 owns the cross-plugin import check, even when no kit files changed.
+  // A full kit run already includes this test.
+  const runtimeOnly = mode !== 'typecheck' && env.CI_EVENT_NAME === 'pull_request' && (!shard || shard === 1) &&
+    !selected.includes(kit) && selected.some(dir => dir.startsWith('plugins/'));
+  if (shard) selected = selected.filter(dir => inShard(dir, shard, count));
+  const label = shard ? mode + ' shard ' + shard + '/' + count : mode;
+  if (runtimeOnly) {
+    console.log(label, 'runtime-bundle');
+    run('npm', ['run', 'test', '--workspace=' + kit, '--', 'tests/runtime-bundle.test.ts']);
+    if (!selected.length) return;
+  }
   if (!selected.length) {
     console.log(label, 'skip: no affected targets');
     return;
@@ -99,12 +120,19 @@ export function runScope([mode, ...args], env = process.env, exec = execFileSync
   if (selected.includes(kit)) run(process.execPath, ['--test', ...rootTests]);
   const workspaces = selected.filter(dir => dir !== web).map(dir => '--workspace=' + dir);
   if (workspaces.length) {
-    const needsShell = mode === 'unit-test' && selected.includes('plugins/plm') && !hasShellArchive(readDir);
+    const needsShell = mode === 'unit-test' && selected.includes(plm) && !hasShellArchive(readDir);
     if (needsShell && !selected.includes(shell)) {
       run('npm', ['run', 'build', '--workspace=' + shell]);
       run('npm', ['run', 'pack:tgz', '--workspace=' + shell]);
     }
     for (const step of steps[mode]) {
+      if (step === 'test' && count === 7 && selected.includes(plm)) {
+        const cwd = resolve(root, plm);
+        if (shard === 3) run(process.execPath, ['scripts/verify-suite.mjs'], cwd);
+        run(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', '--maxWorkers=2',
+          '--shard=' + (shard - 2) + '/3'], cwd);
+        continue;
+      }
       const flags = step === 'typecheck' ? ['--', '--incremental', '--tsBuildInfoFile', '.typecheck.tsbuildinfo'] : [];
       run('npm', ['run', step, ...workspaces, ...flags]);
       if (mode === 'unit-test' && step === 'build') {

@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { relative, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditBundle } from '../packages/workbench-kit/runtime.mjs';
 import { allPlugins } from './plugin-scope.mjs';
 import { inspect, SNAPSHOT_PNG_PATH } from './scan-hygiene.mjs';
-import { checkUiDriftRepo } from './check-ui-drift.mjs';
+import { checkUiDriftFile, isUiDriftFile } from './check-ui-drift.mjs';
 import { checkMcpCoverage } from './check-mcp-coverage.mjs';
 import { checkShellBoundaries } from './check-shell-boundaries.mjs';
 import { checkCbsGovernance, KIT_IMPORT } from './cbs-governance.mjs';
@@ -402,15 +404,85 @@ export function checkBuiltClient(plugin, slug) {
   return problems;
 }
 
+const cacheFile = resolve(tmpdir().startsWith(root) ? tmpdir() : resolve(root, 'node_modules/.cache'),
+  'cbs-guard-fast.json');
+
+// The theme declares the chart tokens accepted in every other file.
+function ruleHash(repoRoot) {
+  const scripts = readdirSync(resolve(repoRoot, 'scripts'))
+    .filter(name => !name.startsWith('.') && /(?:\.[cm]?js|-baseline\.json)$/.test(name))
+    .sort().map(name => 'scripts/' + name);
+  const inputs = [...scripts, 'packages/workbench-kit/runtime.mjs', THEME_CSS_PATH];
+  return sha256(JSON.stringify([process.version, require('typescript/package.json').version,
+    ...inputs.map(file => {
+      const path = resolve(repoRoot, file);
+      return [file, existsSync(path) ? sha256(readFileSync(path)) : null];
+    }),
+  ]));
+}
+
+function loadCache(path, version) {
+  try {
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    if (data?.version === version && data.checksum === sha256(JSON.stringify(data.entries))) return data.entries;
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  return {};
+}
+
+function saveCache(path, version, entries) {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = path + '.' + randomUUID();
+  const checksum = sha256(JSON.stringify(entries));
+  writeFileSync(temporary, JSON.stringify({ version, checksum, entries }), { flag: 'wx', mode: 0o600 });
+  renameSync(temporary, path);
+}
+
+export function scanGuardSources(files, {
+  repoRoot = root, path = cacheFile, ci = process.env.CI, args = process.argv.slice(2), read = readFileSync,
+} = {}) {
+  const enabled = ci !== 'true' && !args.includes('--no-cache');
+  const version = enabled && ruleHash(repoRoot);
+  const previous = enabled && loadCache(path, version);
+  const entries = Object.create(null);
+  let hits = 0;
+  const errors = [];
+  const drift = [];
+  for (const tagged of files) {
+    // git ls-files -t marks only untracked paths with "? ".
+    const file = tagged.slice(2);
+    if ((scratch.test(file) && !isUiDriftFile(file)) || file.endsWith('.tgz') || SNAPSHOT_PNG_PATH.test(file)) continue;
+    let bytes;
+    try {
+      bytes = read(resolve(repoRoot, file));
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      if (error.code === 'EACCES' && tagged.startsWith('? ') && basename(file).startsWith('.')) continue;
+      throw error;
+    }
+    // Path-specific rules and allowances must not transfer between identical files.
+    const digest = enabled && sha256(bytes);
+    let result = previous && Object.hasOwn(previous, file) && previous[file];
+    if (enabled && result?.digest === digest && Array.isArray(result.rules) && Array.isArray(result.drift)) {
+      hits++;
+    } else {
+      const text = bytes.toString('utf8');
+      result = { digest, rules: checkSource(file, text), drift: checkUiDriftFile(file, text).map(v => v.message) };
+    }
+    if (enabled) entries[file] = result;
+    for (const rule of result.rules) errors.push(file + ': ' + rule);
+    drift.push(...result.drift);
+  }
+  if (enabled) saveCache(path, version, entries);
+  return { errors, drift, hits };
+}
+
 export function guard() {
   const start = performance.now();
-  const errors = [];
-  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+  const files = execFileSync('git', ['ls-files', '-t', '-z', '--cached', '--others', '--exclude-standard'],
     { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
-  for (const file of files) {
-    if (scratch.test(file) || file.endsWith('.tgz') || SNAPSHOT_PNG_PATH.test(file) || !existsSync(resolve(root, file))) continue;
-    for (const rule of checkSource(file, readFileSync(resolve(root, file), 'utf8'))) errors.push(file + ': ' + rule);
-  }
+  const { errors, drift, hits } = scanGuardSources(files);
   for (const dir of allPlugins) {
     const slug = dir.split('/')[1];
     for (const rule of checkBuiltClient(resolve(root, dir), slug)) errors.push(dir + ': ' + rule);
@@ -418,10 +490,10 @@ export function guard() {
   for (const rule of checkUiStandardsDoc(root)) errors.push(rule);
   errors.push(...staleBaselineErrors(staleTableMicroPills(file =>
     existsSync(resolve(root, file)) ? readFileSync(resolve(root, file), 'utf8') : undefined)));
-  for (const violation of checkUiDriftRepo(root)) errors.push(violation.message);
+  errors.push(...drift);
   errors.push(...checkMcpCoverage(root));
   errors.push(...checkShellBoundaries(root));
-  console.log('Guard: ' + files.length + ' paths in ' + Math.round(performance.now() - start) + ' ms');
+  console.log('Guard: ' + files.length + ' paths in ' + Math.round(performance.now() - start) + ' ms, ' + hits + ' cache hits');
   if (errors.length) throw new Error(errors.join('\n'));
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) guard();
