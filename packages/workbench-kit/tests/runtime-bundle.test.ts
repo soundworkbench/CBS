@@ -18,7 +18,7 @@ it('provides the record components through the shell AMD runtime', () => {
   for (const name of [
     'HierarchyTreeTable', 'HeatmapMatrix', 'GanttTimeline', 'FormField', 'FormSection',
     'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'CategoryTreeSidebar', 'SavedViewsBar',
-    'InlineStatusSelect', 'RecordCollectionView', 'StageKanbanBoard', 'TimelineList',
+    'InlineStatusSelect', 'RecordCard', 'RecordCollectionView', 'StageKanbanBoard', 'TimelineList',
     'RecordDetailLayout', 'RelatedRecordsSection',
     'InlineEditableTable', 'QuickFilterStrip', 'settleQuickFilters', 'PropertyGrid',
     'FieldDiffList', 'SignoffChecklist', 'ActivityComposer', 'AttachmentList', 'ComparisonMatrix',
