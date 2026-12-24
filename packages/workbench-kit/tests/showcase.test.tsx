@@ -185,4 +185,32 @@ it('loads .lab-ds- styles through the showcase.css -> lab/samples.css chain', ()
   expect(samplesCss).toContain('.lab-ds-')
   expect(samplesCss).toContain('.lab-ds-copy-btn')
   expect(samplesCss).toContain('.lab-ds-iron-rules')
+  expect(samplesCss).toContain('flex: 1 1 12rem;')
+  expect(samplesCss).toContain('max-width: 50%;')
+  expect(samplesCss).toContain('.lab-ds-kv-value')
+  expect(samplesCss).toContain('text-overflow: ellipsis;')
+  expect(samplesCss).toContain('flex-shrink: 0;')
+})
+
+it('renders L3 popover shadow summary with full value tooltip and valid integration snippet', async () => {
+  const longShadow = '0 4px 12px rgb(15 23 42 / 0.08), 0 18px 48px -12px rgb(15 23 42 / 0.2)'
+  document.documentElement.style.setProperty('--sw-shadow-popover', longShadow)
+  try {
+    render(<DesignShowcaseView initialTab="standards" />)
+    await waitFor(() => {
+      const shadowVal = screen.getByTitle(longShadow)
+      expect(shadowVal.textContent).toBe('分层柔和投影')
+      expect(shadowVal.className).toContain('lab-ds-kv-value')
+    })
+
+    const integration = document.getElementById('standards-integration')!
+    expect(integration.textContent).toContain('仓内私有共享包')
+    expect(integration.textContent).toContain('workspace:*')
+    expect(integration.textContent).toContain('<Button>新建记录</Button>')
+    expect(integration.textContent).toContain('<StatusPill tone="ok">已就绪</StatusPill>')
+    expect(integration.textContent).not.toContain('variant="primary"')
+    expect(integration.textContent).not.toContain('tone="success"')
+  } finally {
+    document.documentElement.style.removeProperty('--sw-shadow-popover')
+  }
 })
