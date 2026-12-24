@@ -13,7 +13,7 @@ import { isValidAssigneeName } from './ecr-review-helpers';
 import { memberKey } from './org-directory';
 
 export const personalActions = new Set(['plmEcrSignoffSummary', 'plmEcrSignoffDecision']);
-const oidcSession = z.object({ userId: z.union([z.string(), z.number()]), memberKey });
+export const oidcSession = z.object({ userId: z.union([z.string(), z.number()]), memberKey });
 export function forbidden(): never {
   throw new PlmServiceError('SIGNOFF_FORBIDDEN', 403, '无权访问该会签记录');
 }

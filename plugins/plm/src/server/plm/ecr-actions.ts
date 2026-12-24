@@ -4,12 +4,14 @@ import { ECR_PROXY_SIGNOFF_ROLES } from '../../shared/access-control/roles';
 import type { PlmEcr, PlmEcrReviewNode } from '../../shared/plm/change';
 import { checkPolicyGate, type RdPolicyGateRegistry } from '../policy-gate';
 import {
-  getActorFromContext, getQueryString, getRequestBody, requireWorkbenchWriteAccess, sendError, type WorkbenchActor,
+  getActorFromContext, getQueryString, getRequestBody, requireWorkbenchWriteAccess, sendError,
 } from '../auth-helpers';
 import {
   handleActionError, parseOptionalBoolean, parseOptionalInt, type ResourcerActionHandler, sendJson,
 } from '../plugin-action-helpers';
+import { isPostgresDb } from '../sap-plm-service';
 import { PlmServiceError } from './common';
+import { linkDirectoryAccount } from './directory-account-link';
 import { ownedSignoffNodes, signoffUser } from './signoff-access';
 import { remindOnSubmit } from './signoff-reminders';
 import { searchOrgDirectory } from './org-directory';
@@ -19,21 +21,27 @@ import {
 } from './ecr-service';
 
 // Resolve directory-only assignments once per page. Never persist viewer-specific hints in review_nodes_json.
-async function addSignoffScope(db: Database, items: PlmEcr[], { userId, name }: WorkbenchActor) {
+async function addSignoffScope(db: Database, items: PlmEcr[], ctx: Parameters<ResourcerActionHandler>[0]) {
+  const { userId, name } = getActorFromContext(ctx);
   if (!userId) return;
   const active = items.filter(ecr => ecr.status === 'in_review' && !ecr.isHistoricalImport);
   const pending = active.flatMap(ecr => ecr.reviewNodes ?? []).filter(node => node.status === 'pending');
   if (!pending.length) return;
+  await linkDirectoryAccount(ctx, db);
   const owned = new Set<PlmEcrReviewNode>();
+  let directoryLinked = false;
   try {
-    const { mine } = await ownedSignoffNodes(db, { userId, name, internal: true, memberKey: null }, pending);
+    const { mine, directory } = await ownedSignoffNodes(db, { userId, name, internal: true, memberKey: null }, pending);
+    directoryLinked = directory !== null;
     for (const node of mine) owned.add(node);
   } catch (err) {
     if (!(err instanceof PlmServiceError && err.code === 'SIGNOFF_FORBIDDEN')) throw err;
   }
   for (const ecr of active) {
     const nodeIds = (ecr.reviewNodes ?? []).filter(node => owned.has(node)).map(node => node.nodeId);
-    ecr.signoffScope = { userId, nodeIds };
+    // The extra hint only explains an empty list. Signing repeats the ownership check.
+    const scope = { userId, nodeIds, ...(isPostgresDb(db) && { directoryLinked }) };
+    ecr.signoffScope = scope;
   }
 }
 
@@ -50,7 +58,7 @@ export function ecrActions(db: Database, policyGate?: RdPolicyGateRegistry): Rec
           page: parseOptionalInt(getQueryString(ctx, 'page')),
           pageSize: parseOptionalInt(getQueryString(ctx, 'pageSize')),
         });
-        await addSignoffScope(db, result.items, getActorFromContext(ctx));
+        await addSignoffScope(db, result.items, ctx);
         sendJson(ctx, result);
       } catch (err) {
         handleActionError(ctx, err);
@@ -133,6 +141,7 @@ export function ecrActions(db: Database, policyGate?: RdPolicyGateRegistry): Rec
           return;
         }
         const body = getRequestBody(ctx);
+        await linkDirectoryAccount(ctx, db);
         const isAdmin = auth.roles.some(role => ECR_PROXY_SIGNOFF_ROLES.includes(role));
         sendJson(ctx, await signoffEcrReviewNode(db, body, signoffUser(ctx), { isAdmin, app: ctx.app }), 200);
       } catch (err) {
