@@ -18,7 +18,7 @@ import { PlmNewEcrFormContent } from './PlmNewEcrForm';
 
 import { CARD_BOX_STYLE, ECR_STATUS_META } from './ecrPresentation';
 
-// ==================== ECR Review / Signoff Detail Drawer (24px padding) ====================
+// ==================== ECR Review / Signoff Detail Drawer ====================
 
 export interface PlmEcrDetailProps {
   ecr: PlmEcr;
@@ -125,7 +125,7 @@ export function PlmEcrDetailContent({
     <div
       className="w-full max-w-[640px] overflow-x-hidden"
       style={{
-        padding: 24,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
         gap: 16,
@@ -161,7 +161,7 @@ export function PlmEcrDetailContent({
 
       {/* Section 1: Countersignature Progress Table */}
       <div style={CARD_BOX_STYLE} data-plm-ecr-signoff-progress="true">
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>
           多角色会签复核进度（{reviewNodes.filter((n) => n.status === 'approved').length}/{reviewNodes.length}）
         </div>
         {reviewNodes.length === 0 ? (
@@ -270,7 +270,7 @@ export function PlmEcrDetailContent({
 
       {/* Section 3: Electronic JL-QA-005 V1.5 Form */}
       <div style={CARD_BOX_STYLE} data-plm-jl-qa-005-sheet="true">
-        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid var(--sw-border)' }}>
+        <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid var(--sw-border)' }}>
           《设计变更评审单 (JL-QA-005 V1.5)》电子表单
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, fontSize: 13 }}>

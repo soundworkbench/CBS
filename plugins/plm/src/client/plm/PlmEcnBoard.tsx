@@ -1,22 +1,92 @@
-import { FilterBar, StatusPill, type StatusPillProps } from '@soundworkbench/workbench-kit';
-import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
-import { TabList } from '../ui/TabList';
-import React, { useLayoutEffect, useMemo, useState } from 'react';
-import type { PlmEcn, PlmEcnStatus, PlmEcr } from '../../shared/plm/index.js';
+import React, { useLayoutEffect, useMemo } from 'react';
+import {
+  CollectionView,
+  StatusPill,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionSortOption,
+  type CollectionViewPreset,
+  type StatusPillProps,
+} from '@soundworkbench/workbench-kit';
+import type { PlmEcn, PlmEcr } from '../../shared/plm/index.js';
 import { deferPanel } from '../deferPanel';
+import { TabList } from '../ui/TabList';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 
 export { PlmEcnDetailContent, PlmNewEcnFormContent } from './PlmEcnDetailDrawers.js';
 
-const EcnImpactPanel = deferPanel(() => import('../ecn-impact/index.js').then(m => m.EcnImpactPanel));
-const PlmEcrBoard = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmEcrBoard));
+const EcnImpactPanel = deferPanel(() => import('../ecn-impact/index.js').then((m) => m.EcnImpactPanel));
+const PlmEcrBoard = deferPanel(() => import('./PlmEcrBoard.js').then((m) => m.PlmEcrBoard));
 
 export type PlmChangeSubTab = 'ecr' | 'ecn' | 'impact';
 
-const ECN_STATUS_FILTERS: Array<{ value: PlmEcnStatus; label: string }> = [
+const ECN_VIEWS: readonly CollectionViewPreset<PlmEcn>[] = [
+  { id: 'all', label: '全部变更' },
+  { id: 'review', label: '评审中', matches: (e) => e.status === '评审中' },
+  { id: 'sap', label: '待推 SAP', matches: (e) => e.status === '待推 SAP' },
+  { id: 'effective', label: '已生效', matches: (e) => e.status === '已生效' },
+];
+
+const ECN_STATUS_OPTIONS = [
   { value: '评审中', label: '评审中' },
   { value: '待推 SAP', label: '待推 SAP' },
   { value: '已生效', label: '已生效' },
+  { value: '草稿', label: '草稿' },
+  { value: '已驳回', label: '已驳回' },
 ];
+
+const ECN_FILTERS: readonly CollectionFilterDef<PlmEcn>[] = [
+  {
+    key: 'status',
+    label: '变更状态',
+    pinned: true,
+    options: ECN_STATUS_OPTIONS,
+    getValue: (e) => e.status,
+  },
+  {
+    key: 'tool',
+    label: '涉及工具',
+    pinned: true,
+    getValue: (e) => e.tool,
+  },
+  {
+    key: 'closed',
+    label: '闭环状态',
+    pinned: false,
+    options: [
+      { value: 'verified', label: '已闭环核验' },
+      { value: 'pending', label: '未闭环' },
+    ],
+    getValue: (e) => (e.closedVerifiedAt ? 'verified' : 'pending'),
+  },
+];
+
+const ECN_SORT_OPTIONS: readonly CollectionSortOption<PlmEcn>[] = [
+  { key: 'id', label: '变更单号', getValue: (e) => e.id },
+  { key: 'status', label: '状态', getValue: (e) => e.status },
+  { key: 'date', label: '发起日期', getValue: (e) => e.date },
+];
+
+function getEcnSearchText(e: PlmEcn): string {
+  return [
+    e.id,
+    e.title,
+    e.tool,
+    e.feishuLink,
+    e.sourceEcrNo,
+    e.owner,
+    ...e.changes.map((c) => c.sap),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function getEcnStatusTone(status: PlmEcn['status']): StatusPillProps['tone'] {
+  if (status === '已生效') return 'ok';
+  if (status === '待推 SAP') return 'info';
+  if (status === '已驳回') return 'danger';
+  return 'warn';
+}
 
 export interface PlmEcnBoardProps {
   ecns: PlmEcn[];
@@ -37,6 +107,8 @@ export interface PlmEcnBoardProps {
   onOpenEcrNotify?: (ecr: PlmEcr) => void;
 }
 
+const ECN_PAGE_SIZE = 20;
+
 export function PlmEcnBoard({
   ecns,
   ecrs,
@@ -50,7 +122,6 @@ export function PlmEcnBoard({
   canWrite = false,
   onChangeSubTab,
   onSelectEcn,
-  onOpenNewEcn,
   onSelectEcr,
   onOpenNewEcr,
   onOpenEcrNotify,
@@ -59,51 +130,137 @@ export function PlmEcnBoard({
     ensureKitRecordsStyles();
   }, []);
 
-  const [statusFilter, setStatusFilter] = useState<'ALL' | PlmEcnStatus>('ALL');
-  const [localSearch, setLocalSearch] = useState('');
-
-  const effectiveSearch = onSearchChange ? searchQuery : localSearch;
-  const setEffectiveSearch = (val: string) => {
-    if (onSearchChange) onSearchChange(val);
-    else setLocalSearch(val);
-  };
-
-  const query = effectiveSearch.trim().toLowerCase();
-
-  const quickFilters = useMemo(
+  const openEcrCount = useMemo(
     () =>
-      ECN_STATUS_FILTERS.map((opt) => ({
-        id: opt.value,
-        label: opt.label,
-        count: ecns.filter((e) => e.status === opt.value).length,
-        selected: statusFilter === opt.value,
-        onClick: () => setStatusFilter((prev) => (prev === opt.value ? 'ALL' : opt.value)),
-      })),
-    [ecns, statusFilter],
+      ecrs.filter(
+        (e) => e.status === 'evaluating' || e.status === 'approved' || e.status === 'draft',
+      ).length,
+    [ecrs],
   );
 
-  const activeFilterCount = (statusFilter !== 'ALL' ? 1 : 0) + (query ? 1 : 0);
-
-  const filteredEcns = useMemo(() => {
-    return ecns.filter((e) => {
-      if (statusFilter !== 'ALL' && e.status !== statusFilter) return false;
-      if (query) {
-        const hay =
-          `${e.id} ${e.title} ${e.tool} ${e.feishuLink} ${e.sourceEcrNo ?? ''} ${e.changes.map((c) => c.sap).join(' ')}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    });
-  }, [ecns, statusFilter, query]);
-
-  const openEcrCount = ecrs.filter(
-    (e) => e.status === 'evaluating' || e.status === 'approved' || e.status === 'draft',
-  ).length;
+  const ecnColumns = useMemo<readonly CollectionColumnOption<PlmEcn>[]>(
+    () => [
+      {
+        key: 'id',
+        label: '变更单号',
+        primary: true,
+        locked: true,
+        sortKey: 'id',
+        render: (ecn) => (
+          <span className="inline-flex flex-col items-start gap-1">
+            <span className="plm-code" style={{ fontWeight: 600 }}>
+              {ecn.id}
+            </span>
+            {ecn.sourceEcrNo && (
+              <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+                来源 {ecn.sourceEcrNo}
+              </span>
+            )}
+          </span>
+        ),
+      },
+      {
+        key: 'title',
+        label: '变更主题与关联项目',
+        render: (ecn) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 500 }}>{ecn.title}</span>
+              {ecn.closedVerifiedAt && <StatusPill tone="ok">批次闭环</StatusPill>}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+                fontSize: 12,
+                color: 'var(--sw-muted-text)',
+              }}
+            >
+              <span>{ecn.feishuLink}</span>
+              <span>·</span>
+              <span>变更 {ecn.changes.length} 项</span>
+              <span>·</span>
+              <span>影响 {ecn.impact.length} 条</span>
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'status',
+        label: '状态',
+        sortKey: 'status',
+        render: (ecn) => <StatusPill tone={getEcnStatusTone(ecn.status)}>{ecn.status}</StatusPill>,
+      },
+      {
+        key: 'steps',
+        label: 'CCB 审批进度',
+        render: (ecn) => {
+          const ccbApproved = (ecn.ccbSignoffs ?? []).filter(
+            (s) => s.decision === 'approved',
+          ).length;
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 160 }}>
+              <div className="plm-steps" aria-label="CCB 审批进度">
+                {ecn.steps.map((step) => (
+                  <div
+                    key={step.name}
+                    className={`plm-step ${
+                      step.state === 'done'
+                        ? 'is-done'
+                        : step.state === 'doing'
+                          ? 'is-doing'
+                          : step.state === 'rejected'
+                            ? 'is-rejected'
+                            : ''
+                    }`}
+                  >
+                    {step.name}
+                  </div>
+                ))}
+              </div>
+              {ecn.ccbSignoffs && ecn.ccbSignoffs.length > 0 && (
+                <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+                  CCB 会签 {ccbApproved}/{ecn.ccbSignoffs.length}
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'tool',
+        label: '涉及工具',
+        render: (ecn) => <span className="plm-tool">{ecn.tool}</span>,
+      },
+      {
+        key: 'sapSync',
+        label: 'SAP 同步',
+        render: (ecn) => (
+          <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+            {ecn.sapSync}
+          </span>
+        ),
+      },
+      {
+        key: 'date',
+        label: '发起人 / 日期',
+        sortKey: 'date',
+        render: (ecn) => (
+          <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+            {ecn.owner} · {ecn.date}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
 
   return (
     <>
-      <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <TabList className="sw-tabs" data-variant="pill" data-plm-change-subtab="true" aria-label="变更视图">
+      <div style={{ marginBottom: 12 }}>
+        <TabList className="sw-tabs" data-plm-change-subtab="true" aria-label="变更视图">
           <button
             type="button"
             role="tab"
@@ -158,115 +315,37 @@ export function PlmEcnBoard({
             onOpenNotifyPreview={onOpenEcrNotify}
           />
         ) : (
-          <>
-            <div data-plm-ecn-filter="true" style={{ marginBottom: 12 }}>
-              <FilterBar
-                search={effectiveSearch}
-                onSearchChange={setEffectiveSearch}
-                searchLabel="搜索变更单与 ECR"
-                placeholder="搜索变更单号、ECR、主题或料号…"
-                quickFilters={quickFilters}
-                activeCount={activeFilterCount}
-                onReset={() => {
-                  setStatusFilter('ALL');
-                  setEffectiveSearch('');
-                }}
-              />
-            </div>
-
-          {loading && ecns.length === 0 ? (
-            <div className="plm-empty">正在加载工程变更单…</div>
-          ) : filteredEcns.length === 0 ? (
-            <div className="plm-empty">
-              {ecns.length === 0
-                ? '暂无工程变更单（ECN），点击右上角「+ 发起工程变更」或由 ECR 审批转化创建'
-                : '当前筛选条件下暂无工程变更单'}
-            </div>
-          ) : (
-            <div className="plm-ecn-list" data-plm-ecn-list="true">
-              {filteredEcns.map((ecn) => {
-                const isSelected = selectedEcnId === ecn.id;
-                const statusTone: StatusPillProps['tone'] =
-                  ecn.status === '已生效'
-                    ? 'ok'
-                    : ecn.status === '待推 SAP'
-                      ? 'info'
-                      : ecn.status === '已驳回'
-                        ? 'danger'
-                        : 'warn';
-                const ccbApproved = (ecn.ccbSignoffs ?? []).filter(
-                  (s) => s.decision === 'approved',
-                ).length;
-
-                return (
-                  <button
-                    key={ecn.id}
-                    type="button"
-                    className={`plm-ecn-card ${isSelected ? 'is-selected' : ''}`}
-                    data-plm-ecn-card={ecn.id}
-                    onClick={() => onSelectEcn(ecn)}
-                  >
-                    <div className="plm-ecn-top">
-                      <div className="plm-ecn-title-wrap">
-                        <div className="plm-ecn-head-row">
-                          <span className="plm-code">{ecn.id}</span>
-                          <span className="plm-ecn-title">{ecn.title}</span>
-                          {ecn.sourceEcrNo && (
-                            <span className="plm-tool">来源 {ecn.sourceEcrNo}</span>
-                          )}
-                          {ecn.closedVerifiedAt && (
-                            <StatusPill tone="ok">批次闭环</StatusPill>
-                          )}
-                        </div>
-                        <div className="plm-ecn-meta">
-                          <span>{ecn.feishuLink}</span>
-                          <span>·</span>
-                          <span>变更 {ecn.changes.length} 项</span>
-                          <span>·</span>
-                          <span>影响 {ecn.impact.length} 条</span>
-                          {ecn.ccbSignoffs && ecn.ccbSignoffs.length > 0 && (
-                            <>
-                              <span>·</span>
-                              <span>
-                                CCB 会签 {ccbApproved}/{ecn.ccbSignoffs.length}
-                              </span>
-                            </>
-                          )}
-                          <span>·</span>
-                          <span>{ecn.sapSync}</span>
-                        </div>
-                      </div>
-                      <div className="plm-ecn-right">
-                        <span className="plm-tool">{ecn.tool}</span>
-                        <StatusPill tone={statusTone}>{ecn.status}</StatusPill>
-                      </div>
-                    </div>
-
-                    <div className="plm-steps" aria-label="CCB 审批进度">
-                      {ecn.steps.map((step) => (
-                        <div
-                          key={step.name}
-                          className={`plm-step ${
-                            step.state === 'done'
-                              ? 'is-done'
-                              : step.state === 'doing'
-                                ? 'is-doing'
-                                : step.state === 'rejected'
-                                  ? 'is-rejected'
-                                  : ''
-                          }`}
-                        >
-                          {step.name}
-                        </div>
-                      ))}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
+          <div data-plm-ecn-filter="true" data-plm-ecn-board="true">
+            <CollectionView<PlmEcn>
+              label="变更单与 ECR"
+              items={ecns}
+              getItemId={(ecn) => ecn.id}
+              views={ECN_VIEWS}
+              savedViews={[]}
+              searchable
+              searchPlaceholder="搜索变更单号、ECR、主题或料号…"
+              getSearchText={getEcnSearchText}
+              search={onSearchChange ? searchQuery : undefined}
+              defaultSearch={onSearchChange ? undefined : searchQuery}
+              onSearchChange={onSearchChange}
+              filters={ECN_FILTERS}
+              sortOptions={ECN_SORT_OPTIONS}
+              columns={ecnColumns}
+              pageSize={ECN_PAGE_SIZE}
+              density="compact"
+              activeId={selectedEcnId}
+              onActiveIdChange={(id) => {
+                if (!id) return;
+                const found = ecns.find((e) => e.id === id);
+                if (found) onSelectEcn(found);
+              }}
+              loading={loading && ecns.length === 0}
+              loadingMessage="正在加载工程变更单…"
+              emptyTitle="暂无工程变更单（ECN）"
+              emptyDescription="点击右上角「+ 发起工程变更」或由 ECR 审批转化创建"
+            />
+          </div>
+        )}
       </section>
     </>
   );

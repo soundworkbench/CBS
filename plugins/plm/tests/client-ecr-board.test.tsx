@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import type { PlmEcn, PlmEcr } from '../src/shared/plm/index';
 import { PlmEcnBoard } from '../src/client/plm/PlmEcnBoard';
 import { KIT_RECORDS_STYLE_ID } from '../src/client/ui/WorkbenchDensity';
@@ -10,7 +10,7 @@ import { SAMPLE_ECR } from './ecr-sample';
 afterEach(cleanup);
 
 describe('Engineering change tabs', () => {
-  it('keeps 工程变更 tab order (变更申请 -> 变更执行 -> 影响与替料) and wires FilterBar search, quick chips, reset and drawer triggers', async () => {
+  it('keeps 工程变更 tab order (变更申请 -> 变更执行 -> 影响与替料) and wires CollectionView views, search, filters, reset and drawer triggers', async () => {
     const sampleEcns: PlmEcn[] = [
       {
         id: 'ECN-2026-0101',
@@ -90,7 +90,9 @@ describe('Engineering change tabs', () => {
 
     const { container, getByRole } = render(<BoardHarness />);
 
-    // Verify 工程变更 subtab order & default view: 变更申请 (default) -> 变更执行 -> 影响与替料
+    // Verify 工程变更 subtab order & standard underline sw-tabs (no pill variant)
+    const subTabBar = container.querySelector('[data-plm-change-subtab="true"]')!;
+    expect(subTabBar.getAttribute('data-variant')).toBeNull();
     const subTabs = Array.from(container.querySelectorAll('[data-plm-subtab]'));
     expect(subTabs.length).toBeLessThanOrEqual(4);
     const subTabLabels = subTabs.map((el) => el.textContent?.replace(/\d+$/, '').trim());
@@ -100,65 +102,76 @@ describe('Engineering change tabs', () => {
     }
     expect(subTabs[0]!.getAttribute('aria-selected')).toBe('true');
 
-    // Wait for lazy PlmEcrBoard on default 变更申请 tab and verify FilterBar + records.css injection
+    // Wait for lazy PlmEcrBoard on default 变更申请 tab and verify CollectionView + records.css injection
     await waitFor(() => {
-      expect(container.querySelector('[data-plm-ecr-toolbar] [data-slot="filter-bar"]')).not.toBeNull();
+      expect(container.querySelector('[data-plm-ecr-board] [data-slot="collection-view"]')).not.toBeNull();
     });
     expect(document.getElementById(KIT_RECORDS_STYLE_ID)).not.toBeNull();
 
+    const ecrBoard = container.querySelector<HTMLElement>('[data-plm-ecr-board]')!;
+    expect(ecrBoard.querySelector('[data-slot="saved-views-bar"]')).not.toBeNull();
+    expect(ecrBoard.querySelectorAll('tbody tr')).toHaveLength(2);
+
+    // Search in ECR CollectionView
     const ecrSearch = getByRole('searchbox', { name: '搜索变更申请' }) as HTMLInputElement;
     fireEvent.change(ecrSearch, { target: { value: '麦克风' } });
-    expect(container.querySelectorAll('[data-plm-ecr-card]')).toHaveLength(1);
-    expect(container.querySelector('[data-plm-ecr-card="ECR-2026-0010"]')).not.toBeNull();
+    expect(ecrBoard.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(ecrBoard.querySelector('[data-record-id="ECR-2026-0010"]')).not.toBeNull();
 
-    // Reset ECR FilterBar
-    fireEvent.click(getByRole('button', { name: '重置' }));
+    // Reset ECR CollectionView search
+    fireEvent.click(within(ecrBoard).getByRole('button', { name: '重置' }));
     expect(ecrSearch.value).toBe('');
-    expect(container.querySelectorAll('[data-plm-ecr-card]')).toHaveLength(2);
+    expect(ecrBoard.querySelectorAll('tbody tr')).toHaveLength(2);
 
-    // Quick status chip on ECR FilterBar
-    const archivedChip = Array.from(
-      container.querySelectorAll<HTMLButtonElement>('[data-plm-ecr-toolbar] .sw-rc-chip'),
-    ).find((btn) => btn.textContent?.includes('已通告归档'))!;
-    expect(archivedChip).toBeTruthy();
-    expect(archivedChip.textContent).toContain('1');
-    fireEvent.click(archivedChip);
-    expect(archivedChip.getAttribute('aria-pressed')).toBe('true');
-    expect(container.querySelectorAll('[data-plm-ecr-card]')).toHaveLength(1);
-    fireEvent.click(container.querySelector('[data-plm-ecr-open-detail="ECR-2026-0010"]')!);
+    // Switch ECR view preset on SavedViewsBar to 变更通知
+    const notifyViewBtn = Array.from(
+      ecrBoard.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] .sw-rc-view-strip button'),
+    ).find((btn) => btn.textContent?.includes('变更通知'))!;
+    expect(notifyViewBtn).toBeTruthy();
+    expect(notifyViewBtn.textContent).toContain('1');
+    fireEvent.click(notifyViewBtn);
+    expect(notifyViewBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(ecrBoard.querySelectorAll('tbody tr')).toHaveLength(1);
+    fireEvent.click(ecrBoard.querySelector('[data-plm-ecr-open-detail="ECR-2026-0010"]')!);
     expect(onSelectEcr).toHaveBeenCalledWith(sampleEcrs[1]);
-    fireEvent.click(container.querySelector('[data-plm-ecr-open-notify="ECR-2026-0010"]')!);
+    fireEvent.click(ecrBoard.querySelector('[data-plm-ecr-open-notify="ECR-2026-0010"]')!);
     expect(onOpenEcrNotify).toHaveBeenCalledWith(sampleEcrs[1]);
 
     // Switch to 变更执行 (ecn) tab
     fireEvent.click(container.querySelector('[data-plm-subtab="ecn"]')!);
     expect(onChangeSubTab).toHaveBeenCalledWith('ecn');
-    expect(container.querySelector('[data-plm-ecn-filter] [data-slot="filter-bar"]')).not.toBeNull();
-    expect(container.querySelectorAll('.cs-dot')).toHaveLength(0);
-    expect(container.querySelectorAll('[data-plm-ecn-card]')).toHaveLength(2);
+    const ecnBoard = container.querySelector<HTMLElement>('[data-plm-ecn-board]')!;
+    expect(ecnBoard.querySelector('[data-slot="collection-view"]')).not.toBeNull();
+    expect(ecnBoard.querySelector('[data-slot="saved-views-bar"]')).not.toBeNull();
+    expect(ecnBoard.querySelectorAll('.cs-dot')).toHaveLength(0);
+    expect(ecnBoard.querySelectorAll('tbody tr')).toHaveLength(2);
 
-    // Status quick chip on ECN FilterBar
-    const effectiveChip = Array.from(
-      container.querySelectorAll<HTMLButtonElement>('[data-plm-ecn-filter] .sw-rc-chip'),
+    // Preset view filter on ECN SavedViewsBar (已生效)
+    const effectiveViewBtn = Array.from(
+      ecnBoard.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] .sw-rc-view-strip button'),
     ).find((btn) => btn.textContent?.includes('已生效'))!;
-    expect(effectiveChip).toBeTruthy();
-    expect(effectiveChip.textContent).toContain('1');
-    fireEvent.click(effectiveChip);
-    expect(effectiveChip.getAttribute('aria-pressed')).toBe('true');
-    expect(container.querySelectorAll('[data-plm-ecn-card]')).toHaveLength(1);
-    expect(container.querySelector('[data-plm-ecn-card="ECN-2026-0102"]')).not.toBeNull();
+    expect(effectiveViewBtn).toBeTruthy();
+    expect(effectiveViewBtn.textContent).toContain('1');
+    fireEvent.click(effectiveViewBtn);
+    expect(effectiveViewBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(ecnBoard.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(ecnBoard.querySelector('[data-record-id="ECN-2026-0102"]')).not.toBeNull();
 
-    // Search + reset on ECN FilterBar
+    // Search + reset on ECN CollectionView
     const ecnSearch = getByRole('searchbox', { name: '搜索变更单与 ECR' }) as HTMLInputElement;
     fireEvent.change(ecnSearch, { target: { value: '散热' } });
-    expect(container.querySelectorAll('[data-plm-ecn-card]')).toHaveLength(0);
-    fireEvent.click(getByRole('button', { name: '重置' }));
+    expect(ecnBoard.querySelectorAll('tbody tr')).toHaveLength(0);
+    fireEvent.click(within(ecnBoard).getByRole('button', { name: '重置' }));
     expect(ecnSearch.value).toBe('');
-    expect(effectiveChip.getAttribute('aria-pressed')).toBe('false');
-    expect(container.querySelectorAll('[data-plm-ecn-card]')).toHaveLength(2);
 
-    // Clicking an ECN card opens ECN drawer
-    fireEvent.click(container.querySelector('[data-plm-ecn-card="ECN-2026-0101"]')!);
+    // Switch back to 全部变更 view and click an ECN row to open ECN drawer
+    const allEcnViewBtn = Array.from(
+      ecnBoard.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] .sw-rc-view-strip button'),
+    ).find((btn) => btn.textContent?.includes('全部变更'))!;
+    fireEvent.click(allEcnViewBtn);
+    expect(ecnBoard.querySelectorAll('tbody tr')).toHaveLength(2);
+
+    fireEvent.click(ecnBoard.querySelector('[data-record-id="ECN-2026-0101"]')!);
     expect(onSelectEcn).toHaveBeenCalledWith(sampleEcns[0]);
   });
 });
