@@ -1,3 +1,4 @@
+import { withHistory } from './work-item-history';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import type { IpdRiskConversion } from '../../shared/ipd-ops/wave2a';
@@ -62,7 +63,7 @@ export async function convertIpdRiskToTask(
       linked_task_id: task.id, linked_task_code: task.taskCode,
       lock_version: lockVersion + 1, updated_at: now,
     };
-    const result = await risks.update(patch, { transaction, where: { id, project_id: projectId, lock_version: lockVersion } });
+    const result = await risks.update(withHistory(row, patch, actor, now.getTime()), { transaction, where: { id, project_id: projectId, lock_version: lockVersion } });
     if (Number(Array.isArray(result) ? result[0] : result) !== 1) {
       throw new IpdOpsServiceError('VERSION_CONFLICT', 409, '风险已更新，请刷新后重试');
     }

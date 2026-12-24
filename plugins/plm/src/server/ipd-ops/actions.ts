@@ -9,6 +9,7 @@ import { exportAccounting, monthlyAccounting, remindMissing } from './monthly-ac
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
+  requireWorkbenchWriteAccess,
   resolveLiveRoleNames,
   getActorFromContext,
   getProjectQuery,
@@ -24,6 +25,7 @@ import {
 } from '../plugin-action-helpers';
 import { PlmServiceError } from '../plm/common';
 import type { IpdLinkEntityType } from '../../shared/ipd-ops/links';
+import { workItemHistory } from './work-item-history';
 import { deriveWorkItem } from './derive-service';
 import { checkUnclosedLinks, getWorkItemLinks, linkTables } from './entity-links';
 import { IpdOpsServiceError, isUniqueConstraintError } from './errors';
@@ -154,10 +156,10 @@ export interface CreateIpdOpsActionsOptions {
 }
 
 function createLinkActions(db: Database): Record<string, ResourcerActionHandler> {
-  const read = (load: typeof getWorkItemLinks | typeof checkUnclosedLinks): ResourcerActionHandler =>
+  const read = (load: typeof getWorkItemLinks | typeof checkUnclosedLinks | typeof workItemHistory): ResourcerActionHandler =>
     async (ctx, next) => {
       try {
-        await requireIpdWave2aRole(ctx, db, IPD_WAVE2A_READ_ALLOWED_ROLES, '关联单查询', 'FORBIDDEN_READ_ROLE');
+        await requireIpdWave2aRole(ctx, db, 'ipd.read', '工作项查询', 'FORBIDDEN_READ_ROLE');
         const type = getQueryString(ctx, 'entityType') ?? '';
         if (!Object.hasOwn(linkTables, type)) {
           throw new IpdOpsServiceError('INVALID_ENTITY_TYPE', 400, '记录类型须为 task、risk 或 issue');
@@ -186,9 +188,9 @@ function createLinkActions(db: Database): Record<string, ResourcerActionHandler>
           input = rest;
         }
         // Risks have a narrower writer list than tasks and issues.
-        const roles = source === 'risk' || target === 'risk'
-          ? IPD_WAVE2A_WRITE_ALLOWED_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES;
-        await requireIpdWave2aRole(ctx, db, roles, '派生关联单', 'FORBIDDEN_WRITE_ROLE');
+        if (source === 'risk' || target === 'risk') {
+          await requireIpdWave2aRole(ctx, db, 'ipd.write', '派生关联单', 'FORBIDDEN_WRITE_ROLE');
+        } else if (!(await requireWorkbenchWriteAccess(ctx, db, '派生关联单')).ok) return;
         sendJson(ctx, await deriveWorkItem(db, source, target, input, getActorFromContext(ctx)), 201);
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
@@ -196,6 +198,7 @@ function createLinkActions(db: Database): Record<string, ResourcerActionHandler>
       await next();
     };
   return {
+    ipdWorkItemHistory: read(workItemHistory),
     ipdWorkItemLinks: read(getWorkItemLinks),
     ipdWorkItemCloseCheck: read(checkUnclosedLinks),
     ipdTaskDeriveIssue: derive('issue', 'task'),

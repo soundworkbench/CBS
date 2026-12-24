@@ -35,6 +35,9 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
       reportedOn: String(raw.reported_on ?? ''),
       temporarilyClosed: temporarilyClosed(raw),
     }),
+    dueDate: raw.due_date ?? null,
+    docLinks: raw.doc_links ?? [],
+    attachmentIds: raw.attachment_ids ?? [],
     issueCode: String(raw.issue_code ?? ''),
     sourceType: (raw.source_type || 'hardware_dvt') as IpdIssueSourceType,
     priority: raw.priority ?? 'P1',
@@ -132,6 +135,7 @@ export async function listIpdIssues(
         attributes: [
           'id', 'deleted_at', 'source_type', 'external_record_id', 'follow_up_names', 'product_line', 'customer_alias',
           'custom_fields', 'collaborators', 'reported_on', 'issue_code', 'priority', 'severity', 'project_id',
+          'due_date', 'doc_links', 'attachment_ids',
           'product_code', 'title', 'repro_steps', 'root_cause', 'status', 'owner_name',
           'owner_user_id', 'owner_department_name', 'stage_name', 'linked_ecr_no',
           'source_system', 'external_work_item_id', 'external_item_type', 'synced_at', 'lock_version',

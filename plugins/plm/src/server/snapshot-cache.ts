@@ -10,7 +10,7 @@ const MAX_ENTRIES = 24;
 const reads = new Set([
   'snapshot', 'planningBundle', 'cbbShelf', 'insightsList', 'systemOverview', 'refreshStatus',
   'accessProfileMe', 'engineeringCatalog', 'hubSummary', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdProjectDetail',
-  'ipdTasksList', 'ipdIssuesList', 'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdTimesheetList', 'ipdTimesheetSummary', 'gtmLaunchList',
+  'ipdTasksList', 'ipdIssuesList', 'ipdWorkItemHistory', 'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdTimesheetList', 'ipdTimesheetSummary', 'gtmLaunchList',
   'ipdTimesheetMonthly', 'ipdTimesheetExport', 'feishuSunsetReadiness', 'feishuSunsetControls',
   'gtmSummary', 'plmOverview', 'plmParts', 'plmPartDetail', 'plmBom', 'plmBomSearch', 'plmBomCatalogTree',
   'plmPartsCatalogTree', 'plmPartsUnifiedQuery',

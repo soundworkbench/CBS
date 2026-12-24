@@ -196,6 +196,7 @@ export {
 export { publishDrawingBatch } from './drawing-pkg/file-batch';
 export { retireFixtures } from './plm/retire-fixtures';
 export {
+  checkIpdIssueDueReminders,
   ensureIpdOpsWave2aSchema,
   IPD_OPS_WAVE2A_DDL_STATEMENTS,
   listIpdRequirements,

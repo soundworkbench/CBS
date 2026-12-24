@@ -1,6 +1,9 @@
 import { MAX_WBS_DEPTH, computeAncestorDepth, assertNoTaskCycle } from './task-depth';
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { buildTaskFilter } from './task-filters';
+import { withHistory } from './work-item-history';
+import { assignmentNotice, hasWorkItemNotifications } from './work-item-notifications';
+import { validateReferences } from './work-item-files';
 import { onTaskAssigned } from './task-notification';
 import { taskAssignment } from './responsible-person';
 import { allocationCodes, projectScope } from '../project-scope';
@@ -351,8 +354,9 @@ export async function createIpdTask(
           });
         }
 
+        await validateReferences(db, transaction, actor, 'task', data.projectId, data);
         const created = await model.create(
-          {
+          withHistory(null, {
             task_code: taskCode,
             ...(conversion?.riskId && { source_risk_id: conversion.riskId }),
             parent_task_id: data.parentTaskId ?? null,
@@ -375,7 +379,7 @@ export async function createIpdTask(
             source_system: 'native',
             created_by_user_id: actor.userId,
             lock_version: 1,
-          },
+          }, actor, nowMs, data),
           txOpts,
         );
         const saved = toPlain(created);
@@ -385,7 +389,10 @@ export async function createIpdTask(
             kind: 'create_subtask', row: saved, patch: saved, parentExternalId: parent.externalWorkItemId,
           }]);
         }
-        if (sendAssignmentNotice && (data.assigneeUserId || data.assigneeName?.trim())) await onTaskAssigned(db, transaction, saved);
+        if (sendAssignmentNotice && (data.assigneeUserId || data.assigneeName?.trim())) {
+          if (hasWorkItemNotifications(db)) assignmentNotice(db, transaction, 'task', null, saved, actor);
+          else if (saved.assignee_user_id !== actor.userId) await onTaskAssigned(db, transaction, saved);
+        }
         return mapTaskRow(saved);
       });
     } catch (err) {
@@ -577,7 +584,8 @@ export async function updateIpdTask(
       );
     }
 
-    const updateRes = await model.update(updates, {
+    await validateReferences(db, transaction, actor, 'task', nextProjectId, data);
+    const updateRes = await model.update(withHistory(existingPlain, updates, actor, nowMs, data), {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,
     });
@@ -594,6 +602,7 @@ export async function updateIpdTask(
     if (existing.sourceSystem === 'meegle' && !projectChanged && !existing.localEditedFields?.includes('project_id')) {
       await enqueueEdits(db, transaction, actor, [{ kind: 'task', row: existingPlain, patch: updates }]);
     }
+    assignmentNotice(db, transaction, 'task', existingPlain, { ...existingPlain, ...updates }, actor);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     return refreshed ? mapTaskRow(toPlain(refreshed)) : mapTaskRow({ ...toPlain(row), ...updates });
   });

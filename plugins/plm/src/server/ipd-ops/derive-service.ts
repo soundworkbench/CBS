@@ -1,3 +1,4 @@
+import { withHistory } from './work-item-history';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
@@ -38,7 +39,7 @@ const schemas = {
     severity: z.enum(IPD_ISSUE_SEVERITIES).optional(), priority: z.enum(IPD_ISSUE_PRIORITIES).optional(),
     // Complaints are registered through their own 8D workflow.
     sourceType: z.string().max(32).refine(type => type !== 'customer_complaint').optional(),
-    productCode: z.string().trim().max(80).optional(),
+    dueDate: day, productCode: z.string().trim().max(80).optional(),
   }).strict(),
   risk: base.extend({
     riskLevel: z.enum(IPD_RISK_LEVELS).optional(), mitigationPlan: z.string().trim().max(4000).optional(), dueDate: day,
@@ -117,7 +118,7 @@ async function createTarget(db: Database, transaction: unknown, actor: Workbench
       projectId, title, reproSteps: description, ...owner, ...(stage && { stageName: stage }),
       severity: data.severity ?? (source.type === 'risk' ? severityByRisk[row.risk_level] : undefined),
       priority: data.priority ?? (source.type === 'task' && row.priority ? row.priority : undefined),
-      productCode: data.productCode, sourceType: data.sourceType,
+      dueDate: data.dueDate, productCode: data.productCode, sourceType: data.sourceType,
     }, actor, now, transaction, true);
   }
   if (target === 'risk') {
@@ -194,7 +195,7 @@ async function derive(db: Database, transaction: unknown, sourceType: IpdLinkEnt
     }
   }
   if (row.source_system !== 'meegle') await guardNativeCreate(db, transaction, sourceType, String(id));
-  const result = await model.update(patch, { where: { id, lock_version: lockVersion }, transaction });
+  const result = await model.update(withHistory(row, patch, actor, now.getTime()), { where: { id, lock_version: lockVersion }, transaction });
   if (Number(Array.isArray(result) ? result[0] : result) !== 1) throw versionConflict();
 
   const link = toPlain(await db.getCollection(ENTITY_LINKS)!.model.create({

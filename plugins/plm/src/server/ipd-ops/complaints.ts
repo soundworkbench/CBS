@@ -1,3 +1,5 @@
+import { withHistory } from './work-item-history';
+import { assignmentNotice } from './work-item-notifications';
 import { optionGuard } from '../admin-config/runtime';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -251,9 +253,14 @@ export class Complaints {
       if (sameMembers(collaborators, baseline)) edited.delete('collaborators');
     }
     next.local_edited_fields = [...edited].sort();
-    const saved = prev ? await this.update(prev, next) : toPlain(await this.model.create({
-      ...next, created_by_user_id: remote ? null : this.actor.userId, issue_code: 'CC-' + randomUUID(), source_type: 'customer_complaint', source_system: 'native', lock_version: 1,
+    const actor = { userId: this.actor.userId, name: remote ? '工作项同步' : '工作台成员' };
+    const change = withHistory(prev ?? null, {
+      ...next, source_type: 'customer_complaint', lock_version: Number(prev?.lock_version ?? 0) + 1,
+    }, actor);
+    const saved = prev ? await this.update(prev, change) : toPlain(await this.model.create({
+      ...change, created_by_user_id: remote ? null : this.actor.userId, issue_code: 'CC-' + randomUUID(), source_system: 'native',
     }, { transaction: this.tx }));
+    if (!remote) assignmentNotice(this.db, this.tx, 'issue', prev ?? null, saved, actor);
     const issueId = Number(saved.id);
     const clearedLease = Boolean(prev && remote && (await this.sql(
       'DELETE FROM rd_complaint_claims WHERE issue_id=$1 AND expires_at<=now() RETURNING issue_id', [issueId],

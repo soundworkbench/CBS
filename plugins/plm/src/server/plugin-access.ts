@@ -100,7 +100,7 @@ export const LOGGED_IN_ACTIONS = [
   'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
   'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
   'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete', 'ipdRiskConvertToTask',
-  'ipdWorkItemLinks', 'ipdWorkItemCloseCheck',
+  'ipdWorkItemHistory', 'ipdWorkItemLinks', 'ipdWorkItemCloseCheck',
   'ipdTaskDeriveIssue', 'ipdRiskDeriveIssue', 'ipdIssueDeriveRisk', 'ipdWorkItemDeriveTask',
   'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
   // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
@@ -251,6 +251,11 @@ export function registerReadAccess(plugin: Plugin) {
       if (['rd_projects', 'rd_workflow_nodes', 'rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_risks'].includes(table)) {
         const params = ctx.action.params;
         params.filter = { $and: [params.filter ?? {}, { deleted_at: { $is: null } }] };
+        if (table.startsWith('rd_ipd_')) {
+          const hidden = ['history_json', 'due_reminders'];
+          params.except = [...(Array.isArray(params.except) ? params.except : []), ...hidden];
+          if (Array.isArray(params.fields)) params.fields = params.fields.filter((field: string) => !hidden.includes(field));
+        }
       }
       const db = await viewerDatabase(ctx, plugin.db);
       if (projectScope(db)) {

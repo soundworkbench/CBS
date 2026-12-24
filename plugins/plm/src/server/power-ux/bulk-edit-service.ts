@@ -1,3 +1,5 @@
+import { withHistory } from '../ipd-ops/work-item-history';
+import { assignmentNotice } from '../ipd-ops/work-item-notifications';
 import { isClosedStatus, unclosedLinksMessage, unclosedLinksOf } from '../ipd-ops/entity-links';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import { resolvePerson } from '../ipd-ops/responsible-person';
@@ -460,7 +462,7 @@ export async function bulkEditWorkItems(
           }
         }
 
-        const res = await model.update(updates, {
+        const res = await model.update(withHistory(existing, updates, actor, nowMs), {
           where: { id, lock_version: currentLockVersion },
           ...txOpts,
         });
@@ -474,6 +476,7 @@ export async function bulkEditWorkItems(
           continue;
         }
         if (existing.source_system === 'meegle') edits.push({ kind: 'task', row: existing, patch: updates });
+        assignmentNotice(db, transaction, kind, existing, { ...existing, ...updates }, actor);
         updatedIds.push(id);
       } else if (entityType === 'issues' && issuePatch) {
         const curStatus = String(existing.status ?? 'open') as IpdIssueStatus;
@@ -541,7 +544,7 @@ export async function bulkEditWorkItems(
         }
 
         trackItem('issue', existing, updates, actor);
-        const res = await model.update(updates, {
+        const res = await model.update(withHistory(existing, updates, actor, nowMs), {
           where: { id, lock_version: currentLockVersion },
           ...txOpts,
         });
@@ -555,6 +558,7 @@ export async function bulkEditWorkItems(
           continue;
         }
         await enqueueItem(db, transaction, actor, 'issue', existing, updates);
+        assignmentNotice(db, transaction, kind, existing, { ...existing, ...updates }, actor);
         updatedIds.push(id);
       }
     }

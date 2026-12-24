@@ -1,4 +1,6 @@
 export * from './actions';
+export { workItemHistory } from './work-item-history';
+export { checkIpdIssueDueReminders } from './work-item-notifications';
 export { deleteIpdIssue, deleteIpdProject } from './soft-delete';
 export * from './collections';
 export * from './derive-service';

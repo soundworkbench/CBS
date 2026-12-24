@@ -1,3 +1,5 @@
+import { withHistory } from './work-item-history';
+import { assignmentNotice } from './work-item-notifications';
 import { optionGuard } from '../admin-config/runtime';
 import { buildLocalEditTrackingPatch, parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { guardNativeCreate, enqueueItem, enqueueRiskUpdate, markWritable } from '../meegle-writeback/item-edits';
@@ -191,7 +193,7 @@ export async function createIpdRisk(
 
         const now = new Date(nowMs);
         const created = await model.create(
-          {
+          withHistory(null, {
             risk_code: riskCode,
             project_id: data.projectId ?? null,
             title: data.title,
@@ -214,10 +216,11 @@ export async function createIpdRisk(
             synced_at: null,
             created_at: now,
             updated_at: now,
-          },
+          }, actor, nowMs),
           txOpts,
         );
         if (!localOnly) await enqueueItem(db, transaction, actor, 'risk', toPlain(created));
+        assignmentNotice(db, transaction, 'risk', null, toPlain(created), actor);
         return mapRiskRow(toPlain(created));
       });
     } catch (err) {
@@ -324,7 +327,8 @@ export async function updateIpdRisk(
     } else {
       await guardNativeCreate(db, transaction, 'risk', String(id));
     }
-    const updateRes = await model.update(updates, {
+    const before = toPlain(row);
+    const updateRes = await model.update(withHistory(before, updates, actor, nowMs), {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,
     });
@@ -338,6 +342,7 @@ export async function updateIpdRisk(
       );
     }
 
+    assignmentNotice(db, transaction, 'risk', before, { ...before, ...updates }, actor);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     const result = mapRiskRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
     return { ...result, ...hint };

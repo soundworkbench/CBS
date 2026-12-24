@@ -30,6 +30,7 @@ export const complaintDdl = [
   // The issue collection registers these shared fields through workItemTrackingFields & softDeleteFields.
   // Older 8D installations already have local_edited_fields without a default, and may lack soft-delete columns.
   `ALTER TABLE IF EXISTS rd_ipd_issues
+    ADD COLUMN IF NOT EXISTS history_json JSONB,
     ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(255),
     ADD COLUMN IF NOT EXISTS deleted_by_user_id VARCHAR(255),
     ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,

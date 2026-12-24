@@ -1,3 +1,7 @@
+import { withHistory } from './work-item-history';
+import { assignmentNotice } from './work-item-notifications';
+import { validateReferences } from './work-item-files';
+import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { mapIssueRow } from './issue-list';
 export { listIpdIssues, mapIssueRow, temporarilyClosed } from './issue-list';
@@ -154,8 +158,12 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
     }
 
     try {
+      await validateReferences(db, transaction, actor, 'issue', data.projectId, data);
       const created = await model.create(
-        {
+        withHistory(null, {
+          due_date: data.dueDate,
+          doc_links: data.docLinks ?? [],
+          attachment_ids: data.attachmentIds ?? [],
           issue_code: issueCode,
           source_type: data.sourceType,
           ...(data.sourceType === 'customer_complaint' && { owner_user_id: actor.userId }),
@@ -175,10 +183,11 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
           source_system: 'native',
           created_by_user_id: actor.userId,
           lock_version: 1,
-        },
+        }, actor, nowMs),
         txOpts,
       );
       if (!localOnly) await enqueueItem(db, transaction, actor, 'issue', toPlain(created));
+      assignmentNotice(db, transaction, 'issue', null, toPlain(created), actor);
       return mapIssueRow(toPlain(created));
     } catch (err) {
       // A derivation retries in a fresh transaction, because this one is already aborted.
@@ -277,7 +286,7 @@ export async function updateIpdIssue(
     }
 
     // Note: linked_ecr_no is intentionally excluded here (P1-5) — only escalateIpdIssueToEcr sets it.
-    const updates = {
+    const updates: Record<string, unknown> = {
       ...(data.sourceType !== undefined && { source_type: data.sourceType }),
       ...(data.severity !== undefined && { severity: nextSeverity }),
       ...(data.priority !== undefined && { priority: data.priority }),
@@ -291,9 +300,32 @@ export async function updateIpdIssue(
       lock_version: existing.lockVersion + 1,
     };
 
-    trackItem('issue', toPlain(row), updates, actor);
-    const hint = await enqueueItem(db, transaction, actor, 'issue', toPlain(row), updates);
-    const updateRes = await model.update(updates, {
+    const before = toPlain(row);
+    const projectId = data.projectId ?? existing.projectId;
+    const moving = projectId !== existing.projectId;
+    await validateReferences(db, transaction, actor, 'issue', projectId, data, moving ? [] : existing.attachmentIds);
+    // The new fields belong exclusively to PLM. Never pass them to the upstream field map.
+    const local = {
+      ...(data.dueDate !== undefined && { due_date: data.dueDate }),
+      ...(data.docLinks !== undefined && { doc_links: data.docLinks }),
+      ...(data.attachmentIds !== undefined && { attachment_ids: data.attachmentIds }),
+    };
+    if (moving && existing.attachmentIds?.length && data.attachmentIds === undefined) {
+      throw new IpdOpsServiceError('PROJECT_ATTACHMENTS', 409, '请先移除原项目附件或替换为目标项目附件');
+    }
+    let hint;
+    if (Object.keys(updates).some(key => key !== 'lock_version') || !Object.keys(local).length) {
+      trackItem('issue', before, updates, actor);
+      hint = await enqueueItem(db, transaction, actor, 'issue', before, updates);
+    }
+    const patch = { ...updates, ...local };
+    if (existing.sourceSystem === 'meegle' && Object.keys(local).length) {
+      Object.assign(patch, {
+        local_edited_fields: mergeLocalEditedFields(updates.local_edited_fields ?? before.local_edited_fields, Object.keys(local)),
+        local_edited_at: new Date(), local_edited_by: actor.userId ?? 'workbench',
+      });
+    }
+    const updateRes = await model.update(withHistory(before, patch, actor), {
       where: { id, lock_version: data.lockVersion }, ...txOpts,
     });
     const affected = Array.isArray(updateRes) ? Number(updateRes[0]) : Number(updateRes ?? 0);
@@ -316,7 +348,8 @@ export async function updateIpdIssue(
     }
 
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
-    const result = mapIssueRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+    assignmentNotice(db, transaction, 'issue', before, { ...before, ...patch }, actor);
+    const result = mapIssueRow(refreshed ? toPlain(refreshed) : { ...before, ...patch });
     return { ...result, ...hint };
   });
 }
@@ -495,10 +528,10 @@ export async function escalateIpdIssueToEcr(
         issue.status === 'open' || issue.status === 'triaged' ? 'fixing' : issue.status;
 
       await model.update(
-        { linked_ecr_no: ecrNo, status: nextStatus,
+        withHistory(toPlain(row), { linked_ecr_no: ecrNo, status: nextStatus, lock_version: claimedVersion,
           ...(complaint?.product_line && nextStatus !== issue.status && {
             local_edited_fields: [...new Set([...(complaint.local_edited_fields ?? []), 'status'])],
-          }) },
+          }) }, actor, _nowMs),
         { where: { id, linked_ecr_no: ECR_CLAIM_SENTINEL }, ...txOpts },
       );
 

@@ -1,3 +1,4 @@
+import { withHistory } from '../ipd-ops/work-item-history';
 import type { Database } from '@nocobase/database';
 import {
   UnifiedDefectSyncSchema,
@@ -259,7 +260,7 @@ export async function syncUnifiedDefect(
           const issSeq = nextSeqNumber(existingIpd.map((r) => String(r.issue_code ?? '')), /^ISS-\d{4}-(\d+)$/);
           const createdIpd = toPlain(
             await ipdCol.model.create(
-              {
+              withHistory(null, {
                 issue_code: `ISS-${year}-${String(issSeq).padStart(3, '0')}`,
                 source_type: input.sourceType ?? 'hardware_dvt',
                 severity: normalizeSeverity(plm.severity),
@@ -272,7 +273,7 @@ export async function syncUnifiedDefect(
                 owner_name: sanitizeActorDisplayName(plm.owner_name, safeActorName),
                 linked_ecr_no: plm.linked_ecr_no ?? null,
                 lock_version: 1,
-              },
+              }, actor, nowMs),
               txOpts,
             ),
           );
@@ -408,7 +409,7 @@ export async function syncUnifiedDefect(
             const nextIpd =
               ipd.status === 'open' || ipd.status === 'triaged' ? 'fixing' : String(ipd.status);
             const upd = await ipdCol.model.update(
-              { linked_ecr_no: input.ecrNo, status: nextIpd, lock_version: curLock + 1 },
+              withHistory(ipd, { linked_ecr_no: input.ecrNo, status: nextIpd, lock_version: curLock + 1 }, actor, nowMs),
               { where: { id: ipd.id, lock_version: curLock }, ...txOpts },
             );
             assertCasAffected(upd, `IPD 问题 #${ipd.id}`);
@@ -457,7 +458,7 @@ export async function syncUnifiedDefect(
               root_cause: mergedRootCause || String(ipd.root_cause ?? ''),
               lock_version: curLock + 1,
             };
-            const upd = await ipdCol.model.update(updates, {
+            const upd = await ipdCol.model.update(withHistory(ipd, updates, actor, nowMs), {
               where: { id: ipd.id, lock_version: curLock },
               ...txOpts,
             });

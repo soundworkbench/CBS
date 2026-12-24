@@ -1,3 +1,4 @@
+import { withHistory } from './work-item-history';
 import { incomingAssignments } from './responsible-person';
 import { invalidateMembership } from '../project-scope';
 import { deferRead, lockIncoming, mergeIncoming, skipIncoming, syncTimesheets } from '../meegle-writeback/item-sync';
@@ -15,6 +16,7 @@ import { IpdOpsServiceError, runInIpdOpsTransaction, toPlain } from './errors';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 import { assertNoTaskCycle, mapTaskRow } from './tasks-service';
 
+const syncActor = { userId: null, name: '工作项同步' };
 const ISSUE_TYPE_TO_SOURCE: Record<'06' | '10' | '11', 'software_bug' | 'hardware_dvt' | 'customer_complaint'> = {
   '06': 'software_bug',
   '10': 'hardware_dvt',
@@ -395,11 +397,12 @@ export async function syncMeegleWorkItemsToDb(
           if (existingMeegle.linked_task_id) values.project_id = existingMeegle.project_id;
           mergeIncoming(existingMeegle, values, (rawBody as { risks: Record<string, unknown>[] }).risks[index]);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
+          const change = withHistory(existingMeegle, { ...values, lock_version: nextLock }, syncActor, nowMs);
           await riskModel.update(
-            { ...values, lock_version: nextLock },
+            change,
             { where: { id: existingMeegle.id }, ...txOpts },
           );
-          savedRow = { ...existingMeegle, ...values, lock_version: nextLock };
+          savedRow = { ...existingMeegle, ...change };
           riskCounts.updated += 1;
         } else {
           const created = await riskModel.create(
@@ -569,11 +572,12 @@ export async function syncMeegleWorkItemsToDb(
         if (existingMeegle) {
           Object.assign(values, echo);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
+          const change = withHistory(existingMeegle, { ...values, lock_version: nextLock }, syncActor, nowMs);
           await taskModel.update(
-            { ...values, lock_version: nextLock },
+            change,
             { where: { id: existingMeegle.id }, ...txOpts },
           );
-          savedRow = { ...existingMeegle, ...values, lock_version: nextLock };
+          savedRow = { ...existingMeegle, ...change };
           taskCounts.updated += 1;
         } else {
           const created = await taskModel.create(
@@ -743,11 +747,12 @@ export async function syncMeegleWorkItemsToDb(
         if (existingMeegle) {
           mergeIncoming(existingMeegle, values, (rawBody as { issues: Record<string, unknown>[] }).issues[index]);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
+          const change = withHistory(existingMeegle, { ...values, lock_version: nextLock }, syncActor, nowMs);
           await issueModel.update(
-            { ...values, lock_version: nextLock },
+            change,
             { where: { id: existingMeegle.id }, ...txOpts },
           );
-          savedRow = { ...existingMeegle, ...values, lock_version: nextLock };
+          savedRow = { ...existingMeegle, ...change };
           issueCounts.updated += 1;
         } else {
           const created = await issueModel.create(

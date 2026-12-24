@@ -2,10 +2,10 @@ import { entityLinksDdl, rdIpdEntityLinksCollection } from './entity-link-schema
 import { softDeleteFields, softDeleteDdl } from './soft-delete-schema';
 import { complaintDdl } from './complaint-schema';
 import { workItemTrackingFields } from '../meegle-writeback/schema';
-import { defineCollection, type Database } from '@nocobase/database';
+import type { CollectionOptions, Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
 
-export const rdIpdRequirementsCollection = defineCollection({
+export const rdIpdRequirementsCollection: CollectionOptions = {
   name: 'rd_ipd_requirements',
   title: 'IPD 研发需求分层台账',
   createdAt: true,
@@ -212,9 +212,9 @@ export const rdIpdRequirementsCollection = defineCollection({
       uiSchema: { type: 'string', title: '更新时间', 'x-component': 'DatePicker' },
     },
   ],
-});
+};
 
-export const rdIpdRisksCollection = defineCollection({
+export const rdIpdRisksCollection: CollectionOptions = {
   name: 'rd_ipd_risks',
   title: 'IPD 项目风险台账',
   createdAt: true,
@@ -227,6 +227,7 @@ export const rdIpdRisksCollection = defineCollection({
   ],
   fields: [
     ...softDeleteFields(),
+    { name: 'history_json', type: 'jsonb', allowNull: true, interface: 'json', uiSchema: { title: '变更历史', readOnly: true } },
     ...workItemTrackingFields(),
     { name: 'owner_role', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '责任角色' } },
     { name: 'verification_node', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '验证节点' } },
@@ -392,7 +393,7 @@ export const rdIpdRisksCollection = defineCollection({
       uiSchema: { type: 'string', title: '更新时间', 'x-component': 'DatePicker' },
     },
   ],
-});
+};
 
 export const IPD_OPS_WAVE2A_COLLECTIONS = [
   rdIpdRequirementsCollection,
@@ -416,6 +417,24 @@ export const IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES = [
  * 100% idempotent PostgreSQL DDL for Wave 2A IPD-8 collections & additive nullable columns.
  * Safely upgrades existing live PG16 tables with zero downtime and zero destructive alters.
  */
+export const workItemHistoryGuards = [
+  `CREATE OR REPLACE FUNCTION rd_work_item_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     IF jsonb_typeof(NEW.history_json) IS DISTINCT FROM 'array' OR EXISTS (
+       SELECT 1 FROM jsonb_array_elements(OLD.history_json) WITH ORDINALITY AS entry(value, pos)
+       WHERE NEW.history_json -> (entry.pos::int - 1) IS DISTINCT FROM entry.value
+     ) THEN RAISE EXCEPTION 'immutable work item history'; END IF;
+     RETURN NEW;
+   END $$`,
+  ...['rd_ipd_tasks', 'rd_ipd_risks', 'rd_ipd_issues'].map(table =>
+    `DO $$ BEGIN IF to_regclass('${table}') IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM pg_trigger WHERE tgname='rd_history_append' AND tgrelid=to_regclass('${table}')
+     ) THEN CREATE TRIGGER rd_history_append BEFORE UPDATE OF history_json ON ${table}
+       FOR EACH ROW WHEN (OLD.history_json IS DISTINCT FROM NEW.history_json)
+       EXECUTE FUNCTION rd_work_item_append_only();
+     END IF; END $$`),
+];
+
 export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS "rd_ipd_requirements" (
   "id" BIGSERIAL PRIMARY KEY,
@@ -497,6 +516,13 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_rd_ipd_risk_lvl_st" ON "rd_ipd_risks" ("risk_level", "status")`,
 
   ...softDeleteDdl,
+  ...['rd_ipd_tasks', 'rd_ipd_risks'].map(table =>
+    `ALTER TABLE IF EXISTS "${table}" ADD COLUMN IF NOT EXISTS history_json JSONB`),
+  `ALTER TABLE IF EXISTS rd_ipd_issues
+    ADD COLUMN IF NOT EXISTS due_date VARCHAR(10),
+    ADD COLUMN IF NOT EXISTS doc_links JSONB,
+    ADD COLUMN IF NOT EXISTS attachment_ids JSONB,
+    ADD COLUMN IF NOT EXISTS due_reminders JSONB`,
   ...entityLinksDdl,
   // Additive nullable columns on rd_ipd_tasks
   `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "description" TEXT`,
@@ -519,6 +545,7 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `DO $$ BEGIN IF to_regclass('rd_ipd_tasks') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS "idx_rd_ipd_task_req_id" ON "rd_ipd_tasks" ("requirement_id"); END IF; END $$`,
 
   ...complaintDdl,
+  ...workItemHistoryGuards,
   // Additive nullable columns on rd_ipd_issues
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "source_system" VARCHAR(32) NOT NULL DEFAULT 'native'`,
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "external_work_item_id" VARCHAR(128)`,

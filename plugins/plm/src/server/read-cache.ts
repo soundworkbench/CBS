@@ -239,7 +239,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'plmReleasePkgFileDownload',
   'drawingPkgDownload',
   'ipdTimesheetExport',
-  'ipdWorkItemLinks', 'ipdWorkItemCloseCheck',
+  'ipdWorkItemHistory', 'ipdWorkItemLinks', 'ipdWorkItemCloseCheck',
   'cbbExportCatalog',
   'commandPaletteSearch',
   'gtmSalesKitExportCheck',

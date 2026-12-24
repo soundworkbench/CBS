@@ -58,6 +58,8 @@ import {
   updateInsightIssue,
 } from './insights-service';
 import { applyIpdAdditiveSchemaMigration, registerIpdCollections } from './ipd/collections';
+import { bindWorkItemNotifications } from './ipd-ops/work-item-notifications';
+import { registerWorkItemFiles } from './ipd-ops/work-item-files';
 import { createIpdOpsActions } from './ipd-ops/actions';
 import { IpdOpsServiceError } from './ipd-ops/errors';
 import { syncMeegleWorkItemsToDb } from './ipd-ops/meegle-workitems-sync-service';
@@ -159,6 +161,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     return this.bootstrapStatus;
   }
 
+  private unregisterWorkItems?: () => void;
   private unregisterShell?: () => void;
   private unregisterBlueprint?: () => void;
   private unregisterMcp?: () => void;
@@ -172,6 +175,11 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.unregisterBlueprint ??= serverBlueprintRegistry(this.app).register(buildRdBlueprintSpec());
     this.unregisterMcp ??= serverMcpRegistry({ resourceManager }).register(createRdMcpProvider(this.db, this.readCache, this.app));
     this.unregisterShell ??= registerRdShellDomain(resourceManager, this.db);
+    if (!this.unregisterWorkItems) {
+      const unregisterFiles = registerWorkItemFiles(resourceManager, this.db);
+      const unbind = bindWorkItemNotifications(this.db, this.app);
+      this.unregisterWorkItems = () => { unregisterFiles(); unbind(); };
+    }
   }
 
   private async runIdempotentBootstrap(): Promise<void> {
@@ -702,7 +710,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       'ipdProjectDocsList', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
-      'ipdWorkItemLinks', 'ipdWorkItemCloseCheck']);
+      'ipdWorkItemHistory', 'ipdWorkItemLinks', 'ipdWorkItemCloseCheck']);
     for (const [name, handler] of Object.entries(actions)) {
       if (!enabled.has(name)) {
         actions[name] = mcpDirectActions.has(name)
@@ -860,6 +868,8 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.stopReminders = undefined;
     this.readCache.clear();
     this.snapshots.clear();
+    this.unregisterWorkItems?.();
+    this.unregisterWorkItems = undefined;
     this.unregisterShell?.();
     this.unregisterShell = undefined;
   }

@@ -1,7 +1,7 @@
 import { softDeleteFields } from './soft-delete-schema';
 import { complaintColumns } from './complaint-schema';
 import { echoFields, workItemTrackingFields } from '../meegle-writeback/schema';
-import { defineCollection } from '@nocobase/database';
+import type { CollectionOptions } from '@nocobase/database';
 export {
   rdIpdRequirementsCollection,
   rdIpdRisksCollection,
@@ -12,7 +12,7 @@ export {
   ensureIpdOpsWave2aSchema,
 } from './wave2a-collections';
 
-export const rdIpdTasksCollection = defineCollection({
+export const rdIpdTasksCollection: CollectionOptions = {
   name: 'rd_ipd_tasks',
   title: 'IPD 统一研发任务（父子 WBS 树）',
   createdAt: true,
@@ -29,6 +29,7 @@ export const rdIpdTasksCollection = defineCollection({
   ],
   fields: [
     ...softDeleteFields(),
+    { name: 'history_json', type: 'jsonb', allowNull: true, interface: 'json', uiSchema: { title: '变更历史', readOnly: true } },
     { name: 'source_risk_id', type: 'bigInt', allowNull: true, interface: 'integer', uiSchema: { title: '来源风险', readOnly: true } },
     {
       type: 'string',
@@ -278,9 +279,9 @@ export const rdIpdTasksCollection = defineCollection({
       uiSchema: { type: 'number', title: '乐观锁版本号', 'x-component': 'InputNumber' },
     },
   ],
-});
+};
 
-export const rdIpdIssuesCollection = defineCollection({
+export const rdIpdIssuesCollection: CollectionOptions = {
   name: 'rd_ipd_issues',
   title: 'IPD 统一研发问题、缺陷与客诉池',
   createdAt: true,
@@ -296,7 +297,12 @@ export const rdIpdIssuesCollection = defineCollection({
   ],
   fields: [
     ...softDeleteFields(),
+    { name: 'history_json', type: 'jsonb', allowNull: true, interface: 'json', uiSchema: { title: '变更历史', readOnly: true } },
     ...complaintColumns,
+    { name: 'due_date', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '截止日期' } },
+    { name: 'doc_links', type: 'jsonb', allowNull: true, interface: 'json', uiSchema: { title: '文档链接', readOnly: true } },
+    { name: 'attachment_ids', type: 'jsonb', allowNull: true, interface: 'json', uiSchema: { title: '附件引用', readOnly: true } },
+    { name: 'due_reminders', type: 'jsonb', allowNull: true, interface: 'json', uiSchema: { title: '截止提醒记录', readOnly: true } },
     ...workItemTrackingFields(),
     { name: 'priority', type: 'string', defaultValue: 'P1', allowNull: false,
       interface: 'input', uiSchema: { title: '优先级', type: 'string', readOnly: true } },
@@ -466,9 +472,9 @@ export const rdIpdIssuesCollection = defineCollection({
       uiSchema: { type: 'number', title: '乐观锁版本号', 'x-component': 'InputNumber' },
     },
   ],
-});
+};
 
-export const rdIpdTimesheetsCollection = defineCollection({
+export const rdIpdTimesheetsCollection: CollectionOptions = {
   name: 'rd_ipd_timesheets',
   title: 'IPD 每日工时与驻场补贴台账',
   createdAt: true,
@@ -641,7 +647,7 @@ export const rdIpdTimesheetsCollection = defineCollection({
       uiSchema: { type: 'number', title: '乐观锁版本号', 'x-component': 'InputNumber' },
     },
   ],
-});
+};
 
 export const IPD_OPS_COLLECTIONS = [
   rdIpdTasksCollection,

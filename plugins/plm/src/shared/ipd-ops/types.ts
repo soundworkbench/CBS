@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { workItemReferences, type WorkItemReferences } from './collaboration';
 
 // 1. Unified WBS Tasks (rd_ipd_tasks)
 
@@ -147,6 +148,7 @@ export const IpdTaskCreateSchema = z
     phase: z.string().trim().min(1).max(64).default('开发'),
     title: z.string().trim().min(1).max(240),
     ...taskTextFields,
+    ...workItemReferences,
     taskType: z.enum(IPD_TASK_TYPES).default('dev'),
     priority: z.enum(IPD_TASK_PRIORITIES).default('P1'),
     status: z.enum(IPD_TASK_STATUSES).default('todo'),
@@ -169,6 +171,7 @@ export const IpdTaskUpdateSchema = z
     phase: z.string().trim().min(1).max(64).optional(),
     title: z.string().trim().min(1).max(240).optional(),
     ...taskTextFields,
+    ...workItemReferences,
     taskType: z.enum(IPD_TASK_TYPES).optional(),
     priority: z.enum(IPD_TASK_PRIORITIES).optional(),
     status: z.enum(IPD_TASK_STATUSES).optional(),
@@ -256,7 +259,8 @@ export interface WritebackCapabilities {
   writebackOptions?: Record<string, string[]>;
 }
 
-export interface IpdIssueRecord extends WritebackCapabilities {
+export interface IpdIssueRecord extends WritebackCapabilities, WorkItemReferences {
+  dueDate?: string | null;
   priority?: IpdIssuePriority;
   productLine?: string;
   maskedCustomer?: string;
@@ -329,6 +333,8 @@ export interface IpdIssueEscalateEcrResponse {
 
 export const IpdIssueCreateSchema = z
   .object({
+    ...workItemReferences,
+    dueDate: OptionalDateStringSchema,
     issueCode: z.string().trim().min(2).max(64).optional(),
     sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).default('hardware_dvt'),
     priority: z.enum(IPD_ISSUE_PRIORITIES).default('P1'),
@@ -349,6 +355,8 @@ export type IpdIssueCreateInput = z.input<typeof IpdIssueCreateSchema>;
 
 export const IpdIssueUpdateSchema = z
   .object({
+    ...workItemReferences,
+    dueDate: PartialDateStringSchema,
     sourceType: z.enum(IPD_ISSUE_SOURCE_TYPES).optional(),
     priority: z.enum(IPD_ISSUE_PRIORITIES).optional(),
     severity: z.enum(IPD_ISSUE_SEVERITIES).optional(),
