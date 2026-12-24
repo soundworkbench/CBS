@@ -1,8 +1,8 @@
 import { errorText } from '../api/feedback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
-import React from 'react';
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import React, { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { importPlmCadBom } from './plmApi.js';
 import type {
   PlmCadBomImportAnalyzedRow,
@@ -59,6 +59,65 @@ export function PlmCadImportDrawer({
   const [analyzing, setAnalyzing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<PlmCadBomImportResponse | null>(null);
+
+  const importColumns = useMemo<readonly WorkbenchColumn<PlmCadBomImportAnalyzedRow>[]>(() => [
+    {
+      key: 'bomDiff',
+      header: '状态',
+      cell: (r) => renderImportBadge(r.bomDiff),
+    },
+    {
+      key: 'sapCode',
+      header: '料号 / 名称',
+      cell: (r) => {
+        const content = (
+          <>
+            <span className="plm-wu-parent-name" title={r.sapName || r.inputName}>
+              {r.sapName || r.inputName || r.sapCode}
+            </span>
+            <span className="plm-code" style={{ fontSize: 11 }}>
+              {r.sapCode}
+              {r.designator ? ` · ${r.designator}` : ''}
+            </span>
+          </>
+        );
+        if (r.matchedInSap && onSelectPartSap) {
+          return (
+            <button
+              type="button"
+              onClick={() => onSelectPartSap(r.sapCode)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                padding: 0,
+                textAlign: 'left',
+                cursor: 'pointer',
+                color: 'inherit',
+                font: 'inherit',
+                display: 'block',
+                width: '100%',
+              }}
+            >
+              {content}
+            </button>
+          );
+        }
+        return <div>{content}</div>;
+      },
+    },
+    {
+      key: 'qty',
+      header: '用量',
+      align: 'right',
+      cell: (r) => (
+        <span className="plm-qty" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+          {r.currentBomQty !== null && r.currentBomQty !== r.qty
+            ? `${r.currentBomQty} → ${r.qty} ${r.unit}`
+            : `${r.qty} ${r.unit}`}
+        </span>
+      ),
+    },
+  ], [onSelectPartSap]);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -200,41 +259,14 @@ export function PlmCadImportDrawer({
           </div>
 
           <div className="plm-wu-table-wrap">
-            <table className="plm-wu-table">
-              <thead>
-                <tr>
-                  <th>状态</th>
-                  <th>料号 / 名称</th>
-                  <th>用量</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.rows.map((r) => (
-                  <tr
-                    key={`${r.lineNo}-${r.sapCode}`}
-                    onClick={() => {
-                      if (r.matchedInSap) onSelectPartSap?.(r.sapCode);
-                    }}
-                  >
-                    <td>{renderImportBadge(r.bomDiff)}</td>
-                    <td>
-                      <span className="plm-wu-parent-name" title={r.sapName || r.inputName}>
-                        {r.sapName || r.inputName || r.sapCode}
-                      </span>
-                      <span className="plm-code" style={{ fontSize: 11 }}>
-                        {r.sapCode}
-                        {r.designator ? ` · ${r.designator}` : ''}
-                      </span>
-                    </td>
-                    <td className="plm-qty">
-                      {r.currentBomQty !== null && r.currentBomQty !== r.qty
-                        ? `${r.currentBomQty} → ${r.qty} ${r.unit}`
-                        : `${r.qty} ${r.unit}`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <WorkbenchDataTable<PlmCadBomImportAnalyzedRow>
+              label="CAD BOM 校验与差异结果"
+              rows={result.rows}
+              rowKey={(r) => `${r.lineNo}-${r.sapCode}`}
+              columns={importColumns}
+              pagination={null}
+              empty="暂无校验结果"
+            />
           </div>
 
           {result.removedFromCurrentBom.length > 0 && (
