@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -146,30 +146,36 @@ export function WorkItemDeriveModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+
   useEffect(() => {
-    if (!open || !targetType || !meta) return;
-    const shortTitle = source.title.slice(0, 200);
-    setTitle(meta.titleFn(shortTitle));
-    const detail = source.isComplaint ? '' : (source.description ?? '').trim();
-    const prefix = meta.descPrefix(source.code, source.title);
+    if (!open || !targetType) return;
+    const s = sourceRef.current;
+    const m = ROUTE_META[`${s.entityType}:${targetType}`];
+    if (!m) return;
+    const shortTitle = s.title.slice(0, 200);
+    setTitle(m.titleFn(shortTitle));
+    const detail = s.isComplaint ? '' : (s.description ?? '').trim();
+    const prefix = m.descPrefix(s.code, s.title);
     setDescription([prefix, detail].filter(Boolean).join('\n\n').slice(0, 4000));
-    setStageName((source.stageName ?? '').trim());
+    setStageName((s.stageName ?? '').trim());
     setPickedPerson(null);
-    setSeverity(source.entityType === 'risk' ? defaultSeverityFromRisk(source.riskLevel) : 'S1');
+    setSeverity(s.entityType === 'risk' ? defaultSeverityFromRisk(s.riskLevel) : 'S1');
     setIssuePriority(
-      source.priority && IPD_ISSUE_PRIORITIES.includes(source.priority as IpdIssuePriority)
-        ? (source.priority as IpdIssuePriority)
+      s.priority && IPD_ISSUE_PRIORITIES.includes(s.priority as IpdIssuePriority)
+        ? (s.priority as IpdIssuePriority)
         : 'P1',
     );
     setIssueSourceType('hardware_dvt');
-    setRiskLevel(defaultRiskLevelFromSeverity(source.severity));
+    setRiskLevel(defaultRiskLevelFromSeverity(s.severity));
     setMitigationPlan('');
     setDueDate('');
-    setTaskPriority(defaultTaskPriority(source.priority));
+    setTaskPriority(defaultTaskPriority(s.priority));
     setPlannedStart('');
-    setPlannedEnd(source.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(source.dueDate) ? source.dueDate : '');
+    setPlannedEnd(s.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(s.dueDate) ? s.dueDate : '');
     setErrorMsg(null);
-  }, [open, targetType, source, meta]);
+  }, [open, targetType, source.entityType, source.id]);
 
   if (!open || !targetType || !meta) return null;
 
@@ -182,6 +188,7 @@ export function WorkItemDeriveModal({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    event.stopPropagation();
     if (submitting || !title.trim()) return;
     setSubmitting(true);
     setErrorMsg(null);

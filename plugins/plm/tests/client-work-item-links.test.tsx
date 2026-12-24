@@ -557,7 +557,7 @@ describe('Overdue task reminder & close interception', () => {
     expect(onUpdateIssue.mock.calls[2]?.[1]).toMatchObject({ status: 'closed', forceClose: true });
   });
 
-  it('wires RiskDrawer links section and updates risk status to triggered on derive issue', async () => {
+  it('wires RiskDrawer links section and updates risk status to triggered on derive issue without triggering risk save', async () => {
     const risk = makeRisk({ id: 201, riskCode: 'RSK-201', status: 'monitoring' });
     const initialData: IpdRiskListResponse = {
       total: 1,
@@ -570,7 +570,8 @@ describe('Overdue task reminder & close interception', () => {
         bySourceSystem: { native: 1, meegle: 0 },
       },
     };
-    const requestMock = vi.fn(async (cfg: { url: string }) => {
+    const onUpdateRisk = vi.fn();
+    const requestMock = vi.fn(async (cfg: { url: string; data?: any }) => {
       if (cfg.url === 'plmWorkbench:ipdWorkItemLinks') {
         return { data: { data: { entityType: 'risk', entityId: 201, inboundLinks: [], outboundLinks: [], derivedTaskTotal: 0, derivedTaskDone: 0 } } };
       }
@@ -588,6 +589,20 @@ describe('Overdue task reminder & close interception', () => {
           },
         };
       }
+      if (cfg.url === 'plmWorkbench:ipdWorkItemDeriveTask') {
+        return {
+          data: {
+            data: {
+              linkId: 31,
+              relationType: 'derived',
+              sourceType: 'risk',
+              source: makeRisk({ status: 'triggered', lockVersion: 3 }),
+              targetType: 'task',
+              target: makeTask({ id: 199, taskCode: 'TSK-199' }),
+            },
+          },
+        };
+      }
       return { data: { data: {} } };
     });
     setIpdOpsApiClient({ request: requestMock } as any);
@@ -598,6 +613,7 @@ describe('Overdue task reminder & close interception', () => {
           initialData={initialData}
           initialRiskId="201"
           projectOptions={[{ projectId: 'PRJ-001', projectName: '声学平台 A' }]}
+          onUpdateRisk={onUpdateRisk}
         />,
       );
     });
@@ -623,6 +639,28 @@ describe('Overdue task reminder & close interception', () => {
     expect(requestMock).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'plmWorkbench:ipdRiskDeriveIssue', method: 'post' }),
     );
+    expect(onUpdateRisk).not.toHaveBeenCalled();
     expect(container.textContent).toContain('已触发');
+
+    // Also verify deriving a task from risk does not trigger risk save
+    const deriveTaskBtn = document.body.querySelector<HTMLButtonElement>('[data-action="derive-task-from-risk"]');
+    expect(deriveTaskBtn).not.toBeNull();
+    await act(async () => {
+      deriveTaskBtn!.click();
+    });
+    await flush();
+
+    const taskModal = document.body.querySelector('[data-derive-modal="risk:task"]');
+    expect(taskModal).not.toBeNull();
+    const confirmTaskBtn = taskModal!.querySelector<HTMLButtonElement>('[data-action="confirm-derive"]');
+    await act(async () => {
+      confirmTaskBtn!.click();
+    });
+    await flush();
+
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'plmWorkbench:ipdWorkItemDeriveTask', method: 'post' }),
+    );
+    expect(onUpdateRisk).not.toHaveBeenCalled();
   });
 });

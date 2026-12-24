@@ -283,50 +283,50 @@ export function RiskDrawer({
             )}
           </div>
         </div>
-        {editing ? (
-          <>
-            <WorkItemLinksSection
-              source={{
-                entityType: 'risk',
-                id: editing.id,
-                code: editing.riskCode,
-                title: editing.title,
-                status: editing.status,
-                lockVersion: editing.lockVersion,
-                projectId: editing.projectId ?? '',
-                projectName,
-                stageName: editing.verificationNode ?? '',
-                description: editing.description,
-                assigneeName: editing.ownerName,
-                assigneeUserId: editing.ownerUserId,
-                assigneeDepartmentName: editing.ownerDepartmentName,
-                riskLevel: editing.riskLevel,
-                dueDate: editing.dueDate,
-              }}
-              readOnly={isDrawerReadOnly}
-              onDerived={onDerived}
-              onNavigatePath={onNavigatePath}
-              onLinksLoaded={onLinksLoaded}
-            />
-            <div
-              data-drawer-sync-meta="risk"
-              style={{
-                marginTop: 8,
-                padding: '8px 10px',
-                borderTop: NEUTRAL_BORDER,
-                fontSize: 11.5,
-                color: IPD_OPS_TOKENS.textSecondary,
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '4px 12px',
-              }}
-            >
-              <span>风险编号：{editing.riskCode}</span>
-              <span>同步来源：{synced ? '飞书同步' : '本地登记'}</span>
-            </div>
-          </>
-        ) : null}
       </form>
+      {editing ? (
+        <>
+          <WorkItemLinksSection
+            source={{
+              entityType: 'risk',
+              id: editing.id,
+              code: editing.riskCode,
+              title: editing.title,
+              status: editing.status,
+              lockVersion: editing.lockVersion,
+              projectId: editing.projectId ?? '',
+              projectName,
+              stageName: editing.verificationNode ?? '',
+              description: editing.description,
+              assigneeName: editing.ownerName,
+              assigneeUserId: editing.ownerUserId,
+              assigneeDepartmentName: editing.ownerDepartmentName,
+              riskLevel: editing.riskLevel,
+              dueDate: editing.dueDate,
+            }}
+            readOnly={isDrawerReadOnly}
+            onDerived={onDerived}
+            onNavigatePath={onNavigatePath}
+            onLinksLoaded={onLinksLoaded}
+          />
+          <div
+            data-drawer-sync-meta="risk"
+            style={{
+              marginTop: 8,
+              padding: '8px 10px',
+              borderTop: NEUTRAL_BORDER,
+              fontSize: 11.5,
+              color: IPD_OPS_TOKENS.textSecondary,
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '4px 12px',
+            }}
+          >
+            <span>风险编号：{editing.riskCode}</span>
+            <span>同步来源：{synced ? '飞书同步' : '本地登记'}</span>
+          </div>
+        </>
+      ) : null}
     </RightDrawer>
   );
 }
