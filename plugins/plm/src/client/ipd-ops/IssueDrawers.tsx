@@ -13,6 +13,7 @@ import {
   IPD_ISSUE_SEVERITIES,
   IPD_ISSUE_PRIORITIES,
   IPD_TASK_PRIORITIES,
+  type IpdDeriveResult,
   type IpdIssuePriority,
   IPD_ISSUE_SEVERITY_LABELS,
   IPD_ISSUE_SOURCE_LABELS,
@@ -22,6 +23,7 @@ import {
   type IpdIssueSeverity,
   type IpdIssueSourceType,
   type IpdIssueStatus,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import { EntityCommentThread } from '../collab-ops/index';
 import {
@@ -36,6 +38,7 @@ import {
   TEXTAREA_STYLE,
   type SemanticTone,
 } from './sharedStyles';
+import { WorkItemLinksSection } from './WorkItemLinksSection';
 
 export interface IssueProjectOption {
   productLine?: string;
@@ -286,6 +289,9 @@ export interface IssueDetailDrawerProps {
   onEscalateEcr: () => void;
   onReload: () => void;
   onClose: () => void;
+  onDerived?: (result: IpdDeriveResult) => void;
+  onLinksLoaded?: (response: IpdWorkItemLinksResponse) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 export function IssueDetailDrawer({
@@ -312,6 +318,9 @@ export function IssueDetailDrawer({
   ownerChanged,
   onReload,
   onClose,
+  onDerived,
+  onLinksLoaded,
+  onNavigatePath,
 }: IssueDetailDrawerProps) {
   const sources = useDictionary('issue_source');
   const isMeegle = issue?.sourceSystem === 'meegle';
@@ -558,6 +567,34 @@ export function IssueDetailDrawer({
                 {busy ? '保存中…' : moving ? '保存所属项目' : locked ? '保存责任人' : '保存根因与信息'}
               </button>
             )}
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <WorkItemLinksSection
+              source={{
+                entityType: 'issue',
+                id: issue.id,
+                lockVersion: issue.lockVersion,
+                projectId: issue.projectId,
+                projectLabel: formatProjectDisplayName(issue.projectId, projectName),
+                code: issue.issueCode,
+                title: issue.title,
+                description: issue.reproSteps,
+                stageName: issue.stageName ?? '',
+                assignee: {
+                  name: issue.ownerName,
+                  userId: issue.ownerUserId,
+                  departmentName: issue.ownerDepartmentName,
+                },
+                severity: issue.severity,
+                priority: issue.priority,
+                isComplaint: issue.sourceType === 'customer_complaint',
+              }}
+              status={issue.status}
+              readOnly={readOnly}
+              onDerived={onDerived}
+              onLinksLoaded={onLinksLoaded}
+              onNavigatePath={onNavigatePath}
+            />
           </div>
           <div style={{ marginTop: 10 }} data-drawer-comments="issue">
             <EntityCommentThread

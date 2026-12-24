@@ -26,6 +26,7 @@ import {
   IPD_TASK_PRIORITY_LABELS,
   IPD_TASK_STATUSES,
   IPD_TASK_STATUS_LABELS,
+  type IpdDeriveResult,
   type IpdTaskCreateInput,
   type IpdTaskListFilter,
   type IpdTaskListResponse,
@@ -33,9 +34,17 @@ import {
   type IpdTaskRecord,
   type IpdTaskType,
   type IpdTaskUpdateInput,
+  type IpdWorkItemLink,
+  type IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
-import { createIpdTaskApi, deleteIpdTaskApi, fetchIpdTasks, updateIpdTaskApi } from './ipdOpsApi';
+import {
+  createIpdTaskApi,
+  deleteIpdTaskApi,
+  fetchIpdTasks,
+  fetchWorkItemCloseCheck,
+  updateIpdTaskApi,
+} from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { CONTAINER_STYLE } from './sharedStyles';
 import { readTaskText } from './TaskTextFields';
@@ -49,6 +58,8 @@ import {
   type ProjectScheduleTaskBar,
 } from './TasksScheduleSection';
 import { TaskWbsTable } from './TaskWbsTable';
+import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
+import { extractUnclosedLinksError, isWorkItemClosed } from './workItemLinkHelpers';
 
 export {
   buildProjectScheduleModel,
@@ -80,6 +91,7 @@ export interface TasksWbsViewProps {
   onFetchTasks?: (filter: IpdTaskListFilter) => Promise<IpdTaskListResponse>;
   onCreateTask?: (input: IpdTaskCreateInput) => Promise<IpdTaskRecord>;
   onUpdateTask?: (id: number, input: IpdTaskUpdateInput) => Promise<IpdTaskRecord>;
+  onNavigatePath?: (path: string) => void;
 }
 
 const TASK_LOCKED_KEYS = new Set(locked.tasks);
@@ -98,6 +110,7 @@ export function TasksWbsView({
   onFetchTasks = fetchIpdTasks,
   onCreateTask = createIpdTaskApi,
   onUpdateTask = updateIpdTaskApi,
+  onNavigatePath,
 }: TasksWbsViewProps) {
   useIpdWave2bStyles();
   const viewer = useViewer();
@@ -152,6 +165,12 @@ export function TasksWbsView({
   const [inlineOwner, setInlineOwner] = useState<Person>({ name: '' });
   const [submitting, setSubmitting] = useState(false);
   const [editingTask, setEditingTask] = useState<IpdTaskRecord | null>(null);
+  const [linkRelations, setLinkRelations] = useState<Map<number, '衍生自' | '已派生'>>(new Map());
+  const [pendingClose, setPendingClose] = useState<{
+    taskId: number;
+    input: IpdTaskUpdateInput;
+    unclosedLinks: IpdWorkItemLink[];
+  } | null>(null);
 
   useEffect(() => {
     if (projectId) {
@@ -238,11 +257,29 @@ export function TasksWbsView({
   };
 
   const handleSaveEdit = async (taskId: number, input: IpdTaskUpdateInput) => {
+    const isClosing =
+      Boolean(input.status) &&
+      isWorkItemClosed('task', input.status) &&
+      Boolean(editingTask && !isWorkItemClosed('task', editingTask.status)) &&
+      !input.forceClose;
+
     setSubmitting(true);
     setDrawerError(null);
     setDrawerConflict(false);
     try {
+      if (isClosing) {
+        try {
+          const check = await fetchWorkItemCloseCheck('task', taskId);
+          if (check.hasUnclosedLinks && check.unclosedLinks.length > 0) {
+            setPendingClose({ taskId, input, unclosedLinks: check.unclosedLinks });
+            return;
+          }
+        } catch {
+          // Fall through so server-side close check enforces 409 UNCLOSED_LINKS.
+        }
+      }
       const updated = await onUpdateTask(taskId, input);
+      setPendingClose(null);
       setDrawerDirty(false);
       setEditingTask(null);
       if (initialData) {
@@ -261,11 +298,40 @@ export function TasksWbsView({
         await loadTasks();
       }
     } catch (err: any) {
+      const unclosed = extractUnclosedLinksError(err);
+      if (unclosed && !input.forceClose) {
+        setPendingClose({ taskId, input, unclosedLinks: unclosed });
+        return;
+      }
       setDrawerError(errorText(err, '更新研发任务失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleTaskDerived = (result: IpdDeriveResult) => {
+    const updatedSource = result.source as IpdTaskRecord;
+    setEditingTask((prev) => (prev?.id === updatedSource.id ? updatedSource : prev));
+    setData((prev) => {
+      if (!prev) return prev;
+      const nextFlat = prev.flat.map((item) => (item.id === updatedSource.id ? updatedSource : item));
+      return {
+        total: nextFlat.length,
+        summary: computeSummary(nextFlat),
+        flat: nextFlat,
+        tree: buildClientTree(nextFlat),
+      };
+    });
+    pages.tasks.invalidate(viewer);
+    pages.issues.invalidate(viewer);
+  };
+
+  const handleLinksLoaded = (res: IpdWorkItemLinksResponse) => {
+    const map = new Map<number, '衍生自' | '已派生'>();
+    for (const item of res.inboundLinks) map.set(item.linkId, '衍生自');
+    for (const item of res.outboundLinks) map.set(item.linkId, '已派生');
+    setLinkRelations(map);
   };
 
   const handleDeleteTask = async () => {
@@ -600,6 +666,9 @@ export function TasksWbsView({
             onClose={close}
             onDelete={handleDeleteTask}
             onSave={handleSaveEdit}
+            onDerived={handleTaskDerived}
+            onLinksLoaded={handleLinksLoaded}
+            onNavigatePath={onNavigatePath}
           />
         )}
         renderers={{
@@ -645,6 +714,22 @@ export function TasksWbsView({
           ) : undefined
         }
       />
+
+      {pendingClose ? (
+        <UnclosedLinksConfirmDialog
+          open
+          entityType="task"
+          unclosedLinks={pendingClose.unclosedLinks}
+          relationByLinkId={linkRelations}
+          busy={submitting}
+          onCancel={() => setPendingClose(null)}
+          onForceClose={() => {
+            const { taskId, input } = pendingClose;
+            void handleSaveEdit(taskId, { ...input, forceClose: true });
+          }}
+          onNavigatePath={onNavigatePath}
+        />
+      ) : null}
     </section>
   );
 }

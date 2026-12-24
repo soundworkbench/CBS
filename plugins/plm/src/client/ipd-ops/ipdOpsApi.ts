@@ -3,6 +3,10 @@ import { registerTransport } from '../api/injectAllApiClients';
 import { buildAuthHeaders } from '../part-selector/partSelectorApi';
 import type { APIClientLike } from '@nocobase/client';
 import type {
+  IpdDeriveIssueInput,
+  IpdDeriveResult,
+  IpdDeriveRiskInput,
+  IpdDeriveTaskInput,
   IpdIssueCreateInput,
   IpdIssueEscalateEcrInput,
   IpdIssueEscalateEcrResponse,
@@ -11,6 +15,7 @@ import type {
   IpdIssueRecord,
   IpdIssueTransitionInput,
   IpdIssueUpdateInput,
+  IpdLinkEntityType,
   IpdRequirementCreateInput,
   IpdRequirementListFilter,
   IpdRequirementListResponse,
@@ -41,17 +46,21 @@ import type {
   IpdTimesheetSummaryFilter,
   IpdTimesheetSummaryResponse,
   IpdTimesheetUpdateInput,
+  IpdUnclosedLinksResult,
+  IpdWorkItemLinksResponse,
 } from '../../shared/ipd-ops/index';
 
 export class IpdOpsApiError extends Error {
   status: number;
   code: string;
+  details?: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: Record<string, unknown>) {
     super(message);
     this.name = 'IpdOpsApiError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -81,7 +90,7 @@ function extractApiError(
   status: number,
   payload: unknown,
   fallbackMessage: string,
-): { code: string; message: string } {
+): { code: string; message: string; details?: Record<string, unknown> } {
   const obj = (payload && typeof payload === 'object' ? payload : null) as Record<string, any> | null;
   const nested = obj?.error && typeof obj.error === 'object' ? obj.error : null;
   const firstNb = Array.isArray(obj?.errors) ? obj.errors[0] : null;
@@ -95,7 +104,8 @@ function extractApiError(
     (typeof obj?.message === 'string' && obj.message) ||
     (typeof firstNb?.message === 'string' && firstNb.message) ||
     fallbackMessage;
-  return { code, message };
+  const details = nested ?? obj ?? undefined;
+  return { code, message, details };
 }
 
 async function requestIpdOps<T>(options: {
@@ -119,12 +129,12 @@ async function requestIpdOps<T>(options: {
     } catch (err: any) {
       if (canceled(err)) throw err;
       const status = Number(err?.response?.status ?? err?.status ?? 500);
-      const { code, message } = extractApiError(
+      const { code, message, details } = extractApiError(
         status,
         err?.response?.data,
         err?.message || `请求失败 (${status})`,
       );
-      throw new IpdOpsApiError(status, code, message);
+      throw new IpdOpsApiError(status, code, message, details);
     }
   }
 
@@ -160,12 +170,12 @@ async function requestIpdOps<T>(options: {
     raw = null;
   }
   if (!response.ok) {
-    const { code, message } = extractApiError(
+    const { code, message, details } = extractApiError(
       response.status,
       raw,
       `请求失败 (${response.status})`,
     );
-    throw new IpdOpsApiError(response.status, code, message);
+    throw new IpdOpsApiError(response.status, code, message, details);
   }
   return unwrapResponseData<T>(raw);
 }
@@ -450,6 +460,70 @@ export function fetchIpdScheduleWeeklyLoad(
     action: 'ipdScheduleWeeklyLoad',
     method: 'GET',
     params: filter as Record<string, unknown>,
+  });
+}
+
+// ---- Work Item Bidirectional Links & Derivation API ----
+
+export function fetchWorkItemLinks(
+  entityType: IpdLinkEntityType,
+  entityId: number,
+): Promise<IpdWorkItemLinksResponse> {
+  return requestIpdOps<IpdWorkItemLinksResponse>({
+    action: 'ipdWorkItemLinks',
+    method: 'GET',
+    params: { entityType, entityId },
+  });
+}
+
+export function fetchWorkItemCloseCheck(
+  entityType: IpdLinkEntityType,
+  entityId: number,
+): Promise<IpdUnclosedLinksResult> {
+  return requestIpdOps<IpdUnclosedLinksResult>({
+    action: 'ipdWorkItemCloseCheck',
+    method: 'GET',
+    params: { entityType, entityId },
+  });
+}
+
+export function deriveIssueFromTaskApi(
+  input: IpdDeriveIssueInput,
+): Promise<IpdDeriveResult<'task', 'issue'>> {
+  return requestIpdOps<IpdDeriveResult<'task', 'issue'>>({
+    action: 'ipdTaskDeriveIssue',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function deriveIssueFromRiskApi(
+  input: IpdDeriveIssueInput,
+): Promise<IpdDeriveResult<'risk', 'issue'>> {
+  return requestIpdOps<IpdDeriveResult<'risk', 'issue'>>({
+    action: 'ipdRiskDeriveIssue',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function deriveRiskFromIssueApi(
+  input: IpdDeriveRiskInput,
+): Promise<IpdDeriveResult<'issue', 'risk'>> {
+  return requestIpdOps<IpdDeriveResult<'issue', 'risk'>>({
+    action: 'ipdIssueDeriveRisk',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function deriveTaskFromWorkItemApi(
+  input: IpdDeriveTaskInput,
+): Promise<IpdDeriveResult<'issue' | 'risk', 'task'>> {
+  return requestIpdOps<IpdDeriveResult<'issue' | 'risk', 'task'>>({
+    action: 'ipdWorkItemDeriveTask',
+    method: 'POST',
+    data: input,
   });
 }
 

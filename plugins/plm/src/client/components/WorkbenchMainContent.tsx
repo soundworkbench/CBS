@@ -498,6 +498,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
         currentUserId={currentUser?.id}
         projectId={props.initialTaskCode ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
+        onNavigatePath={props.onNavigatePath}
       />
     );
   }
@@ -520,6 +521,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
         readOnly={props.canWrite === false}
         projectId={props.routeQuery?.riskId ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
+        onNavigatePath={props.onNavigatePath}
       />
     );
   }
@@ -531,8 +533,10 @@ function renderPanel(props: WorkbenchMainContentProps) {
         complaintAdmin={currentUser?.isAdmin}
         initialSubTab={props.routeQuery?.tab === 'complaints' ? 'customer_complaint' : 'ALL'}
         complaintId={props.routeQuery?.complaintId}
-        projectId={props.routeQuery?.complaintId ? undefined : ipdOpsProjectId || undefined}
+        initialIssueId={props.routeQuery?.issueId}
+        projectId={props.routeQuery?.complaintId || props.routeQuery?.issueId ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
+        onNavigatePath={props.onNavigatePath}
       />
     );
   }
