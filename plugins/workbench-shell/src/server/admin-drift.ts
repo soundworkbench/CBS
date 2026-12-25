@@ -38,10 +38,10 @@ export function registerRoleExceptions(db: McpDatabase) {
 const baselines: [RegExp, string, string[]][] = [
   [/研发|工程|engineering|^rd$|r&d/i, 'rd', ['rd_member', 'rd_viewer', 'rd_builder', 'rd_pmo', 'doc_control']],
   [/质量|品质|quality|qms/i, 'qms', ['qms_member', 'qms_viewer', 'qms_reader', 'qms_inspector']],
-  [/销售|市场|sales|crm/i, 'crm', ['crm_sales', 'crm_member', 'crm_reader']],
+  [/销售|市场|sales|crm/i, 'crm', ['crm_sales', 'crm_member', 'crm_reader', 'crm_global_viewer']],
   [/规划|计划|planning/i, 'planning', ['planning_reader', 'planning_member', 'planning_planner']],
   [/洞察|分析|insights/i, 'insights', ['insights_reader', 'insights_analyst']],
-  [/管理层|经营|^hub$/i, 'hub', ['hub_reader', 'hub_editor']],
+  [/管理层|经营|^hub$/i, 'hub', ['hub_reader', 'hub_editor', 'crm_global_viewer']],
   [/信息技术|平台|^it$|platform/i, 'platform', ['ontology_reader', 'ontology_editor']],
 ];
 const service = /^(svc|service|bot|robot|automation|system)(?:[_.-]|$)|(?:[_.-](?:bot|svc|service))$|服务账号|机器人/i;
