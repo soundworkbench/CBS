@@ -22,6 +22,77 @@ const research: WorkbenchRegistration = {
 };
 const next = async () => undefined;
 
+describe('design system viewer', () => {
+  const role = 'design_system_viewer';
+  const path = '/platform/design-system';
+  const gallery = { key: 'components', label: '设计系统', path, icon: 'layers' };
+  const registered: WorkbenchRegistration = {
+    ...platform, requiredRoles: [...platform.requiredRoles!, role],
+    menus: [...['entities', 'conflicts', 'crosswalk', 'drafts', 'knowledge', 'metrics'].map(key => ({
+      key, label: key, path: key === 'entities' ? '/platform' : '/platform/' + key,
+    })), { ...gallery, badge: 5, children: [{ key: 'other', label: 'Other', path: '/platform/other' }] }],
+    settings: [{ key: 'audit', label: 'Audit', path: '/platform/audit' }],
+    systemBlueprint: { route: '/blueprint/platform' },
+  };
+
+  it('projects only the gallery, even for mixed roles and unrestricted workbenches', () => {
+    const open = ['rd', 'qms', 'crm', 'planning', 'insights', 'hub'].map(id => ({
+      ...research, id, basePath: '/' + id, requiredRoles: [],
+    }));
+    const roles = [role, 'root', 'ontology_reader'];
+    const domains = visibleDomains([...open, registered], roles);
+    expect(domains).toEqual([{
+      id: 'platform', group: 'enabling', basePath: path, legacyPaths: ['/platform/components'],
+      shortName: '设计系统', displayTitle: '设计系统', menus: [gallery],
+    }]);
+    expect(landingPath([...open, registered], roles, { theme: 'light', favorites: [], defaultHome: '/hub' })).toBe(path);
+    expect(visibleDomains([...open, platform], [role])).toEqual([]);
+    expect(visibleDomains([registered], ['ontology_reader'])[0]?.menus).toHaveLength(7);
+  });
+
+  it('boots directly into the gallery without business reads, stored business links or writes', async () => {
+    const query = vi.fn(async () => []);
+    const upsert = vi.fn();
+    const roles = [role, 'root', 'ontology_reader'];
+    const db = {
+      sequelize: { query }, getRepository: () => ({ find: async () => roles.map(roleName => ({ roleName })) }),
+      collection: () => ({ model: { upsert, findByPk: async () => ({
+        favorites: ['/platform', '/platform/drafts'], defaultHome: '/platform', theme: 'dark',
+      }) } }),
+    } as unknown as HostDatabase;
+    const define = vi.fn<HostApp['resourceManager']['define']>();
+    const app = { acl: { allow: vi.fn() }, resourceManager: { define, use: vi.fn() } };
+    const adapter = vi.fn(async () => []);
+    const pendingCountAdapter = vi.fn(async () => ({ count: 7, items: [] }));
+    serverWorkbenchRegistry(app).register({ ...registered, resolveMenus: adapter, searchAdapter: adapter, pendingCountAdapter });
+    const shell = Object.assign(new WorkbenchShellPlugin(), { app, db });
+    await shell.load();
+    const actions = define.mock.calls[0]![0].actions;
+    async function request(name: string) {
+      const ctx = {
+        state: { currentUser: { id: '7' }, currentRole: '__union__', currentRoles: roles },
+        request: { method: name === 'preferences' ? 'POST' : 'GET' }, query: { q: 'test', includePending: '1' },
+        action: { params: { values: { theme: 'light' } } }, body: undefined as unknown,
+        set: vi.fn(), throw(status: number): never { throw new Error(String(status)); },
+      };
+      await actions[name]!(ctx, next);
+      return (ctx.body as { data: unknown }).data;
+    }
+    const session = parseBootstrap(JSON.parse(JSON.stringify(await request('bootstrap'))));
+    expect(session).toMatchObject({
+      roles: [role], domains: [{ menus: [gallery] }], defaultLandingPath: path, roleLandingPath: path,
+      pending: { count: 0, items: [] }, preferences: { defaultHome: null, favorites: [], theme: 'dark' },
+    });
+    expect(session.domains[0]?.systemBlueprint).toBeUndefined();
+    expect(shellDestination('/', session)).toBe(path);
+    expect(shellDestination('/platform/components?tab=ui#example', session)).toBe(path + '?tab=ui#example');
+    expect(await request('pending')).toEqual({ count: 0, items: [] });
+    expect(await request('search')).toEqual([]);
+    await expect(request('preferences')).rejects.toThrow('403');
+    for (const operation of [query, adapter, pendingCountAdapter, upsert]) expect(operation).not.toHaveBeenCalled();
+  });
+});
+
 describe('default landing', () => {
   const hub: WorkbenchRegistration = { id: 'hub', shortName: 'Hub', group: 'strategy', basePath: '/hub', menus: [] };
   const session: ShellBootstrap = {

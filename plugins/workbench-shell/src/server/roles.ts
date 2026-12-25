@@ -1,3 +1,5 @@
+import { DESIGN_SYSTEM_VIEWER, isDesignSystemViewer } from '../shared/design-system';
+
 export interface RoleState {
   readOnly?: boolean;
   isReadOnly?: boolean;
@@ -57,7 +59,8 @@ export function resolveGrantedRoles(
 ): string[] {
   if (typeof activeRole !== 'string' || !activeRole || activeRole === 'anonymous') return [];
   if (activeRole === '__union__') {
-    return !isApiKey && Array.isArray(activeRoles) ? assignedRoles.filter((role) => activeRoles.includes(role)) : [];
+    const roles = !isApiKey && Array.isArray(activeRoles) ? assignedRoles.filter((role) => activeRoles.includes(role)) : [];
+    return isDesignSystemViewer(roles) ? [DESIGN_SYSTEM_VIEWER] : roles;
   }
   return assignedRoles.includes(activeRole) ? [activeRole] : [];
 }

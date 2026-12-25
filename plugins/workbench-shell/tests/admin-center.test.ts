@@ -56,7 +56,7 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
         },
       } };
       if (name === 'roles') return { model: { findAll: async () =>
-        ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales', 'crm_global_viewer']
+        ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales', 'crm_global_viewer', 'design_system_viewer']
           .map(name => ({ name, title: name, config: 'hidden' })) } };
       if (name === 'rolesUsers') return { model: {
         async findAll({ where }: { where?: { userId: string | SQLInputValue[] } }) {
@@ -228,7 +228,9 @@ describe('admin center', () => {
     const { call } = await fixture();
     const roles = await call('adminListRoles');
     expect(roles).toMatchObject({ groups: {
-      platform: [{ name: 'admin', securityLevel: 'privileged' }, { name: 'root', securityLevel: 'privileged' }],
+      platform: [{ name: 'admin', securityLevel: 'privileged' },
+        { name: 'design_system_viewer', title: '设计系统只读', securityLevel: 'standard' },
+        { name: 'root', securityLevel: 'privileged' }],
       system: [{ name: 'member' }], qms: [{ name: 'qms_admin', securityLevel: 'standard' }],
       crm: [{ name: 'crm_global_viewer', securityLevel: 'standard' }, { name: 'crm_sales', securityLevel: 'standard' }],
     } });
@@ -458,6 +460,20 @@ describe('role drift', () => {
   });
   const directory = `CREATE TABLE rd_org_directory_members(linked_user_id TEXT,department_name TEXT,active INTEGER);
     INSERT INTO rd_org_directory_members VALUES ('3','Engineering',1)`;
+
+  it('treats gallery access as read-only across departments without excusing other grants', async () => {
+    const { call, sql } = await fixture();
+    sql.exec(directory);
+    const role = 'design_system_viewer';
+    await call(setRoles, { userId: 3, roles: [role] });
+    expect(await call(read)).toMatchObject({ items: [] });
+    expect(await call('adminListMembers', { role, domain: 'platform' })).toMatchObject({
+      total: 1, items: [{ id: '3', domains: ['platform'] }],
+    });
+    expect(await call('adminListMembers', { role, domain: 'hub' })).toEqual({ total: 0, items: [] });
+    await call(setRoles, { userId: 3, grant: ['qms_admin'] });
+    expect(await call(read)).toMatchObject({ items: [{ type: 'cross_dept_drift', permissions: ['qms_admin'] }] });
+  });
 
   it('detects all six findings, counts users once and projects only masked details', async () => {
     const { call, sql } = await fixture();
