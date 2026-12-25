@@ -2,7 +2,8 @@ import { locked } from '../../shared/adminConfig';
 import { useDictionary, useLedger } from '../admin-config/runtime';
 import React, { useState } from 'react';
 import { ProjectName, ProjectChoice, ProjectManager, type ProjectEditor } from './ProjectInlineEdit';
-import { ArrowUpRight, Star } from 'lucide-react';
+import { ArrowUpRight, Star, Trash2 } from 'lucide-react';
+import { BatchDeleteProjectsDialog, RowDeleteProjectButton } from './BatchDeleteProjectsDialog';
 import type { CollectionColumnOption, CollectionSort } from '@soundworkbench/workbench-kit';
 import {
   Button, Checkbox, EmptyState, StatusPill, type WorkbenchColumn,
@@ -274,7 +275,20 @@ export function useProjectColumns(
   return { columns: visible, allColumns };
 }
 
-export function ProjectsListPanel({ rows, filtered, columns, selected, setSelected, sort, sortKeys, onSortChange }: {
+const BATCH_DELETE_LIMIT = 20;
+
+export function ProjectsListPanel({
+  rows,
+  filtered,
+  columns,
+  selected,
+  setSelected,
+  sort,
+  sortKeys,
+  onSortChange,
+  canDeleteProject = false,
+  onProjectsChanged,
+}: {
   selected: Set<string>;
   setSelected: (next: Set<string>) => void;
   rows: ProjectRow[];
@@ -283,8 +297,11 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
   sort?: CollectionSort | null;
   sortKeys?: readonly string[];
   onSortChange?: (next: CollectionSort | null) => void;
+  canDeleteProject?: boolean;
+  onProjectsChanged?: () => Promise<void> | void;
 }) {
   const [notice, setNotice] = useState('');
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const chosen = filtered.filter(row => selected.has(row.project.id));
   function toggle(targets: ProjectRow[], checked: boolean) {
     const next = new Set(selected);
@@ -294,6 +311,15 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
     }
     setNotice('');
     setSelected(next);
+  }
+  function handleOpenBatchDelete() {
+    if (!chosen.length) return;
+    if (chosen.length > BATCH_DELETE_LIMIT) {
+      setNotice(`单批最多删除 ${BATCH_DELETE_LIMIT} 个项目，当前已选 ${chosen.length} 个，请分批操作`);
+      return;
+    }
+    setNotice('');
+    setBatchDeleteOpen(true);
   }
   return <div className="rd-project-list" onClick={event => {
     const target = event.target as Element;
@@ -316,6 +342,18 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
           setNotice('无法复制，请检查剪贴板权限');
         }
       }}>复制项目清单</Button>
+      {canDeleteProject && (
+        <Button
+          variant="outline"
+          size="sm"
+          data-batch-delete-projects="true"
+          style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}
+          onClick={handleOpenBatchDelete}
+        >
+          <Trash2 size={14} aria-hidden="true" />
+          移入回收站
+        </Button>
+      )}
       <span role="status">{notice}</span>
     </div>}
     <Table aria-label="项目清单">
@@ -347,6 +385,7 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
                 </TableHead>
               );
             })}
+            {canDeleteProject && <TableHead scope="col" align="right">操作</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -366,15 +405,49 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
                   {column.cell(row)}
                 </TableCell>
               ))}
+              {canDeleteProject && (
+                <TableCell align="right">
+                  <RowDeleteProjectButton
+                    projectId={row.project.id}
+                    name={row.project.n}
+                    lockVersion={row.project.lockVersion ?? 1}
+                    source={row.project.source}
+                    onDeleted={async () => {
+                      const next = new Set(selected);
+                      next.delete(row.project.id);
+                      setSelected(next);
+                      setNotice(`已移入回收站：${row.project.n}`);
+                      await onProjectsChanged?.();
+                    }}
+                  />
+                </TableCell>
+              )}
             </TableRow>
           )) : (
             <TableRow>
-              <TableCell colSpan={columns.length + 1} className="sw-table-empty">
+              <TableCell colSpan={columns.length + (canDeleteProject ? 2 : 1)} className="sw-table-empty">
                 <EmptyState title="当前筛选条件下暂无项目" />
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
+      {canDeleteProject && (
+        <BatchDeleteProjectsDialog
+          open={batchDeleteOpen}
+          projects={chosen.map(row => row.project)}
+          onOpenChange={setBatchDeleteOpen}
+          onCompleted={async res => {
+            if (res.deleted.length > 0) {
+              const deletedIds = new Set(res.deleted.map(item => item.id));
+              const next = new Set([...selected].filter(id => !deletedIds.has(id)));
+              setSelected(next);
+              await onProjectsChanged?.();
+            }
+            const summary = `已移入回收站 ${res.deleted.length} 项${res.failed.length > 0 ? `；被阻断 ${res.failed.length} 项` : ''}`;
+            setNotice(summary);
+          }}
+        />
+      )}
   </div>;
 }

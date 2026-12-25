@@ -11,10 +11,14 @@ import {
   type CollectionViewProps,
 } from '@soundworkbench/workbench-kit';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Trash2 } from 'lucide-react';
 import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { fetchIpdProjectRecycleBin } from '../ipd/ipdEngineApi';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns, useProjectLedger } from './ProjectsListPanel';
+import { ProjectRecycleBinDrawer } from './ProjectRecycleBinDrawer';
 import { useProjectEdits } from './ProjectInlineEdit';
 import { resolveProjectGradeLabel, PLAN_STAGE_OPTIONS } from '../../shared/projectStages';
 
@@ -59,6 +63,7 @@ export const DEFAULT_PROJECTS_LIST_FILTERS: ProjectsListFilterState = {
 interface ProjectsBaseProps {
   today?: string;
   canWrite?: boolean;
+  canDeleteProject?: boolean;
   onWeeklySaved?: () => void;
   roadmap: RoadmapItem[];
   projects: RdProject[];
@@ -434,9 +439,37 @@ export function ProjectsView(props: ProjectsViewProps) {
     loading = false, loadingMessage, error, onRetry,
     renderProjectDetail, getProjectDetailProps,
   } = props;
+  const { capabilities } = useWorkbenchCapabilities();
+  const canDeleteProject = props.canDeleteProject ?? capabilities.canDeleteProject;
+  const [recycleBinOpen, setRecycleBinOpen] = useState(false);
+  const [recycleBinCount, setRecycleBinCount] = useState<number | null>(null);
   const displayMode: 'list' | 'board' = projTab === 'board' ? 'board' : 'list';
   const isList = displayMode === 'list';
   const state = useProjectsCollection(props, isList);
+
+  const refreshRecycleBinCount = React.useCallback(async () => {
+    if (!canDeleteProject) return;
+    try {
+      const res = await fetchIpdProjectRecycleBin({ page: 1, pageSize: 1 });
+      if (typeof res?.total === 'number') setRecycleBinCount(res.total);
+    } catch {
+      // Non-blocking badge count fetch.
+    }
+  }, [canDeleteProject]);
+
+  useEffect(() => {
+    if (!canDeleteProject) {
+      setRecycleBinOpen(false);
+      setRecycleBinCount(null);
+      return;
+    }
+    void refreshRecycleBinCount();
+  }, [canDeleteProject, refreshRecycleBinCount]);
+
+  const handleProjectsMutated = React.useCallback(async () => {
+    await props.onWeeklySaved?.();
+    await refreshRecycleBinCount();
+  }, [props.onWeeklySaved, refreshRecycleBinCount]);
 
   const handleActiveIdChange = (nextId: string | null) => {
     if (state.hasDetailDrawer) state.setActiveId(nextId);
@@ -451,11 +484,26 @@ export function ProjectsView(props: ProjectsViewProps) {
     <>
       <StandaloneHeading
         title="项目清单"
-        actions={onOpenCreateProject && (
-          <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>
-            + 新建项目
-          </Button>
-        )}
+        actions={(canDeleteProject || onOpenCreateProject) ? (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {canDeleteProject && (
+              <Button
+                type="button"
+                variant="outline"
+                data-open-recycle-bin="true"
+                onClick={() => setRecycleBinOpen(true)}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                回收站{recycleBinCount != null && recycleBinCount > 0 ? ` (${recycleBinCount})` : ''}
+              </Button>
+            )}
+            {onOpenCreateProject && (
+              <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>
+                + 新建项目
+              </Button>
+            )}
+          </div>
+        ) : undefined}
       />
       {state.editError && <div role="alert" className="cs-alert cs-alert--danger">{state.editError}</div>}
       <CollectionView<ProjectRow>
@@ -537,6 +585,8 @@ export function ProjectsView(props: ProjectsViewProps) {
               sort={state.sort}
               sortKeys={SORTABLE_COLUMN_KEYS}
               onSortChange={state.setSort}
+              canDeleteProject={canDeleteProject}
+              onProjectsChanged={handleProjectsMutated}
             />
           ),
         }}
@@ -548,6 +598,16 @@ export function ProjectsView(props: ProjectsViewProps) {
           </div>
         ) : undefined}
       />
+      {canDeleteProject && (
+        <ProjectRecycleBinDrawer
+          open={recycleBinOpen}
+          onClose={() => setRecycleBinOpen(false)}
+          onTotalChange={setRecycleBinCount}
+          onRestored={async () => {
+            await props.onWeeklySaved?.();
+          }}
+        />
+      )}
       {state.auditProject ? (
         <React.Suspense fallback={null}>
           <LazyPlanCompletionAuditDrawer
