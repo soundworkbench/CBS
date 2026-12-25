@@ -21,6 +21,7 @@ import {
   resolveLegacyStageMapping,
   rollbackProjectTemplateRematch,
   seedIpdTemplatesAndPreReview,
+  updateIpdProject,
   updateWorkflowNode,
 } from '../src/server/ipd/index';
 import { createIpdEngineActions } from '../src/server/plugin-ipd-actions';
@@ -46,6 +47,47 @@ describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 180 delivera
   beforeEach(() => {
     mock = createSchemaEnforcingMockDb();
     db = mock as unknown as Database;
+  });
+
+  it('validates project list changes before writing and returns the locked snapshot with all six overrides', async () => {
+    mock.collection({ name: 'users', fields: [{ name: 'nickname', type: 'string' }] });
+    await mock.getCollection('users').model.create({ id: 41, nickname: '成员乙' });
+    await mock.getCollection('rd_projects').model.create({
+      work_item_id: 'LIST-A', name: '样例项目', source: 'meegle', data_source: 'live', lock_version: 4,
+      template_key: PRODUCT_DEV_FLOW_TEMPLATE_KEY, stage: '立项', line_name: '历史线', is_key_project: false,
+      raw_json: { project: { n: '样例项目', st: '立项', lv: '部门级' }, roadmap: { st: '立项' } },
+    });
+    const input = { projectId: 'LIST-A', expectedLockVersion: 4, localOnly: true } as const;
+    for (const patch of [
+      { name: '  ' }, { stage: '试产' }, { lpdtRoleCode: '目录外成员' },
+      { projectLevel: 'company' as const, isKeyProject: false }, { productLine: '公研', lineName: '其他线' },
+    ]) {
+      await expect(updateIpdProject(db, { ...input, ...patch }, PDT_ACTOR)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    }
+    await expect(updateIpdProject(db, { ...input, name: ['demo', 'example.org'].join('@') }, PDT_ACTOR))
+      .rejects.toMatchObject({ code: 'PII_VIOLATION' });
+    const outsider = forProjectViewer(db, { userId: 'other', roles: ['rd_member'] });
+    await expect(updateIpdProject(outsider, { ...input, name: '范围外' }, PDT_ACTOR))
+      .rejects.toMatchObject({ code: 'PROJECT_FORBIDDEN' });
+    expect(mock._tables.get('rd_node_audit_logs')).toHaveLength(0);
+    const { project } = await updateIpdProject(db, {
+      ...input, name: '  新项目  ', productLine: '公研', projectLevel: 'company',
+      projectCategory: '维护中', stage: '验证', lpdtRoleCode: '41',
+    }, PDT_ACTOR);
+    expect(project).toMatchObject({
+      name: '新项目', lineName: '公研', stage: '验证', projectCategory: '维护中', lpdtRoleCode: '成员乙',
+      isKeyProject: true, lockVersion: 5,
+      localEditedFields: ['is_key_project', 'line_name', 'lpdt_role_code', 'name', 'project_category', 'stage'],
+    });
+    expect(mock._tables.get('rd_projects')![0].raw_json).toMatchObject({
+      project: { n: '新项目', ln: '公研', lv: '公司级', st: '验证', category: '维护中', lpdtRoleCode: '成员乙' },
+      roadmap: { lv: '公司级', st: '验证' },
+    });
+    await expect(updateIpdProject(db, { ...input, name: '过期修改' }, PDT_ACTOR)).rejects.toMatchObject({ status: 409 });
+    expect(mock._tables.get('rd_node_audit_logs')).toHaveLength(1);
+    const second = await updateIpdProject(db, { ...input, expectedLockVersion: 5, projectLevel: 'department' }, PDT_ACTOR);
+    expect(second.project).toMatchObject({ isKeyProject: false, lockVersion: 6 });
+    expect(mock._tables.get('rd_projects')![0].raw_json).toMatchObject({ project: { lv: '部门级' } });
   });
 
   describe('1. New Standard Template Definition & Cleanups', () => {

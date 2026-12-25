@@ -95,7 +95,8 @@ function isArchivedNode(row: Row): boolean {
 function mergeSyncedProject(existing: Record<string, any>, incoming: Record<string, any>,
   observed: Record<string, any>, writeback: boolean) {
   const localWorkflow = hasLocalWorkflow(existing);
-  if (localWorkflow) delete observed.stage;
+  const localStage = parseJsonObject(existing.raw_json)?.localStageOverride === true;
+  if (localWorkflow || localStage) delete observed.stage;
   const echo = consumeEcho(existing, observed);
   const edited = parseLocalEditedFields(echo.local_edited_fields ?? existing.local_edited_fields);
   const count = edited.size;
@@ -105,6 +106,7 @@ function mergeSyncedProject(existing: Record<string, any>, incoming: Record<stri
     }
   }
   const merged = applyProjectLocalEditMerge({ ...existing, local_edited_fields: edited }, incoming);
+  if (localStage && merged.raw_json) merged.raw_json.localStageOverride = true;
   if (localWorkflow) {
     // The upstream snapshot replaces raw_json as a whole. Keep the local flow and
     // rollback metadata while still accepting new members, owners and weekly data.

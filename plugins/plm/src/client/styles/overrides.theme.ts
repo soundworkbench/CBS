@@ -7,6 +7,16 @@ const baseOverrides = `
 .cry-rd-root .rd-project-list :is(th,td):has(.rd-product-line) { min-width:112px; }
 .cry-rd-root .rd-project-list th > [data-slot="button"][data-variant="ghost"] { justify-content:flex-start; text-align:left; }
 .cry-rd-root .rd-project-list .rd-row-link { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.cry-rd-root .rd-project-list [data-open-proj]:is(:hover,:focus-visible) { color:var(--primary); text-decoration:underline; }
+.cry-rd-root .rd-project-list [data-open-proj] svg:last-child, .cry-rd-root .rd-inline-pencil { opacity:0; }
+.cry-rd-root .rd-project-list [data-open-proj]:is(:hover,:focus-visible) svg:last-child,
+.cry-rd-root .rd-project-name:is(:hover,:focus-within) .rd-inline-pencil { opacity:1; }
+.cry-rd-root :is(.rd-inline-pencil,.rd-inline-choice), .cry-rd-root .rd-inline-manager button[role="combobox"] { display:inline-flex; align-items:center; padding:0; font:inherit; color:inherit; border:0; background:transparent; box-shadow:none; cursor:pointer; }
+.cry-rd-root .rd-inline-manager button[role="combobox"] { width:auto; min-width:0; }
+.cry-rd-root .rd-inline-manager button[role="combobox"] svg { display:none; }
+.cry-rd-root .rd-project-list .rd-inline-pencil { padding:4px; color:var(--primary); }
+.cry-rd-root .rd-project-list .rd-inline-choice:hover { outline:1px solid var(--border); outline-offset:3px; border-radius:var(--radius); }
+@media (hover:none) { .cry-rd-root .rd-inline-pencil { opacity:1; } }
 .cry-rd-root .rd-ai-alert { color:var(--destructive); }
 .cry-rd-root .rd-weekly-actions { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .cry-rd-root .rd-weekly-filter { flex:0 0 132px; }

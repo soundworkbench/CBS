@@ -110,7 +110,7 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
     const end = project.rel;
     const owner = project.localEditedFields?.includes('lpdt_role_code')
       ? project.lpdtRoleCode
-      : (project.source === 'meegle' && project.lpdtRoleCode) || item?.owner || project.lpdtRoleCode ||
+      : project.lpdtRoleCode || item?.owner ||
         nodes.find(n => /项目经理|LPDT|PDT经理/i.test(n.rl) && n.ow?.length)?.ow.join('、');
     const currentStage = currentProjectStage(project, nodes, templateKey);
     return { project, nodes, groups, groupsByKey, risk, category, start, end, delay, owner: owner || '待分配',

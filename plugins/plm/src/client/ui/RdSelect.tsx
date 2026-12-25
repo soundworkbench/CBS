@@ -11,6 +11,8 @@ type Props = Pick<React.ButtonHTMLAttributes<HTMLButtonElement>,
   'className' | 'style' | 'id' | 'disabled' | 'name' | 'form' | 'aria-label' | 'aria-describedby' | 'aria-labelledby'> & {
   value?: Value;
   defaultValue?: Value;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   required?: boolean;
   options: readonly (Option | Group)[];
   onValueChange?: (value: string) => void;
@@ -18,7 +20,7 @@ type Props = Pick<React.ButtonHTMLAttributes<HTMLButtonElement>,
 
 // The host provides Radix. Keep its form association, validation, reset and focus handling.
 export function RdSelect({
-  value, defaultValue, options, onValueChange, form, name, disabled, required, ...trigger
+  value, defaultValue, defaultOpen, onOpenChange, options, onValueChange, form, name, disabled, required, ...trigger
 }: Props) {
   const id = React.useId();
   const button = React.useRef<HTMLButtonElement>(null);
@@ -26,7 +28,7 @@ export function RdSelect({
   const [dialog, setDialog] = React.useState<HTMLElement | null>(null);
   const [inForm, setInForm] = React.useState(false);
   const [local, setLocal] = React.useState(defaultValue);
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(defaultOpen ?? false);
   const items = options.flatMap(option => 'group' in option ? option.options : [option]);
   const requested = value ?? local;
   const current = items.find(item => String(item.value) === String(requested))
@@ -103,7 +105,7 @@ export function RdSelect({
     <span className="sw-select" data-rd-select=""
       onInvalidCapture={() => button.current?.focus()}>
       <Root value={selected} onValueChange={choose} form={form} name={name}
-        disabled={disabled} required={required} open={open && !disabled} onOpenChange={setOpen}>
+        disabled={disabled} required={required} open={open && !disabled} onOpenChange={next => { setOpen(next); onOpenChange?.(next); }}>
         <SelectTrigger {...trigger} id={trigger.id ?? id} ref={button}
           data-slot="select-trigger" data-rd-select-trigger="" data-value={selected} aria-haspopup="listbox">
           <SelectValue placeholder={current?.label}>{current?.label}</SelectValue>

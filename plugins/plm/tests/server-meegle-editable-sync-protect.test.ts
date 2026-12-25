@@ -319,6 +319,7 @@ describe('Meegle Editable Projects & Tasks + Field-Level Sync Protection', () =>
     expect(staleRes.body.code).toBe('VERSION_CONFLICT');
 
     // 5. Authorized editor updates stage, plannedReleaseDate, lpdtRoleCode, isKeyProject
+    await db.collection({ name: 'users' }).model.create({ nickname: 'LPDT-整机A' });
     const editRes = await invokeAction('ipdProjectUpdate', {
       method: 'POST',
       user: editor,

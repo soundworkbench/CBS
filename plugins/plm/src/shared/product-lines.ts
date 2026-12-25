@@ -20,3 +20,7 @@ export function projectLineNames(lines: readonly PlatformLine[] = []): string[] 
   const names = new Set(lines.map((line) => line.label).filter((label) => label.length <= 80));
   return names.size ? [...names] : [...projectLines];
 }
+
+export function editableProjectLines(lines?: readonly PlatformLine[], existing: string[] = []) {
+  return [...new Set([...projectLineNames(lines), '公研', ...existing.map(name => name.trim()).filter(Boolean)])];
+}

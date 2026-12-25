@@ -15,7 +15,8 @@ import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns, useProjectLedger } from './ProjectsListPanel';
-import { PLAN_STAGE_OPTIONS } from '../../shared/projectStages';
+import { useProjectEdits } from './ProjectInlineEdit';
+import { resolveProjectGradeLabel, PLAN_STAGE_OPTIONS } from '../../shared/projectStages';
 
 const LazyPlanCompletionAuditDrawer = React.lazy(async () => ({
   default: (await import('./PlanCompletionAuditDrawer')).PlanCompletionAuditDrawer,
@@ -62,12 +63,12 @@ interface ProjectsBaseProps {
   roadmap: RoadmapItem[];
   projects: RdProject[];
   workflows?: Record<string, WorkflowData>;
-  rmLevel: 'ALL' | '公司级';
+  rmLevel: 'ALL' | '公司级' | '部门级';
   ovTpl: 'PDP' | 'ALL';
   ovShowTest: boolean;
   listFilters?: ProjectsListFilterState;
   onListFiltersChange?: (next: ProjectsListFilterState) => void;
-  onChangeRmLevel: (level: 'ALL' | '公司级') => void;
+  onChangeRmLevel: (level: 'ALL' | '公司级' | '部门级') => void;
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
   onChangeOvShowTest: (show: boolean) => void;
   onClickProjectRow: OpenProject;
@@ -145,7 +146,7 @@ function compareProjectRows(
 
 function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
   const {
-    projects, roadmap, workflows, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
+    roadmap, workflows, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
     onChangeRmLevel, onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open,
     loading = false, error, totalCount, pageSize,
     activeProjectId, onActiveProjectIdChange, renderProjectDetail, getProjectDetailProps,
@@ -166,6 +167,9 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     else setLocalFilters(next);
   };
   const hasError = error != null && error !== false && error !== '';
+  const { projects, editor, error: editError } = useProjectEdits(
+    props.projects, isListMode && props.canWrite === true && !loading && !hasError, props.onWeeklySaved,
+  );
   const hasDetailDrawer = Boolean(renderProjectDetail || getProjectDetailProps);
   const activeId = activeProjectId !== undefined ? activeProjectId : localActiveId;
   const setActiveId = (nextId: string | null) => {
@@ -203,9 +207,10 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     () => patchFilters({ visibility: undefined, savedId: null }));
   const categoriesConfig = useDictionary('project_category');
   const flowRows = useMemo(() => flow === '全部' ? all : all.filter(row => projectFlow(row.project) === flow), [all, flow]);
+  const categoryChoices = categoriesConfig.choices(PROJECT_CATEGORIES.map(value => ({ value, label: value })));
   const { columns, allColumns } = useProjectColumns(flowRows, safeOpen, ledger.visibility, ledger.change, flow, {
     dateStage,
-    onOpenPlanAudit: setAuditProject,
+    onOpenPlanAudit: setAuditProject, editor, categories: categoryChoices,
   });
   const scopeBaseRows = useMemo(
     () => all.filter(({ project: p }) => ovShowTest || !p.tst),
@@ -227,7 +232,7 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     label: value,
     count: baseRows.filter(({ project: p }) => (p.ln || '未分线') === value).length,
   }));
-  const categoryOptions = categoriesConfig.choices(PROJECT_CATEGORIES.map(value => ({ value, label: value })))
+  const categoryOptions = categoryChoices
     .map(({ value, label }) => ({
       value, label,
       count: baseRows.filter(row => row.category === value).length,
@@ -246,11 +251,14 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     { value: 'test', label: '含测试项目', count: all.filter(({ project: p }) => Boolean(p.tst)).length },
   ];
   const levelOptions = [
-    { value: '公司级', label: '公司级重点', count: baseRows.filter(({ project: p }) => p.lv === '公司级').length },
+    { value: 'ALL', label: '全部', count: baseRows.length },
+    ...['公司级', '部门级'].map(value => ({
+      value, label: value, count: baseRows.filter(({ project }) => resolveProjectGradeLabel(project) === value).length,
+    })),
   ];
   const term = query.trim().toLowerCase();
   const filtered = baseRows.filter(({ project: p, risk, owner, category }) =>
-    (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || p.lv === rmLevel)
+    (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || resolveProjectGradeLabel(p) === rmLevel)
     && (!categories.length || categories.includes(category))
     && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
     && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term)));
@@ -283,7 +291,7 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
       {
         id: 'company',
         label: '公司级重点',
-        count: baseRows.filter(({ project: p }) => p.lv === '公司级').length,
+        count: baseRows.filter(({ project: p }) => resolveProjectGradeLabel(p) === '公司级').length,
         state: { filters: { level: ['公司级'] } },
       },
       {
@@ -305,10 +313,10 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
   const collectionFilters = useMemo<CollectionFilterDef<ProjectRow>[]>(() => [
     { key: 'flow', label: '项目类型', pinned: true, options: flowOptions },
     { key: 'lines', label: '产研线', pinned: true, options: lineOptions },
+    { key: 'level', label: '项目等级', pinned: true, options: levelOptions },
     { key: 'categories', label: '项目状态', pinned: true, options: categoryOptions },
     { key: 'stage', label: '阶段', pinned: true, options: stageOptions },
     { key: 'status', label: '进展/风险', pinned: true, options: stateOptions },
-    { key: 'level', label: '项目级别', pinned: false, options: levelOptions },
     { key: 'scope', label: '包含范围', pinned: false, options: scopeOptions },
   ], [flowOptions, lineOptions, categoryOptions, stageOptions, stateOptions, levelOptions, scopeOptions]);
 
@@ -328,7 +336,7 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     ...(categories.length ? { categories } : {}),
     ...(stage ? { stage: [stage] } : {}),
     ...(status.length ? { status } : {}),
-    ...(rmLevel === '公司级' ? { level: ['公司级'] } : {}),
+    ...(rmLevel !== 'ALL' ? { level: [rmLevel] } : {}),
     ...(ovShowTest ? { scope: ['test'] } : {}),
   };
 
@@ -346,7 +354,8 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
       : (nextStageList.find(item => item !== stage) ?? nextStageList[nextStageList.length - 1] ?? '');
     const nextStatus = [...(next.status ?? [])];
     const nextOvShowTest = (next.scope ?? []).includes('test');
-    const nextLevel: 'ALL' | '公司级' = next.level?.includes('公司级') ? '公司级' : 'ALL';
+    const level = next.level?.find(value => value !== rmLevel) ?? next.level?.[0];
+    const nextLevel = level === '公司级' || level === '部门级' ? level : 'ALL';
     const nextStageForFlow = nextFlow !== flow
       ? (nextStage === stage
           ? (flowStages(nextFlow).find(s => s.key === selectedStage?.key)?.label ?? '')
@@ -392,7 +401,7 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     currentFilters,
     patchFilters,
     safeOpen,
-    hasError,
+    hasError, editError,
     hasDetailDrawer,
     activeId,
     setActiveId,
@@ -448,6 +457,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           </Button>
         )}
       />
+      {state.editError && <div role="alert" className="cs-alert cs-alert--danger">{state.editError}</div>}
       <CollectionView<ProjectRow>
         label="项目"
         manual

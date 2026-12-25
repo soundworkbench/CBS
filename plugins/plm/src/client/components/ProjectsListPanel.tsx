@@ -1,7 +1,8 @@
 import { locked } from '../../shared/adminConfig';
 import { useDictionary, useLedger } from '../admin-config/runtime';
 import React, { useState } from 'react';
-import { Star } from 'lucide-react';
+import { ProjectName, ProjectChoice, ProjectManager, type ProjectEditor } from './ProjectInlineEdit';
+import { ArrowUpRight, Star } from 'lucide-react';
 import type { CollectionColumnOption, CollectionSort } from '@soundworkbench/workbench-kit';
 import {
   Button, Checkbox, EmptyState, StatusPill, type WorkbenchColumn,
@@ -13,7 +14,7 @@ import { flowStages, PROJECT_STAGES, reviewState, supportsAiPrereviewFlow, type 
 import type { StageKey } from '../../shared/ipd/planCompletionRate';
 import type { RdProject } from '../../shared/types';
 import {
-  formatPlanRate,
+  getProjectStagesForTemplate, stageTemplateKey, formatPlanRate,
   resolveProjectGradeLabel,
   resolveStageDates,
   resolveWarningLevel,
@@ -84,6 +85,8 @@ function categoryTone(category: ProjectRow['category']): 'ok' | 'info' | 'warn' 
 }
 
 export interface ProjectColumnsOptions {
+  editor?: ProjectEditor;
+  categories?: { value: string; label: string; disabled?: boolean }[];
   dateStage?: 'current' | StageKey;
   onOpenPlanAudit?: (project: RdProject) => void;
 }
@@ -93,6 +96,7 @@ export function useProjectColumns(
   onChange: (next: Record<string, boolean>) => void, flow: ProjectFlow = '全部',
   options?: ProjectColumnsOptions,
 ) {
+  const editor = options?.editor;
   const categoryConfig = useDictionary('project_category');
   const reviews = React.useMemo(() => reviewColumns(open, flow), [open, flow]);
   const productLine = ({ project }: ProjectRow) => project.ln || '未分线';
@@ -104,27 +108,48 @@ export function useProjectColumns(
     return resolveStageDates(row.project, targetKey, fallbackEnd);
   };
   const core: WorkbenchColumn<ProjectRow>[] = [
-    { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) =>
-      <button type="button" className="rd-row-link" data-open-proj={p.id}
-        data-company-priority={p.lv === '公司级' ? 'true' : undefined} onClick={() => open(p)}>
-        {p.lv === '公司级' && <Star size={13} fill="currentColor" aria-hidden="true" />}{p.n}
-      </button> },
-    { key: 'productLine', header: '产品线', accessor: productLine, cell: row =>
-      <span className="rd-product-line rd-col-nowrap">{productLine(row)}</span> },
-    { key: 'projectGrade', header: '项目等级', accessor: row => resolveProjectGradeLabel(row.project), cell: row => {
-      const gradeLabel = resolveProjectGradeLabel(row.project);
-      return (
-        <span data-project-grade={gradeLabel}>
-          <StatusPill tone={gradeLabel === '公司级' ? 'warn' : 'quiet'}>
-            {gradeLabel}
-          </StatusPill>
-        </span>
-      );
+    { key: 'project', header: '项目', accessor: row => row.project.n, cell: ({ project: p }) => {
+      const priority = resolveProjectGradeLabel(p) === '公司级';
+      const link = <button type="button" className="rd-row-link" data-open-proj={p.id}
+        data-company-priority={priority ? 'true' : undefined} onClick={e => { e.stopPropagation(); open(p); }}>
+        {priority && <Star size={13} fill="currentColor" aria-hidden="true" />}{p.n}
+        <ArrowUpRight size={14} aria-hidden="true" />
+      </button>;
+      return editor ? <ProjectName key={p.lockVersion} project={p} disabled={editor.busy.has(p.id)}
+        save={change => editor.save(p, change)}>{link}</ProjectName> : link;
     } },
-    { key: 'category', header: '项目状态', accessor: row => row.category, cell: row =>
-      <StatusPill tone={categoryConfig.tone(row.category) ?? categoryTone(row.category)}>{categoryConfig.label(row.category)}</StatusPill> },
-    { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
-    { key: 'owner', header: '负责人', cell: row => <span className="rd-col-nowrap">{row.owner}</span> },
+    { key: 'productLine', header: '产品线', accessor: productLine, cell: row => {
+      const text = <span className="rd-product-line rd-col-nowrap">{productLine(row)}</span>;
+      if (!editor) return text;
+      const { project } = row;
+      const lines = project.ln ? editor.lineOptions : [{ value: '', label: '未分线', disabled: true }, ...editor.lineOptions];
+      return <ProjectChoice label="产品线" value={project.ln || ''} options={lines} disabled={editor.busy.has(project.id)}
+        onChoose={productLine => editor.save(project, { productLine })}>{text}</ProjectChoice>;
+    } },
+    { key: 'projectGrade', header: '项目等级', accessor: row => resolveProjectGradeLabel(row.project), cell: ({ project }) => {
+      const grade = resolveProjectGradeLabel(project);
+      const pill = <span data-project-grade={grade}>
+        <StatusPill tone={grade === '公司级' ? 'warn' : 'quiet'}>{grade}</StatusPill>
+      </span>;
+      return editor ? <ProjectChoice label="项目等级" value={grade} disabled={editor.busy.has(project.id)}
+        options={['公司级', '部门级'].map(value => ({ value, label: value }))}
+        onChoose={value => editor.save(project, { isKeyProject: value === '公司级' })}>{pill}</ProjectChoice> : pill;
+    } },
+    { key: 'category', header: '项目状态', accessor: row => row.category, cell: ({ category, project }) => {
+      const pill = <StatusPill tone={categoryConfig.tone(category) ?? categoryTone(category)}>{categoryConfig.label(category)}</StatusPill>;
+      return editor ? <ProjectChoice label="项目状态" value={category} disabled={editor.busy.has(project.id)}
+        options={options?.categories ?? []} onChoose={value => editor.save(project, { projectCategory: value as typeof category })}>
+        {pill}</ProjectChoice> : pill;
+    } },
+    { key: 'stage', header: '阶段', accessor: row => row.stage, cell: ({ stage, project }) => {
+      const pill = <StatusPill tone="info">{stage}</StatusPill>;
+      return editor ? <ProjectChoice label="阶段" value={stage} disabled={editor.busy.has(project.id)}
+        options={getProjectStagesForTemplate(stageTemplateKey(project)).map(({ label }) => ({ label, value: label }))}
+        onChoose={stage => editor.save(project, { stage })}>{pill}</ProjectChoice> : pill;
+    } },
+    { key: 'owner', header: '负责人', cell: ({ project, owner }) => editor
+      ? <ProjectManager value={owner} disabled={editor.busy.has(project.id)} save={change => editor.save(project, change)} />
+      : <span className="rd-col-nowrap">{owner}</span> },
     {
       key: 'planCompletionRate',
       header: '计划完成率',
@@ -272,7 +297,10 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
   }
   return <div className="rd-project-list" onClick={event => {
     const target = event.target as Element;
-    if (!target.closest('button,input,td:first-child')) target.closest('tr')?.querySelector<HTMLButtonElement>('[data-open-proj]')?.click();
+    if (target.closest('button,input,td:first-child,[data-inline-active]')) return;
+    const edit = target.closest('td')?.querySelector<HTMLButtonElement>('.rd-inline-choice, .rd-inline-manager button');
+    if (edit) edit.click();
+    else target.closest('tr')?.querySelector<HTMLButtonElement>('[data-open-proj]')?.click();
   }}>
     {!!chosen.length && <div className="rd-project-tools" role="toolbar" aria-label="批量操作">
       已选 {chosen.length} 个项目

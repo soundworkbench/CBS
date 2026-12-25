@@ -42,7 +42,7 @@ function makeProject(overrides: Partial<RdProject> & { id: string; n: string }):
 function renderHarness(props: {
   projects: RdProject[];
   initialFilters?: Partial<ProjectsListFilterState>;
-  initialRmLevel?: 'ALL' | '公司级';
+  initialRmLevel?: 'ALL' | '公司级' | '部门级';
   initialOvTpl?: 'PDP' | 'ALL';
   initialOvShowTest?: boolean;
   totalCount?: number;
@@ -61,7 +61,7 @@ function renderHarness(props: {
       ...DEFAULT_PROJECTS_LIST_FILTERS,
       ...props.initialFilters,
     });
-    const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>(props.initialRmLevel ?? 'ALL');
+    const [rmLevel, setRmLevel] = useState<'ALL' | '公司级' | '部门级'>(props.initialRmLevel ?? 'ALL');
     const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>(props.initialOvTpl ?? 'ALL');
     const [ovShowTest, setOvShowTest] = useState<boolean>(props.initialOvShowTest ?? false);
     return (
@@ -257,7 +257,7 @@ describe('ProjectsView CollectionView pilot', () => {
     function TabHarness() {
       const [tab, setTab] = useState<'list' | 'board'>('list');
       const [filters, setFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
-      const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
+      const [rmLevel, setRmLevel] = useState<'ALL' | '公司级' | '部门级'>('ALL');
       const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
       const [ovShowTest, setOvShowTest] = useState(false);
       return (
@@ -286,8 +286,8 @@ describe('ProjectsView CollectionView pilot', () => {
     expect(container.querySelector('.rd-project-flows')).toBeNull();
     expect(screen.queryByRole('group', { name: '项目流程' })).toBeNull();
     const pinnedTriggers = Array.from(container.querySelectorAll<HTMLButtonElement>('.sw-cv-toolbar .sw-facet-trigger'));
-    expect(pinnedTriggers.map(el => el.dataset.filter)).toEqual(['flow', 'lines', 'categories', 'stage', 'status']);
-    expect(pinnedTriggers.map(el => el.textContent?.trim())).toEqual(['项目类型', '产研线', '项目状态', '阶段', '进展/风险']);
+    expect(pinnedTriggers.map(el => el.dataset.filter)).toEqual(['flow', 'lines', 'level', 'categories', 'stage', 'status']);
+    expect(pinnedTriggers.map(el => el.textContent?.trim())).toEqual(['项目类型', '产研线', '项目等级', '项目状态', '阶段', '进展/风险']);
 
     fireEvent.click(screen.getByRole('button', { name: '项目类型' }));
     const flowOpts = screen.getAllByRole('option').map(o => o.textContent);
@@ -297,8 +297,8 @@ describe('ProjectsView CollectionView pilot', () => {
     fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
     fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
 
+    expect(screen.getByRole('button', { name: '项目等级' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '添加筛选' }));
-    expect(screen.getByRole('option', { name: /项目级别/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('option', { name: /包含范围/ }));
     const scopeOpts = screen.getAllByRole('option').map(o => o.textContent);
     expect(scopeOpts).toEqual(['含测试项目1']);

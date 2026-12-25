@@ -123,7 +123,7 @@ function RdWorkbenchView({
   }, [sharedShell]);
 
   // Projects / Flow / Planning view state
-  const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
+  const [rmLevel, setRmLevel] = useState<'ALL' | '公司级' | '部门级'>('ALL');
   const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
   const [ovShowTest, setOvShowTest] = useState<boolean>(false);
   const [projectListFilters, setProjectListFilters] = useState<ProjectsListFilterState>({

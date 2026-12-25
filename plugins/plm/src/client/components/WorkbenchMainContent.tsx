@@ -187,13 +187,13 @@ export interface WorkbenchMainContentProps {
   onWorkboxNavigate: (target: WorkboxNavigateTarget) => void;
   // Projects
   projTab: ProjectTab;
-  rmLevel: 'ALL' | '公司级';
+  rmLevel: 'ALL' | '公司级' | '部门级';
   ovTpl: 'PDP' | 'ALL';
   ovShowTest: boolean;
   projectListFilters?: ProjectsListFilterState;
   onProjectListFiltersChange?: (next: ProjectsListFilterState) => void;
   onChangeProjTab: (tab: ProjectTab) => void;
-  onChangeRmLevel: (level: 'ALL' | '公司级') => void;
+  onChangeRmLevel: (level: 'ALL' | '公司级' | '部门级') => void;
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
   onChangeOvShowTest: (show: boolean) => void;
   onClickProjectRow: OpenProject;
