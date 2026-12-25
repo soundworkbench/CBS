@@ -1,3 +1,4 @@
+import { referenceSchema, validateReferenceFiles } from './review-references';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
@@ -30,6 +31,8 @@ const node = z.object({
   blockThreshold: threshold.optional(),
 }).strict();
 const deliverable = z.object({
+  // An explicit null unlinks a file. Older clients omit this key altogether.
+  referenceTemplate: referenceSchema.nullable().transform(value => value ?? undefined).optional(),
   deliveryTiming: z.enum(['pre_review_required', 'post_review_auto_archive']).optional(),
   key, stage: IpdDeliverableStageSchema, sortOrder: order, name: label, isRequired: z.boolean(),
   description: text.nullish(), suggestedArtifactKind: IpdDeliverableArtifactKindSchema, autoRule: IpdAutoCheckRuleSchema.optional(),
@@ -65,6 +68,7 @@ function validReferences(template: IpdTemplate) {
 }
 
 const templateSchema = z.object({
+  description: label.optional(), sortOrder: order.optional(),
   reviewInitiatorPolicy: z.object({
     allowAdmin: z.boolean(), allowPmo: z.boolean(), allowLineOwner: z.boolean(), allowProjectOwner: z.boolean(),
   }).strict().optional(),
@@ -96,13 +100,18 @@ export async function saveIpdTemplateAdmin(db: Database, body: unknown, actorUse
     const where = { template_key: parsed.data.templateKey };
     const row = await model.findOne({ where, transaction, lock: true });
     const previous = row ? mapTemplateRow(toPlainRow(row)) : null;
-    const timing = new Map(previous?.deliverables.map(d => [d.key, d.deliveryTiming]));
+    const previousByKey = new Map(previous?.deliverables.map(d => [d.key, d]));
     const input = reviewDefaults({
       ...parsed.data,
       reviewInitiatorPolicy: parsed.data.reviewInitiatorPolicy ?? previous?.reviewInitiatorPolicy,
-      deliverables: parsed.data.deliverables.map(d => ({ ...d, deliveryTiming: d.deliveryTiming ?? timing.get(d.key) })),
+      deliverables: parsed.data.deliverables.map(d => {
+        const prior = previousByKey.get(d.key);
+        const referenceTemplate = Object.hasOwn(d, 'referenceTemplate') ? d.referenceTemplate : prior?.referenceTemplate;
+        return { ...d, deliveryTiming: d.deliveryTiming ?? prior?.deliveryTiming, referenceTemplate };
+      }),
     });
     if (input.lockVersion !== (previous?.lockVersion ?? 0)) throw conflict();
+    await validateReferenceFiles(db, input, previous, transaction);
     const lockVersion = input.lockVersion + 1;
     const values = {
       ...where, name: input.name, category: input.category, version: input.version, is_active: input.isActive,

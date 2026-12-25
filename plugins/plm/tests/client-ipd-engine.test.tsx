@@ -353,11 +353,11 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
       nextBtn.click();
     });
 
-    // Default template is the new 6-stage/144-node flow; switch to legacy pdp_demo_v1 for 24-node tailoring checks
+    // Default template is the new 6-stage/144-node flow; switch to legacy ipd_v1_standard for 24-node tailoring checks
     const defaultTplBtn = document.querySelector('[data-testid="wizard-template-ipd_product_dev_flow_20260923"]') as HTMLButtonElement;
     expect(defaultTplBtn?.getAttribute('aria-pressed')).toBe('true');
     await act(async () => {
-      (document.querySelector('[data-testid="wizard-template-pdp_demo_v1"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="wizard-template-ipd_v1_standard"]') as HTMLButtonElement).click();
     });
 
     const tr5GateChk = document.querySelector('[data-testid="wizard-tailor-checkbox-gate_tr5"]') as HTMLInputElement;
@@ -402,7 +402,7 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
         name: 'GRID8811 便携防护监视器',
         lineName: '数采传感',
         grade: 'B',
-        templateKey: 'pdp_demo_v1',
+        templateKey: 'ipd_v1_standard',
         planningProductCode: null,
         plannedReleaseDate: originalGa,
         isKeyProject: false,

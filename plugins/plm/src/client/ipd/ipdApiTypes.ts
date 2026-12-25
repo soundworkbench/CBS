@@ -212,6 +212,7 @@ export interface DeliverableQuickPrecheck {
 }
 
 export interface IpdAgentDeliverableRecord {
+  referenceTemplate?: import('../../shared/ipd/templateTypes').ReviewReferenceTemplate;
   id: number | string | null;
   projectId: string;
   nodeKey: string;
@@ -529,6 +530,7 @@ export interface ProjectDocOwnerDto {
 }
 
 export interface ProjectDocItemDto {
+  referenceTemplate?: import('../../shared/ipd/templateTypes').ReviewReferenceTemplate;
   id: number | string | null;
   projectId: string;
   nodeKey: string;

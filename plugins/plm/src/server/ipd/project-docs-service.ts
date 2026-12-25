@@ -19,7 +19,8 @@ import {
   mapDeliverableRow,
   mapWorkflowNodeRow,
 } from './ipd-mappers';
-import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+import { loadIpdTemplate } from './pmo-prereview-seed';
+import { applyReviewReferences, isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
 import { hasUploadedContent } from './non-gate-deliverables';
 
 export {
@@ -68,6 +69,7 @@ export interface ProjectDocOwnerDto {
 }
 
 export interface ProjectDocItemDto extends DeliverablePrecheckMeta {
+  referenceTemplate?: import('../../shared/ipd/templateTypes').ReviewReferenceTemplate;
   id: number | string | null;
   projectId: string;
   nodeKey: string;
@@ -244,7 +246,11 @@ async function readProjectDocs(
   const delivRows = rawDelivs.map(toPlainRow);
 
   // Single bulk query for all active attachments across the project (zero N+1)
-  const filesMap = await fileDetailsByDeliverable(db, delivRows);
+  const templateKey = projectTemplateKey(project);
+  const [filesMap, template] = await Promise.all([
+    fileDetailsByDeliverable(db, delivRows),
+    ordinaryOnly ? null : loadIpdTemplate(db, templateKey),
+  ]);
 
   const delivsByNode = new Map<string, Record<string, unknown>[]>();
   for (const row of delivRows) {
@@ -254,7 +260,6 @@ async function readProjectDocs(
     delivsByNode.set(key, list);
   }
 
-  const templateKey = projectTemplateKey(project);
   const keyword = q ? q.trim().toLowerCase() : '';
   let remainingContentBudget = MAX_TOTAL_DOC_CONTENT_CHARS;
 
@@ -388,6 +393,7 @@ async function readProjectDocs(
       });
     }
 
+    applyReviewReferences(template, nodeRow, nodeDocs);
     const uploadedOnNode = nodeDocs.filter((d) => d.hasContent);
     const primary = uploadedOnNode[0] ?? nodeDocs[0] ?? null;
 

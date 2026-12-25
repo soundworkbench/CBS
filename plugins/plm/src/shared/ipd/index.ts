@@ -1,4 +1,5 @@
 export * from './types';
+export * from './templateCatalog';
 export * from './reviewRoles';
 export * from './productDevFlowTemplate';
 export * from './customerFlowTemplate';

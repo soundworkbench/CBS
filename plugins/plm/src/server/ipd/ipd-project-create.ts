@@ -1,3 +1,4 @@
+import { catalogKey, STANDARD_IPD_TEMPLATE_KEY } from '../../shared/ipd/templateCatalog';
 import { PROJECT_MILESTONES } from '../../shared/ipd/projectMilestones';
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { projectScope } from '../project-scope';
@@ -16,7 +17,7 @@ import {
   requireCollection, runInTransaction, toPlainRow,
 } from './ipd-error';
 import { mapAuditRow, mapProjectRow, mapWorkflowNodeRow } from './ipd-mappers';
-import { DEFAULT_IPD_TEMPLATE_KEY, loadIpdTemplate, tailorTemplateNodesForGrade } from './pmo-prereview-seed';
+import { loadIpdTemplate, tailorTemplateNodesForGrade } from './pmo-prereview-seed';
 
 export interface CreateNativeProjectResult {
   project: IpdProjectRecord;
@@ -115,7 +116,7 @@ export async function createNativeProject(
     for (const key of milestoneEnds.keys()) {
       const node = byKey.get(key);
       // The legacy seven-phase wizard can submit the standard six dates even though its gate IDs differ.
-      if (!node && template.templateKey === DEFAULT_IPD_TEMPLATE_KEY && Object.hasOwn(PROJECT_MILESTONES, key)) {
+      if (!node && catalogKey(template.templateKey) === STANDARD_IPD_TEMPLATE_KEY && Object.hasOwn(PROJECT_MILESTONES, key)) {
         milestoneEnds.delete(key);
         continue;
       }

@@ -24,7 +24,17 @@ export interface ReviewInitiatorPolicy {
   allowProjectOwner: boolean;
 }
 
+export interface ReviewReferenceTemplate {
+  attachmentId: string;
+  fileName: string;
+  fileSize?: number;
+  mimeType?: string;
+  uploadedAt?: string;
+  note?: string;
+}
+
 export interface IpdTemplateDeliverableSpec {
+  referenceTemplate?: ReviewReferenceTemplate;
   allowedExtensions?: string[];
   deliveryTiming?: DeliveryTiming;
   key: string;
@@ -76,6 +86,8 @@ export interface IpdDevGuardrail {
 }
 
 export interface IpdTemplate {
+  description?: string;
+  sortOrder?: number;
   reviewInitiatorPolicy?: ReviewInitiatorPolicy;
   templateKey: string;
   name: string;

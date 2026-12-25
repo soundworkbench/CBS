@@ -1,6 +1,6 @@
+import { catalogKey, STANDARD_IPD_TEMPLATE_KEY } from '../../shared/ipd/templateCatalog';
 import { PROJECT_MILESTONES } from '../../shared/ipd/projectMilestones';
 import {
-  DEFAULT_IPD_TEMPLATE_KEY,
   isNodeLockedForGrade,
   type IpdProjectGrade,
   type IpdTemplate,
@@ -33,7 +33,7 @@ export function resolveWizardMilestones(
     }));
   }
 
-  if (template.templateKey === DEFAULT_IPD_TEMPLATE_KEY) {
+  if (catalogKey(template.templateKey) === STANDARD_IPD_TEMPLATE_KEY) {
     return STANDARD_MILESTONES.map(([nodeKey, label]) => ({
       nodeKey,
       phaseKey: nodeKey === 'node_6_15' ? 'release' : '',

@@ -1,3 +1,4 @@
+import { catalogKey, orderedTemplates, STANDARD_IPD_TEMPLATE_KEY } from '../../shared/ipd/templateCatalog';
 import { projectPlans } from './stage-baseline-service';
 import type { Database } from '@nocobase/database';
 import { IpdServiceError, parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
@@ -5,11 +6,11 @@ import {
   completionRates, mapAuditRow, mapCommentRow, mapCriterionRow, mapDeliverableRow, mapProjectRow, mapWorkflowNodeRow,
 } from './ipd-mappers';
 import {
-  BUILTIN_IPD_TEMPLATES, DEFAULT_IPD_PDP_TEMPLATE, DEFAULT_IPD_TEMPLATE_KEY, mapTemplateRow,
+  BUILTIN_IPD_TEMPLATES, DEFAULT_IPD_PDP_TEMPLATE, DEFAULT_IPD_TEMPLATE_KEY, mapTemplateRow, loadIpdTemplate,
   PRODUCT_DEV_FLOW_TEMPLATE_KEY,
 } from './pmo-prereview-seed';
 import { resolveProjectEligibleMaterialCodes } from './plm-link-verifier';
-import { projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+import { applyReviewReferences, projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
 import { projectScope } from '../project-scope';
 import { identifier } from '../meegle-writeback/contract';
 import { projectSchedules } from '../project-release';
@@ -31,23 +32,14 @@ export async function listIpdTemplates(db: Database) {
     rows.length > 0
       ? rows.map((r) => mapTemplateRow(toPlainRow(r)))
       : [...BUILTIN_IPD_TEMPLATES];
-  if (!rawTemplates.some((t) => t.templateKey === DEFAULT_IPD_TEMPLATE_KEY)) {
+  if (!rawTemplates.some(t => catalogKey(t.templateKey) === STANDARD_IPD_TEMPLATE_KEY)) {
     rawTemplates.push(DEFAULT_IPD_PDP_TEMPLATE);
   }
-  // Ensure the new standard template is always ordered first as default when present
-  const templates = rawTemplates.slice().sort((a, b) => {
-    if (a.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY) return -1;
-    if (b.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY) return 1;
-    if (a.templateKey === DEFAULT_IPD_TEMPLATE_KEY) return -1;
-    if (b.templateKey === DEFAULT_IPD_TEMPLATE_KEY) return 1;
-    return 0;
-  });
-  const defaultTemplateKey = templates.some(
-    (t) => t.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY,
-  )
-    ? PRODUCT_DEV_FLOW_TEMPLATE_KEY
-    : (templates[0]?.templateKey ?? PRODUCT_DEV_FLOW_TEMPLATE_KEY);
-  return { templates, defaultTemplateKey };
+  const hasStandard = rawTemplates.some(t => t.templateKey === STANDARD_IPD_TEMPLATE_KEY);
+  const templates = orderedTemplates(rawTemplates
+    .filter(t => !hasStandard || t.templateKey !== DEFAULT_IPD_TEMPLATE_KEY)
+    .map(t => ({ ...t, templateKey: catalogKey(t.templateKey) })));
+  return { templates, defaultTemplateKey: templates[0]?.templateKey ?? PRODUCT_DEV_FLOW_TEMPLATE_KEY };
 }
 
 async function listAvailablePlmArtifacts(db: Database, productCode: string | null) {
@@ -212,7 +204,8 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
   const commentCol = db.getCollection('rd_node_comments');
   const auditCol = db.getCollection('rd_node_audit_logs');
 
-  const [nodeRows, delivRows, critRows, commentRows, auditRows, availableArtifacts] =
+  const templateKey = projectTemplateKey(projectRow);
+  const [nodeRows, delivRows, critRows, commentRows, auditRows, availableArtifacts, template] =
     await Promise.all([
       nodeCol.model.findAll({ where: { project_work_item_id: cleanId }, order: [['id', 'ASC']] }),
       delivCol
@@ -237,6 +230,7 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
           })
         : Promise.resolve([]),
       listAvailablePlmArtifacts(db, project.planningProductCode),
+      loadIpdTemplate(db, templateKey),
     ]);
 
   const delivsByNode = new Map<string, ReturnType<typeof mapDeliverableRow>[]>();
@@ -280,7 +274,6 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
       WHERE entity_type='node' AND project_id=$1 ORDER BY local_id,id DESC`, { bind: [cleanId] });
     for (const state of states) latest.set(state.local_id, state.status);
   }
-  const templateKey = projectTemplateKey(projectRow);
   const nodes = activeNodes.map((plain) => {
     const base = mapWorkflowNodeRow(plain);
     if (base.source === 'meegle') {
@@ -292,12 +285,14 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
       if (status === 'pending' || status === 'claimed') base.syncState = 'queued';
     }
     const rawMeta = parseJsonObject<Record<string, unknown>>(plain.raw_json);
+    const resolved = resolveNodeDeliverables(templateKey, plain, delivsByNode.get(base.nodeKey) ?? []);
+    applyReviewReferences(template, plain, resolved.deliverables);
     return {
       ...base,
       projectName: project.name,
       laneLabel: LANE_LABELS[base.laneKey] ?? base.laneKey,
       foolproofTip: typeof rawMeta?.foolproofTip === 'string' ? rawMeta.foolproofTip : null,
-      ...resolveNodeDeliverables(templateKey, plain, delivsByNode.get(base.nodeKey) ?? []),
+      ...resolved,
       criteria: (critsByNode.get(base.nodeKey) ?? []).filter(c =>
         c.autoRule !== 'ebom_frozen' || base.autoRules?.includes('ebom_frozen')),
       comments: commentsByNode.get(base.nodeKey) ?? [],

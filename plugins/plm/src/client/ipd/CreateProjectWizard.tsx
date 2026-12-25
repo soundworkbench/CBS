@@ -1,3 +1,4 @@
+import { catalogKey, orderedTemplates, STANDARD_IPD_TEMPLATE_KEY } from '../../shared/ipd/templateCatalog';
 import { projectLineNames } from '../../shared/product-lines';
 import { useDictionary, useEnabledDefault, usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
@@ -15,7 +16,6 @@ import type { APIClientLike } from '@nocobase/client';
 import { Check, ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import {
   computeRecommendedNodeKeys,
-  DEFAULT_IPD_TEMPLATE_KEY,
   DEFAULT_IPD_TEMPLATES,
   IPD_PROJECT_CATEGORIES,
   IPD_PROJECT_LEVELS,
@@ -81,7 +81,8 @@ export function CreateProjectWizard({
 }: CreateProjectWizardProps) {
   useNocoBaseIpdAuth(apiClient);
 
-  const initialTemplate = providedTemplates?.[0] ?? DEFAULT_IPD_TEMPLATES[0];
+  const initialTemplate = useMemo(() => orderedTemplates(providedTemplates ?? [])
+    .find(t => t.isActive !== false) ?? DEFAULT_IPD_TEMPLATES[0], [providedTemplates]);
   const [loadedTemplates, setLoadedTemplates] = useState<IpdTemplate[]>(
     providedTemplates?.length ? providedTemplates : [...DEFAULT_IPD_TEMPLATES],
   );
@@ -118,7 +119,7 @@ export function CreateProjectWizard({
   const templates = useMemo(() => {
     const raw = providedTemplates?.length ? providedTemplates : loadedTemplates;
     const active = raw.filter((t) => t.isActive !== false);
-    return active.length > 0 ? active : raw;
+    return orderedTemplates(active.length > 0 ? active : raw);
   }, [providedTemplates, loadedTemplates]);
 
   const activeTemplate = useMemo(
@@ -134,7 +135,7 @@ export function CreateProjectWizard({
   // Reset full wizard state cleanly on open
   useEffect(() => {
     if (!open) return;
-    const baseTpl = providedTemplates?.[0] ?? DEFAULT_IPD_TEMPLATES[0];
+    const baseTpl = initialTemplate;
     setStep(1);
     setName(defaultName);
     setLineName('');
@@ -150,7 +151,7 @@ export function CreateProjectWizard({
     setSubmitError(null);
     setIsSubmitting(false);
     submittingRef.current = false;
-  }, [open, defaultName, providedTemplates]);
+  }, [open, defaultName, initialTemplate]);
 
   // Load server templates & resync templateKey + enabledNodeKeys atomically
   useEffect(() => {
@@ -161,8 +162,8 @@ export function CreateProjectWizard({
         if (controller.signal.aborted) return;
         if (Array.isArray(res?.templates) && res.templates.length > 0) {
           const merged = [...res.templates];
-          if (!merged.some((t) => t.templateKey === DEFAULT_IPD_TEMPLATE_KEY)) {
-            const legacyFallback = DEFAULT_IPD_TEMPLATES.find((t) => t.templateKey === DEFAULT_IPD_TEMPLATE_KEY);
+          if (!merged.some((t) => catalogKey(t.templateKey) === STANDARD_IPD_TEMPLATE_KEY)) {
+            const legacyFallback = DEFAULT_IPD_TEMPLATES.find((t) => t.templateKey === STANDARD_IPD_TEMPLATE_KEY);
             if (legacyFallback) merged.push(legacyFallback);
           }
           setLoadedTemplates(merged);
@@ -446,22 +447,14 @@ export function CreateProjectWizard({
                     const selected = tpl.templateKey === activeTemplate.templateKey;
                     const phaseCount = tpl.phases?.length ?? 0;
                     const nodeCount = tpl.nodes.length;
-                    const isLegacySevenStageTpl = tpl.templateKey === DEFAULT_IPD_TEMPLATE_KEY;
-                    const suffix = isLegacySevenStageTpl && !/7\s*阶段/.test(tpl.name)
-                      ? '（旧7阶段）'
-                      : `（${phaseCount}阶段·${nodeCount}节点）`;
-                    const desc =
-                      tpl.description ??
-                      (isLegacySevenStageTpl
-                        ? `旧 7 阶段标准模板（立项至发布MP） · ${nodeCount} 管控节点`
-                        : `${phaseCount} 阶段 · ${nodeCount} 管控节点`);
+                    const title = `${tpl.name}（${phaseCount}阶段·${nodeCount}节点）`;
+                    const desc = tpl.description || '自定义流程模板';
                     return (
-                      <button key={tpl.templateKey} type="button" data-testid={`wizard-template-${tpl.templateKey}`} aria-pressed={selected} onClick={() => handleSelectTemplate(tpl.templateKey)} style={selectableCardStyle(selected)}>
-                        <div style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>
-                          {tpl.name}
-                          {suffix}
+                      <button key={tpl.templateKey} type="button" data-testid={`wizard-template-${tpl.templateKey}`} aria-pressed={selected} onClick={() => handleSelectTemplate(tpl.templateKey)} style={{ ...selectableCardStyle(selected), minWidth: 0 }}>
+                        <div className="truncate" title={title} style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>
+                          {title}
                         </div>
-                        <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted }}>
+                        <div className="truncate" title={desc} style={{ fontSize: '12px', color: IPD_TOKENS.textSecondary }}>
                           {desc}
                         </div>
                       </button>
