@@ -126,11 +126,13 @@ export default class CrmServer extends Plugin {
       ...dealActions(read, colleague, deals), ...poolActions(read, pool), ...partnerUiActions(read, partner, accounts),
     };
     const registerGovernance = await (await import('./modules/account-governance')).install(this.db, this.app.acl, actions, accounts, deals, read, unionId);
+    const samples = await (await import('./modules/deal-samples-forecast')).prepare(this, read, deals, actions);
     this.app.resourceManager.define({ name: RESOURCE, only: Object.keys(actions), actions });
     this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');
     this.unregister();
     this.cleanup.push(await registerQuotes(this, read));
     this.cleanup.push(registerGovernance());
+    this.cleanup.push(samples.register());
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
     this.cleanup.push(registerCrmMcp(this.app, { db: this.db, read, partner }));
