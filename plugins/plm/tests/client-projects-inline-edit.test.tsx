@@ -71,6 +71,12 @@ async function choose(label: string, value: string, expected?: string[]) {
 }
 
 describe('项目清单原地编辑', () => {
+  it('公共研发任务的阶段下拉只允许三个模板阶段', async () => {
+    render(<Harness projects={[{ ...base, templateKey: 'ipd_public_rd_task_v1', tpl: '公共研发任务流程', st: '启动' }]} />);
+    await choose('阶段', '执行', ['启动', '执行', '收尾']);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ projectId: base.id, stage: '执行' }));
+  });
+
   it('将等级与搜索叠加，支持历史等级、单选切换和全部', async () => {
     render(<Harness projects={[base, { ...base, id: 'b', n: '样例乙', lv: '公司级' }, { ...base, id: 'c', n: '无关' }]} />);
     await waitFor(() => expect(document.querySelectorAll('[data-open-proj]').length).toBe(3));

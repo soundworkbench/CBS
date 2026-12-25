@@ -2,7 +2,7 @@ import type { Database } from '@nocobase/database';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CUSTOMER_FLOW_TEMPLATE, PRE_RESEARCH_FLOW_TEMPLATE, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE, TREND_DEV_FLOW_TEMPLATE,
-  rematchLegacyProjectsToTemplate, rollbackProjectTemplateRematch,
+  PUBLIC_RD_TASK_FLOW_TEMPLATE, rematchLegacyProjectsToTemplate, rollbackProjectTemplateRematch,
 } from '../src/server/ipd';
 import { resolveTemplateKey } from '../src/server/ipd/ipd-rematch-targets';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
@@ -18,6 +18,10 @@ describe('重匹配内置模板', () => {
     [PRE_RESEARCH_FLOW_TEMPLATE, '立项', 'pr_charter', 'pr_1_1'],
     [PRE_RESEARCH_FLOW_TEMPLATE, '计划', 'pr_scheme', 'pr_2_1'],
     [PRE_RESEARCH_FLOW_TEMPLATE, '验证DVT', 'pr_prototype', 'pr_3_1'],
+    [PUBLIC_RD_TASK_FLOW_TEMPLATE, '立项', 'pub_start', 'node_pub_1'],
+    [PUBLIC_RD_TASK_FLOW_TEMPLATE, '开发EVT', 'pub_execute', 'node_pub_2'],
+    [PUBLIC_RD_TASK_FLOW_TEMPLATE, '执行', 'pub_execute', 'node_pub_2'],
+    [PUBLIC_RD_TASK_FLOW_TEMPLATE, '发布MP', 'pub_close', 'node_pub_3'],
     [CUSTOMER_FLOW_TEMPLATE, '开发EVT', 'custom_develop', 'customer_2_1'],
   ] as const).map(([template, stage, phase, first]) => ({ template, stage, phase, first })))(
     'maps $stage to $phase and restores the original flow', async ({ template, stage, phase, first }) => {

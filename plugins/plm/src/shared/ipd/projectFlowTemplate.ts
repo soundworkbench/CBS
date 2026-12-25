@@ -1,7 +1,7 @@
 import { IPD_STANDARD_LANES } from './demo';
 import type { IpdPhaseKey, IpdTemplate, IpdTemplateNode } from './types';
 
-export type Step = [code: string, phaseKey: IpdPhaseKey, name: string, previous: string[], owner: string, outputs: string[]];
+export type Step = [code: string, phaseKey: IpdPhaseKey, name: string, previous: string[], owner: string, outputs: string[], nodeKey?: string];
 
 export function projectFlowTemplate(
   templateKey: string, name: string, stages: readonly { key: IpdPhaseKey; label: string }[], steps: Step[],
@@ -9,10 +9,10 @@ export function projectFlowTemplate(
 ): IpdTemplate {
   const phases = stages.map(({ key, label }, index) => ({ key, label, order: index + 1 }));
   const nodes = new Map<string, IpdTemplateNode>();
-  for (const [code, phaseKey, title, previous, ownerRole, deliverables] of steps) {
+  for (const [code, phaseKey, title, previous, ownerRole, deliverables, explicitKey] of steps) {
     const phase = phases.find(p => p.key === phaseKey);
     if (!phase || nodes.has(code)) throw new Error(`Invalid step ${templateKey}/${code}`);
-    const nodeKey = nodePrefix + '_' + code.replace('.', '_');
+    const nodeKey = explicitKey ?? nodePrefix + '_' + code.replace('.', '_');
     const gate = title.includes('评审');
     const predecessors = previous.map(id => {
       const parent = nodes.get(id);

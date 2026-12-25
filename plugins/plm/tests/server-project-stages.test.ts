@@ -39,6 +39,7 @@ describe('project stage projection', () => {
     ['客户定制流程', 'ipd_customer_custom_v1', '需求确认', 'custom_develop', '开发阶段', 7],
     ['软研项目流程', undefined, '立项', 'design', '设计', 5],
     ['旧名称', 'ipd_cbb_v1', '立项', 'detail_design', '详设', 8],
+    ['公共研发任务流程', 'ipd_public_rd_task_v1', '启动', 'pub_execute', '执行', 3],
   ] as const)('summarizes %s by template and separates skipped from missing stages', async (
     template_name, template_key, first, key, second, length,
   ) => {

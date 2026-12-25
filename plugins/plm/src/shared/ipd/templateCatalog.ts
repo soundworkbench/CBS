@@ -10,7 +10,8 @@ export const IPD_TEMPLATE_CATALOG = {
   ipd_pre_research_v1: { sortOrder: 5, description: '前沿技术探索验证' },
   ipd_software_v1: { sortOrder: 6, description: '独立软件研发' },
   ipd_cbb_v1: { sortOrder: 7, description: '公共模块复用开发' },
-  [STANDARD_IPD_TEMPLATE_KEY]: { sortOrder: 8, description: '旧 7 阶段标准模板（立项至发布MP）' },
+  ipd_public_rd_task_v1: { sortOrder: 8, description: '公共研发支撑、专项支援与非立项研发任务' },
+  [STANDARD_IPD_TEMPLATE_KEY]: { sortOrder: 9, description: '旧 7 阶段标准模板（立项至发布MP）' },
 } as const;
 
 // Existing seven-stage projects and their managed configuration retain their stored key.

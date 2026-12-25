@@ -75,7 +75,8 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     // Verify PMO Pre-Review V2.0 seed populated idempotently (8 gates / 56 deliverables / 99 criteria / 9 vetoes / 9 guardrails)
     const tplRes = await app.invokeAction('ipdTemplates');
     expect(tplRes.status).toBe(200);
-    expect(tplRes.body.templates).toHaveLength(8);
+    expect(tplRes.body.templates).toHaveLength(9);
+    expect(tplRes.body.templates[7]).toMatchObject({ templateKey: 'ipd_public_rd_task_v1', name: '公共研发任务流程', sortOrder: 8 });
     expect(tplRes.body.templates).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: '软研项目流程', isActive: true }),
       expect.objectContaining({ name: 'CBB项目流程', isActive: true }),

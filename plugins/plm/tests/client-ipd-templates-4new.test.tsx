@@ -7,12 +7,14 @@ import { DEFAULT_IPD_TEMPLATES } from '../src/client/ipd/ipdClientTypes';
 import { ProjectsView, DEFAULT_PROJECTS_LIST_FILTERS } from '../src/client/components/ProjectsView';
 import { flowStages, listStages, projectFlow, projectRows, supportsAiPrereviewFlow } from '../src/client/components/projectModel';
 import { ProjectDetailPlanView } from '../src/client/components/ProjectDetailPlanPanel';
+import { getDetailStages, resolveCurrentStageIndex } from '../src/client/components/projectDetailModel';
 import { PlanCompletionAuditDrawer } from '../src/client/components/PlanCompletionAuditDrawer';
 import { AiPrereviewPanel } from '../src/client/ai-prereview/AiPrereviewPanel';
 import { calculatePlanCompletionRate, PLAN_REVIEWS } from '../src/shared/ipd/planCompletionRate';
 import {
   CUSTOMER_FLOW_TEMPLATE_KEY,
   PRE_RESEARCH_FLOW_TEMPLATE_KEY,
+  PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY,
   PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
   TREND_DEV_FLOW_TEMPLATE_KEY,
 } from '../src/shared/projectStages';
@@ -102,6 +104,11 @@ describe('Item #1346 Batch B — 4 templates frontend wiring', () => {
       fillKey: 'pr_3_3',
     },
     {
+      key: PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY,
+      expectedKeys: ['node_pub_3'],
+      fillKey: 'node_pub_3',
+    },
+    {
       key: CUSTOMER_FLOW_TEMPLATE_KEY,
       expectedKeys: ['customer_1_1', 'customer_2_2', 'customer_3_1', 'customer_4_1', 'customer_5_1', 'customer_6_1', 'customer_7_1'],
       fillKey: 'customer_7_1',
@@ -134,6 +141,53 @@ describe('Item #1346 Batch B — 4 templates frontend wiring', () => {
     expect(payload.templateKey).toBe(key);
     expect(payload.plannedReleaseDate).toBe('2027-08-15');
     expect(payload.milestonePlannedEnds).toEqual({ [fillKey]: '2027-08-15' });
+  });
+
+  it('公共研发任务仅展示一个选填日期，留空可直接提交三节点项目', () => {
+    const onSubmit = vi.fn().mockResolvedValue({ project: { workItemId: 'PUBLIC' }, nodes: [] });
+    render(<CreateProjectWizard open defaultName="合成支援项目" templates={[...DEFAULT_IPD_TEMPLATES]}
+      onClose={vi.fn()} onSubmit={onSubmit} />);
+    const next = () => fireEvent.click(screen.getByTestId('wizard-btn-next'));
+    next();
+    fireEvent.click(screen.getByTestId('wizard-template-ipd_public_rd_task_v1'));
+    expect(screen.getByTestId('wizard-enabled-count').textContent).toContain('3 / 3');
+    next();
+    const deadline = screen.getByLabelText('目标完成日 / 周期截止日') as HTMLInputElement;
+    expect(deadline.type).toBe('date');
+    expect(deadline.required).toBe(false);
+    expect(screen.getAllByTestId(/^wizard-milestone-/)).toEqual([deadline]);
+    next();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    const payload = onSubmit.mock.calls[0][0];
+    expect(payload).toMatchObject({ templateKey: 'ipd_public_rd_task_v1', plannedReleaseDate: null });
+    expect(payload.milestonePlannedEnds).toBeUndefined();
+    expect(payload.tailoredOutNodeKeys).toBeUndefined();
+  });
+
+  it('公共研发任务在清单、看板、详情标尺和计划页按启动、执行、收尾展示', () => {
+    vi.spyOn(window, 'fetch').mockRejectedValue(new Error('offline'));
+    const tpl = '公共研发任务流程';
+    const project = { ...baseProject, templateKey: PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY, tpl, st: '执行' };
+    const labels = ['启动', '执行', '收尾'];
+    const template = DEFAULT_IPD_TEMPLATES.find(t => t.templateKey === project.templateKey)!;
+    const nodes = template.nodes.map((n, i) => ({
+      ...baseNode, k: n.nodeKey, st: n.phaseLabel, n: n.name, t: n.code, g: 0, bd: n.laneKey,
+      s: (['finished', 'doing', 'not_started'] as const)[i],
+    }));
+    expect(projectFlow(project)).toBe(tpl);
+    expect(projectFlow({ ...project, templateKey: undefined })).toBe(tpl);
+    expect(supportsAiPrereviewFlow(tpl)).toBe(false);
+    expect(flowStages(tpl).map(s => s.label)).toEqual(labels);
+    expect(listStages(projectRows([project], [], {})).map(s => s.label)).toEqual(labels);
+    expect(getDetailStages(project.templateKey).map(s => s.label)).toEqual(labels);
+    expect(resolveCurrentStageIndex(project, nodes)).toBe(1);
+    const { container } = render(<ProjectDetailPlanView project={project} workflowNodes={nodes}
+      ipdDetail={null} canEdit={false} />);
+    expect(screen.getByText('不计入考核')).toBeTruthy();
+    expect(Array.from(container.querySelectorAll('[data-plan-stage-row]'), el => el.getAttribute('data-plan-stage-row')))
+      .toEqual(['pub_start', 'pub_execute', 'pub_close']);
+    expect(Array.from(container.querySelectorAll('[data-plan-node-row]'), el => el.getAttribute('data-plan-node-row')))
+      .toEqual(['node_pub_1', 'node_pub_2', 'node_pub_3']);
   });
 
   it('maps legacy 客户定制流程 to 应用开发 and keeps AI pre-review column for 趋势开发 and 产品改进', async () => {
