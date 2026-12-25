@@ -65,6 +65,7 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdDeliverableContentSave',
   'ipdNodeAgentEventTrigger',
   'ipdProjectDocsList',
+  'ipdStageDeliverableReviews',
   'ipdDeliverablePreview',
   'ipdStageDeliverablesBatchSubmit',
   'ipdStageDeliverablesZip',

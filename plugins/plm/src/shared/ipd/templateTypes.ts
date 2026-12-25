@@ -25,6 +25,7 @@ export interface ReviewInitiatorPolicy {
 }
 
 export interface IpdTemplateDeliverableSpec {
+  allowedExtensions?: string[];
   deliveryTiming?: DeliveryTiming;
   key: string;
   stage: IpdPreReviewStage;
@@ -62,6 +63,7 @@ export interface IpdTemplateNode {
   durationDays?: number;
   blockThreshold?: number;
   deliverables?: string[];
+  deliverableFormats?: Record<string, string[]>;
 }
 
 export interface IpdDevGuardrail {

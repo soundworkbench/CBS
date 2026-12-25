@@ -1,4 +1,6 @@
 import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
+import { isReviewNodeKey } from '../../shared/ai-prereview';
+import { isLocalFlowTemplate } from '../../shared/projectStages';
 import type { IpdNodeDeliverable, IpdTemplate, IpdTemplateNode } from '../../shared/ipd/types';
 import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import type { DeliverableItem } from '../../shared/types';
@@ -6,6 +8,20 @@ import { parseJsonObject } from './ipd-error';
 import { BUILTIN_IPD_TEMPLATES } from './pmo-prereview-seed';
 
 type Row = Record<string, unknown>;
+
+export function isOrdinaryNode(node: Row) {
+  const raw = parseJsonObject(node.raw_json);
+  const key = String(node.node_key);
+  return node.node_type !== 'gate' && !isReviewNodeKey(key) && raw?.g !== 1 &&
+    !(node.node_type == null && (raw?.preReviewStage || /^node_tr\d+$/i.test(key))) &&
+    !node.is_tailored_out && !node.is_summary && !raw?.isSummary && !node.archived && !node.deleted_at;
+}
+
+export function isLocalOrdinaryNode(project: Row, node: Row) {
+  return isOrdinaryNode(node) && supportsLocalDeliverables(project) &&
+    (project.source === 'native' || (project.source === 'meegle' && node.source === 'native' &&
+      isLocalFlowTemplate(String(project.template_key ?? '').trim())));
+}
 
 export function supportsLocalDeliverables(project: Row) {
   return ['native', 'meegle', 'external'].includes(String(project.source))

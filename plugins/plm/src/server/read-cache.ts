@@ -245,6 +245,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'gtmSalesKitExportCheck',
   'ipdFeishuCardPreview',
   'ipdProjectDocsList',
+  'ipdStageDeliverableReviews',
   'ipdDeliverablePreview',
   'ipdStageDeliverablesZip',
   'partSelectorSearch',

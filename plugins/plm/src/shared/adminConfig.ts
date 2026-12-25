@@ -33,6 +33,7 @@ export type GtmPolicy = {
 export type EscalationDays = { warningDays: number; overdueDays: number; escalationDays: number };
 export type EscalationPolicy = Record<'task' | 'issue' | 'review_node' | 'compliance_cert', EscalationDays>;
 export type IpdAiPrereviewPolicy = {
+  autoCompleteNonGateNodeOnDeliverablePass: boolean;
   autoPrecheckMode: 'off' | 'regular_pass_only' | 'include_veto';
   protectManualChecks: boolean; vetoAlwaysManual: boolean; maxRegularFailBeforeBlock: number;
   writebackMode: 'summary_and_findings' | 'summary_only';

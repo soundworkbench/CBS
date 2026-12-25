@@ -3,6 +3,7 @@ import { attachmentId, upload } from '../../../../../workbench-shell/src/shared/
 import {
   fileDetailsByDeliverable,
   filesByDeliverable,
+  precheckMeta,
   readDeliverableFileForMcp,
   removeFile,
   syncMarkdownAttachment,
@@ -281,6 +282,7 @@ export class DeliverableDownload {
 }
 
 function documentView(row: Row, files: DeliverableAttachment[] = []) {
+  const meta = precheckMeta(row);
   const attachments = files.flatMap(({ id, filename }) =>
     attachmentId.safeParse({ id }).success && upload.shape.filename.safeParse(filename).success
       ? [new DeliverableDownload(id, filename)] : []);
@@ -291,6 +293,9 @@ function documentView(row: Row, files: DeliverableAttachment[] = []) {
     deliverable_name: row.deliverable_name, status: row.status, lock_version: row.lock_version,
     content_markdown: row.content_markdown, artifact_url: url, attachments, ai_draft_meta: row.ai_draft_meta,
     is_required: row.is_required, last_verified_status: row.last_verified_status,
+    ...(meta.quickPrecheck && { quick_precheck: meta.quickPrecheck }),
+    ...(meta.verificationSource && { verification_source: meta.verificationSource }),
+    ...(meta.uploadedAt && { uploaded_at: meta.uploadedAt }),
   };
 }
 

@@ -707,7 +707,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
     const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
       'ipdProjectTeamGet', 'ipdReviewRolePolicyGet',
-      'ipdProjectDocsList', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
+      'ipdProjectDocsList', 'ipdStageDeliverableReviews', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
       'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdWorkItemHistory']);
