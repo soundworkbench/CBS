@@ -42,7 +42,7 @@
   border-radius: var(--radius);
   background: var(--card);
   color: var(--foreground);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--sw-shadow-popover);
 }
 .sw-rd-root .sw-select [role="option"] {
   display: flex;
@@ -95,8 +95,6 @@
   white-space: nowrap;
   border-style: solid;
 }
-.sw-rd-root .sw-cv-toolbar { flex-wrap: wrap; }
-.sw-rd-root .sw-cv-controls { flex-wrap: wrap; gap: 6px; }
 .sw-rd-root [data-stage-date-selector="true"] {
   display: inline-flex;
   align-items: center;
@@ -136,7 +134,7 @@
 .sw-rd-root .sw-table-toolbar :is([data-slot="select-trigger"], [data-slot="input"]) {
   width: auto;
   max-width: 100%;
-  min-height: 2.125rem;
+  min-height: 32px;
   border: 1px solid var(--input);
   border-radius: var(--radius);
   background: var(--background);

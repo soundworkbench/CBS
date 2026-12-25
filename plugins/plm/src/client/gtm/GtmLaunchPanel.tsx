@@ -383,7 +383,7 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
         )}
       </div>
 
-      <div style={{ ...styles.card, padding: 0, overflowX: 'auto' }} onClick={handleDelegatedRowClick}>
+      <div onClick={handleDelegatedRowClick}>
         <GtmLaunchCellContext.Provider value={cellCtx}>
           <CollectionView<GtmLaunchPlanRecord>
             label="上市计划列表"

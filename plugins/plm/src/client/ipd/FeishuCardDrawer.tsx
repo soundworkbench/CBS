@@ -342,11 +342,11 @@ export function FeishuCardDrawer({
               </div>
 
               <div style={{ padding: '9px 14px', borderTop: `1px solid ${IPD_TOKENS.border}`, backgroundColor: IPD_TOKENS.surfaceSubtle, display: 'flex', gap: '8px' }}>
-                <span style={{ ...primaryButtonStyle, flex: 1, height: '26px', fontSize: '11.5px', cursor: 'default', opacity: isTrPushBlocked ? 0.5 : 1 }}>
+                <span style={{ ...primaryButtonStyle, flex: 1, height: '26px', fontSize: '12px', cursor: 'default', opacity: isTrPushBlocked ? 0.5 : 1 }}>
                   {activeTabMeta.primaryPreviewAction}
                 </span>
                 {activeTabMeta.secondaryPreviewAction && (
-                  <span style={{ ...secondaryButtonStyle, flex: 1, height: '26px', fontSize: '11.5px', cursor: 'default' }}>
+                  <span style={{ ...secondaryButtonStyle, flex: 1, height: '26px', fontSize: '12px', cursor: 'default' }}>
                     {activeTabMeta.secondaryPreviewAction}
                   </span>
                 )}
@@ -415,12 +415,12 @@ export function FeishuCardDrawer({
             <div style={sectionCardStyle} data-testid="feishu-pending-dispatches">
               <div style={sectionHeaderStyle}>
                 <span style={sectionTitleStyle}>本次推送回执（待飞书回调）</span>
-                <span style={{ fontSize: '11px', color: IPD_TOKENS.textMuted }}>本地状态</span>
+                <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>本地状态</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 {pendingDispatches.map((item) => (
-                  <div key={item.messageId} style={{ ...subtleCardStyle, padding: '7px 9px', fontSize: '11.5px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: IPD_TOKENS.textMuted, fontSize: '11px' }}>
+                  <div key={item.messageId} style={{ ...subtleCardStyle, padding: '7px 9px', fontSize: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: IPD_TOKENS.textMuted, fontSize: '12px' }}>
                       <span>目标角色：{item.targetRole} · {item.cardLabel}</span>
                       <span>{formatIpdTimestamp(item.sentAt)}</span>
                     </div>
@@ -434,15 +434,15 @@ export function FeishuCardDrawer({
           <div style={sectionCardStyle}>
             <div style={sectionHeaderStyle}>
               <span style={sectionTitleStyle}>飞书双向回调审计轨迹</span>
-              <span style={{ fontSize: '11px', color: IPD_TOKENS.textMuted }}>服务端不可变留痕</span>
+              <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>服务端不可变留痕</span>
             </div>
             <div data-testid="feishu-callback-audit-list" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               {feishuCallbackLogs.length === 0 ? (
                 <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>暂无已落库的飞书卡片回调记录。</div>
               ) : (
                 feishuCallbackLogs.map((entry, idx) => (
-                  <div key={String(entry.id ?? idx)} data-testid={`feishu-audit-row-${entry.id ?? idx}`} style={{ ...subtleCardStyle, padding: '7px 9px', fontSize: '11.5px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: IPD_TOKENS.textMuted, fontSize: '11px', marginBottom: '2px' }}>
+                  <div key={String(entry.id ?? idx)} data-testid={`feishu-audit-row-${entry.id ?? idx}`} style={{ ...subtleCardStyle, padding: '7px 9px', fontSize: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: IPD_TOKENS.textMuted, fontSize: '12px', marginBottom: '2px' }}>
                       <span>
                         <strong style={{ color: IPD_TOKENS.textPrimary }}>{entry.actorRole}</strong> · {IPD_SOURCE_CHANNEL_LABELS[entry.sourceChannel] ?? '飞书卡片'}
                       </span>

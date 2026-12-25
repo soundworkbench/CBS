@@ -33,4 +33,13 @@ export function injectScopedStyle(id: string, css: string): void {
 export function injectWorkbenchStyles(): void {
   injectScopedStyle(STYLE_ELEMENT_ID, `${SCOPED_WORKBENCH_CSS}\n${SCOPED_PLUGIN_OVERRIDES_CSS}`);
   injectScopedStyle(SELECT_STYLE_ELEMENT_ID, selectCss);
+  try {
+    void import('../components/WorkbenchDrawers')
+      .then(({ ensureKitRecordsStyles }) => {
+        ensureKitRecordsStyles();
+      })
+      .catch(() => {});
+  } catch {
+    // Skip deferred kit style loading in bare UMD evaluation contexts without a loader.
+  }
 }

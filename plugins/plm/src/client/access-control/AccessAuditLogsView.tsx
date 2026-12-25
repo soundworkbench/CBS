@@ -237,7 +237,7 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
         </button>
       </div>
 
-      <div style={{ ...cardStyle, padding: 0 }}>
+      <div>
         <CollectionView<AccessAuditLogRecord>
           label="权限审计记录"
           manual

@@ -307,7 +307,7 @@ export function CreateProjectWizard({
           <React.Fragment key={item.step}>
             <div data-testid={`wizard-step-indicator-${item.step}`} data-active={isActive ? 'true' : 'false'}
               style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: isActive ? 600 : 500, color: isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
-              <span style={{ width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 600, border: `1px solid ${isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okDot : IPD_TOKENS.borderStrong}`, backgroundColor: isActive ? IPD_TOKENS.brand : 'var(--card)', color: isActive ? 'var(--primary-foreground)' : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
+              <span style={{ width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 600, border: `1px solid ${isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okDot : IPD_TOKENS.borderStrong}`, backgroundColor: isActive ? IPD_TOKENS.brand : 'var(--card)', color: isActive ? 'var(--primary-foreground)' : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
                 {isDone ? <Check size={11} /> : item.step}
               </span>
               <span>{item.title}</span>
@@ -429,7 +429,7 @@ export function CreateProjectWizard({
                       <button key={opt.key} type="button" data-testid={`wizard-grade-${opt.key}`} aria-pressed={selected}
                         onClick={() => handleSelectGrade(opt.key)} style={selectableCardStyle(selected)}>
                         <div style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>{opt.title}</div>
-                        <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted }}>{opt.sub}</div>
+                        <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>{opt.sub}</div>
                       </button>
                     );
                   })}
@@ -466,7 +466,7 @@ export function CreateProjectWizard({
               <div style={fieldGroupStyle}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={fieldLabelStyle}>节点裁剪清单（{grade} 级必选阶段评审已锁定，非必选节点可按需开关）</span>
-                  <span data-testid="wizard-enabled-count" style={{ fontSize: '11.5px', fontWeight: 600 }}>
+                  <span data-testid="wizard-enabled-count" style={{ fontSize: '12px', fontWeight: 600 }}>
                     已启用 {enabledNodeKeys.length} / {activeTemplate.nodes.length}
                   </span>
                 </div>

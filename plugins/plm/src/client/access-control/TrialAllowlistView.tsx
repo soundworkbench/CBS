@@ -371,7 +371,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
         </button>
       </div>
 
-      <div ref={tableWrapRef} aria-busy={loading} onClick={handleDelegatedRowClick} style={{ ...cardStyle, padding: 0 }}>
+      <div ref={tableWrapRef} aria-busy={loading} onClick={handleDelegatedRowClick}>
         <AllowlistActionsContext.Provider value={actionsCtxValue}>
           <CollectionView<AccessAllowlistRecord>
             label="试用白名单"
