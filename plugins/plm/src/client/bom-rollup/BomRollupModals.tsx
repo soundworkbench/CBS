@@ -1,7 +1,16 @@
 import { X } from 'lucide-react';
-import { Button, Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Textarea,
+} from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import React, { useState } from 'react';
 import {
   COST_SOURCE_BASES,
@@ -16,10 +25,7 @@ import {
 } from '../../shared/bom-rollup/index';
 import {
   INPUT_STYLE,
-  MODAL_BOX_STYLE,
-  MODAL_OVERLAY_STYLE,
   MONO_CODE_STYLE,
-  NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
   ROLLUP_TOKENS,
   SECONDARY_BTN_STYLE,
@@ -86,31 +92,23 @@ export const BomTargetEditModal: React.FC<BomTargetEditModalProps> = ({
   };
 
   return (
-    <Overlay style={MODAL_OVERLAY_STYLE} onRequestClose={onClose} canClose={() => !(submitting)} protectChanges aria-label="设定整机目标成本基线">
-      <div style={MODAL_BOX_STYLE}>
-        <div
-          style={{
-            padding: '14px 18px',
-            borderBottom: NEUTRAL_BORDER,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 600, color: ROLLUP_TOKENS.textPrimary }}>
-              设定整机 BOM 目标成本基线
+    <Dialog open onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent showCloseButton={false} aria-label="设定整机目标成本基线" style={{ maxWidth: 520 }}>
+        <DialogHeader>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+            <div>
+              <DialogTitle>设定整机 BOM 目标成本基线</DialogTitle>
+              <DialogDescription>
+                整机料号：<span style={MONO_CODE_STYLE}>{productSapCode}</span>
+              </DialogDescription>
             </div>
-            <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary, marginTop: 2 }}>
-              整机料号：<span style={MONO_CODE_STYLE}>{productSapCode}</span>
-            </div>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
+              <X size={16} aria-hidden="true" />
+            </Button>
           </div>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </Button>
-        </div>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div
             style={{
               padding: '8px 12px',
@@ -197,17 +195,17 @@ export const BomTargetEditModal: React.FC<BomTargetEditModalProps> = ({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+          <DialogFooter>
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={onClose}>
               取消
             </button>
             <button type="submit" style={PRIMARY_BTN_STYLE} disabled={submitting}>
               {submitting ? '保存中...' : '保存目标基线'}
             </button>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </Overlay>
+      </DialogContent>
+    </Dialog>
   );
 };
 
@@ -274,31 +272,23 @@ export const PartCostEditModal: React.FC<PartCostEditModalProps> = ({
   };
 
   return (
-    <Overlay style={MODAL_OVERLAY_STYLE} onRequestClose={onClose} canClose={() => !(submitting)} protectChanges aria-label="维护物料工程参考价">
-      <div style={MODAL_BOX_STYLE}>
-        <div
-          style={{
-            padding: '14px 18px',
-            borderBottom: NEUTRAL_BORDER,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 600, color: ROLLUP_TOKENS.textPrimary }}>
-              维护单料工程目标参考价
+    <Dialog open onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent showCloseButton={false} aria-label="维护物料工程参考价" style={{ maxWidth: 560 }}>
+        <DialogHeader>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+            <div>
+              <DialogTitle>维护单料工程目标参考价</DialogTitle>
+              <DialogDescription>
+                <span style={MONO_CODE_STYLE}>{part.sap_code}</span> · {part.name}
+              </DialogDescription>
             </div>
-            <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary, marginTop: 2 }}>
-              <span style={MONO_CODE_STYLE}>{part.sap_code}</span> · {part.name}
-            </div>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
+              <X size={16} aria-hidden="true" />
+            </Button>
           </div>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </Button>
-        </div>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 11 }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
           <div
             style={{
               padding: '8px 12px',
@@ -428,16 +418,16 @@ export const PartCostEditModal: React.FC<PartCostEditModalProps> = ({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+          <DialogFooter>
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={onClose}>
               取消
             </button>
             <button type="submit" style={PRIMARY_BTN_STYLE} disabled={submitting}>
               {submitting ? '保存中...' : '保存参考价'}
             </button>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </Overlay>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -1,17 +1,21 @@
 import { errorText } from '../api/feedback';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Textarea,
+} from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import React, { useState } from 'react';
-import { ShieldAlert, X } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import type { BomSubstituteAddInput, SubstituteScope } from '../../shared/bom-substitute/index';
 import { BomSubstituteApiError } from './bomSubstituteApi';
 import {
   BOM_SUB_TOKENS,
   INPUT_STYLE,
-  MODAL_BOX_STYLE,
-  MODAL_OVERLAY_STYLE,
-  NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
   SECONDARY_BTN_STYLE,
   TEXTAREA_STYLE,
@@ -120,36 +124,19 @@ export const BomSubstituteAddModal: React.FC<BomSubstituteAddModalProps> = ({
   };
 
   return (
-    <Overlay style={MODAL_OVERLAY_STYLE} onRequestClose={onClose} canClose={() => !(submitting)} protectChanges aria-label="新增 BOM 替代料">
-      <div style={MODAL_BOX_STYLE}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '14px 18px',
-            borderBottom: NEUTRAL_BORDER,
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 600, color: BOM_SUB_TOKENS.textPrimary }}>
-              新增 BOM 替代料关系
-            </div>
-            <div style={{ fontSize: 12, color: BOM_SUB_TOKENS.textSecondary, marginTop: 2 }}>
-              行级局部替代仅对目标整机生效，自动与防爆机型隔离
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭弹窗"
-            style={{ ...SECONDARY_BTN_STYLE, width: 30, padding: 0 }}
-          >
-            <X size={15} />
-          </button>
-        </div>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent
+        aria-label="新增 BOM 替代料"
+        style={{ maxWidth: 640, maxHeight: '88vh', display: 'flex', flexDirection: 'column' }}
+      >
+        <DialogHeader>
+          <DialogTitle>新增 BOM 替代料关系</DialogTitle>
+          <DialogDescription>
+            行级局部替代仅对目标整机生效，自动与防爆机型隔离
+          </DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} style={{ padding: 18, overflowY: 'auto', display: 'grid', gap: 12 }}>
+        <form onSubmit={handleSubmit} style={{ overflowY: 'auto', display: 'grid', gap: 12 }}>
           {exBlockedDetails ? (
             <div
               data-testid="ex-guard-block-alert"
@@ -354,24 +341,16 @@ export const BomSubstituteAddModal: React.FC<BomSubstituteAddModalProps> = ({
             />
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: 8,
-              paddingTop: 8,
-              borderTop: NEUTRAL_BORDER,
-            }}
-          >
+          <DialogFooter>
             <button type="button" onClick={onClose} style={SECONDARY_BTN_STYLE}>
               取消
             </button>
             <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>
               {submitting ? '核验并保存中...' : '保存替代关系'}
             </button>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </Overlay>
+      </DialogContent>
+    </Dialog>
   );
 };

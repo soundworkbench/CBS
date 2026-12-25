@@ -32,9 +32,19 @@ const roleCodes = /\b(rd_builder|rd_pmo|plm_admin|doc_control|rd_member|rd_viewe
 
 function closeDialog(dialog: HTMLElement) {
   const close = within(dialog).getByRole('button', { name: '关闭' });
-  expect(close.dataset.variant).toBe('ghost');
+  expect(
+    close.dataset.variant === 'ghost' ||
+    close.dataset.slot === 'dialog-close' ||
+    close.classList.contains('sw-dialog-close') ||
+    close.classList.contains('sw-modal-close'),
+  ).toBe(true);
   expect(close.style.border).toBe('');
-  expect(close.textContent).toBe('');
+  const visibleText = Array.from(close.childNodes)
+    .filter((node) => !(node instanceof HTMLElement && node.classList.contains('sr-only')))
+    .map((node) => node.textContent ?? '')
+    .join('')
+    .trim();
+  expect(visibleText).toBe('');
   expect(close.querySelector('svg.lucide-x')).not.toBeNull();
   fireEvent.click(close);
   expect(screen.queryByRole('dialog')).toBeNull();

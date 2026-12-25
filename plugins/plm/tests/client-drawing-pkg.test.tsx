@@ -279,20 +279,31 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
     // Comment preserved when submission returned false!
     expect(textarea.value).toBe('公差需二次确认');
 
-    const confirmDiscard = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-    try {
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      });
-      expect(onClose).not.toHaveBeenCalled();
-      expect(textarea.value).toBe('公差需二次确认');
-      await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      });
-      expect(onClose).toHaveBeenCalledTimes(1);
-    } finally {
-      confirmDiscard.mockRestore();
-    }
+    const drawerEl = container.querySelector<HTMLElement>('[data-drawing-pkg-drawer="true"]')!;
+    await act(async () => {
+      drawerEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    const cancelDiscardBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '继续编辑',
+    )!;
+    expect(cancelDiscardBtn).toBeTruthy();
+    await act(async () => {
+      cancelDiscardBtn.click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(textarea.value).toBe('公差需二次确认');
+    await act(async () => {
+      drawerEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    const confirmDiscardBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '放弃并关闭',
+    )!;
+    expect(confirmDiscardBtn).toBeTruthy();
+    await act(async () => {
+      confirmDiscardBtn.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     // P2-14: Authenticated blob download includes Authorization & X-Role headers
     const mockFetch = vi.fn().mockResolvedValue(
