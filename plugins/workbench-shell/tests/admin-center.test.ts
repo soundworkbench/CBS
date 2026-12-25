@@ -1,6 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { serverMcpRegistry, serverWorkbenchRegistry, WorkbenchShellPlugin, type HostApp, type HostDatabase } from '../src/server';
+import { serverMcpRegistry, serverWorkbenchRegistry, visibleDomains, WorkbenchShellPlugin, type HostApp, type HostDatabase } from '../src/server';
 import { allowlistTable } from '../src/server/admin-allowlist';
 import type { AdminDriftAudit } from '../src/shared/admin-drift';
 import type { AdminPlatformOverview } from '../src/shared/admin-platform';
@@ -56,7 +56,7 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
         },
       } };
       if (name === 'roles') return { model: { findAll: async () =>
-        ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales']
+        ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales', 'crm_global_viewer']
           .map(name => ({ name, title: name, config: 'hidden' })) } };
       if (name === 'rolesUsers') return { model: {
         async findAll({ where }: { where?: { userId: string | SQLInputValue[] } }) {
@@ -230,7 +230,7 @@ describe('admin center', () => {
     expect(roles).toMatchObject({ groups: {
       platform: [{ name: 'admin', securityLevel: 'privileged' }, { name: 'root', securityLevel: 'privileged' }],
       system: [{ name: 'member' }], qms: [{ name: 'qms_admin', securityLevel: 'standard' }],
-      crm: [{ name: 'crm_sales', securityLevel: 'standard' }],
+      crm: [{ name: 'crm_global_viewer', securityLevel: 'standard' }, { name: 'crm_sales', securityLevel: 'standard' }],
     } });
     const members = await call('adminListMembers', { role: 'rd_viewer', keyword: 'THR', domain: 'planning', limit: '1' });
     expect(members).toMatchObject({ total: 1, items: [
@@ -529,5 +529,48 @@ describe('role drift', () => {
     sql.exec("CREATE TRIGGER fail_log BEFORE INSERT ON sw_governance_audit_logs WHEN NEW.status='ok' BEGIN SELECT RAISE(ABORT,'fail'); END");
     await expect(call(approve, request(30))).rejects.toThrow('500');
     expect(sql.prepare('SELECT id FROM sw_role_exception_grants').all()).toEqual([]);
+  });
+
+  it('classifies crm_global_viewer as CRM read-only without admin privilege or write drift false positives', async () => {
+    const { app, call, sql } = await fixture();
+    serverWorkbenchRegistry(app).register({
+      id: 'crm', shortName: 'CRM', group: 'core-process', basePath: '/crm',
+      requiredRoles: ['crm_sales', 'crm_viewer', 'crm_global_viewer'],
+      menus: [
+        { key: 'crm-home', label: 'Sales', path: '/crm' },
+        { key: 'crm-admin', label: 'CRM Admin', path: '/crm/admin', requiredRoles: ['crm_admin'] },
+      ],
+    });
+    const visible = visibleDomains(serverWorkbenchRegistry(app).getSnapshot(), ['crm_global_viewer']);
+    expect(visible.map(domain => domain.id)).toEqual(['hub', 'crm']);
+    expect(visible.find(domain => domain.id === 'crm')?.menus.map(menu => menu.key)).toEqual(['crm-home']);
+
+    sql.exec(`
+      INSERT INTO users VALUES (5,'exec_crm','Exec','active'),(6,'sales_ro','SalesRO','active'),
+        (7,'svc_crm_ro','ServiceRO','active'),(8,'rd_cross','RdCross','active');
+      INSERT INTO rolesUsers VALUES (5,'crm_global_viewer',1),(6,'crm_global_viewer',1),
+        (7,'crm_global_viewer',1),(8,'crm_global_viewer',1);
+      CREATE TABLE rd_org_directory_members(linked_user_id TEXT,department_name TEXT,active INTEGER);
+      INSERT INTO rd_org_directory_members VALUES ('5','管理层',1),('6','销售部',1),('8','Engineering',1);
+    `);
+
+    await expect(call('adminListRoles', {}, '5', 'crm_global_viewer')).rejects.toThrow('403');
+    expect(await call('adminListMembers', { domain: 'crm', role: 'crm_global_viewer' })).toMatchObject({
+      total: 4,
+      items: [
+        { id: '5', roles: ['crm_global_viewer'], domains: ['crm', 'hub'] },
+        { id: '6', roles: ['crm_global_viewer'], domains: ['crm', 'hub'] },
+        { id: '7', roles: ['crm_global_viewer'], domains: ['crm', 'hub'] },
+        { id: '8', roles: ['crm_global_viewer'], domains: ['crm', 'hub'] },
+      ],
+    });
+
+    const audit = await call<AdminDriftAudit>(read);
+    expect(audit.items.some(item => item.type === 'service_overprivileged')).toBe(false);
+    const crmGlobalFindings = audit.items.filter(item => item.permissions.includes('crm_global_viewer'));
+    expect(crmGlobalFindings).toHaveLength(1);
+    expect(crmGlobalFindings[0]).toMatchObject({
+      type: 'cross_dept_drift', department: 'rd', risk: 'medium', permissions: ['crm_global_viewer'],
+    });
   });
 });
