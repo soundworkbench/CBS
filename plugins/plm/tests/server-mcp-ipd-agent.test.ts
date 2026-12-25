@@ -6,6 +6,10 @@ import { attachmentBindings } from '../../workbench-shell/src/shared/server-regi
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import { IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
 import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
+import { createCollabOpsActions } from '../src/server/collab-ops/actions';
+import { rdCommentsCollection } from '../src/server/collab-ops/collections';
+import { executeMcpTool } from '../src/server/mcp/tools';
+import { RdReadCache } from '../src/server/read-cache';
 import bomHeaders from '../src/server/collections/rd_plm_bom_headers';
 import bomRows from '../src/server/collections/rd_plm_bom_rows';
 import cadFiles from '../src/server/collections/rd_plm_cad_files';
@@ -50,7 +54,7 @@ function actor(roles: string[]) {
 
 async function setup() {
   const db = createSchemaEnforcingMockDb();
-  for (const def of [rdMcpAuditLogsCollection, bomHeaders, bomRows, cadFiles, ecns, parts, sapJobs,
+  for (const def of [rdMcpAuditLogsCollection, rdCommentsCollection, bomHeaders, bomRows, cadFiles, ecns, parts, sapJobs,
     ...DRAFT_EBOM_COLLECTIONS, rdIpdIssuesCollection, rdIpdRequirementsCollection, rdIpdRisksCollection, ...TEST_MGMT_COLLECTIONS]) db.collection(def);
   const model = (name: string) => db.getCollection(name).model;
   for (const project of ['A', 'B']) {
@@ -78,7 +82,7 @@ describe('IPD 节点 MCP', () => {
     const { call, model, rows } = await setup();
     const reviewEventTools = [
       'ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit',
-      'ipd_prereview_checklist_toggle', 'ipd_node_attachment_read', 'ipd_node_comment_create',
+      'ipd_prereview_checklist_toggle', 'ipd_node_attachment_read', 'ipd_node_comment_create', 'ipd_node_comments_list',
     ];
     for (const role of ['rd_member', 'rd_viewer', 'member']) {
       const visible = listVisibleMcpToolsForContext(actor([role])).map(t => t.name);
@@ -970,6 +974,7 @@ describe('IPD 节点 MCP', () => {
     });
 
     const mdContent = Buffer.from('# 声学设计草稿\n\n参数 A=1.2', 'utf8');
+    const maxBytes = 30 * 1024 * 1024;
     const pdfContent = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
     const contentById = new Map<string, { record: Record<string, unknown>; content: Buffer }>([
       ['att-md-1', {
@@ -981,7 +986,7 @@ describe('IPD 节点 MCP', () => {
         content: pdfContent,
       }],
       ['att-oversize', {
-        record: { id: 'att-oversize', domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(delivAStart.id), filename: 'huge.pdf', mimeType: 'application/pdf', sizeBytes: 11 * 1024 * 1024 },
+        record: { id: 'att-oversize', domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(delivAStart.id), filename: 'huge.pdf', mimeType: 'application/pdf', sizeBytes: maxBytes + 1 },
         content: pdfContent,
       }],
     ]);
@@ -1084,19 +1089,103 @@ describe('IPD 节点 MCP', () => {
         { id: 'att-md-1', domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(delivAStart.id) },
       )).toBe(false);
 
-      // 5. Oversize attachment (>10 MB) rejected with 413
+      // Reject oversized metadata before fetching any bytes.
       const rawDeliv = rows('rd_node_deliverables').find(r => r.id === delivAStart.id)!;
       rawDeliv.active_attachment_ids = ['att-md-1', 'att-pdf-1', 'att-oversize'];
       await filesModel.create({
         id: 'att-oversize', domain: 'rd_deliverables', entity_type: 'node_deliverable', entity_id: String(delivAStart.id),
-        filename: 'huge.pdf', mime_type: 'application/pdf', size_bytes: 11 * 1024 * 1024, visibility: 'domain', deleted_at: null, created_at: new Date(),
+        filename: 'huge.pdf', mime_type: 'application/pdf', size_bytes: maxBytes + 1, visibility: 'domain', deleted_at: null, created_at: new Date(),
       });
+      get.mockClear();
       await expect(call('ipd_node_attachment_read', {
         project_id: 'A', node_key: 'start', attachment_id: 'att-oversize',
       }, agent)).rejects.toMatchObject({ status: 413, code: 'ATTACHMENT_TOO_LARGE' });
+      expect(get).not.toHaveBeenCalled();
+
+      const file = contentById.get('att-md-1')!;
+      const bytes = Buffer.alloc(maxBytes + 1, 'a');
+      rows('sw_attachments').find(row => row.id === 'att-md-1')!.size_bytes = maxBytes;
+      file.record.sizeBytes = maxBytes;
+      file.content = bytes.subarray(0, maxBytes);
+      const read = () => call('ipd_node_attachment_read', { ...node, attachment_id: 'att-md-1' }, agent);
+      const atLimit = await read();
+      expect(atLimit.size_bytes).toBe(maxBytes);
+      expect(atLimit.content_text.length).toBe(maxBytes);
+      file.content = bytes;
+      await expect(read()).rejects.toMatchObject({ status: 413, code: 'ATTACHMENT_TOO_LARGE' });
     } finally {
       unregister();
     }
+  });
+
+  it('refreshes the cached drawer and MCP thread immediately after a review comment is committed', async () => {
+    const { db, model, rows, call } = await setup();
+    const database = db as unknown as Database;
+    const cache = new RdReadCache();
+    const list = cache.wrap('commentsList', createCollabOpsActions(database).commentsList, database);
+    const entityId = JSON.stringify(['A', 'node_2_17']);
+    await model('rd_workflow_nodes').create({ project_work_item_id: 'A', node_key: 'node_2_17' });
+    const drawer = async () => {
+      const ctx = {
+        state: { currentUser: { id: 7 } }, request: { query: { entityType: 'review_node', entityId } },
+        status: 200, body: undefined as unknown,
+      };
+      await list(ctx as any, async () => {});
+      return ctx.body;
+    };
+    expect(await drawer()).toMatchObject({ data: { items: [] } });
+    expect(cache.getStats().size).toBe(1);
+    const result = await executeMcpTool(getMcpToolByName('ipd_node_comment_create')!, database, {
+      project_id: 'A', node_key: '2.17', body: '<b>复核通过</b>',
+    }, actor(agent), new AbortController().signal, cache);
+    const saved = rows('rd_comments')[0]!;
+    expect(saved).toMatchObject({
+      entity_type: 'review_node', entity_id: entityId, project_id: 'A', author_user_id: 7,
+      author_name: '研发评审成员', body: '[AI 评审意见] 复核通过', created_at: expect.any(Date), is_deleted: false,
+    });
+    const createdAt = (saved.created_at as Date).toISOString();
+    expect(result).toMatchObject({
+      targetEntity: 'rd_comments', data: { comment_id: saved.id, body: saved.body, created_at: createdAt },
+    });
+    expect(await drawer()).toMatchObject({ data: { items: [{
+      id: saved.id, entityType: 'review_node', entityId, body: saved.body, createdAt,
+    }] } });
+    const page = await call('ipd_node_comments_list', { project_id: 'A', node_key: 'node_2_17' }, agent);
+    expect(page.items).toEqual([{
+      comment_id: saved.id, parent_comment_id: null, body: saved.body, created_at: createdAt, is_deleted: false,
+    }]);
+  });
+
+  it('pages only the requested discussion, redacts identities and never exposes withdrawn text', async () => {
+    const { call, model } = await setup();
+    const comments = model('rd_comments');
+    const base = {
+      entity_type: 'review_node', entity_id: JSON.stringify(['A', 'start']), project_id: 'A',
+      author_user_id: 42, author_name: '隐藏作者', mentions_json: [{ userId: '43', displayName: '隐藏成员' }],
+      created_at: new Date('2026-01-02T00:00:00Z'), body: '撤回前正文', is_deleted: true,
+    };
+    await comments.create(base);
+    const contact = ['fixture', '@', 'example', '.', 'invalid'].join('');
+    await comments.create({
+      ...base, created_at: new Date('2026-01-01T00:00:00Z'), is_deleted: false, body: '@隐藏成员 请复核 ' + contact,
+    });
+    await comments.create({ ...base, entity_type: 'task' });
+    await comments.create({ ...base, entity_id: JSON.stringify(['A', 'next']) });
+    await comments.create({ ...base, project_id: 'B', entity_id: JSON.stringify(['B', 'start']) });
+    const list = (args = {}) => call('ipd_node_comments_list', { ...node, limit: 1, ...args }, agent);
+    const first = await list();
+    expect(first).toMatchObject({ total: 2, page: 1, limit: 1, has_more: true, items: [{ is_deleted: false }] });
+    expect(first.items[0].body).toContain('请复核');
+    for (const field of [contact, '隐藏作者', '隐藏成员', 'author', 'mentions']) {
+      expect(JSON.stringify(first)).not.toContain(field);
+    }
+    expect(await list({ page: 2 })).toMatchObject({
+      total: 2, has_more: false, items: [{ is_deleted: true, body: '该评论已撤回' }],
+    });
+    await expect(list({ project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    await expect(list({ node_key: 'missing' })).rejects.toMatchObject({ status: 404 });
+    await expect(list({ limit: 101 })).rejects.toMatchObject({ status: 400 });
+    await expect(list({ entity_id: base.entity_id })).rejects.toMatchObject({ status: 400 });
   });
 
   it('writes node comments with explicit source tag, zero-PII guard, role auth, project scope, and audit logs', async () => {
@@ -1123,7 +1212,8 @@ describe('IPD 节点 MCP', () => {
     }, agent);
     expect(c3.body).toBe('[AI 评审意见] 预检通过，无阻断项。');
 
-    expect(rows('rd_node_comments')).toHaveLength(3);
+    expect(rows('rd_comments')).toHaveLength(3);
+    expect(rows('rd_node_comments')).toHaveLength(0);
     expect(rows('rd_node_audit_logs').filter(r => r.action === 'comment_added' && r.source_channel === 'mcp')).toHaveLength(3);
     expect(rows('rd_mcp_audit_logs').filter(r => r.tool_name === 'ipd_node_comment_create')).toHaveLength(3);
 
@@ -1153,7 +1243,12 @@ describe('IPD 节点 MCP', () => {
       project_id: 'A', node_key: 'start', body: '测'.repeat(1995),
     }, ['rd_pmo'])).rejects.toMatchObject({ status: 400, code: 'COMMENT_TOO_LONG' });
 
+    rows('rd_projects').find(row => row.work_item_id === 'A')!.source = 'meegle';
+    await expect(call('ipd_node_comment_create', { ...node, body: '同步项目只读' }, agent))
+      .rejects.toMatchObject({ status: 409, code: 'PROJECT_READONLY_MEEGLE' });
+
     // No extra comments written on rejected calls
-    expect(rows('rd_node_comments')).toHaveLength(3);
+    expect(rows('rd_comments')).toHaveLength(3);
+    expect(rows('rd_node_comments')).toHaveLength(0);
   });
 });
