@@ -2577,7 +2577,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
       root.render(<WithWorkbenchRole><InsightsHarness catalog /></WithWorkbenchRole>);
     });
     expect(container.querySelectorAll('[data-product-reconciliation] .sw-stat-card')).toHaveLength(5);
-    expect(container.querySelector('[data-insights-panel] .sw-table-toolbar')).toBeTruthy();
+    expect(container.querySelector('[data-insights-panel] .sw-cv-toolbar')).toBeTruthy();
     expect(container.querySelector('[data-insights-panel] .sw-cv-grid')).toBeTruthy();
     const insightRowIds = new Set(
       Array.from(

@@ -237,8 +237,11 @@ export function buildIssueCollectionColumns({
         label: '序号',
         align: 'right',
         locked: true,
+        pinned: 'left',
         width: 68,
         minWidth: 64,
+        filter: 'number',
+        filterValueGetter: (issue) => complaintRowNumbers.get(issue.id) ?? null,
         render: (issue) => (
           <span className="rd-align-right rd-col-nowrap">{complaintRowNumbers.get(issue.id)}</span>
         ),
@@ -248,7 +251,10 @@ export function buildIssueCollectionColumns({
         label: '客诉内容',
         primary: true,
         locked: true,
+        pinned: 'left',
         minWidth: 200,
+        filter: 'text',
+        filterValueGetter: (issue) => complaintContent(issue),
         render: (issue) => {
           const text = complaintContent(issue);
           return (
@@ -263,6 +269,8 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.productLine,
         width: 110,
         minWidth: 96,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.productLine || '未分类',
         render: (issue) => <span className="rd-col-nowrap">{issue.productLine || '未分类'}</span>,
       },
       {
@@ -270,6 +278,8 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.productModel,
         width: 120,
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.productModel || issue.productCode || '',
         render: (issue) => <span className="rd-col-nowrap">{issue.productModel || issue.productCode || '—'}</span>,
       },
       {
@@ -277,6 +287,8 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.faultCategory,
         width: 120,
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.faultCategory || '',
         render: (issue) => <span className="rd-col-nowrap">{issue.faultCategory || '—'}</span>,
       },
       {
@@ -284,6 +296,8 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.severity,
         width: 96,
         minWidth: 84,
+        filter: 'text',
+        filterValueGetter: (issue) => IPD_ISSUE_SEVERITY_LABELS[issue.severity] ?? issue.severity,
         render: (issue) => (
           <span className="rd-col-nowrap">
             <SemanticPill label={IPD_ISSUE_SEVERITY_LABELS[issue.severity]} tone={SEVERITY_TONE[issue.severity]} />
@@ -295,6 +309,8 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.maskedCustomer,
         width: 120,
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.maskedCustomer || '＊＊＊',
         render: (issue) => <span className="rd-col-nowrap">{issue.maskedCustomer || '＊＊＊'}</span>,
       },
       {
@@ -302,6 +318,11 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.ownerName,
         width: 130,
         minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (issue) => {
+          const { owner, others } = complaintPeople(issue);
+          return issue.followUpNames && others.length ? `${owner} +${others.length} 协同` : owner;
+        },
         render: (issue) => {
           const { owner, others } = complaintPeople(issue);
           return (
@@ -316,6 +337,8 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.collaborators,
         width: 150,
         minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (issue) => complaintPeople(issue).others.join('、'),
         render: (issue) => {
           const names = complaintPeople(issue).others.join('、') || '—';
           return <span className="rd-cell-clamp-2" title={names}>{names}</span>;
@@ -326,6 +349,8 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.reportedOn,
         width: 112,
         minWidth: 104,
+        filter: 'date',
+        filterValueGetter: (issue) => issue.reportedOn ?? '',
         render: (issue) => <span className="rd-col-nowrap">{issue.reportedOn || '—'}</span>,
       },
       {
@@ -333,6 +358,9 @@ export function buildIssueCollectionColumns({
         label: complaintColumns.status,
         width: 100,
         minWidth: 88,
+        filter: 'text',
+        filterValueGetter: (issue) =>
+          issue.temporarilyClosed ? '暂时关闭' : IPD_ISSUE_STATUS_LABELS[issue.status],
         render: (issue) => (
           <span className="rd-col-nowrap">
             {issue.temporarilyClosed
@@ -399,6 +427,7 @@ export function buildIssueCollectionColumns({
       key: 'select',
       label: '选择',
       locked: true,
+      pinned: 'left',
       width: 44,
       minWidth: 44,
       maxWidth: 48,
@@ -415,20 +444,48 @@ export function buildIssueCollectionColumns({
     });
   }
 
+  const issueFilterMetaByKey: Record<
+    string,
+    { filter: 'text' | 'date'; filterValueGetter: (issue: IpdIssueRecord) => string }
+  > = {
+    title: { filter: 'text', filterValueGetter: (i) => `${i.issueCode} ${i.title}`.trim() },
+    sourceType: {
+      filter: 'text',
+      filterValueGetter: (i) =>
+        sourceLabel(
+          i.sourceType,
+          i.sourceType === 'customer_complaint' ? '客户投诉' : ISSUE_3IN1_SOURCE_LABELS[i.sourceType],
+        ),
+    },
+    severity: { filter: 'text', filterValueGetter: (i) => IPD_ISSUE_SEVERITY_LABELS[i.severity] ?? i.severity },
+    status: { filter: 'text', filterValueGetter: (i) => IPD_ISSUE_STATUS_LABELS[i.status] ?? i.status },
+    projectName: {
+      filter: 'text',
+      filterValueGetter: (i) => formatProjectDisplayName(i.projectId, projectNames.get(i.projectId)),
+    },
+    productCode: { filter: 'text', filterValueGetter: (i) => i.productCode || '' },
+    ownerName: { filter: 'text', filterValueGetter: (i) => personName(i.ownerName) || '待分配' },
+    dueDate: { filter: 'date', filterValueGetter: (i) => i.dueDate ?? '' },
+    linkedEcrNo: { filter: 'text', filterValueGetter: (i) => i.linkedEcrNo || '未转变更' },
+  };
+
   for (const key of orderedKeys) {
     const label = headings.issues[key] ?? key;
     const tier = widthByKey.get(key) ?? 'standard';
     const px = columnWidth(tier);
     const isTitle = key === 'title';
+    const filterMeta = issueFilterMetaByKey[key];
     cols.push({
       key,
       label,
       primary: isTitle,
+      ...(isTitle ? { pinned: 'left' as const } : {}),
       locked: ISSUE_LOCKED_KEYS.has(key),
       defaultHidden: ISSUE_DEFAULT_HIDDEN_KEYS.has(key),
       ...(isTitle
         ? { minWidth: tier === 'wide' ? 200 : tier === 'compact' ? 160 : 180 }
         : { width: px, minWidth: px }),
+      ...(filterMeta ? { filter: filterMeta.filter, filterValueGetter: filterMeta.filterValueGetter } : {}),
       render: renderersByKey[key],
     });
   }

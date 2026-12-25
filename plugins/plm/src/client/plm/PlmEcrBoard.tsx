@@ -215,10 +215,13 @@ export function PlmEcrBoard({
         label: '变更单号',
         primary: true,
         locked: true,
+        pinned: 'left',
         sortKey: 'ecrNo',
         width: 148,
         minWidth: 120,
         maxWidth: 200,
+        filter: 'text',
+        filterValueGetter: (ecr) => ecr.originalEcrNo ?? ecr.ecrNo,
         render: (ecr) => (
           <span className="inline-flex flex-col items-start gap-1">
             <span className="plm-code" style={{ fontWeight: 600 }}>
@@ -232,6 +235,9 @@ export function PlmEcrBoard({
         key: 'summary',
         label: '变更概要与关联产品',
         minWidth: 240,
+        filter: 'text',
+        filterValueGetter: (ecr) =>
+          [ecr.title, ecr.productModel, ecr.applicant, ...ecr.targetMaterials].filter(Boolean).join(' '),
         render: (ecr) => (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
             <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -267,6 +273,8 @@ export function PlmEcrBoard({
         width: 112,
         minWidth: 96,
         maxWidth: 150,
+        filter: 'text',
+        filterValueGetter: (ecr) => (ECR_STATUS_META[ecr.status] ?? ECR_STATUS_META.draft).label,
         render: (ecr) => {
           const st = ECR_STATUS_META[ecr.status] ?? ECR_STATUS_META.draft;
           return <StatusPill tone={st.tone}>{st.label}</StatusPill>;
@@ -278,6 +286,8 @@ export function PlmEcrBoard({
         width: 156,
         minWidth: 136,
         maxWidth: 220,
+        filter: 'number',
+        filterValueGetter: (ecr) => getReviewProgress(ecr).pct,
         render: (ecr) => {
           const prog = getReviewProgress(ecr);
           return (
@@ -315,6 +325,8 @@ export function PlmEcrBoard({
         width: 96,
         minWidth: 84,
         maxWidth: 128,
+        filter: 'text',
+        filterValueGetter: (ecr) => (ecr.involvesCertification ? '涉及认证' : '否'),
         render: (ecr) =>
           ecr.involvesCertification ? (
             <StatusPill tone="danger">涉及认证</StatusPill>
@@ -329,6 +341,8 @@ export function PlmEcrBoard({
         width: 92,
         minWidth: 84,
         maxWidth: 124,
+        filter: 'text',
+        filterValueGetter: (ecr) => ((ecr.notifyStatus ?? 'unnotified') === 'notified' ? '已通知' : '待通知'),
         render: (ecr) => {
           const isNotified = (ecr.notifyStatus ?? 'unnotified') === 'notified';
           return (
@@ -346,6 +360,8 @@ export function PlmEcrBoard({
         width: 108,
         minWidth: 96,
         maxWidth: 140,
+        filter: 'date',
+        filterValueGetter: (ecr) => ecr.applyDate || ecr.createdAt.slice(0, 10),
         render: (ecr) => (
           <span
             className="rd-col-nowrap"
@@ -467,6 +483,7 @@ export function PlmEcrBoard({
         pageSize={PAGE_SIZE}
         density="compact"
         tableEngine="grid"
+        exportable={{ fileName: '设计变更申请ECR.csv' }}
         activeId={selectedEcrNo}
         onActiveIdChange={(id) => {
           if (!id) return;
