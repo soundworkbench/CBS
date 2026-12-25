@@ -116,6 +116,10 @@ export async function previewAs(actor: CrmActor, target: unknown, read: ActorRea
   return { ...await read(id), impersonating: true };
 }
 
+export function withoutReadOnlyRoles(actor: CrmActor): CrmActor {
+  return { ...actor, roles: actor.roles.filter(role => !isReadOnlyCrmRole(role)) };
+}
+
 export function requireWritable(actor: CrmActor) {
   requireAccess(!actor.impersonating, 'IMPERSONATE_READONLY');
   requireAccess(actor.roles.some(role => !isReadOnlyCrmRole(role)));
@@ -147,11 +151,16 @@ export function requireRecordAccess(actor: CrmActor, record: SalesRecordScope) {
   }));
 }
 
+export function requireWritableRecordAccess(actor: CrmActor, record: SalesRecordScope) {
+  requireWritable(actor);
+  requireRecordAccess(withoutReadOnlyRoles(actor), record);
+}
+
 // Evaluate the record scope through the listed roles only, so that a second role
 // held by the same member never widens what an action may touch.
 export function requireRoleAccess(actor: CrmActor, allowed: readonly CrmRole[], record: SalesRecordScope) {
   requireWritable(actor);
-  requireRecordAccess({ ...actor, roles: actor.roles.filter(role => allowed.includes(role)) }, record);
+  requireRecordAccess({ ...actor, roles: actor.roles.filter(role => !isReadOnlyCrmRole(role) && allowed.includes(role)) }, record);
 }
 
 export function requireCreateScope(actor: CrmActor, region: unknown, productLine: unknown) {

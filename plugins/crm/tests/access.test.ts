@@ -4,7 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { createMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
 import { CRM_ROLES, isReadOnlyCrmRole, READONLY_CRM_ROLES } from '../src/shared/roles';
 import {
-  CrmDenied, createActorReader, previewAs, requireApproval, requireRecordAccess, requireWritable, type CrmActor,
+  CrmDenied, createActorReader, previewAs, requireApproval, requireRecordAccess, requireWritable,
+  requireWritableRecordAccess, type CrmActor,
 } from '../src/server/access';
 import { accessAction, crmMcpProvider, guardResources } from '../src/server/actions';
 import { ensureCrmSchema } from '../src/server/schema';
@@ -115,6 +116,10 @@ it('enforces the independent product line lock and keeps approval within the app
   const globalViewer: CrmActor = { ...admin, id: '99', department: 'other', team: 'Z', region: 'west', roles: ['crm_global_viewer'] };
   expect(() => requireRecordAccess(globalViewer, record)).not.toThrow();
   expect(() => requireRecordAccess(globalViewer, { ...record, productLine: 'beta' })).toThrow('PRODUCT_LINE_LOCKED');
+  const salesGlobalViewer: CrmActor = { ...admin, id: '99', department: 'other', team: 'Z', region: 'west', roles: ['crm_sales', 'crm_global_viewer'] };
+  expect(() => requireRecordAccess(salesGlobalViewer, record)).not.toThrow();
+  expect(() => requireWritableRecordAccess(salesGlobalViewer, record)).toThrow(CrmDenied);
+  expect(() => requireWritableRecordAccess(salesGlobalViewer, { ...record, ownerId: '99' })).not.toThrow();
 });
 
 it('previews only the target scope and rejects nested or non-admin previews and writes', async () => {

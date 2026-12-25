@@ -82,8 +82,9 @@ export function createDealSettings(run: LeadStore['run']) {
     async authorize(actor: CrmActor, ...actions: CrmAction[]): Promise<CrmActor> {
       const rules = await policy();
       const roles = actions.reduce((left, action) => permitted(left, rules, action), actor.roles);
-      if (!roles.length) throw new CrmDenied('CRM_ACTION_DENIED');
-      const narrowed = { ...actor, roles };
+      const effective = actions.every(isRead) ? roles : roles.filter(role => !isReadOnlyCrmRole(role));
+      if (!effective.length) throw new CrmDenied('CRM_ACTION_DENIED');
+      const narrowed = { ...actor, roles: effective };
       if (!actions.every(isRead)) requireWritable(narrowed);
       return narrowed;
     },

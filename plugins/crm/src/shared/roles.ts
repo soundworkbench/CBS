@@ -13,8 +13,8 @@ export const ROLE_LABELS = {
 
 export type CrmRole = keyof typeof ROLE_LABELS;
 export const CRM_ROLES = Object.keys(ROLE_LABELS) as CrmRole[];
-export const READONLY_CRM_ROLES: readonly CrmRole[] = ['crm_viewer', 'crm_global_viewer'];
 export const isCrmRole = (role: unknown): role is CrmRole =>
   typeof role === 'string' && Object.hasOwn(ROLE_LABELS, role);
 export const isReadOnlyCrmRole = (role: unknown): boolean =>
-  isCrmRole(role) && READONLY_CRM_ROLES.includes(role);
+  role === 'crm_viewer' || role === 'crm_global_viewer';
+export const READONLY_CRM_ROLES: readonly CrmRole[] = CRM_ROLES.filter(isReadOnlyCrmRole);

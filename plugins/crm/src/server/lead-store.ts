@@ -117,8 +117,8 @@ export const inPool = (accountId: string) =>
   'EXISTS (SELECT 1 FROM crm_pool_records p WHERE p.account_id = ' + accountId + " AND p.status = 'available')";
 
 export type LeadView = 'personal' | 'management';
-const GLOBAL_ROLES = ['crm_admin', 'crm_mgmt', 'crm_product_lead', 'crm_global_viewer'];
-export const seesAllRegions = (actor: CrmActor) => actor.roles.some(role => GLOBAL_ROLES.includes(role));
+export const seesAllRegions = (actor: CrmActor) => actor.roles.some(role =>
+  role === 'crm_admin' || role === 'crm_mgmt' || role === 'crm_product_lead' || role === 'crm_global_viewer');
 
 // SQL counterpart of requireRecordAccess. The product line always applies, and roles only widen by OR.
 export function scopeFilter(actor: CrmActor, view: LeadView, binds: Binds): string {

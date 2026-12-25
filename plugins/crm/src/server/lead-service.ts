@@ -7,10 +7,10 @@ import {
 } from '../shared/lead-domain';
 import { channelItems, defaultChannels, type LeadChannels } from '../shared/lead-channels';
 import { parseMedia, recognizeMedia } from './lead-media';
-import { isReadOnlyCrmRole, type CrmRole } from '../shared/roles';
+import type { CrmRole } from '../shared/roles';
 import {
-  CrmDenied, requireCreateScope, requireRecordAccess, requireRoleAccess, requireWritable,
-  type ActorReader, type CrmActor, type SalesRecordScope,
+  CrmDenied, requireCreateScope, requireRecordAccess, requireRoleAccess, requireWritable, requireWritableRecordAccess,
+  withoutReadOnlyRoles, type ActorReader, type CrmActor, type SalesRecordScope,
 } from './access';
 import { emailOf, handleOf, phoneOf } from './account-contacts';
 import { accountScope, codeOf, createAccountStore, plainName } from './account-store';
@@ -224,9 +224,11 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         replayOf(known, hash);
         const lead = await store.byId(known.leadId, tx);
         // The sender of a review event may repeat it without ever seeing the lead behind it.
-        if (REVIEW_KINDS.includes(known.kind) && known.actorId === actor.id) return reviewResult(actor, lead, true);
-        requireRecordAccess(actor, lead);
-        if (REVIEW_KINDS.includes(known.kind)) return reviewResult(actor, lead, true);
+        if (REVIEW_KINDS.includes(known.kind)) {
+          if (known.actorId !== actor.id) requireRecordAccess(actor, lead);
+          return reviewResult(actor, lead, true);
+        }
+        requireWritableRecordAccess(actor, lead);
         return {
           created: false, merged: known.kind === 'callback', reviewRequired: false, eventPersisted: true,
           replayed: true, masked: false, lead: publicLead(lead, true),
@@ -262,7 +264,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
 
       const lead = existing;
       const recent = now.getTime() - Date.parse(lead.updatedAt) <= CALLBACK_MERGE_HOURS * HOUR;
-      const inScope = canAccess(actor, lead) && lead.region === territory.region && lead.productLine === territory.productLine;
+      const inScope = canAccess(withoutReadOnlyRoles(actor), lead) && lead.region === territory.region && lead.productLine === territory.productLine;
       if (entry === 'callback' && recent && ownerId && !inScope) throw new CrmDenied();
       if (entry !== 'callback' || !recent || !inScope || FINISHED_STATUSES.includes(lead.status)) {
         // Keep the event for review and leave the company, the owner and the version of the lead alone.
@@ -843,7 +845,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const names = await people.names([lead.ownerId, ...events.flatMap(event => [event.actorId, receiverOf(event)])]);
       return {
         lead: {
-          ...publicLead(lead, lead.ownerId === actor.id || !actor.roles.every(isReadOnlyCrmRole)),
+          ...publicLead(lead, lead.ownerId === actor.id || canAccess(withoutReadOnlyRoles(actor), lead)),
           overdue: isOverdue(lead, contacted, clock(), calendar, ownerHours),
           ownerName: names.get(lead.ownerId) ?? null, matchedAccount,
         },

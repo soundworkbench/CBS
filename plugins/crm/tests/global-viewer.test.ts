@@ -282,4 +282,79 @@ describe('crm_global_viewer role (global read-only + zero plaintext PII + strict
       unregister();
     }
   });
+
+  it('keeps non-owner PII masked and blocks writes to other owners when crm_sales is combined with crm_global_viewer', async () => {
+    // User 4 is a regular east/alpha crm_sales; grant crm_global_viewer on top of crm_sales.
+    df.state.tables.rolesUsers.push({ userId: 4, roleName: 'crm_global_viewer' });
+    await df.configure('platform', 'rbac_policies', { rules: rulesWithGlobalViewer(policyRules(), true) });
+    const composite = await df.actor(4);
+    expect(composite.roles).toEqual(['crm_sales', 'crm_global_viewer']);
+
+    // Own lead (owner 4) vs other owner's alpha lead (owner 8).
+    const ownLead = await df.lead(4, { phone: mobile, contactName: '本人线索联系人' });
+    const otherLead = await df.lead(8, { phone: altMobile, contactName: '他人线索联系人' });
+    await df.pg.query('UPDATE crm_leads SET contact_email = $1, contact_im = $2 WHERE id = $3', [altMail, handle, otherLead.id]);
+
+    // Other owner's alpha account, contact & deal.
+    const otherAccount = await df.account(8, { name: '他人alpha客户' });
+    const { contact: otherContact } = await df.accounts.createContact(await df.actor(8), {
+      accountId: otherAccount.id, name: '他人对接人', phone: altMobile, email: altMail, imHandle: handle,
+    });
+    const otherDeal = await df.deal(8, { accountId: otherAccount.id, name: '他人alpha商机' });
+
+    // Read: composite actor can view other owner's alpha lead in management view & detail, but PII stays masked.
+    const listRes = await df.leads.leadList(composite, { view: 'management' });
+    expect(listRes.items.map(item => item.id).sort()).toEqual([ownLead.id, otherLead.id].sort());
+    const otherDetail = await df.leads.leadGet(composite, { leadId: otherLead.id });
+    expect(otherDetail.lead.id).toBe(otherLead.id);
+    expect(otherDetail.lead.phone).not.toBe(altMobile);
+    expect(otherDetail.lead.email).not.toBe(altMail);
+    expect(otherDetail.lead.wechat).not.toBe(handle);
+    expect(JSON.stringify(otherDetail)).not.toContain(altMobile);
+    expect(JSON.stringify(otherDetail)).not.toContain(altMail);
+    expect(JSON.stringify(otherDetail)).not.toContain(handle);
+
+    // Read: own lead still returns plaintext contact info as normal crm_sales.
+    const ownDetail = await df.leads.leadGet(composite, { leadId: ownLead.id });
+    expect(ownDetail.lead.phone).toBe(mobile);
+
+    // Write denial: crm_global_viewer must NOT widen write scope on other owner's lead, account, contact, or deal.
+    await expect(df.leads.updateLead(composite, {
+      leadId: otherLead.id, eventKey: df.key(), version: otherLead.version, requirementSummary: '越权修改',
+    })).rejects.toMatchObject(denied);
+    await expect(df.leads.scoreLead(composite, { leadId: otherLead.id, eventKey: df.key() })).rejects.toMatchObject(denied);
+    await expect(df.leads.advanceStage(composite, {
+      leadId: otherLead.id, eventKey: df.key(), version: otherLead.version, toStatus: 'qualified',
+    })).rejects.toMatchObject(denied);
+    await expect(df.leads.createLead(composite, {
+      eventKey: df.key(), productLine: 'alpha', company: '越权指定他人公司', ownerId: '8',
+    })).rejects.toMatchObject(denied);
+
+    // Callback merge on other owner's lead must NOT mutate the lead or return plaintext PII.
+    const cbRes = await df.leads.callbackMerge(composite, {
+      eventKey: df.key(), productLine: 'alpha', phone: altMobile, requirementSummary: '回呼试探',
+    });
+    expect(cbRes.merged).toBe(false);
+    expect(cbRes.reviewRequired).toBe(true);
+    expect(JSON.stringify(cbRes)).not.toContain(altMobile);
+    expect(JSON.stringify(cbRes)).not.toContain(altMail);
+    expect(JSON.stringify(cbRes)).not.toContain(handle);
+
+    await expect(df.accounts.updateAccount(composite, {
+      accountId: otherAccount.id, version: otherAccount.version, name: '越权改客户',
+    })).rejects.toMatchObject(denied);
+    await expect(df.accounts.updateContact(composite, {
+      contactId: otherContact.id, version: otherContact.version, name: '越权改联系人',
+    })).rejects.toMatchObject(denied);
+    await expect(df.accounts.revealContact(composite, { contactId: otherContact.id })).rejects.toMatchObject(denied);
+    await expect(df.actions.updateDeal(composite, {
+      dealId: otherDeal.id, version: otherDeal.version, name: '越权改商机',
+    })).rejects.toMatchObject(denied);
+    await expect(df.actions.advanceDeal(composite, {
+      dealId: otherDeal.id, version: otherDeal.version, toStage: 'solution',
+    })).rejects.toMatchObject(denied);
+    await expect(df.actions.createBlocker(composite, {
+      dealId: otherDeal.id, title: '越权卡点', targetDepartment: 'rd', assigneeId: '20', dueDate: '2026-12-25',
+    })).rejects.toMatchObject(denied);
+  });
 });
