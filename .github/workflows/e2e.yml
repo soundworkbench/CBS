@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
@@ -63,4 +63,4 @@ jobs:
           done
       - run: |
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --ignore-scripts --no-fund @playwright/test@1.56.1
-          NODE_PATH="$RUNNER_TEMP/pw/node_modules" "$RUNNER_TEMP/pw/node_modules/.bin/playwright" test e2e --shard=${{ matrix.shard }}/4
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" "$RUNNER_TEMP/pw/node_modules/.bin/playwright" test e2e --shard=${{ matrix.shard }}/2
