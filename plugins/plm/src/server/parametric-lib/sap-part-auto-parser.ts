@@ -118,6 +118,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, registry
   if (decoded?.category) return decoded.category;
   if (THREAD_LENGTH.test(text)) return 'fastener_mech';
   if (stainlessMaterial(text)) return 'enclosure_machined';
+  if (registry.leaves.has('diode_mos') && semiconductorKind(text)) return 'diode_mos';
 
   // Fallback inference from unit patterns when no Chinese keyword exists
   if (/\b\d+(?:\.\d+)?\s*(?:pF|nF|uF|μF)\b/i.test(text) && /\b(?:X7R|X5R|C0G|NP0|Y5V)\b/i.test(text)) {
@@ -423,13 +424,55 @@ function parseAcoustic(text: string, category: ParamCategoryCode, params: Parsed
   }
 }
 
-function parseGenericFallback(text: string, category: ParamCategoryCode, params: ParsedPartParam[]): void {
-  const voltMatch = /(\d+(?:\.\d+)?\s*V)\b/i.exec(text);
-  if (voltMatch && (category === 'battery_pack' || category === 'diode_mos')) {
-    const parsed = parseSiValue(voltMatch[1]!, 'V');
-    if (parsed) addParam(params, 'voltage_v', parsed.normalized_display, parsed.numeric_base_value, 'V', 0.9);
+function semiconductorKind(text: string, classified = false): string | undefined {
+  if (/瞬态抑制|静电保护|(?<![A-Z0-9])(?:TVS|P?ESD|SMAJ|SMBJ|SMCJ|SMF\d|USBLC)/i.test(text)) return 'TVS/ESD 防护';
+  if (/肖特基|schottky|(?<![A-Z0-9])(?:BAT54|SS[1-5]\d(?!\d)|B5819|MBR)/i.test(text)) return '肖特基二极管';
+  // “稳压” alone can also describe a regulator or a power supply.
+  if ((classified && text.includes('稳压')) || /zener|(?<![A-Z0-9])(?:ZMM|BZV|BZT|MMBZ)/i.test(text)) return '稳压二极管';
+  if (/开关二极管|(?<![A-Z0-9])(?:1N4148|BAV\d|BAS\d)/i.test(text)) return '开关二极管';
+  if (/(?<![A-Z0-9])N(?:MOS|沟道|-Channel)/i.test(text)) return 'NMOS';
+  if (/(?<![A-Z0-9])P(?:MOS|沟道|-Channel)/i.test(text)) return 'PMOS';
+  if (/三极管|(?<![A-Z0-9])(?:NPN|PNP|MMBT|S8050|S8550)/i.test(text)) return '三极管';
+}
+
+function diodeVoltage(text: string): number | undefined {
+  // Prefer explicit ratings over the decimal V in an ordering code (PESD5V0S1BA).
+  for (const match of text.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*V\b/gi)) {
+    const volts = Number(match[1]);
+    if (volts >= 0.5 && volts <= 2000) return volts;
   }
+  for (const match of text.matchAll(/(?<![\d.])(\d{1,3})V(\d{1,2})(?=[A-Z\s/_-]|$)/gi)) {
+    const volts = Number(match[1] + '.' + match[2]);
+    if (volts >= 0.5 && volts <= 2000) return volts;
+  }
+}
+
+function parseDiodeMos(text: string, params: ParsedPartParam[]): void {
+  const kind = semiconductorKind(text, true);
+  if (kind) addParam(params, 'semiconductor_kind', kind, null, '', 0.96);
+  const volts = diodeVoltage(text);
+  if (volts !== undefined) addParam(params, 'voltage_v', volts + 'V', volts, 'V', 0.93);
+
+  // Exclude suffixes such as SMAJ5.0A and units such as mAh.
+  const ratings = /(?<![A-Za-z0-9.])\d+(?:\.\d+)?\s*m?([AaΩΩω])(?![A-Za-z0-9])/g;
+  for (const match of text.matchAll(ratings)) {
+    const unit = /[Aa]/.test(match[1]) ? 'A' : 'Ω';
+    const parsed = parseSiValue(match[0], unit);
+    if (parsed) addParam(params, unit === 'A' ? 'rated_current_a' : 'rds_on_ohm',
+      parsed.normalized_display, parsed.numeric_base_value, unit, 0.95);
+  }
+
+  const pkg = /(?<![A-Z0-9])(?:SOD-?\d{3}(?:FL?)?|SOT-?\d{2,3}(?:-\d{1,2})?|SM[ABC]|DFN-?\d{4}|DO-?214A[ABC])(?![A-Z0-9])/i.exec(text);
+  if (pkg) addParam(params, 'package_case', pkg[0].toUpperCase(), null, '', 0.95);
+}
+
+function parseGenericFallback(text: string, category: ParamCategoryCode, params: ParsedPartParam[]): void {
   if (category === 'battery_pack') {
+    const voltMatch = /(\d+(?:\.\d+)?\s*V)\b/i.exec(text);
+    if (voltMatch) {
+      const parsed = parseSiValue(voltMatch[1]!, 'V');
+      if (parsed) addParam(params, 'voltage_v', parsed.normalized_display, parsed.numeric_base_value, 'V', 0.9);
+    }
     const capMatch = /(\d+(?:\.\d+)?\s*(?:mAh|Ah))\b/i.exec(text);
     if (capMatch) {
       const parsed = parseSiValue(capMatch[1]!, 'Ah');
@@ -479,6 +522,8 @@ export function parseSapPartText(input: SapPartParseInput, registry?: CategoryRe
     parseInductor(combined, params);
   } else if (categoryCode === 'crystal_osc') {
     parseCrystal(combined, params);
+  } else if (categoryCode === 'diode_mos') {
+    parseDiodeMos(combined, params);
   } else if (categoryCode === 'connector') {
     parseConnector(combined, params);
   } else if (categoryCode === 'fastener_mech') {
