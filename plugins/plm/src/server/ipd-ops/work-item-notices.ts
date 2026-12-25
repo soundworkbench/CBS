@@ -15,6 +15,10 @@ export function registerWorkItemNotices(app: NotificationApp, db: Database) {
   return () => { apps.delete(db); };
 }
 
+export function workItemNotificationApp(db: Database) {
+  return apps.get(projectScope(db)?.source ?? db);
+}
+
 const labels = { task: '研发任务', risk: '项目风险', issue: '研发问题' };
 const listPath = { task: '/plm/ipd/tasks', risk: '/plm/ipd/risks', issue: '/plm/ipd/issues' };
 
@@ -63,8 +67,7 @@ export async function recordAssignmentSkip(db: Database, type: IpdLinkEntityType
   }
 }
 
-export async function sendAssignmentNotice(db: Database, app: NotificationApp, type: IpdLinkEntityType,
-  rows: Row[], message: NotificationInput) {
+export async function sendFeishuNotice(app: NotificationApp, message: NotificationInput) {
   const notifications = serverNotifications(app);
   const receipt = await notifications.send(message);
   if (receipt.status !== 'suppressed') return;
@@ -75,7 +78,13 @@ export async function sendAssignmentNotice(db: Database, app: NotificationApp, t
   } catch {
     // The receipt still applies when the host cannot resolve the channel.
   }
-  await recordAssignmentSkip(db, type, rows, reason, receipt.id);
+  return { reason, deliveryId: receipt.id };
+}
+
+export async function sendAssignmentNotice(db: Database, app: NotificationApp, type: IpdLinkEntityType,
+  rows: Row[], message: NotificationInput) {
+  const skip = await sendFeishuNotice(app, message);
+  if (skip) await recordAssignmentSkip(db, type, rows, skip.reason, skip.deliveryId);
 }
 
 /**

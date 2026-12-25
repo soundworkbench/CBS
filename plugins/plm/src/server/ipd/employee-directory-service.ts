@@ -214,7 +214,7 @@ async function accountLookup(db: Database, transaction?: unknown) {
   for (const m of members) {
     if (m.memberKey) byMemberKey.set(m.memberKey, m);
   }
-  return { unlinked, resolve, byMemberKey, membersByName };
+  return { unlinked, resolve, byMemberKey, membersByName, isEnabled: (id: string) => enabled.has(id) };
 }
 
 export async function readAccountLookup(db: Database, transaction?: unknown) {
