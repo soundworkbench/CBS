@@ -89,7 +89,8 @@ export function participatesInProject(project: Row, viewer: ProjectViewer): bool
   const snapshot = raw.project ?? {};
   const lineOwner = project.line_owner_user_id ?? raw.line_owner_user_id ?? snapshot.line_owner_user_id;
   const owner = project.project_owner_user_id ?? raw.project_owner_user_id ?? snapshot.project_owner_user_id;
-  return str(owner) === viewer.userId || (viewer.roles.includes('rd_line_owner') && str(lineOwner) === viewer.userId)
+  return str(project.created_by_user_id) === viewer.userId || str(owner) === viewer.userId
+    || (viewer.roles.includes('rd_line_owner') && str(lineOwner) === viewer.userId)
     || participates(project, viewer) || participates(raw, viewer) || participates({
       ...snapshot, project_members: project.project_members ?? snapshot.projectMembers ?? snapshot.project_members,
       lpdtRoleCode: project.lpdt_role_code ?? snapshot.lpdtRoleCode ?? raw.roadmap?.owner,
@@ -139,7 +140,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     rows('rd_projects', ['id', 'work_item_id', 'deleted_at', 'lpdt_role_code', 'project_members', 'raw_json',
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
       'project_manager_user_id', 'product_manager_user_id', 'line_owner_user_id', 'project_owner_user_id',
-      'owner', 'pm', ...identities]),
+      'created_by_user_id', 'owner', 'pm', ...identities]),
     rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'deleted_at', 'owner_role', ...identities]),
     rows('rd_ipd_risks', ['project_id', 'deleted_at', 'owner_department_name', ...identities]),
     rows('rd_ipd_issues', ['project_id', 'deleted_at', 'source_type', 'owner_department_name', ...identities]),
@@ -217,6 +218,8 @@ export const membershipCacheKey = (db: Database) => projectScope(db)?.cacheKey()
 export class ProjectScope {
   private entry?: MembershipEntry;
   private membership?: ReturnType<typeof readMembership>;
+  // Uncommitted inserts belong only to this request and the transaction that made them.
+  private readonly txCreatedProjectCodes = new WeakMap<object, Set<string>>();
   private references = new Map<string, Promise<Set<string>>>();
   denied = false;
   constructor(readonly source: Database, private viewer: ProjectViewer) {}
@@ -240,13 +243,16 @@ export class ProjectScope {
     return [entry.generation, entry.id, this.viewer.userId, this.viewer.roles];
   }
 
+  expireViewerMembership() {
+    membershipEntry(this.source, this.viewer).expires = 0;
+  }
+
   visible() {
     const entry = this.currentEntry();
     if (!entry.result) {
       entry.result = readMembership(this.source, this.viewer);
       void entry.result.catch(() => { entry.expires = 0; });
     }
-    // Native project creation can extend the request's allow-list before commit.
     return this.membership ??= entry.result.then(({ codes, internal, plans, displayName }) => ({
       codes: new Set(codes), internal: new Set(internal), plans: new Map(plans), displayName,
     }));
@@ -280,8 +286,10 @@ export class ProjectScope {
     return (await ids).has(str(id));
   }
 
-  async allows(table: string, row: Row): Promise<boolean> {
+  async allows(table: string, row: Row, transaction?: object): Promise<boolean> {
     if (table === 'rd_workflow_nodes' && row.archived === true) return false;
+    const key = projectKeys.get(table);
+    if (transaction && key && this.txCreatedProjectCodes.get(transaction)?.has(str(row[key]))) return true;
     const { codes, internal, plans, displayName } = await this.visible();
     const viewer = displayName && !this.viewer.displayName ? { ...this.viewer, displayName } : this.viewer;
     if (table === 'rd_ipd_tasks') {
@@ -321,21 +329,24 @@ export class ProjectScope {
     return codes.has(code) || (table === 'rd_plm_quality_issues' && !code);
   }
 
-  async requireProject(code: unknown) {
-    if (str(code) && !(await this.visible()).codes.has(str(code))) this.deny();
+  async requireProject(code: unknown, transaction?: object) {
+    const id = str(code);
+    if (!id || (transaction && this.txCreatedProjectCodes.get(transaction)?.has(id))) return;
+    if (!(await this.visible()).codes.has(id)) this.deny();
   }
 
   async requireRecord(table: string, id: unknown) {
     if (str(id) && !await this.linked(table, id)) this.deny();
   }
 
-  private async assertWrite(table: string, row: Row, isCreate = false) {
+  private async assertWrite(table: string, row: Row, isCreate: boolean, transaction?: object) {
     // ECNs can be submitted without a project. Only the internal hook may append
     // this unassigned notice. Reads and acknowledgements remain project-scoped.
     if (isCreate && table === 'rd_ipd_agent_events' && row.project_id === '' && row.event_type === 'ecn_submitted') return;
     if (table === 'rd_ipd_tasks' && isCreate) {
-      if (!(await this.visible()).codes.has(str(row.project_id))) this.deny();
-    } else if (!await this.allows(table, row)) this.deny();
+      if (!str(row.project_id)) this.deny();
+      await this.requireProject(row.project_id, transaction);
+    } else if (!await this.allows(table, row, transaction)) this.deny();
     if (table === 'rd_ipd_timesheets' && row.task_id != null && !await this.linked('rd_ipd_tasks', row.task_id)) this.deny();
     if (table === 'rd_ipd_tasks' && row.parent_task_id != null && !await this.linked(table, row.parent_task_id)) this.deny();
     if (table === 'rd_ipd_requirements' && row.parent_req_id != null && !await this.linked(table, row.parent_req_id)) this.deny();
@@ -346,7 +357,7 @@ export class ProjectScope {
       const { attributes, limit, offset, ...query } = options;
       const key = projectKeys.get(table);
       const value = key && query.where?.[key];
-      if (typeof value === 'string' && table !== 'rd_projects') await this.requireProject(value);
+      if (typeof value === 'string' && table !== 'rd_projects') await this.requireProject(value, query.transaction);
       if (Array.isArray(attributes) && (key || scopeFields.has(table))) {
         const extra = scopeFields.get(table) ?? [];
         const fields = modelFields(model.rawAttributes, key ? [key, ...extra] : extra);
@@ -357,13 +368,14 @@ export class ProjectScope {
       // intact so access to a known foreign record returns 403, not a false 404.
       if (!targeted && key && !value && model.rawAttributes?.[key]
           && table !== 'rd_ipd_issues' && table !== 'rd_ipd_tasks' && table !== 'rd_plm_quality_issues') {
-        query.where = { ...query.where, [key]: [...(await this.visible()).codes] };
+        const created = this.txCreatedProjectCodes.get(query.transaction);
+        query.where = { ...query.where, [key]: [...(await this.visible()).codes, ...(created ?? [])] };
       }
       const rows = single ? [await model.findOne(query)].filter(Boolean) : await model.findAll(query);
       const visible = [];
       for (const record of rows) {
         const row = toPlain(record);
-        if (await this.allows(table, row)) {
+        if (await this.allows(table, row, query.transaction)) {
           visible.push(record);
         } else if (targeted) this.deny();
       }
@@ -375,16 +387,16 @@ export class ProjectScope {
         ...(options.transaction && { lock: true }) });
       for (const record of rows) {
         const row = toPlain(record);
-        if (!await this.allows(table, row)) this.deny();
+        if (!await this.allows(table, row, options.transaction)) this.deny();
         if (method === 'update') {
           if (['rd_ipd_tasks', 'rd_ipd_risks', 'rd_ipd_issues'].includes(table) &&
               patch.project_id !== undefined && str(patch.project_id) !== str(row.project_id)) {
             // Assignment can grant access to one record without membership of its project.
             if (!str(row.project_id) || !str(patch.project_id)) this.deny();
-            await this.requireProject(row.project_id);
-            await this.requireProject(patch.project_id);
+            await this.requireProject(row.project_id, options.transaction);
+            await this.requireProject(patch.project_id, options.transaction);
           }
-          await this.assertWrite(table, { ...row, ...patch });
+          await this.assertWrite(table, { ...row, ...patch }, false, options.transaction);
         }
       }
       if (!rows.length) return method === 'update' ? [0] : 0;
@@ -406,15 +418,22 @@ export class ProjectScope {
           case 'destroy': return (opts: Row) => mutate('destroy', {}, opts);
           case 'create': return async (row: Row, options: Row) => {
             if (table === 'rd_projects' && row.source === 'native') {
+              if (!this.viewer.userId || str(row.created_by_user_id) !== this.viewer.userId) this.deny();
               const created = await model.create(row, options);
-              (await this.visible()).codes.add(str(row.work_item_id));
+              const tx = options?.transaction;
+              const code = str(row.work_item_id);
+              if (tx && code) {
+                let codes = this.txCreatedProjectCodes.get(tx);
+                if (!codes) this.txCreatedProjectCodes.set(tx, codes = new Set());
+                codes.add(code);
+              }
               return created;
             }
-            await this.assertWrite(table, row, true);
+            await this.assertWrite(table, row, true, options?.transaction);
             return model.create(row, options);
           };
           case 'bulkCreate': return async (rows: Row[], options: Row) => {
-            for (const row of rows) await this.assertWrite(table, row, true);
+            for (const row of rows) await this.assertWrite(table, row, true, options?.transaction);
             return model.bulkCreate(rows, options);
           };
           default: return Reflect.get(target, prop);
