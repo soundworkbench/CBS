@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { studioOrigin } from '../shared/validation-lite';
 import { id } from './admin-members';
-import { directoryMembership, identityFields, studioAllowed } from './design-studio-access';
+import { cbsToken, directoryMembership, identityFields, studioAllowed, validCbsSession } from './design-studio-access';
 import type { Handler, HostApp } from './index';
 import type { McpDatabase } from './mcp-keys';
 import { activeRoleScope, resolveGrantedRoles, type RoleState } from './roles';
@@ -19,6 +19,7 @@ export const internalStudioActions = ['studioExchange', 'studioAuthorize'];
 
 interface Grant {
   userId: string;
+  cbsToken?: string;
   sessionVersion: string;
   role: string;
   displayName: string;
@@ -155,7 +156,7 @@ export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.
       const actor = await liveActor(db, userId.data, state);
       if (!pending.has(request)) return ctx.throw(401, 'Signed out');
       if (!actor) return ctx.throw(403, 'Forbidden');
-      const ticket = issue(tickets, { ...actor, artifactId, studioOrigin }, ticketSeconds);
+      const ticket = issue(tickets, { ...actor, artifactId, studioOrigin, cbsToken: cbsToken(ctx) }, ticketSeconds);
       ctx.body = { ticket, exchangeUrl: studioOrigin + '/session/exchange', studioOrigin, expiresIn: ticketSeconds, artifactId };
       ctx.status = 200;
     } finally {
@@ -194,6 +195,10 @@ export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.
     if (!session.success) return ctx.throw(401, 'Invalid session');
     const grant = sessions.get(session.data);
     if (!grant || grant.expiresAt <= Date.now()) return ctx.throw(401, 'Invalid session');
+    if (grant.cbsToken && !await validCbsSession(app, grant.cbsToken, grant.userId)) {
+      sessions.delete(session.data);
+      return ctx.throw(401, 'Invalid session');
+    }
     const method = headers['x-original-method'];
     const target = headers['x-studio-artifact'];
     if (typeof method !== 'string' || !methods.has(method) || !safeUri(headers['x-original-uri']) ||

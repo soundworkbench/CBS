@@ -26,7 +26,7 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-async function fixture(config: NodeJS.ProcessEnv = env) {
+async function fixture(config: NodeJS.ProcessEnv = env, authManager?: HostApp['authManager']) {
   vi.spyOn(studio, 'registerDesignStudio').mockImplementationOnce((app, db) => register(app, db, config));
   const sql = new DatabaseSync(':memory:');
   databases.push(sql);
@@ -60,7 +60,8 @@ async function fixture(config: NodeJS.ProcessEnv = env) {
   const define = vi.fn<HostApp['resourceManager']['define']>();
   const use = vi.fn<HostApp['resourceManager']['use']>();
   const allow = vi.fn<HostApp['acl']['allow']>();
-  const app = { acl: { allow }, resourceManager: { define, use } };
+  const koa = vi.fn<NonNullable<HostApp['use']>>();
+  const app = { acl: { allow }, resourceManager: { define, use }, use: koa, authManager };
   const resolveMenus = vi.fn(async () => []);
   serverWorkbenchRegistry(app).register({
     id: 'hub', group: 'strategy', shortName: 'Hub', basePath: '/hub', menus: [], resolveMenus,
@@ -84,8 +85,8 @@ async function fixture(config: NodeJS.ProcessEnv = env) {
     const { body } = await call('bootstrap', 'GET', undefined, {}, state);
     return parseBootstrap((body as { data: unknown }).data);
   }
-  async function issue(state: Context['state'] = member, artifactId: string | null = null) {
-    const { status, body } = await call('studioTicket', 'POST', { artifactId }, {}, state);
+  async function issue(state: Context['state'] = member, artifactId: string | null = null, headers: Record<string, string> = {}) {
+    const { status, body } = await call('studioTicket', 'POST', { artifactId }, headers, state);
     expect(status).toBe(200);
     expect(body).toEqual({
       ticket: expect.stringMatching(/^[a-f0-9]{64}$/), exchangeUrl: origin + '/session/exchange',
@@ -113,7 +114,18 @@ async function fixture(config: NodeJS.ProcessEnv = env) {
       return 'host response';
     });
   }
-  return { sql, users, grants, allow, resolveMenus, findOne, call, bootstrap, issue, exchange, authorize, signOut };
+  async function publicSignOut(options: Partial<Context>, after?: Context['state']) {
+    const ctx: Context = {
+      path: '/api/auth:signOut', request: { method: 'POST' }, body: undefined,
+      set: vi.fn(), throw(code): never { throw new Error(String(code)); }, ...options,
+    };
+    return koa.mock.calls[0]![0](ctx, async () => {
+      ctx.state = after;
+      ctx.status = 200;
+      return 'host response';
+    });
+  }
+  return { sql, users, grants, allow, resolveMenus, findOne, call, bootstrap, issue, exchange, authorize, signOut, publicSignOut };
 }
 
 describe('studio configuration and shell isolation', () => {
@@ -369,6 +381,77 @@ describe('studio ticket and session lifecycle', () => {
     const { sessionId } = await exchange(await issue());
     await signOut(member, 500);
     expect((await authorize(sessionId)).status).toBe(204);
+  });
+
+  it('revokes on public POST sign-out with only auth.check or a downstream identity', async () => {
+    const verify = vi.fn();
+    const { issue, exchange, authorize, publicSignOut } = await fixture(env, { jwt: { verify } });
+    const first = await exchange(await issue());
+    const second = await exchange(await issue(viewer));
+    const check = vi.fn(async () => ({ id: 1 }));
+    expect(await publicSignOut({ auth: { check }, headers: { authorization: 'Bearer unused' } })).toBe('host response');
+    expect(check).toHaveBeenCalledOnce();
+    expect(verify).not.toHaveBeenCalled();
+    await expect(authorize(first.sessionId)).rejects.toThrow('401');
+    expect((await authorize(second.sessionId)).status).toBe(204);
+    await publicSignOut({ request: { method: 'GET' } }, viewer);
+    await expect(authorize(second.sessionId)).rejects.toThrow('401');
+  });
+
+  it('uses only a verified bearer or host cookie when public sign-out has no currentUser', async () => {
+    const verify = vi.fn(async (token: string) => {
+      if (token !== 'signed-member') throw new Error('Invalid signature');
+      return { userId: 1 };
+    });
+    const { issue, exchange, authorize, publicSignOut } = await fixture(env, { jwt: { verify } });
+    const check = async () => { throw new Error('No authenticator'); };
+    const first = await exchange(await issue());
+    const forged = 'fake.' + Buffer.from('{"userId":1}').toString('base64url') + '.invalid';
+    expect(await publicSignOut({ auth: { check }, headers: { authorization: 'Bearer ' + forged },
+      cookies: { get: () => 'signed-member' } })).toBe('host response');
+    expect(verify).toHaveBeenCalledExactlyOnceWith(forged);
+    expect((await authorize(first.sessionId)).status).toBe(204);
+    await publicSignOut({ auth: { check }, headers: { authorization: 'Bearer signed-member' } });
+    await expect(authorize(first.sessionId)).rejects.toThrow('401');
+    const second = await exchange(await issue());
+    await publicSignOut({ cookies: { get: name => name === 'nocobase_token' ? 'signed-member' : undefined } });
+    await expect(authorize(second.sessionId)).rejects.toThrow('401');
+  });
+
+  it('burns only sessions backed by a blacklisted CBS token without a local sign-out event', async () => {
+    const blocked = new Set<string>();
+    const { issue, exchange, authorize, findOne } = await fixture(env, { jwt: { blacklistService: blocked } });
+    const cookie = 'other=value; nocobase_token=cookie-member; theme=light';
+    const bearer = await exchange(await issue(member, null, { authorization: 'Bearer bearer-member', cookie }));
+    const other = await exchange(await issue(member, null, { cookie }));
+    expect(JSON.stringify([bearer, other, await authorize(bearer.sessionId)])).not.toMatch(/bearer-member|cookie-member/);
+    blocked.add('bearer-member');
+    findOne.mockClear();
+    await expect(authorize(bearer.sessionId)).rejects.toThrow('401');
+    expect(findOne).not.toHaveBeenCalled();
+    expect((await authorize(other.sessionId)).status).toBe(204);
+    blocked.clear();
+    await expect(authorize(bearer.sessionId)).rejects.toThrow('401');
+    blocked.add('cookie-member');
+    await expect(authorize(other.sessionId)).rejects.toThrow('401');
+  });
+
+  it('checks JWT validity and ownership on each authorization and never restores invalid sessions', async () => {
+    const verify = vi.fn(async (_token: string) => ({ userId: 1 }));
+    const isBlacklisted = vi.fn(async () => false);
+    const { issue, exchange, authorize } = await fixture(env, { jwt: { verify, blacklistService: { isBlacklisted } } });
+    const open = async () => (await exchange(await issue(member, null, { authorization: 'Bearer sample-member' }))).sessionId;
+    const sessionId = await open();
+    expect((await authorize(sessionId)).status).toBe(204);
+    expect(verify).toHaveBeenCalledExactlyOnceWith('sample-member');
+    verify.mockRejectedValueOnce(new Error('expired sample-member'));
+    await expect(authorize(sessionId)).rejects.toThrow(/^401$/);
+    await expect(authorize(sessionId)).rejects.toThrow('401');
+    verify.mockResolvedValueOnce({ userId: 2 });
+    await expect(authorize(await open())).rejects.toThrow('401');
+    isBlacklisted.mockResolvedValueOnce(true);
+    await expect(authorize(await open())).rejects.toThrow('401');
+    expect(verify).toHaveBeenCalledTimes(3);
   });
 
   it('cannot finish a pending ticket or authorization after logout', async () => {

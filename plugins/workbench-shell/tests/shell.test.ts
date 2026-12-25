@@ -11,6 +11,7 @@ import { createWorkbenchRegistry } from '../src/shared/registry';
 import { hasSensitivePriceData } from '../src/shared/search-privacy';
 import { searchTables } from '../src/server/data';
 import { landingPath, WorkbenchShellPlugin, resolvePreferences, visibleDomains, serverWorkbenchRegistry, type HostApp, type HostDatabase } from '../src/server/index';
+import * as studio from '../src/server/design-studio';
 import type { RoleGrant, RoleState } from '../src/server/roles';
 
 const platform: WorkbenchRegistration = {
@@ -319,6 +320,51 @@ describe('workbench registrations', () => {
 });
 
 describe('shell resource authorization', () => {
+  it('covers both sign-out hooks once, including identity available only inside the resource middleware', async () => {
+    const koa = vi.fn<NonNullable<HostApp['use']>>();
+    const use = vi.fn<HostApp['resourceManager']['use']>();
+    const app = { use: koa, acl: { allow: vi.fn() }, resourceManager: { use, define: vi.fn() } };
+    const db = { collection: () => ({ model: {} }), sequelize: { getDialect: () => 'sqlite' } } as unknown as HostDatabase;
+    const register = studio.registerDesignStudio;
+    const revoke = vi.fn();
+    const spy = vi.spyOn(studio, 'registerDesignStudio').mockImplementationOnce((host, database) => ({
+      ...register(host, database, {}), revokeUserSessions: revoke,
+    }));
+    try {
+      await Object.assign(new WorkbenchShellPlugin(), { app, db }).load();
+    } finally {
+      spy.mockRestore();
+    }
+    const [intercept, order] = koa.mock.calls[0]!;
+    expect(order.before).toEqual(expect.arrayContaining(['auth', 'resourceManager']));
+    const guard = use.mock.calls.find(([, options]) => options.before === 'setCurrentRole')![0];
+    const check = vi.fn(async () => ({ id: 7 }));
+    const request = (method: string, path = '/api/auth:signOut') => ({
+      path, request: { method }, auth: { check }, body: undefined, set: vi.fn(),
+      throw(status: number): never { throw new Error(String(status)); },
+    });
+    await intercept(request('DELETE'), next);
+    await intercept(request('POST', '/api/auth:signOut/extra'), next);
+    expect(check).not.toHaveBeenCalled();
+    const ctx: Parameters<typeof guard>[0] = request('POST');
+    await intercept(ctx, async () => {
+      ctx.action = { resourceName: 'auth', actionName: 'signOut' };
+      return guard(ctx, next);
+    });
+    expect(check).toHaveBeenCalledOnce();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('7');
+    const late: Parameters<typeof guard>[0] = { ...request('GET'), auth: undefined };
+    await intercept(late, async () => {
+      late.action = ctx.action;
+      late.state = { currentUser: { id: 8 } };
+      return guard(late, async () => {
+        late.state = undefined;
+        late.status = 200;
+      });
+    });
+    expect(revoke.mock.calls).toEqual([['7'], ['8']]);
+  });
+
   it('recovers a stale interactive role but keeps verified selections and API-key scopes', async () => {
     const grants = [{ roleName: 'planning_admin' }, { roleName: 'root', default: true }, { roleName: 'mcp_readonly' }];
     const find = vi.fn(async (): Promise<RoleGrant[]> => [
