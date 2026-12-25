@@ -20,6 +20,7 @@ import rdPlmComplianceCerts from './rd_plm_compliance_certs';
 import rdPlmRequirements from './rd_plm_requirements';
 import rdPlmFileMarkups from './rd_plm_file_markups';
 import rdInsightsIssues from './rd_insights_issues';
+import { planChangeCollection } from '../plan-change/collections';
 import { IPD_COLLECTION_NAMES, IPD_COLLECTIONS } from '../ipd/collections';
 import { FORMAL_REVIEW_COLLECTIONS, IPD_AGENT_COLLECTIONS } from '../ipd/agent-collections';
 import {
@@ -212,6 +213,7 @@ export const RD_WORKBENCH_COLLECTIONS = [
   ...configCollections,
   ...IPD_AGENT_COLLECTIONS,
   ...FORMAL_REVIEW_COLLECTIONS,
+  planChangeCollection,
 ] as const;
 
 export {
@@ -244,6 +246,7 @@ export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
   new Set<string>([
     ...WRITEBACK_TABLES,
     ...IPD_AGENT_COLLECTIONS.map(collection => collection.name),
+    planChangeCollection.name,
     ...FORMAL_REVIEW_COLLECTIONS.map(collection => collection.name),
     ...QMS_PRIVATE_TABLES,
     'rd_project_weekly_snapshots',

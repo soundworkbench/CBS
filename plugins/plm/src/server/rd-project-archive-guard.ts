@@ -55,6 +55,7 @@ export const PROJECT_DOWNSTREAM_REF_TABLES: readonly ProjectRefTableSpec[] = [
     idCols: ['project_id'],
     codeCols: [],
   },
+  { table: 'rd_plan_change_requests', idCols: [], codeCols: ['project_id'] },
 ];
 
 function isMissingRelationError(err: unknown): boolean {

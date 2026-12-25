@@ -75,7 +75,9 @@ export function projects() {
               '云端项目详情汇总进展，本台为节点排期与交付件写入加上锁版本和幂等保护。',
               '智能项目空间维护上下文基线，本台按项目和槽位严格隔离定稿版本。',
             ), [
-              'ipd_project_detail', 'ipd_node_update', 'ipd_deliverables_list',
+              'ipd_project_detail', 'ipd_node_update',
+              'ipd_plan_changes_list', 'ipd_plan_change_detail', 'ipd_plan_change_draft_create',
+              'ipd_deliverables_list',
               'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_project_context_get', 'ipd_project_context_upsert',
             ]),
         ),

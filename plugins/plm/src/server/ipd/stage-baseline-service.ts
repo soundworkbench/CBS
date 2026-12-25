@@ -1,3 +1,5 @@
+import { guardDelay, readRules } from '../plan-change/rules';
+import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { computeWorkbenchCapabilities } from '../../shared/access-control/types';
@@ -43,6 +45,7 @@ function planInput(project: Row, asOf: string, evidence: Evidence): PlanInput {
   const start = calendarDay(parseJsonObject(raw?.roadmap)?.start);
   const { earliestStart, nodes, baselines, unapprovedChangeAnomaly, recordAnomalies } = evidence;
   return {
+    approvedChangeCount: evidence.approvedChangeCount, changeFactor: evidence.changeFactor,
     asOf, nodes, baselines, unapprovedChangeAnomaly, recordAnomalies,
     scheduledStart: earliestStart && (!start || earliestStart < start) ? earliestStart : start,
     templateKey, templateName,
@@ -61,6 +64,8 @@ function projectPlan(project: Row, input: PlanInput): ProjectPlanFields {
 }
 
 type Evidence = {
+  approvedChangeCount: number;
+  changeFactor: number;
   nodes: PlanNode[];
   earliestStart: string | null;
   baselines: StageOverrides;
@@ -84,11 +89,11 @@ export function needsPlanNodes(project: Row) {
 
 // Batch by visible project IDs. The immutable audit stream stores only explicit
 // overrides, so an actual-only edit never freezes a future upstream plan date.
-async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], audits?: unknown[], transaction?: unknown) {
+async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], factor: number, audits?: unknown[], transaction?: unknown) {
   const groups = new Map<string, Evidence>();
   for (const row of projects) {
     groups.set(String(row.work_item_id), {
-      nodes: [], earliestStart: null, baselines: {}, unapprovedChangeAnomaly: false, recordAnomalies: [],
+      approvedChangeCount: 0, changeFactor: factor, nodes: [], earliestStart: null, baselines: {}, unapprovedChangeAnomaly: false, recordAnomalies: [],
     });
   }
   for (const record of nodes) {
@@ -117,7 +122,7 @@ async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], aud
   const baselineIds = projects.filter(row =>
     Number(row.lock_version) > 1 || groups.get(String(row.work_item_id))!.nodes.length,
   ).map(row => String(row.work_item_id));
-  const [roundRows, changes] = await Promise.all([
+  const [roundRows, changes, approvals] = await Promise.all([
     reviewIds.length ? db.getCollection('rd_ipd_formal_review_rounds')?.model.findAll({
       where: { project_id: reviewIds, node_key: PLAN_REVIEWS.map(r => r.nodeKey) },
       attributes: ['project_id', 'node_key', 'round_no', 'status', 'closed_at'],
@@ -127,7 +132,14 @@ async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], aud
       where: { project_work_item_id: baselineIds, action }, order: [['id', 'DESC']],
       attributes: ['project_work_item_id', 'node_key', 'action', 'after_json'], raw: true, transaction,
     }) ?? [] : []),
+    reviewIds.length ? db.getCollection('rd_plan_change_requests')?.model.findAll({
+      where: { project_id: reviewIds, status: 'approved' }, attributes: ['project_id'], raw: true, transaction,
+    }) ?? [] : [],
   ]);
+  for (const record of approvals) {
+    const group = groups.get(String(toPlainRow(record).project_id));
+    if (group) group.approvedChangeCount++;
+  }
   for (const record of roundRows) {
     const row = toPlainRow(record);
     const node = groups.get(String(row.project_id))?.nodes.find(item => item.nodeKey === row.node_key);
@@ -156,7 +168,8 @@ async function loadEvidence(db: Database, projects: Row[], nodes: unknown[], aud
 }
 
 export async function projectPlans(db: Database, projects: Row[], nodes: unknown[], now = Date.now(), audits?: unknown[]) {
-  const groups = await loadEvidence(db, projects, nodes, audits);
+  const { rules } = await readRules(db);
+  const groups = await loadEvidence(db, projects, nodes, rules.completionFactor, audits);
   const plans = new Map<string, ProjectPlanFields>();
   const today = shanghaiDay(now);
   for (const project of projects) {
@@ -166,7 +179,7 @@ export async function projectPlans(db: Database, projects: Row[], nodes: unknown
   return plans;
 }
 
-async function readProject(db: Database, projectId: string, transaction?: unknown) {
+export async function readProject(db: Database, projectId: string, transaction?: unknown) {
   await projectScope(db)?.requireProject(projectId);
   const row = await requireCollection(db, 'rd_projects').model.findOne({
     where: { work_item_id: projectId }, ...buildLockTxOpts(transaction),
@@ -175,7 +188,7 @@ async function readProject(db: Database, projectId: string, transaction?: unknow
   return toPlainRow(row);
 }
 
-async function stageEvidence(db: Database, project: Row, transaction?: unknown) {
+async function stageEvidence(db: Database, project: Row, factor: number, transaction?: unknown) {
   const projectId = String(project.work_item_id);
   const [nodes, changes] = await Promise.all([
     requireCollection(db, 'rd_workflow_nodes').model.findAll({
@@ -188,7 +201,7 @@ async function stageEvidence(db: Database, project: Row, transaction?: unknown) 
       where: { project_work_item_id: projectId, action }, transaction, order: [['id', 'DESC']],
     }),
   ]);
-  const groups = await loadEvidence(db, [project], nodes, changes, transaction);
+  const groups = await loadEvidence(db, [project], nodes, factor, changes, transaction);
   return { evidence: groups.get(projectId)!, changes };
 }
 
@@ -207,7 +220,8 @@ export async function getStageBaseline(db: Database, id: unknown, now = Date.now
   if (!parsed.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定项目');
   const projectId = parsed.data;
   const project = await readProject(db, projectId);
-  const { evidence, changes } = await stageEvidence(db, project);
+  const { rules } = await readRules(db);
+  const { evidence, changes } = await stageEvidence(db, project, rules.completionFactor);
   return {
     projectId, lockVersion: projectVersion(project),
     ...projectPlan(project, planInput(project, shanghaiDay(now), evidence)),
@@ -231,32 +245,98 @@ export async function updateStageBaseline(db: Database, body: unknown, actor: Ip
   if (!parsed.success) throw new IpdServiceError('INVALID_INPUT', 400, '阶段、日期、原因或项目版本无效');
   const { projectId, stageKey, expectedLockVersion, reason, approved, ...patch } = parsed.data;
   assertZeroPiiPayload({ reason }, '阶段基线变更原因');
-  const conflict = () => new IpdServiceError('VERSION_CONFLICT', 409, '项目已更新，请刷新后重试');
+  const { rules } = await readRules(db);
   return runInTransaction(db, async transaction => {
     const project = await readProject(db, projectId, transaction);
-    if (projectVersion(project) !== expectedLockVersion) throw conflict();
-    const { evidence } = await stageEvidence(db, project, transaction);
-    const input = planInput(project, shanghaiDay(now), evidence);
-    const before = snapshot(projectPlan(project, input), stageKey, expectedLockVersion);
-    const overrides = { ...evidence.baselines[stageKey], ...patch };
+    const state = await lockedBaseline(db, project, expectedLockVersion, rules.completionFactor, transaction, now);
+    const before = snapshot(state.plan, stageKey, expectedLockVersion);
+    guardDelay(rules, before.nodeKey, before.plannedEnd, patch.plannedEnd);
+    const result = await writeBaselines(db, state, [{ stageKey, ...patch }], reason, approved, actor, transaction);
+    return { ...result.plan, projectId, lockVersion: result.lockVersion, change: result.logs[0] };
+  });
+}
+
+const conflict = () => new IpdServiceError('VERSION_CONFLICT', 409, '项目或评审排期已更新，请刷新后重试');
+
+// Caller holds the project row lock for both the snapshot and subsequent writes.
+export async function lockedBaseline(db: Database, project: Row, version: number, factor: number,
+  transaction: unknown, now = Date.now()) {
+  if (projectVersion(project) !== version) throw conflict();
+  const { evidence, changes } = await stageEvidence(db, project, factor, transaction);
+  const input = planInput(project, shanghaiDay(now), evidence);
+  const plan = projectPlan(project, input);
+  const initial = (key: StageKey) => {
+    const stage = plan.stageBaselines.find(s => s.stageKey === key)!;
+    for (const change of [...changes].reverse()) {
+      const row = toPlainRow(change);
+      if (row.node_key !== stage.nodeKey) continue;
+      const day = calendarDay(parseJsonObject(row.before_json)?.plannedEnd)
+        ?? calendarDay(parseJsonObject(row.after_json)?.plannedEnd);
+      if (day) return day;
+    }
+    return stage.plannedEnd;
+  };
+  return { project, input, plan, version, initial };
+}
+
+export type ReviewDelay = { nodeDate?: string | null; nodeKey: string; previous: string; plannedEnd: string };
+type Baseline = Awaited<ReturnType<typeof lockedBaseline>>;
+
+export async function applyApprovedDelays(db: Database, state: Baseline, delays: ReviewDelay[],
+  reason: string, actor: IpdActor, transaction: unknown, requestNo: string) {
+  const patches = delays.map(delay => {
+    const stage = state.plan.stageBaselines.find(s => s.nodeKey === delay.nodeKey);
+    if (!stage || stage.plannedEnd !== delay.previous || delay.plannedEnd <= delay.previous) throw conflict();
+    return { stageKey: stage.stageKey, plannedEnd: delay.plannedEnd };
+  });
+  await writeBaselines(db, state, patches, reason, true, actor, transaction, requestNo);
+  return state.plan.planCompletionSummary.items.some(r => r.nodeKey === 'node_3_22' && r.passed);
+}
+
+async function writeBaselines(db: Database, state: Baseline,
+  patches: ({ stageKey: StageKey } & z.infer<typeof dates>)[], reason: string, approved: boolean,
+  actor: IpdActor, transaction: unknown, requestNo?: string) {
+  const { project, input, version } = state;
+  const projectId = String(project.work_item_id);
+  const baselines = { ...input.baselines };
+  const records = patches.map(({ stageKey, ...patch }) => {
+    const before = snapshot(state.plan, stageKey, version);
+    const overrides = baselines[stageKey] = { ...baselines[stageKey], ...patch };
     const unapprovedChangeAnomaly = project.is_key_project === true && !approved &&
       patch.plannedEnd !== undefined && patch.plannedEnd !== before.plannedEnd;
-    const plan = projectPlan(project, {
-      ...input, baselines: { ...input.baselines, [stageKey]: overrides },
-      unapprovedChangeAnomaly: evidence.unapprovedChangeAnomaly || unapprovedChangeAnomaly,
-    });
-    const lockVersion = expectedLockVersion + 1;
-    const [count] = await requireCollection(db, 'rd_projects').model.update(
-      { lock_version: lockVersion },
-      { where: { work_item_id: projectId, lock_version: project.lock_version ?? null }, transaction },
-    );
-    if (count !== 1) throw conflict();
+    return { before, overrides, stageKey, unapprovedChangeAnomaly };
+  });
+  const plan = projectPlan(project, {
+    ...input, baselines, approvedChangeCount: (input.approvedChangeCount ?? 0) + (requestNo ? 1 : 0),
+    unapprovedChangeAnomaly: input.unapprovedChangeAnomaly || records.some(r => r.unapprovedChangeAnomaly),
+  });
+  const lockVersion = version + 1;
+  const [count] = await requireCollection(db, 'rd_projects').model.update(
+    { lock_version: lockVersion },
+    { where: { work_item_id: projectId, lock_version: project.lock_version ?? null }, transaction },
+  );
+  if (count !== 1) throw conflict();
+  const logs = [];
+  for (const { before, stageKey, overrides, unapprovedChangeAnomaly } of records) {
+    if (requestNo) {
+      const nodes = requireCollection(db, 'rd_workflow_nodes').model;
+      const where = { project_work_item_id: projectId, node_key: before.nodeKey };
+      const node = toPlainRow(await nodes.findOne({ where, ...buildLockTxOpts(transaction) }));
+      if (!node.id || node.deleted_at || node.archived || node.is_tailored_out) throw conflict();
+      const [updated] = await nodes.update({
+        planned_end: overrides.plannedEnd, lock_version: Number(node.lock_version ?? 1) + 1,
+        local_edited_fields: mergeLocalEditedFields(node.local_edited_fields, ['planned_end']),
+      }, { where: { ...where, lock_version: node.lock_version ?? null }, transaction });
+      if (updated !== 1) throw conflict();
+    }
     const change = await requireCollection(db, 'rd_node_audit_logs').model.create({
       project_work_item_id: projectId, node_key: before.nodeKey, action,
       actor_user_id: actor.userId, actor_role: actor.role, source_channel: 'workbench',
       before_json: before,
-      after_json: { ...snapshot(plan, stageKey, lockVersion), overrides, reason, approved, unapprovedChangeAnomaly },
+      after_json: { ...snapshot(plan, stageKey, lockVersion), overrides, reason, approved, unapprovedChangeAnomaly,
+        ...(requestNo && { requestNo }) },
     }, { transaction });
-    return { projectId, lockVersion, ...plan, change: mapChange(change) };
-  });
+    logs.push(mapChange(change));
+  }
+  return { plan, lockVersion, logs };
 }

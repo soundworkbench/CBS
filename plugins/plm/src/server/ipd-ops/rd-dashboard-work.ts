@@ -49,11 +49,12 @@ export function overviewMetrics(ctx: Dashboard, plans: Map<string, ProjectPlanFi
   const keyProjects = projects.filter(p => p.projectGradeLabel === '公司级');
   const scores = [...plans].flatMap(([id, plan]) => {
     if (plan.planCompletionRate === null) return [];
-    const { items } = plan.planCompletionSummary;
+    const { items, baseRate, changeCount, changeFactor } = plan.planCompletionSummary;
     const current = items.find(i => i.isCurrent);
     const delayed = items.filter(i => i.score !== null && i.score < 100)
       .sort((a, b) => a.score! - b.score!)[0];
-    return [{ ...ctx.projects.get(id)!, rate: plan.planCompletionRate, warningLevel: plan.warningLevel,
+    return [{ ...ctx.projects.get(id)!, rate: plan.planCompletionRate, baseRate, changeCount, changeFactor,
+      warningLevel: plan.warningLevel,
       currentReview: current?.label ?? null, overdueDays: elapsed(ctx.today, current?.plannedEnd),
       mainDelayedReview: delayed ? { nodeKey: delayed.nodeKey, label: delayed.label,
         overdueDays: elapsed(delayed.end!, delayed.plannedEnd) } : null }];

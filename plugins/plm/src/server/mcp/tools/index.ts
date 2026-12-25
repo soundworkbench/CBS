@@ -1,3 +1,5 @@
+import { createDraft, detailQuery, listQuery } from '../../plan-change/approval';
+import { getPlanChange, listPlanChanges, savePlanDraft } from '../../plan-change/service';
 import { projectPlans } from '../../ipd/stage-baseline-service';
 import { canPlmAction, plmConstraints, plmRoles, hasPlmOverrides, type PlmPolicyAction } from '../../rbac-policy';
 import { completionRates } from '../../ipd/ipd-mappers';
@@ -61,7 +63,7 @@ import {
 import { scanZeroPiiStrict } from '../../pii-guard';
 import type { NotificationApp } from '../../ipd/formal-review-materials';
 import { listMembers, notifyTaskAssignee, parseTaskAssignment, resolveTaskAssignee } from '../member-directory';
-import { buildProductActor, readTool } from './domain-tool';
+import { buildProductActor, readTool, writeTool } from './domain-tool';
 import { getRdDashboard, rdDashboardQuery } from '../../ipd-ops/rd-dashboard-service';
 import {
   getProductDetail,
@@ -276,6 +278,22 @@ const definitions: readonly McpToolDefinition[] = [
     name: 'plm_get_rd_dashboard', policyAction: 'ipd.read', targetEntity: 'rd_projects',
     description: '只读查询可见项目的研发看板。可按模块和产品线编码或名称筛选，人员编号仅在本次结果有效。',
   }, rdDashboardQuery, (db, args, auth) => getRdDashboard(db, args, auth)),
+  readTool({
+    name: 'ipd_plan_changes_list', policyAction: 'ipd.read', targetEntity: 'rd_plan_change_requests',
+    description: '按项目及申请状态列出可见计划变更。',
+  }, listQuery, listPlanChanges),
+  readTool({
+    name: 'ipd_plan_change_detail', policyAction: 'ipd.read', targetEntity: 'rd_plan_change_requests',
+    description: '按项目与申请单号查询计划变更明细和审批进度。',
+  }, detailQuery, getPlanChange),
+  writeTool({
+    name: 'ipd_plan_change_draft_create', policyAction: 'ipd.write', targetEntity: 'rd_plan_change_requests',
+    description: '按项目锁版本创建受控评审延期草稿，仅可起草。提交与审批须由本人在工作台完成。',
+    invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdPlanChangeSaveDraft,
+  }, createDraft, async (db, args, auth, tx) => {
+    const data = await savePlanDraft(db, args, buildIpdActor(auth), tx);
+    return { data, targetId: String(data.requestNo) };
+  }),
   ...preResearchTools,
   ...plmTools,
   ...extendedDomainTools,

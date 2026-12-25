@@ -69,6 +69,8 @@ export interface PlanNode {
   isTailoredOut?: boolean;
 }
 export interface PlanInput {
+  approvedChangeCount?: number;
+  changeFactor?: number;
   nodes: readonly PlanNode[];
   asOf: string;
   scheduledStart?: string | null;
@@ -145,9 +147,13 @@ export function calculatePlanCompletionRate(input: PlanInput) {
     if (isPlaceholder) placeholderCount++;
     return { ...review, base, end, score, isCurrent, isPlaceholder };
   });
-  const rate = scoredCount ? Math.round(sum * 10 / scoredCount) / 10 : null;
+  const baseRate = scoredCount ? Math.round(sum * 10 / scoredCount) / 10 : null;
+  const changeCount = input.approvedChangeCount ?? 0;
+  const changeFactor = input.changeFactor ?? 0.9;
+  const rate = baseRate === null || !changeCount ? baseRate :
+    Math.round(baseRate * changeFactor ** changeCount * 10) / 10;
   return {
-    rate, warningLevel: warningLevelForRate(rate), t0, asOf, scoredCount, placeholderCount,
+    baseRate, changeCount, changeFactor, rate, warningLevel: warningLevelForRate(rate), t0, asOf, scoredCount, placeholderCount,
     totalCount: items.filter(item => item.applicable).length, charter, items, anomalies,
     unapprovedChangeAnomaly: !!input.unapprovedChangeAnomaly,
     stageBaselines: reviews.map(({ stageKey, nodeKey, plannedEnd, actualEnd }) =>
