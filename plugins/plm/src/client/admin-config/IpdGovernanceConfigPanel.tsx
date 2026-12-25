@@ -333,12 +333,15 @@ export function IpdGovernanceConfigPanel({
             </div>
             <ReviewReferenceEditor key={selectedKey} template={tplDraft} disabled={busy || tplSaving || uploading}
               focused={configParam('focus') === 'review-references'}
-              onBusy={setUploading} onChange={(key, referenceTemplate) => {
+              onBusy={setUploading} onSaved={(key, { referenceTemplate, lockVersion }) => {
                 setTplMessage('');
                 setTplError('');
-                setTplDraft(prev => prev && prev.templateKey === selectedKey ? {
-                  ...prev, deliverables: prev.deliverables.map(d => d.key === key ? { ...d, referenceTemplate } : d),
-                } : prev);
+                const apply = (t: IpdTemplate): IpdTemplate => t.templateKey !== selectedKey ? t : {
+                  ...t, lockVersion, deliverables: t.deliverables.map(d => d.key === key
+                    ? { ...d, referenceTemplate: referenceTemplate ?? undefined } : d),
+                };
+                setTemplates(prev => prev.map(apply));
+                setTplDraft(prev => prev && apply(prev));
               }} />
             {documents.length > 0 && (
               <details className="min-w-0 text-[13px]">

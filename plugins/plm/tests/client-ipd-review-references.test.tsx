@@ -74,7 +74,10 @@ it('restores the saved governance template, opens configured files and focuses e
   expect(empty.closest('details')?.open).toBe(true);
   expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
   fireEvent.click(screen.getByText('变更回退'));
-  expect(new URLSearchParams(window.location.search).get('section')).toBe('history');
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+    tab: 'config', template: base.templateKey,
+  });
+  expect(screen.getByText('暂无变更记录')).toBeTruthy();
   fireEvent.click(screen.getByText('研发治理'));
   await chooseOption(await screen.findByLabelText('选择流程模板'), 'custom');
   fireEvent.click(screen.getByText('保存流程模板'));
@@ -115,44 +118,59 @@ it('orders the nine fallback and shuffled wizard cards with separate description
   for (const card of cards) expect(card.firstElementChild?.textContent).toMatch(/\d+阶段·\d+节点/);
 });
 
-it('uploads, replaces and unlinks a PMO reference through template save, without deleting any file', async () => {
+it('autosaves uploads, replacements and unlinks without deleting files or saving other draft edits', async () => {
   const settings = defaults();
   const template: IpdTemplate = {
     ...DEFAULT_IPD_TEMPLATES[0], criteria: [], guardrails: [],
     nodes: PRODUCT_DEV_FLOW_NODES.filter(n => n.nodeKey === 'node_1_13'),
     deliverables: PRODUCT_DEV_FLOW_DELIVERABLES.filter(d => d.key === 'pdf26_1_13_1'),
   };
-  const saves: IpdTemplate[] = [];
+  const saves: { referenceTemplate: unknown; lockVersion: number }[] = [];
+  let failRemoval = true;
   const request = vi.fn(async ({ url, data }: { url: string; data?: any }) => {
     if (url === 'plmWorkbench:ipdTemplateAdminList') return { data: [template] };
     if (url === 'workbenchShell:attachmentsRegister') {
       return { data: { data: { id: 'file-' + data.filename, filename: data.filename, sizeBytes: 3, mimeType: data.mimeType } } };
     }
-    if (url === 'plmWorkbench:ipdTemplateAdminSave') {
+    if (url === 'plmWorkbench:ipdTemplateReferenceSave') {
+      if (data.referenceTemplate === null && failRemoval) {
+        failRemoval = false;
+        throw new Error('模板已更新，请刷新后重试');
+      }
       saves.push(data);
-      return { data: { ...data, lockVersion: saves.length } };
+      return { data: { referenceTemplate: data.referenceTemplate, lockVersion: saves.length } };
     }
+    if (url === 'plmWorkbench:ipdTemplateAdminSave') return { data: { ...data, lockVersion: data.lockVersion + 1 } };
     return { data: [] };
   });
   setAccessControlApiClient({ request } as any);
   render(<IpdGovernanceConfigPanel aiPolicy={settings.ipd_ai_prereview_policy} aiVersion={1}
     escalationPolicy={settings.escalation_policy} escalationVersion={1} busy={false} onSavePolicy={vi.fn()} />);
   const summary = await screen.findByText('评审交付件 · 参考模板');
+  fireEvent.change(screen.getByLabelText('模板级阻断阈值'), { target: { value: '9' } });
   fireEvent.click(summary);
   const editor = within(summary.closest('details')!);
   const file = editor.getByLabelText('选择参考模板文件');
   expect(file.getAttribute('accept')).toBe(referenceAccept);
   const select = (filename: string) => fireEvent.change(file, { target: { files: [new File(['abc'], filename)] } });
   const save = async (version: number) => {
-    fireEvent.click(screen.getByText('保存流程模板'));
     await within(screen.getByLabelText('IPD 流程模板与评审要素管理')).findByText('v' + version);
-    return saves[version - 1].deliverables[0].referenceTemplate;
+    expect(editor.getByText('已自动保存')).toBeTruthy();
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'plmWorkbench:ipdTemplateReferenceSave', method: 'POST',
+      data: { templateKey: template.templateKey, deliverableKey: 'pdf26_1_13_1',
+        lockVersion: version - 1, referenceTemplate: saves[version - 1].referenceTemplate },
+    }));
+    expect(request.mock.calls.some(([req]) => req.url === 'plmWorkbench:ipdTemplateAdminSave')).toBe(false);
+    return saves[version - 1].referenceTemplate;
   };
   fireEvent.click(editor.getByText('上传参考模板'));
   select('测试.zip');
   await editor.findByRole('alert');
   expect(request.mock.calls.some(([req]) => req.url === 'workbenchShell:attachmentsRegister')).toBe(false);
   select('首次.doc');
+  expect(editor.getByText('保存中…')).toBeTruthy();
+  expect(screen.getByText('保存流程模板').hasAttribute('disabled')).toBe(true);
   await editor.findByText('首次.doc');
   expect(editor.getByText('参考模板')).toBeTruthy();
   expect(request).toHaveBeenCalledWith(expect.objectContaining({
@@ -166,8 +184,18 @@ it('uploads, replaces and unlinks a PMO reference through template save, without
   await editor.findByText('更新.xlsx');
   expect(await save(2)).toMatchObject({ fileName: '更新.xlsx' });
   fireEvent.click(editor.getByText('移除'));
-  expect(editor.queryByText('更新.xlsx')).toBeNull();
+  expect((await editor.findByRole('alert')).textContent).toContain('未保存，模板已更新');
+  expect(editor.getByText('更新.xlsx')).toBeTruthy();
+  fireEvent.click(editor.getByText('移除'));
   expect(await save(3)).toBeNull();
+  expect(editor.queryByText('更新.xlsx')).toBeNull();
+  fireEvent.click(screen.getByText('保存流程模板'));
+  await screen.findByText('已保存流程模板：' + template.name);
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({
+    url: 'plmWorkbench:ipdTemplateAdminSave', method: 'POST',
+    data: expect.objectContaining({ lockVersion: 3, maxRegularFailBeforeBlock: 9,
+      deliverables: [expect.objectContaining({ referenceTemplate: undefined })] }),
+  }));
   expect(request.mock.calls.some(([req]) => req.url === 'workbenchShell:attachmentsDelete')).toBe(false);
 });
 

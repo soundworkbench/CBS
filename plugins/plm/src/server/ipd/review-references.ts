@@ -55,7 +55,9 @@ export async function validateReferenceFiles(db: Database, input: IpdTemplate, p
   for (const ref of changed) {
     const file = files.get(ref.attachmentId);
     if (!file || file.filename !== ref.fileName || !(Number(file.size_bytes) > 0 && Number(file.size_bytes) <= referenceMaxBytes)) {
-      throw new AccessControlError('INVALID_REFERENCE', 422, '参考模板附件无效，请重新上传');
+      throw new AccessControlError('INVALID_REFERENCE', 422, '参考模板附件无效，请重新上传', {
+        errorFields: [{ path: 'referenceTemplate.attachmentId', code: 'invalid_reference' }],
+      });
     }
     ref.fileSize = Number(file.size_bytes);
     ref.mimeType = String(file.mime_type);

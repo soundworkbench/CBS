@@ -3,7 +3,7 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { PMO_MANAGEABLE_CONFIG_MODULES, type RuntimeSettings } from '../../shared/adminConfig';
 import { readPlatformLines } from '../platform-lines';
-import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../ipd/template-admin-service';
+import { listIpdTemplatesAdmin, saveIpdTemplateAdmin, saveIpdTemplateReference } from '../ipd/template-admin-service';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError, isUniqueConstraintError } from '../access-control/errors';
 import { getRequestBody, sendError } from '../auth-helpers';
@@ -12,7 +12,7 @@ import { runtimeSettings } from './runtime';
 import { adminData, changeConfig } from './service';
 
 export const configActions = ['adminConfigRuntime', 'adminConfigList', 'adminConfigChange',
-  'ipdTemplateAdminList', 'ipdTemplateAdminSave'] as const;
+  'ipdTemplateAdminList', 'ipdTemplateAdminSave', 'ipdTemplateReferenceSave'] as const;
 
 export function createConfigActions(db: Database) {
   async function manager(ctx: ActionContext) {
@@ -28,7 +28,8 @@ export function createConfigActions(db: Database) {
       try {
         sendJson(ctx, await run(ctx));
       } catch (error) {
-        if (error instanceof AccessControlError) sendError(ctx, error.status, error.code, error.message);
+        if (error instanceof AccessControlError) sendError(ctx, error.status, error.code, error.message,
+          error.details?.errorFields ? { errorFields: error.details.errorFields } : undefined);
         else if (isUniqueConstraintError(error)) sendError(ctx, 409, 'VERSION_CONFLICT', '配置已更新，请刷新后重试');
         else sendError(ctx, 500, 'CONFIG_ERROR', '配置服务暂不可用');
       }
@@ -65,6 +66,11 @@ export function createConfigActions(db: Database) {
       const actor = await manager(ctx);
       if (ctx.request.method !== 'POST') throw new AccessControlError('METHOD', 405, '请使用 POST');
       return saveIpdTemplateAdmin(db, getRequestBody(ctx), actor.userId);
+    }),
+    ipdTemplateReferenceSave: handle(async ctx => {
+      const actor = await manager(ctx);
+      if (ctx.request.method !== 'POST') throw new AccessControlError('METHOD', 405, '请使用 POST');
+      return saveIpdTemplateReference(db, getRequestBody(ctx), actor.userId);
     }),
   };
 }
