@@ -731,4 +731,170 @@ describe('PLM Test Management Batch 2B frontend interactions', () => {
     expect(html).toContain('建议发布');
     expect(html).toContain('测试负责人');
   });
+
+  it('ignores stale evidence responses when switching runs in detail and defect drawers', async () => {
+    const runA = {
+      id: 401,
+      planId: 101,
+      roundNo: 2,
+      caseId: 201,
+      caseCode: 'TC-401',
+      title: '带附件记录 A',
+      suiteName: '声学性能通用库',
+      priority: 'P0',
+      caseType: 'hardware',
+      linkedReqCodes: ['REQ-101'],
+      precondition: '',
+      steps: [{ no: 1, action: '步骤 A', expected: '预期 A' }],
+      stepResultsJson: [],
+      evidenceAttachmentIds: [],
+      result: 'fail',
+      retestRequired: false,
+      actualNote: '记录 A 失败',
+      linkedIssueCode: null,
+      linkedIssueStatus: null,
+      lockVersion: 1,
+    };
+    const runB = {
+      id: 402,
+      planId: 101,
+      roundNo: 2,
+      caseId: 202,
+      caseCode: 'TC-402',
+      title: '无附件记录 B',
+      suiteName: '声学性能通用库',
+      priority: 'P1',
+      caseType: 'hardware',
+      linkedReqCodes: ['REQ-102'],
+      precondition: '',
+      steps: [{ no: 1, action: '步骤 B', expected: '预期 B' }],
+      stepResultsJson: [],
+      evidenceAttachmentIds: [],
+      result: 'fail',
+      retestRequired: false,
+      actualNote: '记录 B 失败',
+      linkedIssueCode: null,
+      linkedIssueStatus: null,
+      lockVersion: 1,
+    };
+
+    const pendingRunAResolvers: Array<() => void> = [];
+    const baseMock = createBatch2MockClient();
+    const request = vi.fn(async (cfg: { url: string; method?: string; params?: any; data?: any }) => {
+      const action = cfg.url.replace(/^plmWorkbench:/, '');
+      if (action === 'testPlanRunsList') {
+        return {
+          data: {
+            data: {
+              roundNo: 2,
+              plan: ((await baseMock.request({ url: 'plmWorkbench:testPlansList' })) as any).data.data.items[0],
+              items: [runA, runB],
+              total: 2,
+            },
+          },
+        };
+      }
+      if (action === 'testPlanRunEvidenceList') {
+        const reqRunId = String(cfg.params?.runId ?? '');
+        if (reqRunId === '401') {
+          return await new Promise((resolve) => {
+            pendingRunAResolvers.push(() =>
+              resolve({
+                data: {
+                  data: {
+                    items: [
+                      {
+                        id: EVID_ID_1,
+                        filename: 'run-a-evidence.png',
+                        mimeType: 'image/png',
+                        sizeBytes: 1024,
+                        url: '/files/run-a-evidence.png',
+                      },
+                    ],
+                  },
+                },
+              }),
+            );
+          });
+        }
+        return { data: { data: { items: [] } } };
+      }
+      if (action === 'testPlanRunRecord') {
+        const target = String(cfg.data.runId) === '402' ? runB : runA;
+        return { data: { data: { run: { ...target, lockVersion: target.lockVersion + 1 } } } };
+      }
+      if (action === 'testPlanRunCreateIssue') {
+        const target = String(cfg.data.runId) === '402' ? runB : runA;
+        return {
+          data: {
+            data: {
+              issueId: 902,
+              issueCode: 'ISS-902',
+              run: { ...target, linkedIssueId: 902, linkedIssueCode: 'ISS-902', linkedIssueStatus: 'open' },
+            },
+          },
+        };
+      }
+      return baseMock.request(cfg);
+    });
+
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView apiClient={{ request } as any} canWrite initialPlanId="101" />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-open-run-detail="401"]')).toBeTruthy();
+      expect(document.querySelector('[data-open-run-detail="402"]')).toBeTruthy();
+    });
+
+    // 1. Detail drawer race: open A -> close -> open B -> resolve A late -> B must not display or submit A's evidence
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-run-detail="401"]')!);
+    await waitFor(() => {
+      expect(pendingRunAResolvers).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-run-detail="402"]')!);
+    await waitFor(() => {
+      expect(screen.getAllByText('TC-402').length).toBeGreaterThanOrEqual(2);
+    });
+
+    pendingRunAResolvers.shift()!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.querySelector(`[data-evidence-chip="${EVID_ID_1}"]`)).toBeNull();
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-save-run-detail="true"]')!);
+    await waitFor(() => {
+      const recordCall = request.mock.calls.find(
+        ([cfg]) => cfg.url === 'plmWorkbench:testPlanRunRecord' && String(cfg.data.runId) === '402',
+      );
+      expect(recordCall).toBeTruthy();
+      expect(recordCall![0].data.evidenceAttachmentIds).toBeUndefined();
+    });
+
+    // 2. Defect drawer race: open A -> close -> open B -> resolve A late -> B must not show or submit A's evidence
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-create-issue-from-run="401"]')!);
+    await waitFor(() => {
+      expect(pendingRunAResolvers).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-create-issue-from-run="402"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-defect-context-box="true"]')?.textContent).toContain('TC-402');
+    });
+
+    pendingRunAResolvers.shift()!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.querySelector('[data-defect-evidence-picker="true"]')).toBeNull();
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-submit-create-issue="true"]')!);
+    await waitFor(() => {
+      const issueCall = request.mock.calls.find(
+        ([cfg]) => cfg.url === 'plmWorkbench:testPlanRunCreateIssue' && String(cfg.data.runId) === '402',
+      );
+      expect(issueCall).toBeTruthy();
+      expect(issueCall![0].data.evidenceAttachmentIds).toBeUndefined();
+    });
+  });
 });

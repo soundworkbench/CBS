@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
@@ -93,11 +93,24 @@ export function TestPlanExecutionView({
   const [detailReadings, setDetailReadings] = useState<StepReadingInput[]>([]);
   const [detailEvidence, setDetailEvidence] = useState<TestRunEvidenceItem[]>([]);
   const [detailSaving, setDetailSaving] = useState(false);
+  const detailRunIdRef = useRef<string | null>(null);
+  const detailEvidenceSeqRef = useRef(0);
 
   // Slide-out Closed Loop 1: 转问题 Drawer
   const [issueRun, setIssueRun] = useState<TestPlanRunRecord | null>(null);
   const [issueEvidence, setIssueEvidence] = useState<TestRunEvidenceItem[]>([]);
   const [issueStepResults, setIssueStepResults] = useState<StepResultRecord[] | undefined>(undefined);
+  const issueRunIdRef = useRef<string | null>(null);
+  const issueEvidenceSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      detailRunIdRef.current = null;
+      detailEvidenceSeqRef.current += 1;
+      issueRunIdRef.current = null;
+      issueEvidenceSeqRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     setPlan(initialPlan);
@@ -280,7 +293,29 @@ export function TestPlanExecutionView({
     }
   };
 
+  const closeDetailDrawer = useCallback(() => {
+    detailRunIdRef.current = null;
+    detailEvidenceSeqRef.current += 1;
+    setDetailRun(null);
+    setDetailEvidence([]);
+  }, []);
+
+  const closeIssueDrawer = useCallback(() => {
+    issueRunIdRef.current = null;
+    issueEvidenceSeqRef.current += 1;
+    setIssueRun(null);
+    setIssueEvidence([]);
+  }, []);
+
+  const handleDetailEvidenceChange = useCallback((next: TestRunEvidenceItem[]) => {
+    detailEvidenceSeqRef.current += 1;
+    setDetailEvidence(next);
+  }, []);
+
   const openDetailDrawer = (run: TestPlanRunRecord) => {
+    const runKey = String(run.id);
+    detailRunIdRef.current = runKey;
+    const reqSeq = ++detailEvidenceSeqRef.current;
     setDetailRun(run);
     setDetailNote(run.actualNote);
     setDetailResult(run.result);
@@ -305,6 +340,7 @@ export function TestPlanExecutionView({
       void api
         .listTestRunEvidence(run.id)
         .then((items) => {
+          if (detailEvidenceSeqRef.current !== reqSeq || detailRunIdRef.current !== runKey) return;
           if (items.length > 0) setDetailEvidence(items);
         })
         .catch(() => {});
@@ -322,7 +358,7 @@ export function TestPlanExecutionView({
         ...(hasEvidence ? { evidenceAttachmentIds: detailEvidence.map((e) => e.id) } : {}),
       });
       onToast?.(`已保存 ${detailRun.caseCode} 的实测记录`);
-      setDetailRun(null);
+      closeDetailDrawer();
     } finally {
       setDetailSaving(false);
     }
@@ -330,6 +366,7 @@ export function TestPlanExecutionView({
 
   const openToIssueDrawer = (run: TestPlanRunRecord, fromDetail = false) => {
     if (!canWrite) return;
+    const runKey = String(run.id);
     const computedResults: StepResultRecord[] | undefined = fromDetail && detailReadings.length > 0
       ? detailReadings.map((r) => {
           const step = run.steps[r.stepIndex] ?? { no: r.stepIndex + 1, action: '', expected: '' };
@@ -337,15 +374,20 @@ export function TestPlanExecutionView({
           return { ...r, ...calc };
         })
       : run.stepResults;
-    const carriedEvidence = fromDetail ? detailEvidence : [];
-    setDetailRun(null);
+    const carriedEvidence = fromDetail && detailRunIdRef.current === runKey ? detailEvidence : [];
+    closeDetailDrawer();
+    issueRunIdRef.current = runKey;
+    const reqSeq = ++issueEvidenceSeqRef.current;
     setIssueRun(run);
     setIssueStepResults(computedResults);
     setIssueEvidence(carriedEvidence);
     if (!fromDetail && typeof api.listTestRunEvidence === 'function') {
       void api
         .listTestRunEvidence(run.id)
-        .then((items) => setIssueEvidence(items))
+        .then((items) => {
+          if (issueEvidenceSeqRef.current !== reqSeq || issueRunIdRef.current !== runKey) return;
+          setIssueEvidence(items);
+        })
         .catch(() => {});
     }
   };
@@ -365,7 +407,7 @@ export function TestPlanExecutionView({
           : item,
       ),
     );
-    setIssueRun(null);
+    closeIssueDrawer();
     onPlanChanged?.();
     onToast?.(`已生成问题单 ${code}，并双向关联至「开发 → 问题」`);
   };
@@ -719,10 +761,10 @@ export function TestPlanExecutionView({
         title={detailRun?.title ?? '执行详情'}
         subtitle={detailRun ? `${plan.name} · 执行详情` : undefined}
         drawerKey="run-detail"
-        onClose={() => setDetailRun(null)}
+        onClose={closeDetailDrawer}
         footer={
           <>
-            <Button type="button" variant="outline" onClick={() => setDetailRun(null)}>
+            <Button type="button" variant="outline" onClick={closeDetailDrawer}>
               关闭
             </Button>
             {detailRun && canWrite && !detailRun.linkedIssueCode && (detailRun.result === 'fail' || detailRun.result === 'block') && (
@@ -809,7 +851,7 @@ export function TestPlanExecutionView({
               readings={detailReadings}
               onReadingsChange={setDetailReadings}
               evidenceItems={detailEvidence}
-              onEvidenceChange={setDetailEvidence}
+              onEvidenceChange={handleDetailEvidenceChange}
               canWrite={canWrite}
               onToast={onToast}
             />
@@ -862,7 +904,7 @@ export function TestPlanExecutionView({
         run={issueRun}
         evidenceItems={issueEvidence}
         stepResults={issueStepResults}
-        onClose={() => setIssueRun(null)}
+        onClose={closeIssueDrawer}
         onCreated={handleIssueCreated}
       />
       <TestPlanAddCasesDrawer

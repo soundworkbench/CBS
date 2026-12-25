@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Paperclip, Upload, X } from 'lucide-react';
 import {
   Button,
@@ -74,6 +74,21 @@ export function TestRunStepTable({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<TestRunEvidenceItem | null>(null);
+  const activeRunIdRef = useRef(String(runId));
+  const mountedRef = useRef(true);
+  activeRunIdRef.current = String(runId);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setPreviewItem(null);
+    setUploadError(null);
+  }, [runId]);
 
   const readingByIndex = useMemo(() => {
     const map = new Map<number, StepReadingInput>();
@@ -102,6 +117,7 @@ export function TestRunStepTable({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !canWrite) return;
+    const targetRunKey = String(runId);
     setUploading(true);
     setUploadError(null);
     try {
@@ -112,6 +128,7 @@ export function TestRunStepTable({
         contentBase64,
         mimeType: file.type || undefined,
       });
+      if (!mountedRef.current || activeRunIdRef.current !== targetRunKey) return;
       const merged = [
         ...evidenceItems.filter((item) => item.id !== uploaded.id),
         uploaded,
@@ -119,9 +136,12 @@ export function TestRunStepTable({
       onEvidenceChange(merged);
       onToast?.(`已上传测试证据 ${uploaded.filename}`);
     } catch (err) {
+      if (!mountedRef.current || activeRunIdRef.current !== targetRunKey) return;
       setUploadError(errorText(err, '上传测试证据失败'));
     } finally {
-      setUploading(false);
+      if (mountedRef.current && activeRunIdRef.current === targetRunKey) {
+        setUploading(false);
+      }
     }
   };
 
