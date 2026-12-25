@@ -1040,6 +1040,29 @@ function toExpandedSet(ids: readonly string[] | ReadonlySet<string>): Set<string
   return ids instanceof Set ? new Set(ids) : new Set(ids)
 }
 
+function mergeHeaderClass<Row>(
+  existing: ColDef<Row>['headerClass'],
+  extra: string,
+): ColDef<Row>['headerClass'] {
+  if (!existing) return extra
+  if (typeof existing === 'string') {
+    const tokens = existing.split(/\s+/).filter(Boolean)
+    return tokens.includes(extra) ? existing : `${existing} ${extra}`
+  }
+  if (Array.isArray(existing)) {
+    return existing.includes(extra) ? existing : [...existing, extra]
+  }
+  return params => {
+    const resolved = existing(params)
+    if (!resolved) return extra
+    if (typeof resolved === 'string') {
+      const tokens = resolved.split(/\s+/).filter(Boolean)
+      return tokens.includes(extra) ? resolved : `${resolved} ${extra}`
+    }
+    return resolved.includes(extra) ? resolved : [...resolved, extra]
+  }
+}
+
 export function CollectionGridTree<T>({
   label,
   tree,
@@ -1126,6 +1149,7 @@ export function CollectionGridTree<T>({
     () => collectGridTreeExpandableIds(effectiveGridNodes),
     [effectiveGridNodes],
   )
+  const hasExpandable = isTreeMode && allExpandableIds.length > 0
 
   const [ownExpandedIds, setOwnExpandedIds] = React.useState<Set<string>>(() =>
     collectDefaultExpandedIds(rawGridNodes, defaultExpandedLevel),
@@ -1286,6 +1310,7 @@ export function CollectionGridTree<T>({
   const treeCellRenderer = React.useMemo(
     () => createGridTreeCellRenderer<GridTreePayload<T>>({
       onToggle: handleRowToggle,
+      reserveToggleSlot: isTreeMode ? hasExpandable : mode === 'rollup',
       renderLabel: row => {
         const payload = row.data
         if (payload.kind === 'summary') {
@@ -1384,7 +1409,7 @@ export function CollectionGridTree<T>({
         )
       },
     }),
-    [handleRowToggle, handleToggleRollup, handleFocusChange, showCounts, showOutline, tree.focusable, isTreeMode, mode, focusedNode?.id],
+    [handleRowToggle, handleToggleRollup, handleFocusChange, showCounts, showOutline, tree.focusable, isTreeMode, hasExpandable, mode, focusedNode?.id],
   )
 
   const defaultColDef = React.useMemo<ColDef<FlatGridTreeRow<GridTreePayload<T>>>>(() => ({
@@ -1405,6 +1430,9 @@ export function CollectionGridTree<T>({
       minWidth: 240,
       ...(tree.stickyFirstColumn ? { pinned: 'left' as const } : {}),
       cellRenderer: treeCellRenderer,
+    }
+    if (isTreeMode && hasExpandable) {
+      firstCol.headerClass = mergeHeaderClass(firstCol.headerClass, 'sw-cv-grid-tree-header')
     }
     const dataCols: ColDef<FlatGridTreeRow<GridTreePayload<T>>>[] = columns.map((column, index) => {
       const isNumeric = 'value' in column
@@ -1448,7 +1476,7 @@ export function CollectionGridTree<T>({
       }
     })
     return [firstCol, ...dataCols]
-  }, [tree.firstColumnLabel, tree.stickyFirstColumn, treeCellRenderer, columns])
+  }, [tree.firstColumnLabel, tree.stickyFirstColumn, treeCellRenderer, columns, isTreeMode, hasExpandable])
 
   const rowClassRules = React.useMemo(
     () => buildTreeRowClassRules<T>(activeId),
@@ -1556,7 +1584,6 @@ export function CollectionGridTree<T>({
       }
     : undefined, [selectable])
 
-  const hasExpandable = isTreeMode && allExpandableIds.length > 0
   const isAllExpanded = hasExpandable && allExpandableIds.every(id => activeExpandedIds.has(id))
   const isCollapsedToLevel1 = hasExpandable && activeExpandedIds.size === 0
   const showToolbar = Boolean(hasExpandable || modeList?.length || (isTreeMode && tree.showEmptyFilter))

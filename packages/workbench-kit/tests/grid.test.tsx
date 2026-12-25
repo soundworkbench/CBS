@@ -111,8 +111,19 @@ describe('WorkbenchDataGrid CBS theme and tree helpers', () => {
     )
     const leafCell = container.querySelector('[data-slot="grid-tree-cell"]') as HTMLElement
     expect(leafCell.style.paddingInlineStart).toBe(`${3 * GRID_TREE_INDENT_PX}px`)
+    expect(leafCell.style.gap).toBe('6px')
     expect(container.querySelector('[data-slot="grid-tree-toggle"]')).toBeNull()
     expect(container.querySelector('[data-slot="grid-tree-spacer"]')).toBeTruthy()
+
+    const FlatRenderer = createGridTreeCellRenderer<{ name: string }>({
+      reserveToggleSlot: false,
+      renderLabel: row => row.data.name,
+    })
+    rerender(<FlatRenderer data={leafRow} />)
+    const flatLeafCell = container.querySelector('[data-slot="grid-tree-cell"]') as HTMLElement
+    expect(flatLeafCell.style.gap).toBe('0')
+    expect(container.querySelector('[data-slot="grid-tree-toggle"]')).toBeNull()
+    expect(container.querySelector('[data-slot="grid-tree-spacer"]')).toBeNull()
   })
 
   it('exposes grid tree engine and helpers through sharedRuntime', () => {

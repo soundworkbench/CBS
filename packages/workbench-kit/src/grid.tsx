@@ -6,6 +6,8 @@ import { loadProvider } from './provider'
 export * from './grid-tree'
 
 export const GRID_TREE_INDENT_PX = 20
+export const GRID_TREE_TOGGLE_PX = 18
+export const GRID_TREE_TOGGLE_GAP_PX = 6
 
 export const gridLocaleZhCN: Record<string, string> = {
   loadingOoo: '加载中…', noRowsToShow: '暂无数据', noMatchingRows: '没有匹配的记录', noMatches: '没有匹配项',
@@ -58,6 +60,7 @@ export interface WorkbenchGridTreeCellProps<T = unknown> {
   onToggle?: (id: string, row: FlatGridTreeRow<T>) => void
   children?: React.ReactNode
   indentPx?: number
+  reserveToggleSlot?: boolean
   className?: string
 }
 
@@ -65,6 +68,7 @@ export interface CreateGridTreeCellRendererOptions<T> {
   onToggle?: (id: string, row: FlatGridTreeRow<T>) => void
   renderLabel?: (row: FlatGridTreeRow<T>) => React.ReactNode
   indentPx?: number
+  reserveToggleSlot?: boolean
 }
 
 export function getFlatGridTreeRowId<T>(params: { data: FlatGridTreeRow<T> }): string {
@@ -76,8 +80,10 @@ export function WorkbenchGridTreeCell<T>({
   onToggle,
   children,
   indentPx = GRID_TREE_INDENT_PX,
+  reserveToggleSlot = true,
   className,
 }: WorkbenchGridTreeCellProps<T>) {
+  const showToggleSlot = row.hasChildren || reserveToggleSlot
   return (
     <div
       data-slot="grid-tree-cell"
@@ -87,7 +93,7 @@ export function WorkbenchGridTreeCell<T>({
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: 6,
+        gap: showToggleSlot ? GRID_TREE_TOGGLE_GAP_PX : 0,
         minWidth: 0,
         width: '100%',
         paddingInlineStart: row.depth * indentPx,
@@ -107,8 +113,8 @@ export function WorkbenchGridTreeCell<T>({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: 18,
-            height: 18,
+            width: GRID_TREE_TOGGLE_PX,
+            height: GRID_TREE_TOGGLE_PX,
             flexShrink: 0,
             border: 'none',
             background: 'transparent',
@@ -137,13 +143,13 @@ export function WorkbenchGridTreeCell<T>({
             />
           </svg>
         </button>
-      ) : (
+      ) : reserveToggleSlot ? (
         <span
           aria-hidden="true"
           data-slot="grid-tree-spacer"
-          style={{ display: 'inline-block', width: 18, height: 18, flexShrink: 0 }}
+          style={{ display: 'inline-block', width: GRID_TREE_TOGGLE_PX, height: GRID_TREE_TOGGLE_PX, flexShrink: 0 }}
         />
-      )}
+      ) : null}
       <span
         data-slot="grid-tree-label"
         style={{
@@ -160,7 +166,7 @@ export function WorkbenchGridTreeCell<T>({
 }
 
 export function createGridTreeCellRenderer<T>(options: CreateGridTreeCellRendererOptions<T> = {}) {
-  const { onToggle, renderLabel, indentPx = GRID_TREE_INDENT_PX } = options
+  const { onToggle, renderLabel, indentPx = GRID_TREE_INDENT_PX, reserveToggleSlot = true } = options
   return function GridTreeCellRenderer(params: { data?: FlatGridTreeRow<T>; value?: unknown }) {
     const row = params.data
     if (!row) return null
@@ -170,7 +176,12 @@ export function createGridTreeCellRenderer<T>(options: CreateGridTreeCellRendere
         ? String(params.value)
         : row.id
     return (
-      <WorkbenchGridTreeCell row={row} onToggle={onToggle} indentPx={indentPx}>
+      <WorkbenchGridTreeCell
+        row={row}
+        onToggle={onToggle}
+        indentPx={indentPx}
+        reserveToggleSlot={reserveToggleSlot}
+      >
         {content}
       </WorkbenchGridTreeCell>
     )
