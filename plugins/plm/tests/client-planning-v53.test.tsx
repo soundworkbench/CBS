@@ -72,10 +72,13 @@ describe('v5.3 planning', () => {
     expect(document.querySelector('[data-financials-restricted="true"]')).toBeTruthy();
     expect(document.querySelector('[data-span-bubble]')).toBeNull();
     tab('资源平衡');
-    const grid = await screen.findByRole('table', { name: '季度 FTE 负荷' });
-    expect(grid.querySelectorAll('tbody tr')).toHaveLength(7);
-    expect(grid.querySelectorAll('td')).toHaveLength(35);
-    expect(grid.querySelectorAll('tbody tr > td[role="rowheader"]:first-child')).toHaveLength(7);
+    await waitFor(() => {
+      const grid = document.querySelector('[data-slot="collection-grid-list"]');
+      expect(grid).toBeTruthy();
+      expect(grid!.querySelectorAll('[role="row"][row-id]')).toHaveLength(7);
+      expect(grid!.querySelectorAll('[role="gridcell"]')).toHaveLength(35);
+      expect(grid!.querySelectorAll('[data-dept-rowheader]')).toHaveLength(7);
+    });
     unmount();
     mount('rd_member', <PlanBusinessCaseView apiClient={api as any} canViewBusinessFinancials />);
     tab('财务测算');
