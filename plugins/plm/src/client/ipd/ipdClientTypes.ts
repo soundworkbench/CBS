@@ -199,6 +199,7 @@ export interface IpdWorkflowNodeRecord extends Pick<
   status: IpdNodeStatus;
   source: IpdProjectSource;
   ownerRole: string;
+  ownerName?: string | null;
   isTailoredOut: boolean;
   plannedStart: string | null;
   plannedEnd: string | null;

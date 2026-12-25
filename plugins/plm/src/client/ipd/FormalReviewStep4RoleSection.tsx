@@ -68,6 +68,7 @@ export interface FormalReviewStep4RoleSectionProps {
   initialReviewTodos?: ReadonlyArray<IpdReviewTodoItem>;
   roundPending: boolean;
   canConclude: boolean;
+  requireFullRoleSignoffWithoutReject?: boolean;
   readonly?: boolean;
   busy?: boolean;
   reviewerNameMap?: ReadonlyMap<string, string>;
@@ -85,6 +86,7 @@ export function FormalReviewStep4RoleSection({
   initialReviewTodos = [],
   roundPending,
   canConclude,
+  requireFullRoleSignoffWithoutReject = true,
   readonly = false,
   busy = false,
   reviewerNameMap,
@@ -108,6 +110,26 @@ export function FormalReviewStep4RoleSection({
   useEffect(() => setOpinionDrafts({}), [roundKey]);
 
   const conclusionDisabled = !roundPending || !canConclude || readonly || busy;
+  const pendingRoleCount = roleAssessments.filter((r) => (r.decision ?? 'pending') === 'pending').length;
+  const rejectedRoleCount = roleAssessments.filter((r) => r.decision === 'no').length;
+  const strictSignoffBlocked =
+    requireFullRoleSignoffWithoutReject &&
+    roleAssessments.length > 0 &&
+    (pendingRoleCount > 0 || rejectedRoleCount > 0);
+  const passDisabled = conclusionDisabled || strictSignoffBlocked;
+  const strictSignoffHint = strictSignoffBlocked
+    ? pendingRoleCount > 0 && rejectedRoleCount > 0
+      ? `尚有 ${pendingRoleCount} 个角色待表决且存在 ${rejectedRoleCount} 个不同意角色，全员表决同意后方可提交通过`
+      : rejectedRoleCount > 0
+        ? `存在 ${rejectedRoleCount} 个不同意角色，全员表决同意后方可提交通过`
+        : `尚有 ${pendingRoleCount} 个角色待表决，全员表决同意后方可提交通过`
+    : null;
+
+  useEffect(() => {
+    if (strictSignoffBlocked && overallDecision === 'pass') {
+      setOverallDecision(null);
+    }
+  }, [strictSignoffBlocked, overallDecision]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -291,7 +313,7 @@ export function FormalReviewStep4RoleSection({
               role="radio"
               aria-checked={overallDecision === 'pass'}
               variant={overallDecision === 'pass' ? 'default' : 'outline'}
-              disabled={conclusionDisabled}
+              disabled={passDisabled}
               data-testid="step4-overall-pass"
               onClick={() => setOverallDecision('pass')}
             >
@@ -309,6 +331,15 @@ export function FormalReviewStep4RoleSection({
               不通过（携带待办退回第 2 步实时预审）
             </Button>
           </div>
+          {roundPending && canConclude && !readonly && strictSignoffHint && (
+            <span
+              role="status"
+              data-testid="step4-strict-signoff-hint"
+              style={{ fontSize: '12px', color: IPD_TOKENS.textSecondary }}
+            >
+              {strictSignoffHint}
+            </span>
+          )}
         </div>
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -340,7 +371,7 @@ export function FormalReviewStep4RoleSection({
             <Button
               size="sm"
               variant={overallDecision === 'fail' ? 'destructive' : 'default'}
-              disabled={busy || !overallDecision}
+              disabled={busy || !overallDecision || (overallDecision === 'pass' && strictSignoffBlocked)}
               data-testid="step4-submit-conclusion"
               onClick={() => {
                 if (overallDecision) void onSubmitConclusion(overallDecision, reviewTodosText);

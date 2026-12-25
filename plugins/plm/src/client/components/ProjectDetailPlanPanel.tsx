@@ -21,6 +21,7 @@ import {
 } from '@soundworkbench/workbench-kit/table';
 import {
   classifyPlanNode,
+  isLevel1PlanMilestone,
   PLAN_REVIEWS,
   resolvePlanLevel,
   type PlanCompletionSummary,
@@ -34,7 +35,11 @@ import {
 import type { StageBaselineResponse } from '../ipd/ipdApiTypes';
 import type { IpdProjectDetailResponse } from '../ipd/index';
 import { errorText } from '../api/feedback';
-import { buildNodeHierarchy, mapNodeToDetailStageKey } from './projectDetailModel';
+import { buildNodeHierarchy, detailStageSummaries, mapNodeToDetailStageKey } from './projectDetailModel';
+import {
+  useHasAccessControlProvider,
+  useWorkbenchCapabilities,
+} from '../access-control/AccessControlContext';
 import {
   formatPlanRate,
   PLAN_STAGE_LABELS,
@@ -104,6 +109,7 @@ export interface ProjectDetailPlanViewProps {
   ipdDetail: IpdProjectDetailResponse | null;
   templateKey?: string | null;
   canEdit: boolean;
+  canEditBaseline?: boolean;
   onSelectNode?: (nodeKey: string) => void;
   onDataChanged?: () => void | Promise<void>;
   onToast?: (msg: string) => void;
@@ -115,10 +121,19 @@ export function ProjectDetailPlanView({
   ipdDetail,
   templateKey,
   canEdit,
+  canEditBaseline,
   onSelectNode,
   onDataChanged,
   onToast,
 }: ProjectDetailPlanViewProps) {
+  const hasAccessProvider = useHasAccessControlProvider();
+  const { capabilities } = useWorkbenchCapabilities();
+  const canMaintainBaseline =
+    canEditBaseline !== undefined
+      ? canEditBaseline
+      : hasAccessProvider
+        ? Boolean(canEdit && capabilities.canFreezeBaseline)
+        : canEdit;
   const [baselineData, setBaselineData] = useState<StageBaselineResponse | null>(null);
   const [baselineLoading, setBaselineLoading] = useState(true);
   const [filterScope, setFilterScope] = useState<PlanFilterScope>('all');
@@ -174,7 +189,7 @@ export function ProjectDetailPlanView({
     return () => ctrl.abort();
   }, [loadBaseline]);
 
-  // Merge workflowNodes with live ipdDetail dates if available
+  // Merge workflowNodes with live ipdDetail dates and owners if available
   const mergedNodes = useMemo<WorkflowNode[]>(() => {
     const detailByKey = new Map(
       (ipdDetail?.project.workItemId === project.id ? ipdDetail.nodes : []).map((n) => [n.nodeKey, n]),
@@ -182,6 +197,10 @@ export function ProjectDetailPlanView({
     return workflowNodes.map((node) => {
       const detail = detailByKey.get(node.k);
       if (!detail) return node;
+      const detailOwners =
+        typeof detail.ownerName === 'string' && detail.ownerName.trim()
+          ? detail.ownerName.split('、').map((s) => s.trim()).filter(Boolean)
+          : null;
       return {
         ...node,
         ef: detail.plannedEnd ?? node.ef,
@@ -189,6 +208,7 @@ export function ProjectDetailPlanView({
         es: detail.plannedStart ?? node.es,
         as: detail.actualStart ?? node.as,
         rl: detail.ownerRole || node.rl,
+        ow: detailOwners ?? node.ow,
         planLevel: node.planLevel ?? resolvePlanLevel(node.k, detail.code || node.t),
       };
     });
@@ -273,6 +293,19 @@ export function ProjectDetailPlanView({
   const summary: PlanCompletionSummary | null =
     baselineData?.planCompletionSummary ?? project.planCompletionSummary ?? null;
   const stageBaselines = baselineData?.stageBaselines ?? project.stageBaselines ?? [];
+  const baselineByNodeKey = useMemo(
+    () => new Map<string, (typeof stageBaselines)[number]>(stageBaselines.map((b) => [b.nodeKey, b])),
+    [stageBaselines],
+  );
+  const stageSummaryByKey = useMemo(() => {
+    const summaries = detailStageSummaries(project, mergedNodes, ipdDetail);
+    const map = new Map<StageKey, (typeof summaries)[number]>();
+    for (const item of summaries) {
+      const key = mapStageToSix(item.key);
+      if (!map.has(key)) map.set(key, item);
+    }
+    return map;
+  }, [project, mergedNodes, ipdDetail]);
   const rate = baselineData?.planCompletionRate ?? project.planCompletionRate ?? summary?.rate ?? null;
   const warning = baselineData?.warningLevel ?? resolveWarningLevel(project);
   const warningInfo = warningLevelMeta(warning);
@@ -565,9 +598,19 @@ export function ProjectDetailPlanView({
             );
           })}
         </div>
-        <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-          项目等级：{gradeLabel}
-        </span>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {canEdit && !canMaintainBaseline && (
+            <span
+              data-baseline-readonly-hint="true"
+              style={{ fontSize: 12, color: 'var(--muted-foreground)' }}
+            >
+              阶段基线由 PMO 或管理员维护
+            </span>
+          )}
+          <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+            项目等级：{gradeLabel}
+          </span>
+        </div>
       </div>
 
       {/* 6-Stage Collapsible Plan Table (clean indentation + chevrons, NO vertical tree lines) */}
@@ -598,8 +641,17 @@ export function ProjectDetailPlanView({
               const isCollapsed = Boolean(collapsedStages[group.stageKey]);
               const stageBaseline = stageBaselines.find((b) => b.stageKey === group.stageKey);
               const reviewScoreItem = summary?.items.find((i) => i.stageKey === group.stageKey);
+              const stageSummary = stageSummaryByKey.get(group.stageKey);
+              const isCharter = group.stageKey === 'charter';
+              const charterPassed = Boolean(summary?.charter?.passed);
+              const stageCompleted = isCharter
+                ? charterPassed || stageSummary?.status === 'passed'
+                : Boolean(reviewScoreItem?.passed) || stageSummary?.status === 'passed';
+              const stageIsCurrent = isCharter
+                ? Boolean(summary?.charter?.applicable && !charterPassed && !stageCompleted)
+                : Boolean(reviewScoreItem?.isCurrent && !stageCompleted);
               const stageRateText =
-                group.stageKey === 'charter'
+                isCharter
                   ? '起点不计分'
                   : reviewScoreItem?.score != null
                     ? `${(Math.round(reviewScoreItem.score * 10) / 10).toFixed(1)}%`
@@ -642,7 +694,7 @@ export function ProjectDetailPlanView({
                             ({group.topLevelNodes.length})
                           </span>
                         </button>
-                        {canEdit && (
+                        {canMaintainBaseline && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -660,11 +712,13 @@ export function ProjectDetailPlanView({
                       {group.review.label}
                     </TableCell>
                     <TableCell style={{ color: 'var(--muted-foreground)', fontSize: 12 }}>—</TableCell>
-                    <TableCell>
-                      {reviewScoreItem?.passed ? (
-                        <StatusPill tone="ok" className="rd-pill-noshrink">已通过</StatusPill>
-                      ) : reviewScoreItem?.isCurrent ? (
+                    <TableCell data-plan-stage-status={group.stageKey}>
+                      {stageCompleted ? (
+                        <StatusPill tone="ok" className="rd-pill-noshrink">已完成</StatusPill>
+                      ) : stageIsCurrent ? (
                         <StatusPill tone="info" className="rd-pill-noshrink">当前阶段</StatusPill>
+                      ) : stageSummary && stageSummary.status !== 'not_started' ? (
+                        <StatusPill tone={stageSummary.tone} className="rd-pill-noshrink">{stageSummary.label}</StatusPill>
                       ) : (
                         <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>—</span>
                       )}
@@ -689,8 +743,15 @@ export function ProjectDetailPlanView({
                     const hasChildren = children.length > 0;
                     const isParentExpanded = Boolean(expandedParents[node.k]);
                     const category = nodeCategoryMap.get(node.k) ?? 'eng_plan';
-                    const catMeta = PLAN_CATEGORY_META[category];
+                    const isLevel1Milestone = category === 'decision_review' && isLevel1PlanMilestone(node.k);
+                    const catMeta = isLevel1Milestone
+                      ? { label: '一级计划', tone: 'warn' as const }
+                      : PLAN_CATEGORY_META[category];
                     const statusInfo = nodeStatusMeta(node.s);
+                    const baselineOverride = baselineByNodeKey.get(node.k);
+                    const effectiveActualEnd = baselineOverride?.actualEnd ?? node.af ?? null;
+                    const effectiveNodeForDuration =
+                      effectiveActualEnd !== node.af ? { ...node, af: effectiveActualEnd } : node;
 
                     return (
                       <React.Fragment key={node.k}>
@@ -735,7 +796,17 @@ export function ProjectDetailPlanView({
                               >
                                 {node.t ? `${node.t} ` : ''}{node.n}
                               </button>
-                              <StatusPill tone={catMeta.tone} className="rd-pill-noshrink">{catMeta.label}</StatusPill>
+                              <span
+                                data-plan-node-badge={isLevel1Milestone ? 'level1_plan' : category}
+                                style={{ display: 'inline-flex', flexShrink: 0 }}
+                              >
+                                <StatusPill
+                                  tone={catMeta.tone}
+                                  className="rd-pill-noshrink"
+                                >
+                                  {catMeta.label}
+                                </StatusPill>
+                              </span>
                             </div>
                           </TableCell>
                           <TableCell style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
@@ -748,13 +819,33 @@ export function ProjectDetailPlanView({
                             <StatusPill tone={statusInfo.tone} className="rd-pill-noshrink">{statusInfo.label}</StatusPill>
                           </TableCell>
                           <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            {node.ef ?? '—'}
+                            {onSelectNode && canEdit ? (
+                              <button
+                                type="button"
+                                className="rd-row-link"
+                                data-plan-schedule-trigger={node.k}
+                                title="点击编辑节点排期"
+                                style={{
+                                  fontVariantNumeric: 'tabular-nums',
+                                  color: node.ef ? 'var(--foreground)' : 'var(--muted-foreground)',
+                                }}
+                                onClick={() => onSelectNode(node.k)}
+                              >
+                                {node.ef ?? '排期'}
+                              </button>
+                            ) : (
+                              node.ef ?? '—'
+                            )}
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            data-plan-node-actual-end={node.k}
+                            style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+                          >
+                            {effectiveActualEnd ?? '—'}
                           </TableCell>
                           <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            {node.af ?? '—'}
-                          </TableCell>
-                          <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            {nodeDurationDays(node)}
+                            {nodeDurationDays(effectiveNodeForDuration)}
                           </TableCell>
                           <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--muted-foreground)' }}>
                             —
@@ -793,9 +884,29 @@ export function ProjectDetailPlanView({
                                 <StatusPill tone={childStatus.tone} className="rd-pill-noshrink">{childStatus.label}</StatusPill>
                               </TableCell>
                               <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                                {child.ef ?? '—'}
+                                {onSelectNode && canEdit ? (
+                                  <button
+                                    type="button"
+                                    className="rd-row-link"
+                                    data-plan-schedule-trigger={child.k}
+                                    title="点击编辑节点排期"
+                                    style={{
+                                      fontVariantNumeric: 'tabular-nums',
+                                      color: child.ef ? 'var(--foreground)' : 'var(--muted-foreground)',
+                                    }}
+                                    onClick={() => onSelectNode(child.k)}
+                                  >
+                                    {child.ef ?? '排期'}
+                                  </button>
+                                ) : (
+                                  child.ef ?? '—'
+                                )}
                               </TableCell>
-                              <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                              <TableCell
+                                align="right"
+                                data-plan-node-actual-end={child.k}
+                                style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+                              >
                                 {child.af ?? '—'}
                               </TableCell>
                               <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>

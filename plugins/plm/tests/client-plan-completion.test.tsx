@@ -11,9 +11,11 @@ import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
 import {
   calculatePlanCompletionRate,
   DECISION_REVIEW_NODE_KEYS,
+  LEVEL1_PLAN_MILESTONE_KEYS,
 } from '../src/shared/ipd/planCompletionRate';
 import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
 import { makeMockApiClient } from './fixtures/projectDetail';
+import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { chooseOption } from './rd-select';
 
 beforeEach(() => {
@@ -901,5 +903,270 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
     });
 
     await waitFor(() => expect(editBtn.disabled).toBe(false));
+  });
+
+  it('Item #1323 Batch B: renders 一级计划 badges for 5 milestones, 已完成 stage status including charter, baseline actualEnd override on formal review rows, hides baseline edit for non-PMO members, and saves node schedule in drawer', async () => {
+    const initialSummary = calculatePlanCompletionRate({
+      asOf: '2026-06-20',
+      scheduledStart: '2026-01-01',
+      stage: 'develop',
+      baselines: {
+        concept: { actualEnd: '2026-02-18' },
+      },
+      nodes: [
+        { nodeKey: 'node_1_13', status: 'passed', plannedEnd: '2026-01-20', actualEnd: '2026-12-18' },
+        { nodeKey: 'node_2_17', status: 'passed', plannedEnd: '2026-02-20', actualEnd: '2026-12-18' },
+        { nodeKey: 'node_3_22', status: 'passed', plannedEnd: '2026-04-01', actualEnd: '2026-04-15' },
+        { nodeKey: 'node_4_17', status: 'in_progress', plannedEnd: '2026-07-01', actualEnd: null },
+        { nodeKey: 'node_5_24', status: 'not_started', plannedEnd: '2026-08-15', actualEnd: null },
+        { nodeKey: 'node_6_15', status: 'not_started', plannedEnd: '2026-09-30', actualEnd: null },
+      ],
+    });
+
+    const project = makePlanProject('PRJ-1323-B', '重匹配计划排期项目', {
+      gradeLabel: '部门级',
+      summary: initialSummary,
+    });
+    project.source = 'meegle';
+    project.templateKey = 'ipd_product_dev_flow_20260923';
+
+    const nodes: WorkflowNode[] = [
+      ...DECISION_REVIEW_NODE_KEYS.map((nodeKey, idx) => ({
+        k: nodeKey,
+        n: `里程碑 ${nodeKey}`,
+        pk: '',
+        st: ['立项', '概念', '计划', '计划', '开发', '开发', '验证', '验证', '验证', '发布', '发布'][idx]!,
+        bd: 'gate' as const,
+        s: idx < 4 ? ('finished' as const) : ('not_started' as const),
+        g: 1,
+        t: nodeKey.replace(/^node_/, '').replaceAll('_', '.'),
+        rl: 'PDT经理',
+        ow: ['评审人A'],
+        es: '2026-02-01',
+        ef: '2026-02-20',
+        as: null,
+        af: idx < 2 ? '2026-12-18' : idx < 4 ? '2026-04-15' : null,
+        du: 19,
+        dl: 0,
+        sp: 0,
+        rc: 0,
+        rf: 0,
+        dv: [],
+        pr: [],
+        nx: [],
+      })),
+      {
+        k: 'node_4_2',
+        n: '硬件原理图设计',
+        pk: '',
+        st: '开发',
+        bd: 'eng',
+        s: 'doing',
+        g: 0,
+        t: '4.2',
+        rl: '硬件工程师',
+        ow: ['硬件甲'],
+        es: '2026-05-01',
+        ef: '2026-05-15',
+        as: null,
+        af: null,
+        du: 14,
+        dl: 0,
+        sp: 0,
+        rc: 0,
+        rf: 0,
+        dv: [],
+        pr: [],
+        nx: [],
+      },
+    ];
+
+    const planSnapshot: RdSnapshotResponse = {
+      today: '2026-06-20',
+      fetchedAt: '2026-06-20T08:00:00.000Z',
+      sourceStatus: 'live',
+      projects: [project],
+      roadmap: [],
+      workflows: {
+        [project.id]: { stages: ['立项', '概念', '计划', '开发', '验证', '发布'], hidden_dummy: 0, nodes },
+      },
+    };
+
+    let currentNodeState = {
+      plannedStart: '2026-05-01',
+      plannedEnd: '2026-05-15',
+      actualEnd: null as string | null,
+      ownerRole: '硬件工程师',
+      ownerName: '硬件甲',
+      lockVersion: 2,
+    };
+    const nodeUpdatePayloads: any[] = [];
+    const baseApi = makeMockApiClient(vi.fn());
+    const api = {
+      request: vi.fn(async (cfg: { url: string; method?: string; params?: Record<string, unknown>; data?: any }) => {
+        if (cfg.url.includes('ipdStageBaselineGet')) {
+          return {
+            data: {
+              data: {
+                projectId: project.id,
+                lockVersion: 3,
+                projectGradeLabel: '部门级',
+                planCompletionRate: initialSummary.rate,
+                warningLevel: initialSummary.warningLevel,
+                planCompletionSummary: initialSummary,
+                stageBaselines: initialSummary.stageBaselines,
+                changes: [],
+              },
+            },
+          };
+        }
+        if (cfg.url.includes('ipdProjectDetail')) {
+          return {
+            data: {
+              data: {
+                project: {
+                  workItemId: project.id,
+                  name: project.n,
+                  source: 'meegle',
+                  templateKey: 'ipd_product_dev_flow_20260923',
+                  stage: 'develop',
+                  status: 'open',
+                  lockVersion: 3,
+                },
+                nodes: [
+                  {
+                    projectWorkItemId: project.id,
+                    nodeKey: 'node_4_2',
+                    code: '4.2',
+                    name: '硬件原理图设计',
+                    stageKey: 'develop',
+                    stageLabel: '开发',
+                    laneKey: 'eng',
+                    nodeType: 'activity',
+                    status: 'in_progress',
+                    source: 'native',
+                    ownerRole: currentNodeState.ownerRole,
+                    ownerName: currentNodeState.ownerName,
+                    isTailoredOut: false,
+                    plannedStart: currentNodeState.plannedStart,
+                    plannedEnd: currentNodeState.plannedEnd,
+                    actualStart: null,
+                    actualEnd: currentNodeState.actualEnd,
+                    progressDone: 0,
+                    progressTotal: 0,
+                    lockVersion: currentNodeState.lockVersion,
+                    deliverables: [],
+                    criteria: [],
+                  },
+                ],
+                availableArtifacts: [],
+              },
+            },
+          };
+        }
+        if (cfg.url.includes('ipdNodeUpdate')) {
+          nodeUpdatePayloads.push(cfg.data);
+          currentNodeState = {
+            plannedStart: cfg.data.plannedStart ?? currentNodeState.plannedStart,
+            plannedEnd: cfg.data.plannedEnd ?? currentNodeState.plannedEnd,
+            actualEnd: cfg.data.actualEnd !== undefined ? cfg.data.actualEnd : currentNodeState.actualEnd,
+            ownerRole: cfg.data.ownerRole ?? currentNodeState.ownerRole,
+            ownerName: cfg.data.ownerName !== undefined ? cfg.data.ownerName : currentNodeState.ownerName,
+            lockVersion: currentNodeState.lockVersion + 1,
+          };
+          return {
+            data: {
+              data: {
+                node: {
+                  projectWorkItemId: project.id,
+                  nodeKey: cfg.data.nodeKey,
+                  ...currentNodeState,
+                },
+              },
+            },
+          };
+        }
+        return baseApi.request(cfg);
+      }),
+    };
+
+    injectAllWorkbenchApiClients(api as any);
+    setIpdApiClient(api as any);
+    setIpdOpsApiClient(api as any);
+
+    // Render as non-PMO normal member (canWriteWorkbench=true, canFreezeBaseline=false)
+    const { container } = render(
+      <WithWorkbenchRole role="rd_member">
+        <div className="sw-workbench-root sw-rd-root cry-rd-root">
+          <ProjectDetailPage
+            projectId={project.id}
+            snapshot={planSnapshot}
+            apiClient={api as any}
+            currentUser={{ id: '201', isAdmin: false }}
+            canWrite
+            onBack={vi.fn()}
+            onSwitchProject={vi.fn()}
+            onNavigateToPlm={vi.fn()}
+          />
+        </div>
+      </WithWorkbenchRole>,
+    );
+
+    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    await waitFor(() => expect(container.querySelector('[data-project-subview="plan"]')).toBeTruthy());
+
+    // 1. Non-PMO member sees read-only baseline hint and NO 维护基线 buttons (no 403 misclick)
+    expect(container.querySelector('[data-baseline-readonly-hint="true"]')?.textContent).toBe(
+      '阶段基线由 PMO 或管理员维护',
+    );
+    expect(container.querySelectorAll('[data-edit-stage-baseline]')).toHaveLength(0);
+
+    // 2. Charter stage & completed stages uniformly show 已完成
+    expect(container.querySelector('[data-plan-stage-status="charter"]')?.textContent).toBe('已完成');
+    expect(container.querySelector('[data-plan-stage-status="concept"]')?.textContent).toBe('已完成');
+    expect(container.querySelector('[data-plan-stage-status="plan"]')?.textContent).toBe('已完成');
+
+    // 3. Formal review node_2_17 shows stageBaseline.actualEnd override (2026-02-18) instead of import date 2026-12-18
+    expect(container.querySelector('[data-plan-node-actual-end="node_2_17"]')?.textContent).toBe('2026-02-18');
+
+    // 4. 5 level-1 milestones show 一级计划 badge while 6 formal reviews keep 决策评审 badge, all 11 stay in decision_review filter
+    fireEvent.click(container.querySelector('[data-plan-filter="decision_review"]')!);
+    expect(container.querySelectorAll('[data-plan-node-row]')).toHaveLength(11);
+    for (const key of LEVEL1_PLAN_MILESTONE_KEYS) {
+      const row = container.querySelector(`[data-plan-node-row="${key}"]`)!;
+      expect(row.querySelector('[data-plan-node-badge="level1_plan"]')?.textContent).toBe('一级计划');
+    }
+    expect(
+      container.querySelector('[data-plan-node-row="node_2_17"] [data-plan-node-badge="decision_review"]')?.textContent,
+    ).toBe('决策评审');
+
+    // 5. Click schedule trigger on task node 4.2 -> opens drawer with 节点排期与负责人 form and saves via ipdNodeUpdate
+    fireEvent.click(container.querySelector('[data-plan-filter="all"]')!);
+    fireEvent.click(container.querySelector('[data-plan-schedule-trigger="node_4_2"]')!);
+
+    await screen.findByText('节点排期与负责人');
+    expect(screen.getByText('工期：14 天')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('计划完成日期'), { target: { value: '2026-05-25' } });
+    expect(screen.getByText('工期：24 天')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('实际完成日期'), { target: { value: '2026-05-22' } });
+    fireEvent.change(screen.getByLabelText('负责人'), { target: { value: '硬件乙' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存排期' }));
+
+    await waitFor(() => expect(nodeUpdatePayloads).toHaveLength(1));
+    expect(nodeUpdatePayloads[0]).toEqual({
+      projectId: project.id,
+      nodeKey: 'node_4_2',
+      expectedLockVersion: 2,
+      plannedEnd: '2026-05-25',
+      actualEnd: '2026-05-22',
+      ownerName: '硬件乙',
+    });
+
+    // Plan table refreshes immediately with updated plannedEnd & ownerName
+    await waitFor(() => {
+      expect(container.querySelector('[data-plan-schedule-trigger="node_4_2"]')?.textContent).toBe('2026-05-25');
+      expect(container.querySelector('[data-plan-node-row="node_4_2"]')?.textContent).toContain('硬件乙');
+    });
   });
 });

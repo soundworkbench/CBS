@@ -713,6 +713,12 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     await chooseOption(conflictPolicy, 'strict_block');
     expect(conflictPolicy.textContent).toContain('严格互斥硬拦截');
 
+    // Strict signoff switch defaults to checked and persists toggle
+    const strictSwitch = within(section).getByTestId('review-strict-signoff-switch');
+    expect(strictSwitch.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(strictSwitch);
+    expect(strictSwitch.getAttribute('aria-checked')).toBe('false');
+
     // Save
     fireEvent.click(within(section).getByTestId('review-role-policy-save-btn'));
     await waitFor(() => {
@@ -723,6 +729,7 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
           data: expect.objectContaining({
             expectedVersion: 3,
             reviewerConflictPolicy: 'strict_block',
+            requireFullRoleSignoffWithoutReject: false,
             roles: expect.arrayContaining([
               expect.objectContaining({ roleKey: 'acoustics_lead', roleName: '声学主审', enabled: true }),
             ]),
@@ -733,6 +740,103 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
         }),
       );
     });
+  });
+
+  it('Item #1323 Batch B: disables Step 4 pass button with hint when strict signoff is enabled and pending/rejected roles exist, while allowing fail or relaxed mode', async () => {
+    const reviewers = [{ userId: 'u-101', memberId: null, displayName: '张工' }];
+    const baseRound: FormalReviewDetailResponse = {
+      roundId: 'round-strict-1',
+      projectId: 'PRJ-878',
+      nodeKey: 'node_3_10',
+      roundNo: 1,
+      status: 'pending',
+      startedAt: '2026-12-24T01:00:00.000Z',
+      closedAt: null,
+      report: null,
+      items: [],
+      snapshot: {
+        prereview: { runId: 'r1', verdict: 'ready', score: 95, vetoFailures: 0, createdAt: '', risk: false },
+        deliverables: [],
+        criteria: [],
+        threshold: 2,
+      },
+      roleAssessments: [
+        {
+          roleKey: 'system_engineer',
+          roleName: '系统工程师',
+          reviewerIds: ['u-101'],
+          reviewers,
+          decision: 'pending',
+          mine: false,
+          votes: [{ reviewerUserId: 'u-101', displayName: '张工', decision: 'pending', votedAt: null, mine: false }],
+        },
+        {
+          roleKey: 'hardware_engineer',
+          roleName: '硬件工程师',
+          reviewerIds: ['u-102'],
+          reviewers: [{ userId: 'u-102', memberId: null, displayName: '李工' }],
+          decision: 'no',
+          mine: false,
+          votes: [{ reviewerUserId: 'u-102', displayName: '李工', decision: 'no', votedAt: '2026-12-24T02:00:00.000Z', mine: false }],
+        },
+      ],
+      overallDecision: null,
+      reviewTodos: [],
+      reviewStepStatus: 'signoff',
+      canConclude: true,
+      requireFullRoleSignoffWithoutReject: true,
+    };
+
+    const { unmount } = render(
+      <FormalReviewFlowPanel
+        projectId="PRJ-878"
+        nodeKey="node_3_10"
+        nodeName="3.10 产品总设计方案评审"
+        nodeStatus="in_progress"
+        lockVersion={5}
+        criteria={[]}
+        api={{
+          loadAgentDrawer: vi.fn().mockResolvedValue(EMPTY_DRAWER),
+          listPrereviewHistory: vi.fn().mockResolvedValue({ rows: [], total: 0, projects: [] }),
+          loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
+          getFormalReview: vi.fn().mockResolvedValue(baseRound),
+        }}
+      />,
+    );
+
+    await screen.findByTestId('formal-review-step-signoff');
+    const passBtn = screen.getByTestId('step4-overall-pass') as HTMLButtonElement;
+    const failBtn = screen.getByTestId('step4-overall-fail') as HTMLButtonElement;
+    expect(passBtn.disabled).toBe(true);
+    expect(failBtn.disabled).toBe(false);
+    expect(screen.getByTestId('step4-strict-signoff-hint').textContent).toContain('尚有 1 个角色待表决');
+    expect(screen.getByTestId('step4-strict-signoff-hint').textContent).toContain('存在 1 个不同意角色');
+    unmount();
+
+    // When requireFullRoleSignoffWithoutReject is false, pass button is enabled
+    render(
+      <FormalReviewFlowPanel
+        projectId="PRJ-878"
+        nodeKey="node_3_10"
+        nodeName="3.10 产品总设计方案评审"
+        nodeStatus="in_progress"
+        lockVersion={5}
+        criteria={[]}
+        api={{
+          loadAgentDrawer: vi.fn().mockResolvedValue(EMPTY_DRAWER),
+          listPrereviewHistory: vi.fn().mockResolvedValue({ rows: [], total: 0, projects: [] }),
+          loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
+          getFormalReview: vi.fn().mockResolvedValue({
+            ...baseRound,
+            requireFullRoleSignoffWithoutReject: false,
+          }),
+        }}
+      />,
+    );
+
+    await screen.findByTestId('formal-review-step-signoff');
+    expect((screen.getByTestId('step4-overall-pass') as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId('step4-strict-signoff-hint')).toBeNull();
   });
 
   it('enforces read-only state for non-admin / non-PMO users', async () => {
@@ -757,6 +861,7 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     expect((within(matrix).getByTestId('policy-matrix-row-toggle-product_line_owner') as HTMLButtonElement).disabled).toBe(true);
 
     expect((within(section).getByRole('combobox', { name: '评审人职责冲突策略' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(section).getByTestId('review-strict-signoff-switch') as HTMLButtonElement).disabled).toBe(true);
     const cb = within(matrix).getByTestId('policy-node-node_3_10-role-product_line_owner') as HTMLInputElement;
     expect(cb.disabled).toBe(true);
     expect(cb.checked).toBe(false);
