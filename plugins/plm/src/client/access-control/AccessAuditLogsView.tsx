@@ -1,7 +1,8 @@
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   ACCESS_AUDIT_EVENT_LABELS,
   ACCESS_AUDIT_EVENT_TYPES,
@@ -87,15 +88,21 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     }
   }, [canManageAccess, eventType, search, page, refreshSignal]);
 
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   useEffect(() => {
     void loadLogs();
   }, [loadLogs]);
 
-  const columns = useMemo<readonly WorkbenchColumn<AccessAuditLogRecord>[]>(() => [
+  const columns = useMemo<readonly CollectionColumnOption<AccessAuditLogRecord>[]>(() => [
     {
       key: 'createdAt',
-      header: '留痕时间',
-      cell: (log) => (
+      label: '留痕时间',
+      width: 156,
+      minWidth: 140,
+      render: (log) => (
         <span style={{ fontFamily: 'monospace', fontSize: '12px', whiteSpace: 'nowrap' }}>
           {formatDateTime(log.createdAt)}
         </span>
@@ -103,8 +110,10 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     },
     {
       key: 'eventType',
-      header: '事件类型',
-      cell: (log) => (
+      label: '事件类型',
+      width: 124,
+      minWidth: 112,
+      render: (log) => (
         <span className="rd-col-nowrap" style={pillStyle(auditEventTone(log.eventType))}>
           {ACCESS_AUDIT_EVENT_LABELS[log.eventType]}
         </span>
@@ -112,8 +121,10 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     },
     {
       key: 'actor',
-      header: '操作角色',
-      cell: (log) => (
+      label: '操作角色',
+      width: 132,
+      minWidth: 116,
+      render: (log) => (
         <div className="rd-col-nowrap">
           <div>{formatAccessRoles(log.actorRoleLabel)}</div>
           {log.actorUserId && (
@@ -126,8 +137,10 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     },
     {
       key: 'target',
-      header: '目标标识',
-      cell: (log) => (
+      label: '目标标识',
+      primary: true,
+      minWidth: 140,
+      render: (log) => (
         <span className="rd-col-nowrap" style={{ fontFamily: 'monospace', fontSize: '12px' }}>
           {log.targetIdentifier || (log.targetUserId ? `user:${log.targetUserId}` : '—')}
         </span>
@@ -135,8 +148,9 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     },
     {
       key: 'before',
-      header: '变更前',
-      cell: (log) => {
+      label: '变更前',
+      minWidth: 170,
+      render: (log) => {
         const beforeText = summarizeSnapshot(log.beforeJson);
         return (
           <div className="rd-cell-clamp-2" title={beforeText} style={{ fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '220px' }}>
@@ -147,8 +161,9 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     },
     {
       key: 'after',
-      header: '变更后',
-      cell: (log) => {
+      label: '变更后',
+      minWidth: 170,
+      render: (log) => {
         const afterText = summarizeSnapshot(log.afterJson);
         return (
           <div className="rd-cell-clamp-2" title={afterText} style={{ fontSize: '12px', color: AC_TOKENS.textPrimary, maxWidth: '220px' }}>
@@ -159,8 +174,9 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
     },
     {
       key: 'reason',
-      header: '变更原因',
-      cell: (log) => {
+      label: '变更原因',
+      minWidth: 170,
+      render: (log) => {
         const reasonText = log.reason || '—';
         return (
           <div className="rd-cell-clamp-2" title={reasonText} style={{ fontSize: '12px', color: AC_TOKENS.textSecondary, maxWidth: '240px' }}>
@@ -222,14 +238,21 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
       </div>
 
       <div style={{ ...cardStyle, padding: 0 }}>
-        <WorkbenchDataTable<AccessAuditLogRecord>
+        <CollectionView<AccessAuditLogRecord>
           label="权限审计记录"
-          rows={items}
-          rowKey={(log) => log.id}
+          manual
+          items={items}
+          getItemId={(log) => log.id}
+          totalCount={total}
           columns={columns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
           loading={loading}
-          empty="暂无匹配的权限变更审计记录"
-          pagination={
+          emptyTitle="暂无匹配的权限变更审计记录"
+          footer={
             <div
               style={{
                 display: 'flex',

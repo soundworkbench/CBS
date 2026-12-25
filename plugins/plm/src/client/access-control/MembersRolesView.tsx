@@ -1,10 +1,11 @@
 import { errorText } from '../api/feedback';
 import { X } from 'lucide-react';
 import { Button, Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { Overlay } from '../ui/Overlay';
-import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   STANDARD_ROLE_DEFINITIONS,
   getStandardRoleLabel,
@@ -91,8 +92,12 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
   const refreshMembers = () => setRefreshVersion((version) => version + 1);
 
   useLayoutEffect(() => {
-    const table = tableWrapRef.current?.querySelector('table');
-    if (table) table.setAttribute('aria-busy', String(loading));
+    ensureKitRecordsStyles();
+  }, []);
+
+  useLayoutEffect(() => {
+    const grid = tableWrapRef.current?.querySelector('table, [role="grid"], [role="treegrid"]');
+    if (grid) grid.setAttribute('aria-busy', String(loading));
   }, [loading, members.length]);
 
   useLayoutEffect(() => {
@@ -128,12 +133,33 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
     };
   }, [canManageAccess, roleFilter, keyword, page, refreshVersion]);
 
-  const openRoleDrawer = (member: AccessMemberRecord) => {
+  const openRoleDrawer = useCallback((member: AccessMemberRecord) => {
     setEditingMember(member);
     setDraftRoles([...member.roles]);
     setChangeReason('');
     setModalError(null);
-  };
+  }, []);
+
+  const memberById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members]);
+
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header, .ag-selection-checkbox, .sw-cv-toolbar',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const matched = memberById.get(rowId);
+      if (matched) openRoleDrawer(matched);
+    },
+    [memberById, openRoleDrawer],
+  );
 
   const toggleDraftRole = (code: StandardWorkbenchRole) => {
     setDraftRoles((prev) =>
@@ -167,11 +193,13 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
     }
   };
 
-  const columns = useMemo<readonly WorkbenchColumn<AccessMemberRecord>[]>(() => [
+  const columns = useMemo<readonly CollectionColumnOption<AccessMemberRecord>[]>(() => [
     {
       key: 'userId',
-      header: '用户 ID',
-      cell: (member) => (
+      label: '用户 ID',
+      width: 132,
+      minWidth: 112,
+      render: (member) => (
         <span style={{ fontFamily: 'monospace' }}>
           #{member.userId}
           {currentUserId === member.userId && (
@@ -182,8 +210,10 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
     },
     {
       key: 'member',
-      header: '成员姓名 / 账号',
-      cell: (member) => (
+      label: '成员姓名 / 账号',
+      primary: true,
+      minWidth: 200,
+      render: (member) => (
         <>
           <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
             {member.displayName || member.username}
@@ -203,8 +233,9 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
     },
     {
       key: 'roles',
-      header: '已分配标准角色',
-      cell: (member) => (
+      label: '已分配标准角色',
+      minWidth: 180,
+      render: (member) => (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
           {member.roles.length === 0 ? (
             <span style={pillStyle('neutral')}>未分配标准角色</span>
@@ -225,8 +256,10 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
     },
     {
       key: 'status',
-      header: '账号状态',
-      cell: (member) => (
+      label: '账号状态',
+      width: 100,
+      minWidth: 90,
+      render: (member) => (
         <span style={pillStyle(member.status === 'active' ? 'success' : 'danger')}>
           {member.status === 'active' ? '正常' : '已停用'}
         </span>
@@ -234,21 +267,25 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
     },
     {
       key: 'lastLoginAt',
-      header: '最近登录',
-      cell: (member) => (
+      label: '最近登录',
+      width: 148,
+      minWidth: 132,
+      render: (member) => (
         <span style={{ color: AC_TOKENS.textSecondary }}>{formatDateTime(member.lastLoginAt)}</span>
       ),
     },
     {
       key: 'actions',
-      header: '操作',
-      cell: (member) => (
+      label: '操作',
+      width: 112,
+      minWidth: 104,
+      render: (member) => (
         <button type="button" style={secondaryBtnStyle} onClick={() => openRoleDrawer(member)}>
           调整角色
         </button>
       ),
     },
-  ], [currentUserId]);
+  ], [currentUserId, openRoleDrawer]);
 
   if (!canManageAccess) {
     return (
@@ -323,15 +360,22 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
         </div>
       </div>
 
-      <div ref={tableWrapRef} style={{ ...cardStyle, padding: 0 }}>
-        <WorkbenchDataTable<AccessMemberRecord>
+      <div ref={tableWrapRef} aria-busy={loading} onClick={handleDelegatedRowClick} style={{ ...cardStyle, padding: 0 }}>
+        <CollectionView<AccessMemberRecord>
           label="成员台账"
-          rows={members}
-          rowKey={(member) => member.userId}
+          manual
+          items={members}
+          getItemId={(member) => member.userId}
+          totalCount={total}
           columns={columns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
           loading={loading && members.length === 0}
-          empty="暂无匹配的研发成员记录"
-          pagination={
+          emptyTitle="暂无匹配的研发成员记录"
+          footer={
             <div
               style={{
                 display: 'flex',

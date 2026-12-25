@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { waitFor } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -390,9 +391,18 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
 
     // Tab 1: Members & Role Assignment
     expect(container.textContent).toContain('权限与成员治理台');
-    expect(container.textContent).toContain('成员姓名 / 账号');
-    expect(container.querySelector('tr td:nth-child(2) > div')?.textContent).toBe('宁小树');
-    expect(container.querySelector('tr td:nth-child(2)')?.textContent).toContain('工号：RD-001');
+    await waitFor(() => {
+      expect(container.textContent).toContain('成员姓名 / 账号');
+      expect(container.textContent).toContain('宁小树');
+      expect(
+        Array.from(container.querySelectorAll('button')).filter(
+          (b) => b.textContent?.trim() === '调整角色',
+        ).length,
+      ).toBe(2);
+    });
+    const memberCell = container.querySelector('[role="row"][row-id="1"] [col-id="member"]');
+    expect(Array.from(memberCell?.querySelectorAll('div') ?? []).some((d) => d.textContent === '宁小树')).toBe(true);
+    expect(memberCell?.textContent).toContain('工号：RD-001');
     expect(container.querySelector('input[aria-label="搜索成员"]')?.getAttribute('placeholder'))
       .toBe('按真实姓名、用户 ID 或账号检索...');
     expect(container.textContent).toContain('rd_sys_admin');
@@ -400,12 +410,13 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
     assertUiHygiene(container);
 
     // Open role modal for last rd_builder (#1) and verify anti-self-lockout hint
-    const editButtons = Array.from(container.querySelectorAll('button')).filter(
-      (b) => b.textContent?.trim() === '调整角色',
-    );
-    expect(editButtons.length).toBe(2);
+    const getEditButtons = () =>
+      Array.from(container.querySelectorAll('button')).filter(
+        (b) => b.textContent?.trim() === '调整角色',
+      );
+    expect(getEditButtons().length).toBe(2);
     await act(async () => {
-      editButtons[0].click();
+      getEditButtons()[0].click();
     });
     assertUiHygiene(container);
 
@@ -424,7 +435,7 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
       cancelBtn!.click();
     });
     await act(async () => {
-      editButtons[1].click();
+      getEditButtons()[1].click();
     });
     const saveRoleBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === '保存角色变更',
@@ -440,7 +451,9 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="access-tab-allowlist"]')?.click();
     });
-    expect(container.textContent).toContain('trial@example.com');
+    await waitFor(() => {
+      expect(container.textContent).toContain('trial@example.com');
+    });
     assertUiHygiene(container);
 
     // Open batch modal and submit
@@ -473,11 +486,15 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
 
     // Toggle active -> disabled
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const disableBtn = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === '停用',
-    );
+    const disableBtn = await waitFor(() => {
+      const btn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === '停用',
+      );
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
     await act(async () => {
-      disableBtn!.click();
+      disableBtn.click();
     });
     expect(requestMock).toHaveBeenCalledWith(
       expect.objectContaining({ url: 'plmWorkbench:accessAllowlistToggle', method: 'POST' }),
@@ -497,27 +514,33 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-testid="access-tab-audit"]')?.click();
     });
-    expect(container.textContent).toContain('allowlist#101');
+    await waitFor(() => {
+      expect(container.textContent).toContain('allowlist#101');
+    });
     expect(container.textContent).toContain('审计记录无法修改或删除');
     assertUiHygiene(container);
   });
 
   it('debounces member input, retains existing rows, and ignores the old response', async () => {
+    const members = makeMembersFixture();
+    const items = members.items.map((record, n) => ({
+      ...record, displayName: n ? '测试负责人' : '硬件工程师',
+    }));
+    const pending = new Map<string, (data: { data: AccessMembersListResponse }) => void>();
+    const request = vi.fn(({ params }: { params?: { search?: string } }) => {
+      if (!params?.search) return Promise.resolve({ data: { ...members, items } });
+      return new Promise((resolve) => pending.set(params.search!, resolve));
+    });
+    setAccessControlApiClient({ request } as never);
+    await act(async () => root.render(<MembersRolesView canManageAccess currentUserId={null} />));
+    const firstRow = await waitFor(() => {
+      const row = container.querySelector('[role="row"][row-id]');
+      expect(row).not.toBeNull();
+      return row!;
+    });
+    const input = container.querySelector<HTMLInputElement>('[aria-label="搜索成员"]')!;
     vi.useFakeTimers();
     try {
-      const members = makeMembersFixture();
-      const items = members.items.map((record, n) => ({
-        ...record, displayName: n ? '测试负责人' : '硬件工程师',
-      }));
-      const pending = new Map<string, (data: { data: AccessMembersListResponse }) => void>();
-      const request = vi.fn(({ params }: { params?: { search?: string } }) => {
-        if (!params?.search) return Promise.resolve({ data: { ...members, items } });
-        return new Promise((resolve) => pending.set(params.search!, resolve));
-      });
-      setAccessControlApiClient({ request } as never);
-      await act(async () => root.render(<MembersRolesView canManageAccess currentUserId={null} />));
-      const input = container.querySelector<HTMLInputElement>('[aria-label="搜索成员"]')!;
-      const firstRow = container.querySelector('tbody tr');
       await act(async () => {
         setNativeValue(input, '硬');
         await vi.advanceTimersByTimeAsync(60);
@@ -527,23 +550,26 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
       expect(request).toHaveBeenCalledTimes(1);
       await act(async () => vi.advanceTimersByTimeAsync(180));
       expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ search: '硬件' }) }));
-      expect(container.querySelector('tbody tr')).toBe(firstRow);
-      expect(container.querySelector('table')?.getAttribute('aria-busy')).toBe('true');
+      expect(container.querySelector('[role="row"][row-id]')).toBe(firstRow);
+      expect(container.querySelector('[role="grid"], [role="treegrid"]')?.getAttribute('aria-busy')).toBe('true');
       await act(async () => setNativeValue(input, '测试'));
       await act(async () => vi.advanceTimersByTimeAsync(180));
       await act(async () => pending.get('测试')!({ data: { ...members, items: [items[1]!] } }));
       await act(async () => pending.get('硬件')!({ data: { ...members, items: [items[0]!] } }));
-      expect(container.querySelector('tbody')?.textContent).toContain('测试负责人');
-      expect(container.querySelector('tbody')?.textContent).not.toContain('硬件工程师');
-      const edit = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '调整角色');
-      await act(async () => edit!.click());
-      const dialog = container.querySelector('[role="dialog"]')!;
-      expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toContain('测试负责人');
-      expect(dialog.textContent).toContain(items[1]!.username);
-      expect(dialog.textContent).toContain(`用户 ID #${items[1]!.userId}`);
     } finally {
       vi.useRealTimers();
     }
+    await waitFor(() => {
+      const gridText = container.querySelector('[role="grid"], [role="treegrid"]')?.textContent ?? '';
+      expect(gridText).toContain('测试负责人');
+      expect(gridText).not.toContain('硬件工程师');
+    });
+    const edit = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '调整角色');
+    await act(async () => edit!.click());
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toContain('测试负责人');
+    expect(dialog.textContent).toContain(items[1]!.username);
+    expect(dialog.textContent).toContain(`用户 ID #${items[1]!.userId}`);
   });
 
   it('confirms the exact allowlist entry, locks only that row, and enables recovery', async () => {
@@ -565,21 +591,33 @@ describe('AccessControlPanel 4-tab workflow & role-aware protection', () => {
     setAccessControlApiClient({ request } as never);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     await act(async () => root.render(<TrialAllowlistView canManageAccess />));
-    const toggles = Array.from(container.querySelectorAll('tbody button')).filter((button) => button.textContent === '停用') as HTMLButtonElement[];
-    await act(async () => toggles[0]!.click());
+    const getToggles = () =>
+      Array.from(container.querySelectorAll('[role="row"][row-id] button')).filter(
+        (button) => button.textContent === '停用' || button.textContent === '启用' || button.textContent === '提交中…',
+      ) as HTMLButtonElement[];
+    await waitFor(() => {
+      expect(getToggles().filter((b) => b.textContent === '停用')).toHaveLength(2);
+    });
+    await act(async () => getToggles()[0]!.click());
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining(first.identifierValue));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('飞书登录将拦截'));
     expect(request).toHaveBeenCalledTimes(1);
     await act(async () => {
-      toggles[0]!.click();
-      toggles[0]!.click();
+      getToggles()[0]!.click();
+      getToggles()[0]!.click();
     });
     expect(request.mock.calls.filter(([cfg]) => cfg.method === 'POST')).toHaveLength(1);
-    expect(toggles[0]?.disabled).toBe(true);
-    expect(toggles[1]?.disabled).toBe(false);
+    await waitFor(() => {
+      const current = getToggles();
+      expect(current[0]?.disabled).toBe(true);
+      expect(current[1]?.disabled).toBe(false);
+    });
     await act(async () => finish());
-    expect(toggles[0]?.textContent).toBe('启用');
-    expect(toggles[0]?.disabled).toBe(false);
+    await waitFor(() => {
+      const current = getToggles();
+      expect(current[0]?.textContent).toBe('启用');
+      expect(current[0]?.disabled).toBe(false);
+    });
   });
 
   it('hides admin management controls and avoids admin API calls for non-admin users', async () => {
