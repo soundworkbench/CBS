@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Alert,
   Button,
+  CollectionView,
   StatusPill,
-  WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter,
   WorkbenchPage,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
@@ -436,6 +437,32 @@ export function TestPlanExecutionView({
     [runById],
   );
 
+  const collectionFilters = useMemo<CollectionFilterDef<TestPlanRunRecord>[]>(
+    () => [
+      {
+        key: 'result',
+        label: '执行结果',
+        pinned: true,
+        options: [
+          { value: 'pass', label: '通过', count: runs.filter((r) => r.result === 'pass').length },
+          { value: 'fail', label: '失败', count: runs.filter((r) => r.result === 'fail').length },
+          { value: 'block', label: '阻塞', count: runs.filter((r) => r.result === 'block').length },
+          { value: 'untested', label: '未测', count: runs.filter((r) => r.result === 'untested').length },
+          { value: 'retest', label: '待复测', count: runs.filter((r) => r.retestRequired).length },
+        ],
+      },
+    ],
+    [runs],
+  );
+
+  const collectionFilterValues: CollectionFilterValues = {
+    ...(resultFilter.length ? { result: resultFilter } : {}),
+  };
+
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    setResultFilter([...(next.result ?? [])]);
+  }, []);
+
   const columns = useMemo<readonly CollectionColumnOption<TestPlanRunRecord>[]>(
     () => [
       {
@@ -443,13 +470,19 @@ export function TestPlanExecutionView({
         label: '用例编号',
         width: 118,
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (run) => run.caseCode,
         render: (run) => <span className="rd-tm-mono">{run.caseCode}</span>,
       },
       {
         key: 'title',
         label: '用例标题',
         primary: true,
+        locked: true,
+        pinned: 'left',
         minWidth: 240,
+        filter: 'text',
+        filterValueGetter: (run) => run.title,
         render: (run) => (
           <div>
             <button
@@ -472,6 +505,8 @@ export function TestPlanExecutionView({
         label: '优先级',
         width: 78,
         minWidth: 70,
+        filter: 'text',
+        filterValueGetter: (run) => run.priority,
         render: (run) => <StatusPill tone={PRIORITY_TONE[run.priority]}>{run.priority}</StatusPill>,
       },
       {
@@ -479,6 +514,8 @@ export function TestPlanExecutionView({
         label: '执行结果',
         width: 268,
         minWidth: 248,
+        filter: 'text',
+        filterValueGetter: (run) => RUN_RESULT_LABELS[run.result].label,
         render: (run) => {
           const isBusy = savingRunId === String(run.id);
           const resultMeta = RUN_RESULT_LABELS[run.result];
@@ -522,6 +559,8 @@ export function TestPlanExecutionView({
         label: '缺陷闭环',
         width: 128,
         minWidth: 116,
+        filter: 'text',
+        filterValueGetter: (run) => run.linkedIssueCode ?? '',
         render: (run) =>
           run.linkedIssueCode ? (
             <StatusPill
@@ -691,67 +730,49 @@ export function TestPlanExecutionView({
             ))}
         </div>
 
-        <div className="rd-tm-card rd-tm-split-main">
-          <WorkbenchDataTableToolbar
-            search={{
-              'aria-label': '搜索执行用例',
-              placeholder: '搜索用例编号或标题…',
-              value: search,
-              onChange: (e) => setSearch(e.target.value),
-            }}
-            filters={
-              <WorkbenchFacetedFilter
-                title="执行结果"
-                value={resultFilter}
-                onChange={setResultFilter}
-                options={[
-                  { value: 'pass', label: '通过', count: runs.filter((r) => r.result === 'pass').length },
-                  { value: 'fail', label: '失败', count: runs.filter((r) => r.result === 'fail').length },
-                  { value: 'block', label: '阻塞', count: runs.filter((r) => r.result === 'block').length },
-                  { value: 'untested', label: '未测', count: runs.filter((r) => r.result === 'untested').length },
-                  { value: 'retest', label: '待复测', count: runs.filter((r) => r.retestRequired).length },
-                ]}
-              />
-            }
-            hasActiveFilters={hasFilters}
-            onReset={() => {
+        <div className="rd-tm-split-main" onClick={handleDelegatedRowClick}>
+          <CollectionView<TestPlanRunRecord>
+            label="计划执行用例列表"
+            manual
+            items={pagedRuns}
+            getItemId={(run) => String(run.id)}
+            totalCount={filteredRuns.length}
+            columns={columns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            exportable={{ fileName: `${plan.planCode || '测试计划'}-执行列表.csv` }}
+            searchable
+            searchPlaceholder="搜索用例编号或标题…"
+            search={search}
+            onSearchChange={setSearch}
+            filters={collectionFilters}
+            filterValues={collectionFilterValues}
+            onFilterValuesChange={handleFilterValuesChange}
+            onClearAllFilters={() => {
               setSearch('');
               setResultFilter([]);
             }}
+            activeId={detailRun ? String(detailRun.id) : null}
+            loading={loading && runs.length === 0}
+            loadingMessage="正在加载计划用例执行记录…"
+            emptyTitle={
+              runs.length === 0
+                ? '当前计划尚未加入测试用例，可前往「用例库」批量加入'
+                : '当前筛选条件下无匹配用例'
+            }
+            footer={
+              <div className="rd-tm-footer" data-ledger-footer="true">
+                <span>
+                  {filteredRuns.length === 0
+                    ? '共 0 条'
+                    : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filteredRuns.length} 条`}
+                </span>
+                {pagination}
+              </div>
+            }
           />
-
-          <div className="rd-tm-table-wrap" onClick={handleDelegatedRowClick}>
-            <CollectionView<TestPlanRunRecord>
-              label="计划执行用例列表"
-              manual
-              items={pagedRuns}
-              getItemId={(run) => String(run.id)}
-              totalCount={filteredRuns.length}
-              columns={columns}
-              modes={['list']}
-              defaultDisplayMode="list"
-              tableEngine="grid"
-              density="compact"
-              searchable={false}
-              activeId={detailRun ? String(detailRun.id) : null}
-              loading={loading && runs.length === 0}
-              loadingMessage="正在加载计划用例执行记录…"
-              emptyTitle={
-                runs.length === 0
-                  ? '当前计划尚未加入测试用例，可前往「用例库」批量加入'
-                  : '当前筛选条件下无匹配用例'
-              }
-            />
-          </div>
-
-          <div className="rd-tm-footer" data-ledger-footer="true">
-            <span>
-              {filteredRuns.length === 0
-                ? '共 0 条'
-                : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filteredRuns.length} 条`}
-            </span>
-            {pagination}
-          </div>
         </div>
       </div>
 

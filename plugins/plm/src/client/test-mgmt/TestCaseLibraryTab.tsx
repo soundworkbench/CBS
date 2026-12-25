@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, FolderPlus, Plus, Trash2 } from 'lucide-react';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Button,
   Checkbox,
+  CollectionView,
   StatusPill,
   Table,
   TableBody,
@@ -11,9 +11,10 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
@@ -276,6 +277,40 @@ export function TestCaseLibraryTab({
     [caseById],
   );
 
+  const collectionFilters = useMemo<CollectionFilterDef<TestCaseRecord>[]>(() => {
+    const defs: CollectionFilterDef<TestCaseRecord>[] = [
+      {
+        key: 'priority',
+        label: '优先级',
+        pinned: true,
+        options: PRIORITIES.map((p) => ({
+          value: p,
+          label: p,
+          count: cases.filter((c) => c.priority === p).length,
+        })),
+      },
+    ];
+    if (typeOptions.length > 0) {
+      defs.push({
+        key: 'caseType',
+        label: '类型',
+        pinned: true,
+        options: typeOptions,
+      });
+    }
+    return defs;
+  }, [cases, typeOptions]);
+
+  const collectionFilterValues: CollectionFilterValues = {
+    ...(priorityFilter.length ? { priority: priorityFilter } : {}),
+    ...(typeFilter.length ? { caseType: typeFilter } : {}),
+  };
+
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    setPriorityFilter([...(next.priority ?? [])]);
+    setTypeFilter([...(next.caseType ?? [])]);
+  }, []);
+
   const columns = useMemo<readonly CollectionColumnOption<TestCaseRecord>[]>(
     () => [
       {
@@ -285,6 +320,7 @@ export function TestCaseLibraryTab({
         width: 48,
         minWidth: 44,
         maxWidth: 52,
+        locked: true,
         pinned: 'left',
         render: (c) => {
           const isChecked = selectedIds.has(String(c.id));
@@ -304,6 +340,8 @@ export function TestCaseLibraryTab({
         label: '用例编号',
         width: 112,
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (c) => c.caseCode,
         render: (c) => (
           <span className="rd-tm-mono" data-test-case-row={String(c.id)}>
             {c.caseCode}
@@ -314,7 +352,11 @@ export function TestCaseLibraryTab({
         key: 'title',
         label: '用例名称',
         primary: true,
+        locked: true,
+        pinned: 'left',
         minWidth: 220,
+        filter: 'text',
+        filterValueGetter: (c) => c.title,
         render: (c) => (
           <div>
             <div className="rd-tm-cell-title">{c.title}</div>
@@ -327,6 +369,11 @@ export function TestCaseLibraryTab({
         label: '所属目录',
         width: 150,
         minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (c) =>
+          (c.suiteId !== null && c.suiteId !== undefined && suiteNameMap.get(String(c.suiteId))) ||
+          c.suiteName ||
+          '未分组',
         render: (c) =>
           (c.suiteId !== null && c.suiteId !== undefined && suiteNameMap.get(String(c.suiteId))) ||
           c.suiteName ||
@@ -337,6 +384,8 @@ export function TestCaseLibraryTab({
         label: '优先级',
         width: 80,
         minWidth: 72,
+        filter: 'text',
+        filterValueGetter: (c) => c.priority,
         render: (c) => <StatusPill tone={PRIORITY_TONE[c.priority]}>{c.priority}</StatusPill>,
       },
       {
@@ -344,6 +393,8 @@ export function TestCaseLibraryTab({
         label: '类型',
         width: 112,
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (c) => testTypeDict.labelOf(c.caseType),
         render: (c) => <StatusPill tone="neutral">{testTypeDict.labelOf(c.caseType)}</StatusPill>,
       },
       {
@@ -351,6 +402,8 @@ export function TestCaseLibraryTab({
         label: '来源',
         width: 96,
         minWidth: 86,
+        filter: 'text',
+        filterValueGetter: (c) => formatTestCaseSource(c.source).label,
         render: (c) => {
           const meta = formatTestCaseSource(c.source);
           return <StatusPill tone={meta.tone}>{meta.label}</StatusPill>;
@@ -361,6 +414,8 @@ export function TestCaseLibraryTab({
         label: '关联需求',
         width: 132,
         minWidth: 112,
+        filter: 'text',
+        filterValueGetter: (c) => c.linkedReqCodes.join(', '),
         render: (c) => (
           <span className="rd-tm-mono">
             {c.linkedReqCodes.length ? c.linkedReqCodes.join(', ') : '—'}
@@ -655,132 +710,107 @@ export function TestCaseLibraryTab({
           )}
         </div>
 
-        <div className="rd-tm-card rd-tm-split-main">
-          <WorkbenchDataTableToolbar
-            search={{
-              'aria-label': '搜索测试用例',
-              placeholder: '搜索用例编号、名称或需求号…',
-              value: search,
-              onChange: (e) => setSearch(e.target.value),
-            }}
-            filters={
-              <>
-                <WorkbenchFacetedFilter
-                  title="优先级"
-                  value={priorityFilter}
-                  onChange={setPriorityFilter}
-                  options={PRIORITIES.map((p) => ({
-                    value: p,
-                    label: p,
-                    count: cases.filter((c) => c.priority === p).length,
-                  }))}
-                />
-                {typeOptions.length > 0 && (
-                  <WorkbenchFacetedFilter
-                    title="类型"
-                    value={typeFilter}
-                    onChange={setTypeFilter}
-                    options={typeOptions}
-                  />
-                )}
-                </>
-            }
-            hasActiveFilters={hasFilters}
-            onReset={() => {
+        <div className="rd-tm-split-main" onClick={handleDelegatedRowClick}>
+          <CollectionView<TestCaseRecord>
+            label="测试用例库列表"
+            manual
+            items={pagedCases}
+            getItemId={(c) => String(c.id)}
+            totalCount={filteredCases.length}
+            columns={columns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            exportable={{ fileName: '测试用例库.csv' }}
+            searchable
+            searchPlaceholder="搜索用例编号、名称或需求号…"
+            search={search}
+            onSearchChange={setSearch}
+            filters={collectionFilters}
+            filterValues={collectionFilterValues}
+            onFilterValuesChange={handleFilterValuesChange}
+            onClearAllFilters={() => {
               setSearch('');
               setPriorityFilter([]);
               setTypeFilter([]);
             }}
+            contextBar={
+              selectedIds.size > 0 ? (
+                <div className="rd-tm-batch-bar" role="toolbar" aria-label="测试用例批量操作">
+                  <span>
+                    已选 <strong>{selectedIds.size}</strong> 条
+                  </span>
+                  {canWrite && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-bulk-add-to-plan="true"
+                        onClick={() => openAddToPlanPicker(selectedCaseIds)}
+                      >
+                        加入测试计划
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={batchOpBusy}
+                        data-bulk-move-cases="true"
+                        onClick={() => setMoveDialogOpen(true)}
+                      >
+                        批量移动目录
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={batchOpBusy}
+                        data-bulk-delete-cases="true"
+                        onClick={() => setDeleteDialogOpen(true)}
+                      >
+                        批量删除
+                      </Button>
+                    </>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={exportBusy}
+                    data-bulk-export-cases="true"
+                    onClick={() => void handleExportSelectedExcel()}
+                  >
+                    导出所选 Excel
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+                    取消选择
+                  </Button>
+                </div>
+              ) : undefined
+            }
+            activeId={detailCase ? String(detailCase.id) : null}
+            loading={loading && cases.length === 0}
+            loadingMessage="正在加载测试用例库…"
+            emptyTitle={
+              hasFilters || activeSuiteId !== 'ALL'
+                ? '当前筛选条件下暂无测试用例'
+                : canWrite
+                  ? '用例库暂无记录，点击右上角「+ 新建用例」沉淀可复用测试资产'
+                  : '暂无测试用例'
+            }
+            footer={
+              <div className="rd-tm-footer" data-ledger-footer="true">
+                <span>
+                  {filteredCases.length === 0
+                    ? '共 0 条'
+                    : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filteredCases.length} 条`}
+                </span>
+                {pagination}
+              </div>
+            }
           />
-
-          {selectedIds.size > 0 && (
-            <div className="rd-tm-batch-bar" role="toolbar" aria-label="测试用例批量操作">
-              <span>
-                已选 <strong>{selectedIds.size}</strong> 条
-              </span>
-              {canWrite && (
-                <>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    data-bulk-add-to-plan="true"
-                    onClick={() => openAddToPlanPicker(selectedCaseIds)}
-                  >
-                    加入测试计划
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={batchOpBusy}
-                    data-bulk-move-cases="true"
-                    onClick={() => setMoveDialogOpen(true)}
-                  >
-                    批量移动目录
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={batchOpBusy}
-                    data-bulk-delete-cases="true"
-                    onClick={() => setDeleteDialogOpen(true)}
-                  >
-                    批量删除
-                  </Button>
-                </>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={exportBusy}
-                data-bulk-export-cases="true"
-                onClick={() => void handleExportSelectedExcel()}
-              >
-                导出所选 Excel
-              </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                取消选择
-              </Button>
-            </div>
-          )}
-
-          <div className="rd-tm-table-wrap" onClick={handleDelegatedRowClick}>
-            <CollectionView<TestCaseRecord>
-              label="测试用例库列表"
-              manual
-              items={pagedCases}
-              getItemId={(c) => String(c.id)}
-              totalCount={filteredCases.length}
-              columns={columns}
-              modes={['list']}
-              defaultDisplayMode="list"
-              tableEngine="grid"
-              density="compact"
-              searchable={false}
-              activeId={detailCase ? String(detailCase.id) : null}
-              loading={loading && cases.length === 0}
-              loadingMessage="正在加载测试用例库…"
-              emptyTitle={
-                hasFilters || activeSuiteId !== 'ALL'
-                  ? '当前筛选条件下暂无测试用例'
-                  : canWrite
-                    ? '用例库暂无记录，点击右上角「+ 新建用例」沉淀可复用测试资产'
-                    : '暂无测试用例'
-              }
-            />
-          </div>
-
-          <div className="rd-tm-footer" data-ledger-footer="true">
-            <span>
-              {filteredCases.length === 0
-                ? '共 0 条'
-                : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filteredCases.length} 条`}
-            </span>
-            {pagination}
-          </div>
         </div>
       </div>
 

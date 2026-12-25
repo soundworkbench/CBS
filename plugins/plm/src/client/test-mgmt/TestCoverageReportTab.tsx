@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Button,
+  CollectionView,
   StatusPill,
-  WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import { TestFullReportPanel } from './TestFullReportPanel';
@@ -95,6 +96,39 @@ export function TestCoverageReportTab({
   const rangeStart = filteredRtm.length === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(filteredRtm.length, offset + pagedRtm.length);
 
+  const collectionFilters = useMemo<CollectionFilterDef<TestCoverageRtmItem>[]>(() => {
+    const defs: CollectionFilterDef<TestCoverageRtmItem>[] = [];
+    if (projectOptions.length > 0) {
+      defs.push({
+        key: 'project',
+        label: '关联项目',
+        pinned: true,
+        options: projectOptions,
+      });
+    }
+    defs.push({
+      key: 'coverageStatus',
+      label: '覆盖状态',
+      pinned: true,
+      options: TEST_COVERAGE_STATUSES.map((s) => ({
+        value: s,
+        label: COVERAGE_STATUS_LABELS[s].label,
+        count: rtmItems.filter((item) => item.coverageStatus === s).length,
+      })),
+    });
+    return defs;
+  }, [projectOptions, rtmItems]);
+
+  const collectionFilterValues: CollectionFilterValues = {
+    ...(projectFilter.length ? { project: projectFilter } : {}),
+    ...(statusFilter.length ? { coverageStatus: statusFilter } : {}),
+  };
+
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    setProjectFilter([...(next.project ?? [])]);
+    setStatusFilter([...(next.coverageStatus ?? [])]);
+  }, []);
+
   const columns = useMemo<readonly CollectionColumnOption<TestCoverageRtmItem>[]>(
     () => [
       {
@@ -102,6 +136,8 @@ export function TestCoverageReportTab({
         label: '需求编号',
         width: 120,
         minWidth: 104,
+        filter: 'text',
+        filterValueGetter: (item) => item.reqCode,
         render: (item) => (
           <span className="rd-col-nowrap rd-tm-mono" data-rtm-row={item.reqCode}>
             {item.reqCode}
@@ -112,7 +148,11 @@ export function TestCoverageReportTab({
         key: 'title',
         label: '需求名称',
         primary: true,
+        locked: true,
+        pinned: 'left',
         minWidth: 220,
+        filter: 'text',
+        filterValueGetter: (item) => item.title,
         render: (item) => (
           <div className="rd-tm-cell-title rd-cell-clamp-2" title={item.title}>
             {item.title}
@@ -124,6 +164,8 @@ export function TestCoverageReportTab({
         label: '所属项目',
         width: 148,
         minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (item) => formatProjectDisplayName(undefined, item.projectName),
         render: (item) => (
           <span className="rd-col-nowrap">{formatProjectDisplayName(undefined, item.projectName)}</span>
         ),
@@ -133,6 +175,8 @@ export function TestCoverageReportTab({
         label: '关联用例',
         width: 92,
         minWidth: 84,
+        filter: 'number',
+        filterValueGetter: (item) => item.linkedCaseCount,
         render: (item) => <span className="rd-tm-mono">{item.linkedCaseCount} 条</span>,
       },
       {
@@ -140,6 +184,8 @@ export function TestCoverageReportTab({
         label: '最新执行',
         width: 96,
         minWidth: 88,
+        filter: 'text',
+        filterValueGetter: (item) => RUN_RESULT_LABELS[item.latestResult].label,
         render: (item) => {
           const latestMeta = RUN_RESULT_LABELS[item.latestResult];
           return <StatusPill tone={latestMeta.tone}>{latestMeta.label}</StatusPill>;
@@ -150,6 +196,8 @@ export function TestCoverageReportTab({
         label: '关联问题',
         width: 132,
         minWidth: 112,
+        filter: 'text',
+        filterValueGetter: (item) => item.linkedIssues.join(', '),
         render: (item) =>
           item.linkedIssues.length > 0 ? (
             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -168,6 +216,8 @@ export function TestCoverageReportTab({
         label: '覆盖状态',
         width: 96,
         minWidth: 88,
+        filter: 'text',
+        filterValueGetter: (item) => COVERAGE_STATUS_LABELS[item.coverageStatus].label,
         render: (item) => {
           const covMeta = COVERAGE_STATUS_LABELS[item.coverageStatus];
           return <StatusPill tone={covMeta.tone}>{covMeta.label}</StatusPill>;
@@ -261,74 +311,48 @@ export function TestCoverageReportTab({
       </div>
 
       {/* Requirement Traceability Matrix (RTM) */}
-      <div className="rd-tm-card" data-rtm-card="true">
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索需求追踪矩阵',
-            placeholder: '搜索需求编号、名称或项目…',
-            value: search,
-            onChange: (e) => setSearch(e.target.value),
-          }}
-          filters={
-            <>
-              <span className="rd-tm-rtm-head-title">需求追踪矩阵（RTM）</span>
-              {projectOptions.length > 0 && (
-                <WorkbenchFacetedFilter
-                  title="关联项目"
-                  value={projectFilter}
-                  onChange={setProjectFilter}
-                  options={projectOptions}
-                />
-              )}
-              <WorkbenchFacetedFilter
-                title="覆盖状态"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={TEST_COVERAGE_STATUSES.map((s) => ({
-                  value: s,
-                  label: COVERAGE_STATUS_LABELS[s].label,
-                  count: rtmItems.filter((item) => item.coverageStatus === s).length,
-                }))}
-              />
-            </>
-          }
-          hasActiveFilters={hasFilters}
-          onReset={() => {
+      <div className="rd-tm-flat-panel" data-rtm-card="true">
+        <div className="rd-tm-rtm-head-title">需求追踪矩阵（RTM）</div>
+        <CollectionView<TestCoverageRtmItem>
+          label="需求追踪矩阵表"
+          manual
+          items={pagedRtm}
+          getItemId={(item) => String(item.reqId || item.reqCode)}
+          totalCount={filteredRtm.length}
+          columns={columns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '需求追踪矩阵.csv' }}
+          searchable
+          searchPlaceholder="搜索需求编号、名称或项目…"
+          search={search}
+          onSearchChange={setSearch}
+          filters={collectionFilters}
+          filterValues={collectionFilterValues}
+          onFilterValuesChange={handleFilterValuesChange}
+          onClearAllFilters={() => {
             setSearch('');
             setProjectFilter([]);
             setStatusFilter([]);
           }}
+          loading={loading && !report}
+          loadingMessage="正在加载测试覆盖与需求追踪矩阵…"
+          emptyTitle={
+            hasFilters ? '当前筛选条件下无匹配的需求追踪记录' : '暂无需求测试覆盖数据'
+          }
+          footer={
+            <div className="rd-tm-footer" data-ledger-footer="true">
+              <span>
+                {filteredRtm.length === 0
+                  ? '共 0 条'
+                  : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filteredRtm.length} 条`}
+              </span>
+              {pagination}
+            </div>
+          }
         />
-
-        <div className="rd-tm-table-wrap">
-          <CollectionView<TestCoverageRtmItem>
-            label="需求追踪矩阵表"
-            manual
-            items={pagedRtm}
-            getItemId={(item) => String(item.reqId || item.reqCode)}
-            totalCount={filteredRtm.length}
-            columns={columns}
-            modes={['list']}
-            defaultDisplayMode="list"
-            tableEngine="grid"
-            density="compact"
-            searchable={false}
-            loading={loading && !report}
-            loadingMessage="正在加载测试覆盖与需求追踪矩阵…"
-            emptyTitle={
-              hasFilters ? '当前筛选条件下无匹配的需求追踪记录' : '暂无需求测试覆盖数据'
-            }
-          />
-        </div>
-
-        <div className="rd-tm-footer" data-ledger-footer="true">
-          <span>
-            {filteredRtm.length === 0
-              ? '共 0 条'
-              : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filteredRtm.length} 条`}
-          </span>
-          {pagination}
-        </div>
       </div>
     </div>
   );

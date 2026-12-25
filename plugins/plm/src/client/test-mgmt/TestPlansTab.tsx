@@ -1,12 +1,13 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Button,
   Checkbox,
+  CollectionView,
   StatusPill,
-  WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
@@ -229,13 +230,56 @@ export function TestPlansTab({
     [api, canWrite, onRefresh, onToast],
   );
 
+  const collectionFilters = useMemo<CollectionFilterDef<TestPlanRecord>[]>(() => {
+    const defs: CollectionFilterDef<TestPlanRecord>[] = [];
+    if (projectFacetOptions.length > 0) {
+      defs.push({
+        key: 'project',
+        label: '关联项目',
+        pinned: true,
+        options: projectFacetOptions,
+      });
+    }
+    if (typeFacetOptions.length > 0) {
+      defs.push({
+        key: 'testType',
+        label: '测试类型',
+        pinned: true,
+        options: typeFacetOptions,
+      });
+    }
+    defs.push({
+      key: 'status',
+      label: '状态',
+      pinned: true,
+      options: statusFacetOptions,
+    });
+    return defs;
+  }, [projectFacetOptions, statusFacetOptions, typeFacetOptions]);
+
+  const collectionFilterValues: CollectionFilterValues = {
+    ...(projectFilter.length ? { project: projectFilter } : {}),
+    ...(typeFilter.length ? { testType: typeFilter } : {}),
+    ...(statusFilter.length ? { status: statusFilter } : {}),
+  };
+
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    setProjectFilter([...(next.project ?? [])]);
+    setTypeFilter([...(next.testType ?? [])]);
+    setStatusFilter([...(next.status ?? [])]);
+  }, []);
+
   const columns = useMemo<readonly CollectionColumnOption<TestPlanRecord>[]>(
     () => [
       {
         key: 'name',
         label: '计划名称',
         primary: true,
+        locked: true,
+        pinned: 'left',
         minWidth: 230,
+        filter: 'text',
+        filterValueGetter: (plan) => `${plan.name} ${plan.planCode}`,
         render: (plan) => (
           <div data-test-plan-row={String(plan.id)}>
             <div className="rd-tm-cell-title rd-cell-clamp-2" title={plan.name}>
@@ -261,6 +305,9 @@ export function TestPlansTab({
         label: '所属项目',
         width: 144,
         minWidth: 116,
+        filter: 'text',
+        filterValueGetter: (plan) =>
+          formatProjectDisplayName(plan.projectId, plan.projectName || projectMap.get(plan.projectId)),
         render: (plan) => {
           const projectDisplay = formatProjectDisplayName(
             plan.projectId,
@@ -278,6 +325,8 @@ export function TestPlansTab({
         label: '阶段',
         width: 84,
         minWidth: 74,
+        filter: 'text',
+        filterValueGetter: (plan) => `${plan.stage} 阶段`,
         render: (plan) => <span className="rd-col-nowrap">{plan.stage} 阶段</span>,
       },
       {
@@ -285,6 +334,8 @@ export function TestPlansTab({
         label: '测试类型',
         width: 108,
         minWidth: 96,
+        filter: 'text',
+        filterValueGetter: (plan) => testTypeDict.labelOf(plan.testType),
         render: (plan) => (
           <StatusPill tone="neutral">{testTypeDict.labelOf(plan.testType)}</StatusPill>
         ),
@@ -294,6 +345,11 @@ export function TestPlansTab({
         label: '计划周期',
         width: 156,
         minWidth: 132,
+        filter: 'text',
+        filterValueGetter: (plan) =>
+          plan.plannedStart || plan.plannedEnd
+            ? `${plan.plannedStart || '待定'} 至 ${plan.plannedEnd || '待定'}`
+            : '',
         render: (plan) => {
           const text = plan.plannedStart || plan.plannedEnd
             ? `${plan.plannedStart || '待定'} 至 ${plan.plannedEnd || '待定'}`
@@ -306,6 +362,8 @@ export function TestPlansTab({
         label: '负责人',
         width: 100,
         minWidth: 88,
+        filter: 'text',
+        filterValueGetter: (plan) => plan.ownerName || '',
         render: (plan) => <span className="rd-col-nowrap">{plan.ownerName || '—'}</span>,
       },
       {
@@ -313,6 +371,8 @@ export function TestPlansTab({
         label: '当前轮次',
         width: 78,
         minWidth: 72,
+        filter: 'number',
+        filterValueGetter: (plan) => plan.currentRound ?? 1,
         render: (plan) => <StatusPill tone="neutral">R{plan.currentRound ?? 1}</StatusPill>,
       },
       {
@@ -347,6 +407,8 @@ export function TestPlansTab({
         width: 78,
         minWidth: 72,
         align: 'right',
+        filter: 'number',
+        filterValueGetter: (plan) => plan.stats.passRate,
         render: (plan) => {
           const rateTone =
             plan.stats.passRate >= 85 ? 'ok' : plan.stats.passRate >= 60 ? 'neutral' : 'danger';
@@ -362,6 +424,8 @@ export function TestPlansTab({
         label: '状态',
         width: 90,
         minWidth: 82,
+        filter: 'text',
+        filterValueGetter: (plan) => (PLAN_STATUS_LABELS[plan.status] ?? PLAN_STATUS_LABELS.in_progress).label,
         render: (plan) => {
           const statusMeta = PLAN_STATUS_LABELS[plan.status] ?? PLAN_STATUS_LABELS.in_progress;
           return <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>;
@@ -540,105 +604,77 @@ export function TestPlansTab({
 
   return (
     <>
-      <div className="rd-tm-card" data-test-plans-panel="true">
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索测试计划',
-            placeholder: '搜索计划名称、项目或负责人…',
-            value: search,
-            onChange: (e) => setSearch(e.target.value),
-          }}
-          filters={
-            <>
-              {projectFacetOptions.length > 0 && (
-                <WorkbenchFacetedFilter
-                  title="关联项目"
-                  value={projectFilter}
-                  onChange={setProjectFilter}
-                  options={projectFacetOptions}
+      <div className="rd-tm-flat-panel" data-test-plans-panel="true" onClick={handleDelegatedRowClick}>
+        <CollectionView<TestPlanRecord>
+          label="测试计划列表"
+          manual
+          items={pagedPlans}
+          getItemId={(plan) => String(plan.id)}
+          totalCount={filtered.length}
+          columns={columns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '测试计划.csv' }}
+          searchable
+          searchPlaceholder="搜索计划名称、项目或负责人…"
+          search={search}
+          onSearchChange={setSearch}
+          filters={collectionFilters}
+          filterValues={collectionFilterValues}
+          onFilterValuesChange={handleFilterValuesChange}
+          onClearAllFilters={resetFilters}
+          actions={
+            onIncludeArchivedChange ? (
+              <label className="rd-tm-archived-toggle" data-toggle-show-archived="true">
+                <Checkbox
+                  aria-label="显示已归档"
+                  checked={includeArchived}
+                  onCheckedChange={(checked) => onIncludeArchivedChange(checked === true)}
                 />
-              )}
-              {typeFacetOptions.length > 0 && (
-                <WorkbenchFacetedFilter
-                  title="测试类型"
-                  value={typeFilter}
-                  onChange={setTypeFilter}
-                  options={typeFacetOptions}
-                />
-              )}
-              <WorkbenchFacetedFilter
-                title="状态"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={statusFacetOptions}
-              />
-              {onIncludeArchivedChange && (
-                <label className="rd-tm-archived-toggle" data-toggle-show-archived="true">
-                  <Checkbox
-                    aria-label="显示已归档"
-                    checked={includeArchived}
-                    onCheckedChange={(checked) => onIncludeArchivedChange(checked === true)}
-                  />
-                  <span>显示已归档</span>
-                </label>
-              )}
-            </>
+                <span>显示已归档</span>
+              </label>
+            ) : undefined
           }
-          hasActiveFilters={hasFilters}
-          onReset={resetFilters}
+          selectedIds={canWrite ? selectedIdList : undefined}
+          onSelectedIdsChange={canWrite ? handleSelectedIdsChange : undefined}
+          bulkActions={
+            canWrite
+              ? () => (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={batchBusy}
+                    data-batch-bind-review="true"
+                    onClick={() => void handleBatchBindReview()}
+                  >
+                    {batchBusy ? '关联中…' : '批量关联评审'}
+                  </Button>
+                )
+              : undefined
+          }
+          loading={loading && plans.length === 0}
+          loadingMessage="正在加载测试计划…"
+          emptyTitle={
+            hasFilters
+              ? '当前筛选条件下暂无测试计划'
+              : canWrite
+                ? '暂无测试计划，点击右上角「+ 新建计划」创建'
+                : '暂无测试计划'
+          }
+          footer={
+            <div className="rd-tm-footer" data-ledger-footer="true">
+              <span>
+                {filtered.length === 0
+                  ? '共 0 条'
+                  : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filtered.length} 条`}
+              </span>
+              {pagination}
+            </div>
+          }
         />
-
-        <div className="rd-tm-table-wrap" onClick={handleDelegatedRowClick}>
-          <CollectionView<TestPlanRecord>
-            label="测试计划列表"
-            manual
-            items={pagedPlans}
-            getItemId={(plan) => String(plan.id)}
-            totalCount={filtered.length}
-            columns={columns}
-            modes={['list']}
-            defaultDisplayMode="list"
-            tableEngine="grid"
-            density="compact"
-            searchable={false}
-            selectedIds={canWrite ? selectedIdList : undefined}
-            onSelectedIdsChange={canWrite ? handleSelectedIdsChange : undefined}
-            bulkActions={
-              canWrite
-                ? () => (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={batchBusy}
-                      data-batch-bind-review="true"
-                      onClick={() => void handleBatchBindReview()}
-                    >
-                      {batchBusy ? '关联中…' : '批量关联评审'}
-                    </Button>
-                  )
-                : undefined
-            }
-            loading={loading && plans.length === 0}
-            loadingMessage="正在加载测试计划…"
-            emptyTitle={
-              hasFilters
-                ? '当前筛选条件下暂无测试计划'
-                : canWrite
-                  ? '暂无测试计划，点击右上角「+ 新建计划」创建'
-                  : '暂无测试计划'
-            }
-          />
-        </div>
-
-        <div className="rd-tm-footer" data-ledger-footer="true">
-          <span>
-            {filtered.length === 0
-              ? '共 0 条'
-              : `显示第 ${rangeStart}–${rangeEnd} 条，共 ${filtered.length} 条`}
-          </span>
-          {pagination}
-        </div>
       </div>
 
       <TestDrawer
