@@ -913,3 +913,47 @@ form.lab-row { align-items: end; }
 @media (prefers-reduced-motion: reduce) {
   .lab-ds-copy-btn { transition: none; }
 }
+
+/* Record detail v2 live showcase toolbar */
+.lab-detail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.lab-detail-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: var(--sw-fs-body, 13px);
+}
+.lab-detail-rule {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sw-accent-soft);
+  color: var(--sw-text);
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+}
+.lab-detail-rule summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--sw-text);
+}
+.lab-detail-rule p {
+  margin: 6px 0 0;
+  color: var(--sw-muted-text);
+  line-height: var(--sw-lh-body, 18px);
+}
+.lab-detail-notice {
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  color: var(--sw-accent);
+}
+.lab-detail-pane {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}

@@ -6,7 +6,18 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
-  InlineStatusSelect, PropertyGrid, RecordDetailLayout, RelatedRecordsSection, RelativeAgeIndicator, TimelineList,
+  InlineStatusSelect,
+  PropertyGrid,
+  RecordDetailLayout,
+  RecordDetailStepper,
+  RecordFocusBanner,
+  RecordMiniMetrics,
+  RecordPropertyGroup,
+  RecordQuickActions,
+  RecordRelatedGroup,
+  RelatedRecordsSection,
+  RelativeAgeIndicator,
+  TimelineList,
 } from '../src/records'
 import { StatusPill } from '../src/status-pill'
 
@@ -132,12 +143,12 @@ it('allows the caller to flag an elapsed duration', () => {
   expect(screen.getByText('已停留 14 天').dataset.tone).toBe('warn')
 })
 
-it('defines 252px/268px desktop columns with independent vertical scrolling and sticky headers', () => {
+it('defines 256px/272px desktop columns with independent vertical scrolling and sticky headers', () => {
   const css = readFileSync(join(__dirname, '../src/records.css'), 'utf8')
   expect(css).toMatch(/\.sw-rc-detail-summary,\s*\.sw-rc-activity,\s*\.sw-rc-associations > div:not\(\[hidden\], \.sw-rc-panel-head\)\s*\{[^}]*display:\s*grid;[^}]*grid-auto-rows:\s*max-content;/s)
   const desktopBlock = css.match(/@media \(min-width: 1180px\) \{[\s\S]*?@container sw-record \(min-width: 940px\) \{([\s\S]*?)\n  \}\n\}/)?.[1] ?? ''
-  expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-detail-right-w, 268px);')
-  expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-sidebar-width-icon, 52px);')
+  expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 256px) minmax(0, 1fr) var(--sw-detail-right-w, 272px);')
+  expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 256px) minmax(0, 1fr) var(--sw-sidebar-width-icon, 52px);')
   expect(desktopBlock).toContain('height: var(--sw-record-detail-height, calc(100dvh - 104px));')
   expect(desktopBlock).toContain('min-height: 480px;')
   expect(desktopBlock).toContain('align-items: stretch;')
@@ -153,4 +164,163 @@ it('wraps quick-action buttons naturally without zero-basis flex compression', (
   expect(quickActionRule).toContain('flex: 1 1 auto;')
   expect(quickActionRule).toContain('min-width: fit-content;')
   expect(quickActionRule).not.toContain('flex: 1;')
+})
+
+it('supports v2 slots, copyable code, controlled right-rail collapse, and all 6 sub-primitives', async () => {
+  const user = userEvent.setup()
+  const onCopyCode = vi.fn()
+  const onEditOwner = vi.fn()
+  const onBannerAction = vi.fn()
+  const onSelectStep = vi.fn()
+  const onQuickClick = vi.fn()
+  const onEmptyAdd = vi.fn()
+  const onRightCollapsedChange = vi.fn()
+
+  function ControlledHarness() {
+    const [collapsed, setCollapsed] = React.useState(false)
+    return (
+      <RecordDetailLayout
+        code="PRJ-2026-041"
+        copyableCode
+        onCopyCode={onCopyCode}
+        title="互易校准仪"
+        subtitle="声学计量产线"
+        status={<StatusPill tone="warn">方案设计</StatusPill>}
+        metric="38%"
+        onBack={vi.fn()}
+        rightCollapsed={collapsed}
+        onRightCollapsedChange={next => {
+          setCollapsed(next)
+          onRightCollapsedChange(next)
+        }}
+        actions={(
+          <RecordQuickActions
+            items={[
+              { id: 'a1', label: '记推进', icon: <span>+</span>, onClick: onQuickClick },
+              { id: 'a2', label: '提卡点', icon: <span>!</span> },
+              { id: 'a3', label: '发评审', icon: <span>R</span> },
+              { id: 'a4', label: '导出', icon: <span>E</span> },
+            ]}
+          />
+        )}
+        miniMetrics={[
+          { id: 'm1', label: '交付完成', value: '2/4', tone: 'accent' },
+          { id: 'm2', label: '阻断项', value: '2 项', tone: 'danger' },
+        ]}
+        properties={[{
+          id: 'p1',
+          title: '基础属性',
+          content: (
+            <RecordPropertyGroup
+              items={[
+                { label: '负责人', value: '张工', editable: true, onEdit: onEditOwner },
+                { label: '只读项', value: '声学计量仪器' },
+              ]}
+            />
+          ),
+        }]}
+        lifecycleBar={(
+          <RecordDetailStepper
+            steps={[
+              { id: 's1', label: '概念立项' },
+              { id: 's2', label: '方案设计' },
+              { id: 's3', label: '样机验证' },
+            ]}
+            currentStepId="s2"
+            onSelectStep={onSelectStep}
+          />
+        )}
+        focusBanner={(
+          <RecordFocusBanner
+            tone="danger"
+            title="2 项一票否决卡点"
+            description="解除后方可进入样机验证"
+            actionLabel="查看卡点"
+            onAction={onBannerAction}
+          />
+        )}
+        tabs={[{ id: 'overview', label: '概览', content: <div>概览主体</div> }]}
+        related={(
+          <>
+            <RecordRelatedGroup
+              title="关联产品"
+              items={[{ id: 'prd', code: 'PRD-CRY2623', title: 'CRY2623 工业声学成像仪', meta: 'MP' }]}
+            />
+            <RecordRelatedGroup
+              title="关联变更单"
+              items={[]}
+              emptyActionLabel="添加变更单"
+              onEmptyAction={onEmptyAdd}
+            />
+          </>
+        )}
+      />
+    )
+  }
+
+  render(<ControlledHarness />)
+
+  // Copyable code
+  await user.click(screen.getByRole('button', { name: '复制编号 PRJ-2026-041' }))
+  expect(onCopyCode).toHaveBeenCalledWith('PRJ-2026-041')
+
+  // Single-source lifecycle stepper
+  const stepper = screen.getByRole('navigation', { name: '生命周期阶段' })
+  expect(stepper.querySelector('[aria-current="step"]')?.textContent).toContain('方案设计')
+  await user.click(within(stepper).getByRole('button', { name: /样机验证/ }))
+  expect(onSelectStep).toHaveBeenCalledWith('s3', expect.objectContaining({ id: 's3', label: '样机验证' }))
+
+  // Quick actions + mini metrics + editable/readonly property group
+  await user.click(screen.getByRole('button', { name: '记推进' }))
+  expect(onQuickClick).toHaveBeenCalledOnce()
+  expect(screen.getByText('2/4')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: '编辑负责人' }))
+  expect(onEditOwner).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: '编辑只读项' })).toBeNull()
+
+  // Focus banner CTA
+  await user.click(screen.getByRole('button', { name: '查看卡点' }))
+  expect(onBannerAction).toHaveBeenCalledOnce()
+
+  // Empty related group collapses to quiet single-line button
+  await user.click(screen.getByRole('button', { name: '添加变更单' }))
+  expect(onEmptyAdd).toHaveBeenCalledOnce()
+
+  // Controlled right-rail collapse
+  const toggle = screen.getByRole('button', { name: '收起关联对象' })
+  const columns = toggle.closest('.sw-rc-columns')!
+  expect(columns.getAttribute('data-expanded')).toBe('true')
+  await user.click(toggle)
+  expect(onRightCollapsedChange).toHaveBeenCalledWith(true)
+  expect(columns.getAttribute('data-expanded')).toBe('false')
+  expect(columns.getAttribute('data-right-collapsed')).toBe('true')
+})
+
+it('supports rightCollapsible=false and defaultRightCollapsed=true', () => {
+  const { rerender } = render(
+    <RecordDetailLayout
+      code="T-1"
+      title="默认收起"
+      onBack={vi.fn()}
+      defaultRightCollapsed
+      tabs={[{ id: 'a', label: '概览', content: '内容' }]}
+      related={<div>关联</div>}
+    />,
+  )
+  const toggle = screen.getByRole('button', { name: '展开关联对象' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(document.getElementById(toggle.getAttribute('aria-controls')!)?.hidden).toBe(true)
+
+  rerender(
+    <RecordDetailLayout
+      code="T-2"
+      title="固定右栏"
+      onBack={vi.fn()}
+      rightCollapsible={false}
+      tabs={[{ id: 'a', label: '概览', content: '内容' }]}
+      related={<div>常驻关联</div>}
+    />,
+  )
+  expect(screen.queryByRole('button', { name: /关联对象/ })).toBeNull()
+  expect(screen.getByText('常驻关联')).toBeTruthy()
 })

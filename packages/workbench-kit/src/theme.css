@@ -67,8 +67,8 @@
   --sw-nav-row-height: 28px;
   --sw-tree-row-height: 30px;
   --sw-control-height: 32px;
-  --sw-detail-left-w: 252px;
-  --sw-detail-right-w: 268px;
+  --sw-detail-left-w: 256px;
+  --sw-detail-right-w: 272px;
   --sw-dur-fast: 140ms;
   --sw-dur-base: 200ms;
   --sw-ease-out: cubic-bezier(0.22, 1, 0.36, 1);

@@ -50,7 +50,7 @@ it.each([
   ['metrics', '指标与对比'],
   ['triage', '分栏分诊'],
   ['lines', '明细录入'],
-  ['record', '高温炉红外监测'],
+  ['record', '互易校准仪'],
   ['relations', '关系与蓝图'],
 ])('renders %s from a dark compact deep link', (page, title) => {
   openLab(`page=${page}&theme=dark&density=compact`)
@@ -350,7 +350,7 @@ it('keeps lines and activities after a failed save and stores them on the second
   expect(await screen.findByText(/草稿已保留/)).toBeTruthy()
   expect(editor.value).toBe('已约定复核时间')
   fireEvent.click(screen.getByRole('button', { name: '保存跟进记录' }))
-  await waitFor(() => expect(screen.getByRole('list', { name: '全部活动' }).firstElementChild?.textContent).toContain('已约定复核时间'))
+  await waitFor(() => expect(screen.getByRole('list', { name: '研发项目推进记录' }).firstElementChild?.textContent).toContain('已约定复核时间'))
 })
 
 it('links every rule on standards to itself and to examples that open in the right state', async () => {

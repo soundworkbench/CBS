@@ -84,7 +84,7 @@ it('renders the lazy entry and all nine consolidated components without errors',
   go('明细录入')
   expect(screen.getByRole('table', { name: '报价明细' })).toBeTruthy()
   go('记录详情')
-  expect(screen.getByRole('article', { name: '高温炉红外监测' })).toBeTruthy()
+  expect(screen.getByRole('article', { name: '互易校准仪' })).toBeTruthy()
   go('关系与蓝图')
   expect(screen.getByRole('region', { name: '产品与模组关系' })).toBeTruthy()
   expect(screen.getByRole('treegrid')).toBeTruthy()
