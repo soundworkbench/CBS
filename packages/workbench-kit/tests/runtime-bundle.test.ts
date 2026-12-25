@@ -23,6 +23,7 @@ it('provides the record components through the shell AMD runtime', () => {
     'RecordPropertyGroup', 'RecordFocusBanner', 'RecordRelatedGroup', 'RelatedRecordsSection',
     'InlineEditableTable', 'QuickFilterStrip', 'settleQuickFilters', 'PropertyGrid',
     'FieldDiffList', 'SignoffChecklist', 'ActivityComposer', 'AttachmentList', 'ComparisonMatrix',
+    'RelationGraph',
   ] as const) {
     expect(kit[name], name).toBeTypeOf('function')
   }
@@ -174,10 +175,11 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
     'controls.tsx', 'record-controls.tsx', 'collection-primitives.tsx', 'collection-view.tsx', 'category-tree-sidebar.tsx',
     'saved-views-bar.tsx', 'inline-editable-table.tsx', 'quick-filter-strip.tsx', 'property-grid.tsx', 'field-diff.tsx',
     'signoff-checklist.tsx', 'activity-composer.tsx', 'attachments.tsx', 'comparison-matrix.tsx', 'gantt-timeline.tsx',
+    'relation-graph.tsx',
   ]))
   expect(inputs.filter(path => /records\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /split-triage-inbox\.tsx$/.test(path))).toEqual([])
-  expect(inputs.filter(path => /(?:quote-line-editor|relation-graph)\.tsx$/.test(path))).toEqual([])
+  expect(inputs.filter(path => /quote-line-editor\.tsx$/.test(path))).toEqual([])
   const css = outputs.find(([name]) => name.endsWith('.css'))![1]
   expect(Object.keys(css.inputs).map(path => basename(path))).toEqual(expect.arrayContaining([
     'records.css', 'collection-view.css',

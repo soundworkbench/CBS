@@ -148,12 +148,87 @@ const benchmarks: Record<string, DomainBenchmarks> = {
   },
 };
 
+const TODAY_FOCUS_PATHS = [
+  'plugins/crm/src/client/modules/today-focus/TodayFocusPage.tsx',
+  'plugins/crm/src/server/modules/today-focus/today-focus-service.ts',
+  'plugins/crm/src/server/modules/today-focus/today-focus-actions.ts',
+];
+
 const MCP_NODE_OVERRIDES: Record<string, {
   coveredPaths: string[];
-  mcpEntry: string;
+  mcpEntry?: string;
+  observableBehaviors?: string[];
   preconditionsAndSteps: string[];
   knownPitfallsAndRedlines: string[];
 }> = {
+  'crm.rbac-shell.pending-inbox': {
+    coveredPaths: [...TODAY_FOCUS_PATHS],
+    mcpEntry: 'crm_sales_digest · 首页与外壳待办共享同一实时权限与去重计数口径',
+    observableBehaviors: [
+      '访问 /crm 今日聚焦首页，按实时 RBAC 与四维范围展示待联系线索、待推进商机、跨部门卡点与客户到期提醒四卡及优先行动清单，并支持授权管理者切换团队视角。',
+    ],
+    preconditionsAndSteps: [
+      '以销售、管理者与 crm_global_viewer 分别打开 /crm，核对四卡与优先行动清单按实体去重、团队切换仅对授权管理者可见且全量只读默认看全量且不可切团队。',
+      '构造匿名、伪造 scope=team、策略缺失与降权后重查，核对 401/403 拒访且不渲染为零待办，全响应零明文 PII。',
+    ],
+    knownPitfallsAndRedlines: [
+      '严禁将接口失败或无权渲染为零待办，切换视角必须清空旧结果并丢弃迟到响应。',
+      '团队视角严禁展示个人提醒明细，刷新与下钻不得写入业务数据或触发通知。',
+    ],
+  },
+  'crm.leads.analytics-drilldown': {
+    coveredPaths: [...TODAY_FOCUS_PATHS, 'plugins/crm/src/client/modules/today-focus/drilldown.ts'],
+    observableBehaviors: [
+      '在 /crm 转化与渠道区按所选时间窗（默认近 30 天）统计同一批非作废非删除线索，展示有效线索转商机漏斗与 crm/lead_channels 一二级渠道有效率，并支持携带视角与时间窗下钻。',
+    ],
+    preconditionsAndSteps: [
+      '在时间窗内构造有效、已转商机、无效、作废与停用渠道线索，核对漏斗仅计有效线索、无效仅入渠道分母、停用渠道保留历史归属且零分母显示「—」。',
+      '点击漏斗各层与来源渠道分子/分母下钻到 /crm/leads，核对计数与落地列表一致，返回恢复原视角与时间窗。',
+    ],
+    knownPitfallsAndRedlines: [
+      '严禁用录入方式代替来源渠道，作废与软删除线索不得进入漏斗或渠道统计。',
+      '已转商机下钻仅展示当前用户有权访问的关联商机，不得越权暴露跨产线或跨辖区记录。',
+    ],
+  },
+  'crm.copilot-mcp.48h-gentle-watchdog': {
+    coveredPaths: [...TODAY_FOCUS_PATHS, 'plugins/crm/src/server/lead-sla.ts'],
+    observableBehaviors: [
+      '首页待联系线索卡与优先行动清单复用 platform/work_calendar 的 workingHoursBetween，统一识别待首通或自分配起满 48 工作小时未跟进线索并按线索 ID 去重。',
+    ],
+    preconditionsAndSteps: [
+      '跨周末与法定节假日构造 47/48 工作小时临界线索，核对待首通与满 48h 未跟进同时命中时仅计 1 次，无效/作废/已删除项被排除。',
+      '核对刷新与下钻不触发任何通知，私聊提醒仍沿用 21:00-09:00 静默与 72h 去重。',
+    ],
+    knownPitfallsAndRedlines: [
+      '工作小时判定必须按区域与平台工作日历计算，禁止使用自然小时或另起巡检写入。',
+    ],
+  },
+  'crm.deals.stagnation-health': {
+    coveredPaths: [...TODAY_FOCUS_PATHS, 'plugins/crm/src/server/deal-settings.ts'],
+    observableBehaviors: [
+      '首页待推进商机卡与清单复用 dealHealth（workingHoursBetween 与 addWorkingDays），识别在途停滞满 14 工作日或距预计结单 7 工作日内的商机并按商机去重。',
+    ],
+    preconditionsAndSteps: [
+      '跨节假日构造停滞 13/14 工作日与距结单 7/8 工作日商机，核对双条件同时命中时仅计 1 次，且逾期项排在临期项之前。',
+      '核对已结单（赢/输单）与跨域商机不会进入首页计数或清单。',
+    ],
+    knownPitfallsAndRedlines: [
+      '严禁绕过 dealScope 聚合或将停滞与临期商机重复计数。',
+    ],
+  },
+  'crm.pool.7d-gentle-reminder': {
+    coveredPaths: [...TODAY_FOCUS_PATHS, 'plugins/crm/src/server/pool-monitor.ts'],
+    observableBehaviors: [
+      '首页客户到期提醒卡沿用 crm/pool_policy 展示已进入到期前 7 天温柔提醒窗口且仍受保护的国内活跃客户，点击直达客户列表且绝不自动强收。',
+    ],
+    preconditionsAndSteps: [
+      '构造距保护期到期 6 天与 8 天的客户，核对仅 7 天窗口内客户进入提醒卡片与清单，且刷新后原归属与保护状态不变。',
+      '核对海外成交与已退回公海客户不进入提醒计数。',
+    ],
+    knownPitfallsAndRedlines: [
+      '首页仅作只读展示与提醒，严禁触发公海自动回收或更改客户归属。',
+    ],
+  },
   'crm.copilot-mcp.mcp-registry-mount': {
     coveredPaths: [
       'plugins/crm/src/server/mcp/register-crm-mcp.ts',
@@ -203,7 +278,7 @@ function feature(domain: string, path: string, scene: string, key: string,
     page,
     drawer: drawer ? title : '不适用',
     detail: scene + ' / ' + title,
-    mcp: override ? override.mcpEntry : (tool ? '统一工具目录 · ' + title : '不适用'),
+    mcp: override?.mcpEntry ?? (tool ? '统一工具目录 · ' + title : '不适用'),
     sync: sync ? '上游只读同步' : '不适用',
   };
   return {
@@ -216,7 +291,7 @@ function feature(domain: string, path: string, scene: string, key: string,
       : ['plugins/crm/src/server/catalog.ts', 'plugins/crm/src/server/blueprint.ts'],
     entryCoverage,
     contract: {
-      observableBehaviors: [behavior],
+      observableBehaviors: override?.observableBehaviors ?? [behavior],
       userEntrypoints: Object.values(entryCoverage).filter(entry => entry !== '不适用'),
       preconditionsAndSteps: override ? override.preconditionsAndSteps : [
         '准备两组归属不同的样例，以有权成员打开' + page + '，执行「' + title + '」并核对结果。',

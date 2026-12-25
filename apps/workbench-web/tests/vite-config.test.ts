@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import viteConfig from '../vite.config.mjs';
+import vitestConfig from '../vitest.config.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
@@ -54,6 +55,30 @@ describe('workbench-web vite.config.mjs aliases and styles.css', () => {
 
     for (const entry of aliases) {
       expect(existsSync(entry.replacement), `alias target ${entry.replacement} must exist`).toBe(true);
+    }
+  });
+
+  it('keeps vitest.config.mjs workbench-kit subpath aliases aligned with vite.config.mjs before root alias', () => {
+    const viteAliases = viteConfig.resolve?.alias;
+    const vitestAliases = vitestConfig.resolve?.alias;
+    expect(Array.isArray(viteAliases)).toBe(true);
+    expect(Array.isArray(vitestAliases)).toBe(true);
+    if (!Array.isArray(viteAliases) || !Array.isArray(vitestAliases)) return;
+
+    const vitestRootIndex = vitestAliases.findIndex((entry) => entry.find === '@soundworkbench/workbench-kit');
+    expect(vitestRootIndex).toBeGreaterThan(-1);
+
+    for (const viteEntry of viteAliases) {
+      if (typeof viteEntry.find !== 'string' || !viteEntry.find.startsWith('@soundworkbench/workbench-kit')) {
+        continue;
+      }
+      const idx = vitestAliases.findIndex((entry) => entry.find === viteEntry.find);
+      expect(idx, `vitest alias ${viteEntry.find} must exist`).toBeGreaterThan(-1);
+      expect(vitestAliases[idx].replacement).toBe(viteEntry.replacement);
+      expect(existsSync(vitestAliases[idx].replacement), `vitest alias target ${vitestAliases[idx].replacement} must exist`).toBe(true);
+      if (viteEntry.find !== '@soundworkbench/workbench-kit') {
+        expect(idx, `vitest alias ${viteEntry.find} must precede root alias`).toBeLessThan(vitestRootIndex);
+      }
     }
   });
 

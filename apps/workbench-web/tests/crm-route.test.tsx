@@ -99,6 +99,34 @@ function stubSessionFetch(session: ShellBootstrap = sampleSession) {
       if (url.includes('workbenchShell:blueprintGet')) {
         return Response.json({ data: null });
       }
+      if (url.includes('crmWorkbench:todayFocus')) {
+        return Response.json({
+          data: {
+            scope: 'self',
+            view: 'mine',
+            windowDays: 30,
+            windowFrom: '2026-11-25T00:00:00.000Z',
+            windowTo: '2026-12-25T00:00:00.000Z',
+            canSwitchTeam: false,
+            readOnly: false,
+            generatedAt: '2026-12-25T00:00:00.000Z',
+            permissions: { leads: true, deals: true, blockers: true, accounts: true },
+            thresholds: {
+              leadOverdueWorkHours: 4,
+              dealStagnantWorkdays: 7,
+              dealClosingWorkdays: 7,
+              poolReminderDays: 3,
+            },
+            cards: { pendingLeads: 0, stagnantDeals: 0, activeBlockers: 0, expiringAccounts: 0 },
+            priorityItems: [],
+            analytics: {
+              totalLeadsInWindow: 0,
+              funnel: { validCount: 0, convertedCount: 0, conversionRate: null, authorizedDealIds: [] },
+              channels: [],
+            },
+          },
+        });
+      }
       return Response.json({ data: { count: 0, items: [] } });
     }),
   );
@@ -146,11 +174,13 @@ describe('CRM route integration in workbench-web', () => {
           expect(root).not.toBeNull();
           expect(root?.textContent).toContain(expectedLabel);
           expect(root?.textContent ?? '').toMatch(
-            expectedKey === 'leads' || expectedKey === 'accounts' || expectedKey === 'deals'
-              ? /系统蓝图/
-              : expectedKey === 'pool'
-                ? /系统蓝图|尚未开放/
-                : /尚未开放/,
+            expectedKey === 'today'
+              ? /今日优先行动/
+              : expectedKey === 'leads' || expectedKey === 'accounts' || expectedKey === 'deals'
+                ? /系统蓝图/
+                : expectedKey === 'pool'
+                  ? /系统蓝图|尚未开放/
+                  : /尚未开放/,
           );
         },
         { timeout: 5000 },
