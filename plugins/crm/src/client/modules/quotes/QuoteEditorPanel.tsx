@@ -9,6 +9,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  FilterBar,
 } from '@soundworkbench/workbench-kit';
 import {
   Alert,
@@ -153,6 +154,7 @@ export function QuoteEditorPanel({
   const [currentQuote, setCurrentQuote] = useState<QuoteDetail | null>(quote);
 
   const [products, setProducts] = useState<QuoteProduct[]>([]);
+  const [productSearch, setProductSearch] = useState<string>('');
   const [lineFilter, setLineFilter] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
 
@@ -175,7 +177,10 @@ export function QuoteEditorPanel({
   const [leaveOpen, setLeaveOpen] = useState(false);
 
   const lineCounterRef = useRef(100);
-  const syncKey = `${quote?.id ?? ''}:${quote?.lockVersion ?? ''}:${initialDealId ?? ''}:${mode}`;
+  const itemsFingerprint = Array.isArray(quote?.items)
+    ? `loaded:${quote.items.map(i => `${i.productCode ?? ''}|${i.spec ?? ''}|${i.qty}|${i.unitPrice}|${i.discount}|${i.taxRate}`).join(';')}`
+    : 'summary';
+  const syncKey = `${quote?.id ?? ''}:${quote?.lockVersion ?? ''}:${quote?.status ?? ''}:${itemsFingerprint}:${initialDealId ?? ''}:${mode}`;
   const lastSyncKeyRef = useRef(syncKey);
 
   useEffect(() => {
@@ -245,8 +250,17 @@ export function QuoteEditorPanel({
   );
 
   const productTree = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
     const grouped = new Map<string, Map<string, QuoteProduct[]>>();
     for (const p of products) {
+      if (
+        q &&
+        !p.name.toLowerCase().includes(q) &&
+        !p.productCode.toLowerCase().includes(q) &&
+        !(p.model ?? '').toLowerCase().includes(q)
+      ) {
+        continue;
+      }
       let byCat = grouped.get(p.line);
       if (!byCat) {
         byCat = new Map();
@@ -257,7 +271,7 @@ export function QuoteEditorPanel({
       byCat.set(p.category, list);
     }
     return grouped;
-  }, [products]);
+  }, [products, productSearch]);
 
   const buildPayload = useCallback(() => {
     const items: QuoteItemInput[] = lines.map(item => ({
@@ -763,18 +777,34 @@ export function QuoteEditorPanel({
                 非标规格
               </Button>
             </div>
-            <div className="flex flex-col gap-2 mb-2">
-              <Select
-                label="按产品线筛选"
-                value={lineFilter}
-                options={[{ value: '', label: '全部产品线' }, ...productLines.map(v => ({ value: v, label: v }))]}
-                onValueChange={setLineFilter}
-              />
-              <Select
-                label="按分类筛选"
-                value={categoryFilter}
-                options={[{ value: '', label: '全部分类' }, ...categories.map(v => ({ value: v, label: v }))]}
-                onValueChange={setCategoryFilter}
+            <div className="mb-2">
+              <FilterBar
+                search={productSearch}
+                onSearchChange={setProductSearch}
+                searchLabel="搜索产品"
+                placeholder="搜索产品名称或型号…"
+                filters={
+                  <>
+                    <Select
+                      label="按产品线筛选"
+                      value={lineFilter}
+                      options={[{ value: '', label: '全部产品线' }, ...productLines.map(v => ({ value: v, label: v }))]}
+                      onValueChange={setLineFilter}
+                    />
+                    <Select
+                      label="按分类筛选"
+                      value={categoryFilter}
+                      options={[{ value: '', label: '全部分类' }, ...categories.map(v => ({ value: v, label: v }))]}
+                      onValueChange={setCategoryFilter}
+                    />
+                  </>
+                }
+                activeCount={(productSearch.trim() ? 1 : 0) + (lineFilter ? 1 : 0) + (categoryFilter ? 1 : 0)}
+                onReset={() => {
+                  setProductSearch('');
+                  setLineFilter('');
+                  setCategoryFilter('');
+                }}
               />
             </div>
             <div className="sw-crm-quotes-tree" role="tree" aria-label="产品树">

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilterBar, RecordCollectionView } from '@soundworkbench/workbench-kit';
 import {
   Button,
@@ -84,6 +84,7 @@ export function QuotesWorkspace({ onOpenBlueprint, initialTab }: QuotesWorkspace
   const [fullPageMode, setFullPageMode] = useState(false);
   const [drawerDirty, setDrawerDirty] = useState(false);
   const [deepLinkHandled, setDeepLinkHandled] = useState(false);
+  const openDetailSeqRef = useRef(0);
 
   const loadQuotes = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -160,12 +161,15 @@ export function QuotesWorkspace({ onOpenBlueprint, initialTab }: QuotesWorkspace
   }, [rows, search, statusFilter, dealById]);
 
   const openQuoteDetail = async (summary: QuoteSummary) => {
+    const seq = ++openDetailSeqRef.current;
     setDrawerMode('edit');
     setSelectedQuote(summary);
     try {
       const detail = await getQuote(summary.id);
-      setSelectedQuote(detail);
+      if (seq !== openDetailSeqRef.current) return;
+      setSelectedQuote({ ...summary, ...detail });
     } catch (err) {
+      if (seq !== openDetailSeqRef.current) return;
       if (isQuoteForbiddenError(err)) {
         setRows([]);
         setSelectedQuote(null);
@@ -230,6 +234,7 @@ export function QuotesWorkspace({ onOpenBlueprint, initialTab }: QuotesWorkspace
           readOnly={readOnly}
           onDirtyChange={setDrawerDirty}
           onExitFullPage={() => {
+            openDetailSeqRef.current += 1;
             setFullPageMode(false);
             setDrawerMode(null);
             setSelectedQuote(null);
@@ -279,6 +284,7 @@ export function QuotesWorkspace({ onOpenBlueprint, initialTab }: QuotesWorkspace
                 <Button
                   variant="default"
                   onClick={() => {
+                    openDetailSeqRef.current += 1;
                     setSelectedQuote(null);
                     setDrawerMode('create');
                   }}
@@ -358,6 +364,7 @@ export function QuotesWorkspace({ onOpenBlueprint, initialTab }: QuotesWorkspace
             open={Boolean(drawerMode) && !fullPageMode}
             onOpenChange={open => {
               if (!open) {
+                openDetailSeqRef.current += 1;
                 setDrawerMode(null);
                 setSelectedQuote(null);
                 setDrawerDirty(false);
@@ -383,6 +390,7 @@ export function QuotesWorkspace({ onOpenBlueprint, initialTab }: QuotesWorkspace
                 onSaved={handleSaved}
                 onForbidden={handleForbidden}
                 onClose={() => {
+                  openDetailSeqRef.current += 1;
                   setDrawerMode(null);
                   setSelectedQuote(null);
                 }}

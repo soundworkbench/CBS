@@ -150,6 +150,13 @@ describe('QuotesPage & QuotesWorkspace', () => {
 
     await waitFor(() => {
       expect(screen.getAllByText('报价行项目').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('PRD-A1').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('工业声学模组').length).toBeGreaterThan(0);
+    });
+    expect((screen.getByLabelText('第1行数量') as HTMLInputElement).value).toBe('2');
+    expect((screen.getByLabelText('第1行单价') as HTMLInputElement).value).toBe('565');
+    await waitFor(() => {
+      expect((screen.getByText('保存草稿') as HTMLButtonElement).disabled).toBe(false);
     });
   });
 
