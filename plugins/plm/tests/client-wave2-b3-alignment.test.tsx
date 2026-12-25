@@ -321,10 +321,11 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
     };
 
     const { container } = render(<ScheduleView initialData={weeklyLoad} />);
-    const row = await waitFor(() => {
-      const el = container.querySelector<HTMLElement>('[role="row"][row-id="u1"]');
-      expect(el).toBeTruthy();
-      return el!;
+    await waitFor(() => {
+      const rowCells = container.querySelectorAll<HTMLElement>(
+        '[role="row"][row-id="u1"] [role="gridcell"]',
+      );
+      expect(rowCells.length).toBeGreaterThanOrEqual(5);
     });
     const headers = Array.from(container.querySelectorAll<HTMLElement>('[role="columnheader"]'));
     const w20Header = headers.find((h) => h.textContent?.includes('W20'));
@@ -334,7 +335,9 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
     expect(w21Header?.className).toContain('sw-cv-grid-header-right');
     expect(peakHeader?.className).toContain('sw-cv-grid-header-right');
 
-    const cells = Array.from(row.querySelectorAll<HTMLElement>('[role="gridcell"]'));
+    const cells = Array.from(
+      container.querySelectorAll<HTMLElement>('[role="row"][row-id="u1"] [role="gridcell"]'),
+    );
     expect(cells[2]?.className).toContain('sw-cv-grid-cell-right');
     expect(cells[3]?.className).toContain('sw-cv-grid-cell-right');
     expect(cells[4]?.className).toContain('sw-cv-grid-cell-right');
