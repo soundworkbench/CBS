@@ -18,9 +18,13 @@ import {
 } from '../src/client/test-mgmt/testMgmtBundle';
 import {
   TestCaseCreateSchema,
+  TestCasesBatchDeleteSchema,
+  TestCasesBatchMoveSchema,
   TestCaseUpdateSchema,
   TestPlanAddCasesSchema,
+  TestPlanArchiveSchema,
   TestPlanCreateSchema,
+  TestPlanRoundCreateSchema,
   TestPlanRunCreateIssueSchema,
   TestPlanRunRecordSchema,
   TestPlanUpdateSchema,
@@ -349,6 +353,121 @@ function createMockApiClient(overrides?: {
       return { data: { data: { run: target, issueCode, issueId: 912 } } };
     }
     if (action === 'testCoverageReport') return { data: { data: coverage } };
+    if (action === 'ipdEmployeeDirectory') {
+      return {
+        data: {
+          data: {
+            items: [
+              { userId: 'u-alice', name: '张测试', departmentName: '质量工程部' },
+              { userId: 'u-bob', name: '李固件', departmentName: '嵌入式研发部' },
+            ],
+            total: 2,
+            source: 'directory',
+          },
+        },
+      };
+    }
+    if (action === 'testPlanRoundsList') {
+      return {
+        data: {
+          data: {
+            planId: Number(cfg.params?.planId ?? 101),
+            currentRound: 2,
+            total: 2,
+            items: [
+              {
+                id: 1,
+                planId: 101,
+                roundNo: 1,
+                name: '第 1 轮',
+                scope: 'all',
+                changeNote: '首轮摸底',
+                hwVersion: 'HW-V1.0',
+                fwVersion: 'FW-1.0.0',
+                swVersion: 'SW-2.0.0',
+                startedAt: '2026-12-10T00:00:00Z',
+                createdBy: 'u-alice',
+                summary: { totalCases: 3, passCount: 1, failCount: 2, blockedCount: 0, retestCount: 0, untestedCount: 0, passRate: 33.3, openDefectCount: 1 },
+                diff: [],
+              },
+              {
+                id: 2,
+                planId: 101,
+                roundNo: 2,
+                name: '第 2 轮',
+                scope: 'failed_blocked',
+                changeNote: '修复温升与弱网缺陷',
+                hwVersion: 'HW-V1.1',
+                fwVersion: 'FW-1.1.0',
+                swVersion: 'SW-2.0.1',
+                startedAt: '2026-12-16T00:00:00Z',
+                createdBy: 'u-alice',
+                summary: { totalCases: 2, passCount: 2, failCount: 0, blockedCount: 0, retestCount: 0, untestedCount: 0, passRate: 100, openDefectCount: 0 },
+                diff: [
+                  { caseId: 202, caseCode: 'TC-002', from: 'fail', to: 'pass' },
+                  { caseId: 203, caseCode: 'TC-003', from: 'fail', to: 'pass' },
+                ],
+              },
+            ],
+          },
+        },
+      };
+    }
+    if (action === 'testPlanRoundCreate') {
+      const target = plans.find((p) => String(p.id) === String(cfg.data.planId));
+      const nextRound = (target?.currentRound ?? 1) + 1;
+      if (target) {
+        target.currentRound = nextRound;
+        target.hwVersion = cfg.data.hwVersion ?? target.hwVersion;
+        target.fwVersion = cfg.data.fwVersion ?? target.fwVersion;
+        target.swVersion = cfg.data.swVersion ?? target.swVersion;
+        target.lockVersion = (target.lockVersion ?? 1) + 1;
+      }
+      return {
+        data: {
+          data: {
+            ok: true,
+            planId: cfg.data.planId,
+            currentRound: nextRound,
+            copiedCount: cfg.data.scope === 'all' ? 3 : 1,
+            lockVersion: target?.lockVersion ?? 2,
+            round: {
+              id: nextRound,
+              planId: cfg.data.planId,
+              roundNo: nextRound,
+              name: cfg.data.name || `第 ${nextRound} 轮`,
+              scope: cfg.data.scope,
+              changeNote: cfg.data.changeNote ?? '',
+              hwVersion: cfg.data.hwVersion ?? '',
+              fwVersion: cfg.data.fwVersion ?? '',
+              swVersion: cfg.data.swVersion ?? '',
+              startedAt: '2026-12-20T00:00:00Z',
+              createdBy: 'u-alice',
+              summary: { totalCases: 1, passCount: 0, failCount: 0, blockedCount: 0, retestCount: 0, untestedCount: 1, passRate: 0, openDefectCount: 0 },
+              diff: [],
+            },
+          },
+        },
+      };
+    }
+    if (action === 'testPlanArchive') {
+      const target = plans.find((p) => String(p.id) === String(cfg.data.planId));
+      if (target) {
+        target.status = cfg.data.restore ? 'in_progress' : 'archived';
+        target.archivedAt = cfg.data.restore ? null : '2026-12-20T00:00:00Z';
+        target.lockVersion = (target.lockVersion ?? 1) + 1;
+      }
+      return { data: { data: { plan: target } } };
+    }
+    if (action === 'testCasesBatchMove') {
+      return { data: { data: { ok: true, movedCount: cfg.data.caseIds?.length ?? 0 } } };
+    }
+    if (action === 'testCasesBatchDelete') {
+      return { data: { data: { ok: true, deletedCount: cfg.data.caseIds?.length ?? 0 } } };
+    }
+    if (action === 'testCasesExport') {
+      return { data: new Blob(['PK\x03\x04mock-xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) };
+    }
     return { data: { data: { items: [], total: 0 } } };
   });
 
@@ -999,6 +1118,257 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     await waitFor(() => {
       const titleRow = container.querySelector('.rd-tm-exec-title-row');
       expect(titleRow?.textContent).toContain('型式认证');
+    });
+  });
+
+  it('supports firmware_regression dictionary, plan lifecycle/archive/versions/rounds comparison, and new round creation', async () => {
+    const { normalizePlanStatus, formatTestPlanTypeLabel } = await import('../src/client/test-mgmt/testMgmtApi');
+    expect(normalizePlanStatus('archived')).toBe('archived');
+    expect(normalizePlanStatus('cancelled')).toBe('cancelled');
+    expect(formatTestPlanTypeLabel('firmware_regression')).toBe('固件回归');
+
+    const mockApi = createMockApiClient({
+      plans: [
+        {
+          id: 101,
+          planCode: 'TP-2026-001',
+          name: '声学固件回归计划',
+          projectId: 'PRJ-01',
+          projectName: '声学成像仪二代',
+          stage: 'DVT',
+          testType: 'firmware_regression',
+          ownerUserId: 'u-alice',
+          ownerName: '张测试',
+          plannedStart: '2026-12-01',
+          plannedEnd: '2026-12-31',
+          hwVersion: 'HW-V1.0',
+          fwVersion: 'FW-1.0.0',
+          swVersion: 'SW-2.0.0',
+          currentRound: 2,
+          status: 'in_progress',
+          targetReviewNode: '',
+          reviewBound: false,
+          stats: { total: 3, executed: 2, pass: 1, fail: 1, block: 0, untested: 1, retest: 0, passRate: 33 },
+          updatedAt: '2026-12-16',
+          lockVersion: 1,
+        },
+      ],
+    });
+    const onToast = vi.fn();
+
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView
+          apiClient={mockApi as any}
+          canWrite
+          projectOptions={[{ projectId: 'PRJ-01', projectName: '声学成像仪二代' }]}
+          onToast={onToast}
+        />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('声学固件回归计划')).toBeTruthy();
+      expect(screen.getByText('固件回归')).toBeTruthy();
+      expect(screen.getByText('HW HW-V1.0')).toBeTruthy();
+      expect(screen.getByText('FW FW-1.0.0')).toBeTruthy();
+      expect(screen.getByText('R2')).toBeTruthy();
+    });
+
+    // Toggle "显示已归档" -> calls testPlansList with includeArchived=true
+    fireEvent.click(screen.getByRole('checkbox', { name: '显示已归档' }));
+    await waitFor(() => {
+      expect(
+        mockApi.request.mock.calls.some(
+          ([cfg]) => cfg.url === 'plmWorkbench:testPlansList' && cfg.params?.includeArchived === true,
+        ),
+      ).toBe(true);
+    });
+
+    // Open Plan Detail Drawer -> verify multi-round comparison & diff table
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-plan-detail="101"]')!);
+    await waitFor(() => {
+      expect(screen.getByText('多轮回归通过率对比')).toBeTruthy();
+      expect(screen.getByText('跨轮失败与修复变化')).toBeTruthy();
+      expect(screen.getByText('第 1 轮')).toBeTruthy();
+      expect(screen.getByText('第 2 轮')).toBeTruthy();
+      expect(screen.getAllByText('已修复').length).toBeGreaterThanOrEqual(1);
+    });
+
+    // Launch new regression round modal
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-new-round-modal="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-test-plan-round-modal="true"]')).toBeTruthy();
+    });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-round-scope="all"]')!);
+    fireEvent.change(screen.getByLabelText('本轮变更说明'), { target: { value: '全量回归固件 v1.2' } });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-submit-new-round="true"]')!);
+
+    await waitFor(() => {
+      const roundCall = mockApi.request.mock.calls.find(([cfg]) => cfg.url === 'plmWorkbench:testPlanRoundCreate');
+      expect(roundCall).toBeTruthy();
+      expect(() => TestPlanRoundCreateSchema.parse(roundCall![0].data)).not.toThrow();
+      expect(roundCall![0].data).toMatchObject({ planId: 101, scope: 'all', changeNote: '全量回归固件 v1.2' });
+    });
+
+    // Archive plan from detail drawer
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-detail-plan-archive="true"]')!);
+    await waitFor(() => {
+      const archiveCall = mockApi.request.mock.calls.find(([cfg]) => cfg.url === 'plmWorkbench:testPlanArchive');
+      expect(archiveCall).toBeTruthy();
+      expect(() => TestPlanArchiveSchema.parse(archiveCall![0].data)).not.toThrow();
+      expect(archiveCall![0].data).toMatchObject({ planId: 101, restore: false });
+    });
+  });
+
+  it('supports execution view round switcher and batch add cases drawer filtering existing cases', async () => {
+    const mockApi = createMockApiClient({
+      cases: [
+        {
+          id: 201,
+          caseCode: 'TC-001',
+          suiteId: 1,
+          suiteName: '声学性能通用库',
+          title: '已有用例',
+          priority: 'P0',
+          caseType: 'functional',
+          precondition: '',
+          steps: [],
+          linkedReqCodes: [],
+          projectId: 'PRJ-01',
+          updatedAt: '2026-12-16',
+          lockVersion: 1,
+        },
+        {
+          id: 205,
+          caseCode: 'TC-005',
+          suiteId: 2,
+          suiteName: '防爆与安规标准',
+          title: '新增固件回归校验',
+          priority: 'P1',
+          caseType: 'firmware_regression',
+          precondition: '',
+          steps: [],
+          linkedReqCodes: [],
+          projectId: 'PRJ-01',
+          updatedAt: '2026-12-16',
+          lockVersion: 1,
+        },
+      ],
+    });
+    const onToast = vi.fn();
+
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView apiClient={mockApi as any} canWrite initialPlanId="101" onToast={onToast} />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('TC-001')).toBeTruthy();
+    });
+
+    // Switch round in top bar
+    const roundSelect = screen.getByRole('combobox', { name: '切换执行轮次' });
+    await chooseOption(roundSelect, '2');
+    await waitFor(() => {
+      expect(
+        mockApi.request.mock.calls.some(
+          ([cfg]) => cfg.url === 'plmWorkbench:testPlanRunsList' && cfg.params?.roundNo === 2,
+        ),
+      ).toBe(true);
+    });
+
+    // Open Batch Add Cases Drawer: TC-001 (already in runs) is auto-filtered out; TC-005 is available
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-add-cases-drawer="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-addable-case-row="205"]')).toBeTruthy();
+      expect(document.querySelector('[data-addable-case-row="201"]')).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '勾选新增 TC-005' }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-confirm-plan-add-cases="true"]')!);
+
+    await waitFor(() => {
+      const addCall = mockApi.request.mock.calls.find(([cfg]) => cfg.url === 'plmWorkbench:testPlanAddCases');
+      expect(addCall).toBeTruthy();
+      expect(() => TestPlanAddCasesSchema.parse(addCall![0].data)).not.toThrow();
+      expect(addCall![0].data).toMatchObject({ planId: 101, caseIds: [205], roundNo: 2 });
+    });
+  });
+
+  it('supports Case Library batch move, batch soft delete, selected Excel export, and suite Excel export', async () => {
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const createObjectUrl = vi.fn(() => 'blob:test-cases');
+    const revokeObjectUrl = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: createObjectUrl, revokeObjectURL: revokeObjectUrl }));
+
+    const mockApi = createMockApiClient();
+    const onToast = vi.fn();
+
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView apiClient={mockApi as any} canWrite initialTab="cases" onToast={onToast} />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('TC-001')).toBeTruthy();
+      expect(screen.getByText('TC-002')).toBeTruthy();
+    });
+
+    // Select a suite and export current suite Excel
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-suite-node="1"]')!);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-export-suite-excel="true"]')!);
+    await waitFor(() => {
+      expect(
+        mockApi.request.mock.calls.some(
+          ([cfg]) => cfg.url === 'plmWorkbench:testCasesExport' && cfg.params?.suiteId === '1',
+        ),
+      ).toBe(true);
+      expect(clickSpy).toHaveBeenCalled();
+    });
+
+    // Switch back to ALL and select TC-001
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-suite-node="ALL"]')!);
+    fireEvent.click(screen.getByLabelText('选择 阵列 2kHz-65kHz 频响平坦度校验'));
+
+    // Export selected Excel
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-bulk-export-cases="true"]')!);
+    await waitFor(() => {
+      expect(
+        mockApi.request.mock.calls.some(
+          ([cfg]) => cfg.url === 'plmWorkbench:testCasesExport' && cfg.params?.caseIds === '201',
+        ),
+      ).toBe(true);
+    });
+
+    // Batch Move to Suite 2
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-bulk-move-cases="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-batch-move-dialog="true"]')).toBeTruthy();
+    });
+    await chooseOption(screen.getByRole('combobox', { name: '选择目标目录' }), '2');
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-confirm-batch-move="true"]')!);
+    await waitFor(() => {
+      const moveCall = mockApi.request.mock.calls.find(([cfg]) => cfg.url === 'plmWorkbench:testCasesBatchMove');
+      expect(moveCall).toBeTruthy();
+      expect(() => TestCasesBatchMoveSchema.parse(moveCall![0].data)).not.toThrow();
+      expect(moveCall![0].data).toEqual({ caseIds: [201], targetSuiteId: 2 });
+    });
+
+    // Select TC-002 and Batch Delete with confirmation
+    fireEvent.click(screen.getByLabelText('选择 外壳满载表面温升与电池保护验证'));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-bulk-delete-cases="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-batch-delete-dialog="true"]')).toBeTruthy();
+    });
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-confirm-batch-delete="true"]')!);
+    await waitFor(() => {
+      const delCall = mockApi.request.mock.calls.find(([cfg]) => cfg.url === 'plmWorkbench:testCasesBatchDelete');
+      expect(delCall).toBeTruthy();
+      expect(() => TestCasesBatchDeleteSchema.parse(delCall![0].data)).not.toThrow();
+      expect(delCall![0].data).toEqual({ caseIds: [202] });
     });
   });
 });

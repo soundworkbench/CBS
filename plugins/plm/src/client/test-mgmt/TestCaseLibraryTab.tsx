@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FolderPlus, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FolderPlus, Plus, Trash2 } from 'lucide-react';
 import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Button,
@@ -18,11 +18,12 @@ import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
+import { TestCaseBatchDeleteDialog, TestCaseBatchMoveDialog } from './TestCaseBatchModals';
 import { TestDrawer } from './TestDrawer';
 import {
   PRIORITY_TONE,
   RUN_RESULT_LABELS,
-  TEST_CASE_TYPE_OPTIONS,
+  useTestTypeDictionary,
   type TestCaseHistoryRecord,
   type TestCaseRecord,
   type TestCaseStep,
@@ -62,12 +63,17 @@ export function TestCaseLibraryTab({
   onRefresh,
   onToast,
 }: TestCaseLibraryTabProps) {
+  const testTypeDict = useTestTypeDictionary();
   const [treeCollapsed, setTreeCollapsed] = useState(false);
   const [activeSuiteId, setActiveSuiteId] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
   const [typeFilter, setTypeFilter] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [batchOpBusy, setBatchOpBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
 
   // Case detail drawer + execution history
   const [detailCase, setDetailCase] = useState<TestCaseRecord | null>(null);
@@ -177,16 +183,21 @@ export function TestCaseLibraryTab({
   }, [suites, cases]);
 
   const typeOptions = useMemo(() => {
-    const types = Array.from(new Set(cases.map((c) => c.caseType).filter(Boolean)));
-    return types.map((value) => {
-      const sample = cases.find((c) => c.caseType === value);
-      return {
-        value,
-        label: sample?.caseTypeLabel ?? value,
-        count: cases.filter((c) => c.caseType === value).length,
-      };
-    });
-  }, [cases]);
+    const known = new Map<string, string>();
+    for (const opt of testTypeDict.choices()) {
+      known.set(opt.value, opt.label);
+    }
+    for (const c of cases) {
+      if (c.caseType && !known.has(c.caseType)) {
+        known.set(c.caseType, c.caseTypeLabel || testTypeDict.labelOf(c.caseType));
+      }
+    }
+    return Array.from(known.entries()).map(([value, label]) => ({
+      value,
+      label,
+      count: cases.filter((c) => c.caseType === value).length,
+    }));
+  }, [cases, testTypeDict]);
 
   const filteredCases = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -316,7 +327,7 @@ export function TestCaseLibraryTab({
         label: '类型',
         width: 112,
         minWidth: 100,
-        render: (c) => <StatusPill tone="neutral">{c.caseTypeLabel}</StatusPill>,
+        render: (c) => <StatusPill tone="neutral">{testTypeDict.labelOf(c.caseType)}</StatusPill>,
       },
       {
         key: 'linkedReqCodes',
@@ -330,7 +341,7 @@ export function TestCaseLibraryTab({
         ),
       },
     ],
-    [selectedIds, suiteNameMap, toggleSelect],
+    [selectedIds, suiteNameMap, testTypeDict, toggleSelect],
   );
 
   const openEditCaseDrawer = (c: TestCaseRecord) => {
@@ -470,6 +481,79 @@ export function TestCaseLibraryTab({
     }
   };
 
+  const selectedCaseIds = useMemo(
+    () => cases.filter((c) => selectedIds.has(String(c.id))).map((c) => c.id),
+    [cases, selectedIds],
+  );
+
+  const handleConfirmBatchMove = async (targetSuiteId: number | string | null) => {
+    if (!canWrite || selectedCaseIds.length === 0) return;
+    setBatchOpBusy(true);
+    try {
+      const res = await api.batchMoveTestCases({ caseIds: selectedCaseIds, targetSuiteId });
+      setMoveDialogOpen(false);
+      setSelectedIds(new Set());
+      await onRefresh();
+      const targetName = targetSuiteId ? suiteNameMap.get(String(targetSuiteId)) ?? '目标目录' : '未分组';
+      onToast?.(`已将 ${res.movedCount} 条用例移动至「${targetName}」`);
+    } catch (err) {
+      onToast?.(errorText(err, '批量移动目录失败'));
+    } finally {
+      setBatchOpBusy(false);
+    }
+  };
+
+  const handleConfirmBatchDelete = async () => {
+    if (!canWrite || selectedCaseIds.length === 0) return;
+    setBatchOpBusy(true);
+    try {
+      const res = await api.batchDeleteTestCases({ caseIds: selectedCaseIds });
+      setDeleteDialogOpen(false);
+      setSelectedIds(new Set());
+      setDetailCase(null);
+      await onRefresh();
+      onToast?.(`已删除 ${res.deletedCount} 条测试用例`);
+    } catch (err) {
+      onToast?.(errorText(err, '批量删除用例失败'));
+    } finally {
+      setBatchOpBusy(false);
+    }
+  };
+
+  const handleExportSelectedExcel = async () => {
+    if (selectedCaseIds.length === 0) return;
+    setExportBusy(true);
+    try {
+      await api.exportTestCasesExcel({ caseIds: selectedCaseIds });
+      onToast?.(`已导出所选 ${selectedCaseIds.length} 条测试用例（Excel）`);
+    } catch (err) {
+      onToast?.(errorText(err, '导出测试用例失败'));
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handleExportSuiteExcel = async () => {
+    setExportBusy(true);
+    try {
+      if (activeSuiteId !== 'ALL' && !activeSuiteId.startsWith('name:')) {
+        const suiteName = suiteNameMap.get(activeSuiteId) ?? 'suite';
+        await api.exportTestCasesExcel({
+          suiteId: activeSuiteId,
+          filename: `test-cases-${suiteName}.xlsx`,
+        });
+        onToast?.(`已导出目录「${suiteName}」测试用例（Excel）`);
+      } else if (filteredCases.length > 0) {
+        await api.exportTestCasesExcel({ caseIds: filteredCases.map((c) => c.id) });
+        onToast?.(`已导出当前 ${filteredCases.length} 条测试用例（Excel）`);
+      }
+    } catch (err) {
+      onToast?.(errorText(err, '导出目录用例失败'));
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const rangeStart = filteredCases.length === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(filteredCases.length, offset + pagedCases.length);
   const caseFormOpen = (createOpen || Boolean(editingCase)) && canWrite;
@@ -519,6 +603,22 @@ export function TestCaseLibraryTab({
                 <span className="rd-tm-tree-cnt">{entry.count}</span>
               </button>
             ))}
+          {!treeCollapsed && (
+            <div className="rd-tm-tree-export">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={exportBusy || (activeSuiteId === 'ALL' && filteredCases.length === 0)}
+                data-export-suite-excel="true"
+                onClick={() => void handleExportSuiteExcel()}
+                style={{ width: '100%' }}
+              >
+                <Download size={13} aria-hidden="true" />
+                {exportBusy ? '导出中…' : '导出当前目录 Excel'}
+              </Button>
+            </div>
+          )}
         </div>
 
         <div className="rd-tm-card rd-tm-split-main">
@@ -549,7 +649,7 @@ export function TestCaseLibraryTab({
                     options={typeOptions}
                   />
                 )}
-              </>
+                </>
             }
             hasActiveFilters={hasFilters}
             onReset={() => {
@@ -565,21 +665,48 @@ export function TestCaseLibraryTab({
                 已选 <strong>{selectedIds.size}</strong> 条
               </span>
               {canWrite && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  data-bulk-add-to-plan="true"
-                  onClick={() => {
-                    const matched = cases
-                      .filter((c) => selectedIds.has(String(c.id)))
-                      .map((c) => c.id);
-                    openAddToPlanPicker(matched);
-                  }}
-                >
-                  加入测试计划
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-bulk-add-to-plan="true"
+                    onClick={() => openAddToPlanPicker(selectedCaseIds)}
+                  >
+                    加入测试计划
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={batchOpBusy}
+                    data-bulk-move-cases="true"
+                    onClick={() => setMoveDialogOpen(true)}
+                  >
+                    批量移动目录
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={batchOpBusy}
+                    data-bulk-delete-cases="true"
+                    onClick={() => setDeleteDialogOpen(true)}
+                  >
+                    批量删除
+                  </Button>
+                </>
               )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={exportBusy}
+                data-bulk-export-cases="true"
+                onClick={() => void handleExportSelectedExcel()}
+              >
+                导出所选 Excel
+              </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
                 取消选择
               </Button>
@@ -655,7 +782,7 @@ export function TestCaseLibraryTab({
                 加入测试计划
               </Button>
             )}
-          </>
+            </>
         }
       >
         {detailCase && (
@@ -753,7 +880,7 @@ export function TestCaseLibraryTab({
                 </div>
               )}
             </div>
-          </>
+            </>
         )}
       </TestDrawer>
 
@@ -784,7 +911,7 @@ export function TestCaseLibraryTab({
             >
               {caseBusy ? '保存中…' : '保存用例'}
             </Button>
-          </>
+            </>
         }
       >
         <form
@@ -858,7 +985,7 @@ export function TestCaseLibraryTab({
                 aria-label="测试类型"
                 value={formCaseType}
                 onValueChange={(v) => setFormCaseType(v as TestCaseTypeCode)}
-                options={TEST_CASE_TYPE_OPTIONS}
+                options={testTypeDict.choices(formCaseType)}
               />
             </div>
 
@@ -974,7 +1101,7 @@ export function TestCaseLibraryTab({
             >
               {addBusy ? '加入中…' : '确认加入'}
             </Button>
-          </>
+            </>
         }
       >
         {plans.length === 0 ? (
@@ -1027,7 +1154,7 @@ export function TestCaseLibraryTab({
             >
               {suiteBusy ? '创建中…' : '创建目录'}
             </Button>
-          </>
+            </>
         }
       >
         <form
@@ -1080,6 +1207,23 @@ export function TestCaseLibraryTab({
           </div>
         </form>
       </TestDrawer>
+
+      <TestCaseBatchMoveDialog
+        open={moveDialogOpen && canWrite}
+        count={selectedCaseIds.length}
+        suites={suites}
+        busy={batchOpBusy}
+        onOpenChange={setMoveDialogOpen}
+        onConfirm={handleConfirmBatchMove}
+      />
+
+      <TestCaseBatchDeleteDialog
+        open={deleteDialogOpen && canWrite}
+        count={selectedCaseIds.length}
+        busy={batchOpBusy}
+        onOpenChange={setDeleteDialogOpen}
+        onConfirm={handleConfirmBatchDelete}
+      />
     </>
   );
 }

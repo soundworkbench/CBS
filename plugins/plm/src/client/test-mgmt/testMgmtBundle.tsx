@@ -13,6 +13,22 @@ export {
   type TestPlanExecutionViewProps,
 } from './TestPlanExecutionView';
 export {
+  TestPlanDetailDrawer,
+  type TestPlanDetailDrawerProps,
+} from './TestPlanDetailDrawer';
+export {
+  TestPlanRoundModal,
+  type TestPlanRoundModalProps,
+} from './TestPlanRoundModal';
+export {
+  TestPlanAddCasesDrawer,
+  type TestPlanAddCasesDrawerProps,
+} from './TestPlanAddCasesDrawer';
+export {
+  TestOwnerPicker,
+  type TestOwnerPickerProps,
+} from './TestOwnerPicker';
+export {
   TestCaseLibraryTab,
   type TestCaseLibraryTabProps,
 } from './TestCaseLibraryTab';
@@ -41,10 +57,17 @@ export {
   type TestCoverageReportResponse,
   type TestCoverageRtmItem,
   type TestCoverageStatus,
+  type TestEmployeeOption,
   type TestMgmtApiClient,
   type TestPlanCreateInput,
   type TestPlanListResponse,
   type TestPlanRecord,
+  type TestPlanRoundCreateInput,
+  type TestPlanRoundCreateResponse,
+  type TestPlanRoundDiffItem,
+  type TestPlanRoundRecord,
+  type TestPlanRoundScope,
+  type TestPlanRoundsListResponse,
   type TestPlanRunCreateIssueInput,
   type TestPlanRunCreateIssueResponse,
   type TestPlanRunRecord,

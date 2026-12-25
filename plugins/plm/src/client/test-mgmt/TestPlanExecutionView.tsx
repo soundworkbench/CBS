@@ -20,17 +20,19 @@ import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
+import { TestPlanAddCasesDrawer } from './TestPlanAddCasesDrawer';
 import {
   computeRunsStats,
   findReviewNode,
-  formatTestPlanTypeLabel,
   PRIORITY_TONE,
   reviewNodeLabel,
   reviewNodeOptions,
   RUN_RESULT_LABELS,
   useProjectReviewNodes,
+  useTestTypeDictionary,
   type TestMgmtApiClient,
   type TestPlanRecord,
+  type TestPlanRoundRecord,
   type TestPlanRunRecord,
   type TestRunResult,
 } from './testMgmtApi';
@@ -69,7 +71,11 @@ export function TestPlanExecutionView({
   onNavigateToIssues,
   onToast,
 }: TestPlanExecutionViewProps) {
+  const testTypeDict = useTestTypeDictionary();
   const [plan, setPlan] = useState<TestPlanRecord>(initialPlan);
+  const [activeRoundNo, setActiveRoundNo] = useState<number>(initialPlan.currentRound ?? 1);
+  const [rounds, setRounds] = useState<TestPlanRoundRecord[]>([]);
+  const [addCasesOpen, setAddCasesOpen] = useState(false);
   const [runs, setRuns] = useState<TestPlanRunRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -105,13 +111,30 @@ export function TestPlanExecutionView({
 
   useEffect(() => {
     setPlan(initialPlan);
+    setActiveRoundNo(initialPlan.currentRound ?? 1);
   }, [initialPlan]);
+
+  useEffect(() => {
+    if (typeof api.listTestPlanRounds !== 'function') return;
+    let cancelled = false;
+    void api
+      .listTestPlanRounds(plan.id)
+      .then((res) => {
+        if (!cancelled) setRounds(res.items);
+      })
+      .catch(() => {
+        if (!cancelled) setRounds([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, plan.id, plan.currentRound]);
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await api.listPlanRuns({ planId: plan.id });
+      const res = await api.listPlanRuns({ planId: plan.id, roundNo: activeRoundNo });
       if (res.plan) setPlan(res.plan);
       setRuns(res.items);
     } catch (err) {
@@ -119,11 +142,27 @@ export function TestPlanExecutionView({
     } finally {
       setLoading(false);
     }
-  }, [api, plan.id]);
+  }, [api, plan.id, activeRoundNo]);
 
   useEffect(() => {
     void loadRuns();
   }, [loadRuns]);
+
+  const roundOptions = useMemo(() => {
+    if (rounds.length > 0) {
+      return rounds.map((r) => ({
+        value: String(r.roundNo),
+        label: `R${r.roundNo} · ${r.name}`,
+      }));
+    }
+    const maxRound = Math.max(1, plan.currentRound ?? 1, activeRoundNo);
+    return Array.from({ length: maxRound }, (_, idx) => ({
+      value: String(idx + 1),
+      label: `R${idx + 1} · 第 ${idx + 1} 轮`,
+    }));
+  }, [rounds, plan.currentRound, activeRoundNo]);
+
+  const existingCaseIds = useMemo(() => new Set(runs.map((r) => String(r.caseId))), [runs]);
 
   const stats = useMemo(() => computeRunsStats(runs), [runs]);
   const passPct = stats.total > 0 ? (stats.pass / stats.total) * 100 : 0;
@@ -480,33 +519,57 @@ export function TestPlanExecutionView({
             </StatusPill>
           )}
           <StatusPill tone="neutral">
-            {formatTestPlanTypeLabel(plan.testType)}
+            {testTypeDict.labelOf(plan.testType)}
           </StatusPill>
         </div>
-        {canWrite && (
-          <div className="rd-tm-exec-actions">
-            <div className="rd-tm-exec-review-select">
-              <RdSelect
-                id="tm-exec-review-node"
-                aria-label="目标评审节点"
-                value={targetReviewNode}
-                disabled={bindingReview || reviewNodes.loading || !plan.projectId}
-                onValueChange={setPickedReviewNode}
-                options={reviewNodeOptions(reviewNodes, plan.projectId, targetReviewNode)}
-              />
-            </div>
+        <div className="rd-tm-exec-actions">
+          <div className="rd-tm-exec-round-select" data-round-switcher="true">
+            <RdSelect
+              id="tm-exec-round-select"
+              aria-label="切换执行轮次"
+              value={String(activeRoundNo)}
+              onValueChange={(val) => {
+                const parsed = Number(val);
+                if (Number.isSafeInteger(parsed) && parsed >= 1) setActiveRoundNo(parsed);
+              }}
+              options={roundOptions}
+            />
+          </div>
+          {canWrite && plan.status !== 'archived' && (
             <Button
               type="button"
-              variant={reviewBound ? 'outline' : 'default'}
-              className={reviewBound ? undefined : 'cs-btn--primary'}
-              disabled={bindingReview || (reviewNodes.loading && !reviewBound)}
-              data-bind-review-btn="true"
-              onClick={() => void handleBindReview()}
+              variant="outline"
+              data-open-add-cases-drawer="true"
+              onClick={() => setAddCasesOpen(true)}
             >
-              {bindingReview ? '关联中…' : reviewBound ? '已关联评审准出' : '关联评审准出'}
+              批量添加用例
             </Button>
-          </div>
-        )}
+          )}
+          {canWrite && (
+            <>
+              <div className="rd-tm-exec-review-select">
+                <RdSelect
+                  id="tm-exec-review-node"
+                  aria-label="目标评审节点"
+                  value={targetReviewNode}
+                  disabled={bindingReview || reviewNodes.loading || !plan.projectId}
+                  onValueChange={setPickedReviewNode}
+                  options={reviewNodeOptions(reviewNodes, plan.projectId, targetReviewNode)}
+                />
+              </div>
+              <Button
+                type="button"
+                variant={reviewBound ? 'outline' : 'default'}
+                className={reviewBound ? undefined : 'cs-btn--primary'}
+                disabled={bindingReview || (reviewNodes.loading && !reviewBound)}
+                data-bind-review-btn="true"
+                onClick={() => void handleBindReview()}
+              >
+                {bindingReview ? '关联中…' : reviewBound ? '已关联评审准出' : '关联评审准出'}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {errorMsg && <Alert variant="destructive" onRetry={loadRuns}>{errorMsg}</Alert>}
@@ -940,6 +1003,20 @@ export function TestPlanExecutionView({
           </form>
         )}
       </TestDrawer>
+      <TestPlanAddCasesDrawer
+        open={addCasesOpen && canWrite}
+        api={api}
+        planId={plan.id}
+        planName={plan.name}
+        roundNo={activeRoundNo}
+        existingCaseIds={existingCaseIds}
+        onClose={() => setAddCasesOpen(false)}
+        onAdded={async () => {
+          onPlanChanged?.();
+          await loadRuns();
+        }}
+        onToast={onToast}
+      />
     </WorkbenchPage>
   );
 }
