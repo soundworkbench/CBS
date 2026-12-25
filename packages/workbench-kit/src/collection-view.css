@@ -2020,19 +2020,16 @@
   color: var(--sw-text);
 }
 
-/* Grid native utility bar (floating filter toggle, active filter pills, CSV export) */
+/* Compact active column filter pills bar (only rendered when column filters are active) */
 .sw-cv-grid-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   padding-block: 4px 8px;
   border-bottom: 1px solid var(--sw-hairline, var(--sw-border));
 }
 
-.sw-cv-grid-bar-left,
-.sw-cv-grid-bar-right,
 .sw-cv-grid-filter-pills {
   display: inline-flex;
   align-items: center;
