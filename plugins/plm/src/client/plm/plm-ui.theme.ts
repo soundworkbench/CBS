@@ -700,10 +700,10 @@ export const PLM_UI_CSS = `
   color: var(--muted-foreground);
 }
 .cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--assembly { color: var(--primary); }
-.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--subassembly { color: #6366f1; }
-.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--pcba { color: #0f766e; }
-.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--electronic { color: #b45309; }
-.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--mechanical { color: #64748b; }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--subassembly { color: var(--chart-1); }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--pcba { color: var(--chart-2); }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--electronic { color: var(--chart-4); }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--mechanical { color: var(--muted-foreground); }
 .cry-rd-root .rd-part-link {
   background: transparent;
   border: 0;

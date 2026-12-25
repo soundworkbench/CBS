@@ -1,7 +1,7 @@
 export const SCOPED_WORKBENCH_CSS = `
 /* Compatibility for older panels that still consume inline style variables. */
 .cry-rd-root {
-  --sh-sheet: var(--shadow-card);
+  --sh-sheet: var(--sw-shadow-popover);
   --cs-brand: var(--primary);
   --cs-brand-hover: color-mix(in srgb, var(--primary) 90%, var(--foreground));
   --cs-danger-bg: color-mix(in srgb, var(--destructive) 10%, var(--card));
@@ -22,8 +22,7 @@ export const SCOPED_WORKBENCH_CSS = `
   padding: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  font-size: 13.5px;
+  font-size: var(--sw-fs-body, 13px);
   line-height: 1.5;
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
@@ -37,7 +36,7 @@ export const SCOPED_WORKBENCH_CSS = `
 
 .cry-rd-root .cs-app{
   --t-h: 15px;
-  --t-body: 13.5px;
+  --t-body: 13px;
   --t-sm: 12px;
 
   --r-ctrl: var(--radius);
@@ -324,7 +323,7 @@ export const SCOPED_WORKBENCH_CSS = `
 }
 
 .cry-rd-root .ops-content{
-  padding: 20px 24px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -2385,7 +2384,7 @@ export const SCOPED_WORKBENCH_CSS = `
   background: var(--card);
   color: var(--foreground);
   font: inherit;
-  font-size: var(--t-body, 13.5px);
+  font-size: var(--t-body, 13px);
   padding: 7px 10px;
   outline: none;
   transition: border-color 120ms var(--ease-out, ease-out);
@@ -2465,7 +2464,7 @@ export const SCOPED_WORKBENCH_CSS = `
 .cry-rd-root .plm-empty{
   padding: 32px 22px;
   text-align: center;
-  font-size: var(--t-body, 13.5px);
+  font-size: var(--t-body, 13px);
   color: var(--muted-foreground);
 }
 
@@ -2527,8 +2526,7 @@ export const SCOPED_WORKBENCH_CSS = `
   padding: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  font-size: 13.5px;
+  font-size: var(--sw-fs-body, 13px);
   line-height: 1.5;
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
