@@ -176,7 +176,7 @@ describe('reconcileLayout lossless idempotent migration (#272)', () => {
 });
 
 describe('primary ledgers destacked with zero internal codes & drawer meta (#272)', () => {
-  it('TasksWbsView hides taskCode and sync badge in table, formats unlinked project, and exposes code in drawer', () => {
+  it('TasksWbsView hides taskCode and sync badge in table, formats unlinked project, and exposes code in drawer', async () => {
     const task: IpdTaskRecord = {
       id: 1,
       taskCode: 'TASK-MEEGLE-901',
@@ -211,7 +211,11 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
         }}
       />,
     );
-    const table = container.querySelector('[data-ipd-ops-table="tasks"]')!;
+    await vi.waitFor(
+      () => expect(container.querySelector('[data-slot="collection-grid-tree"] [data-edit-task="TASK-MEEGLE-901"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    const table = container.querySelector('[data-slot="collection-grid-tree"]')!;
     expect(table.textContent).toContain('完成整机结构热仿真');
     expect(table.textContent).toContain('未关联项目');
     expect(table.textContent).not.toContain('TASK-MEEGLE-901');
@@ -306,6 +310,10 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
           tree: [{ ...linkedTask, depth: 0, children: [], rollupHint: null }],
         }}
       />,
+    );
+    await vi.waitFor(
+      () => expect(taskContainer.querySelector('[data-edit-task="TASK-MEEGLE-712"]')).toBeTruthy(),
+      { timeout: 5000 },
     );
     fireEvent.click(taskContainer.querySelector('[data-edit-task="TASK-MEEGLE-712"]')!);
     const taskDrawer = document.querySelector('[data-ipd-ops-drawer="task"]');

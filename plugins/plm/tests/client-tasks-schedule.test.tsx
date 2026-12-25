@@ -163,10 +163,10 @@ describe('TasksWbsView embedded 项目排期 timeline view', () => {
       </div>,
     );
 
-    // Default list mode renders CollectionView + ModeSwitch (list + gantt) + SavedViewsBar, not schedule view
+    // Default tree mode renders CollectionView + ModeSwitch (tree + gantt) + SavedViewsBar, not schedule view
     expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
     expect(container.querySelector('[data-slot="saved-views-bar"]')).toBeTruthy();
-    expect(screen.getByRole('radio', { name: '列表视图' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '树表视图' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: '甘特图视图' })).toBeTruthy();
     expect(container.querySelector('[data-tasks-schedule-view="true"]')).toBeNull();
 
@@ -233,7 +233,7 @@ describe('TasksWbsView embedded 项目排期 timeline view', () => {
     expect(document.querySelector('[data-ipd-ops-drawer="task"]')).toBeNull();
   });
 
-  it('uses CollectionView SavedViewsBar (全部任务 first, 我的任务 second), removes legacy pill/filterbar rows, and supports density toggle', () => {
+  it('uses CollectionView SavedViewsBar (全部任务 first, 我的任务 second), removes legacy pill/filterbar rows, and supports density toggle', async () => {
     const { container } = render(
       <div className="sw-workbench-root sw-rd-root">
         <TasksWbsView
@@ -252,14 +252,19 @@ describe('TasksWbsView embedded 项目排期 timeline view', () => {
     expect(presetLabels.slice(0, 2)).toEqual(['全部任务', '我的任务']);
 
     const cv = container.querySelector('[data-slot="collection-view"]')!;
-    const tableWrap = container.querySelector('[data-ipd-ops-table="tasks"]')!;
-    expect(cv.getAttribute('data-density')).toBe('comfortable');
-    expect(tableWrap.getAttribute('data-density')).toBe('comfortable');
-
-    const densityBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-task-density"]')!;
-    fireEvent.click(densityBtn);
+    const tableWrap = await vi.waitFor(() => {
+      const el = container.querySelector('[data-slot="collection-grid-tree"]');
+      expect(el).toBeTruthy();
+      return el!;
+    }, { timeout: 5000 });
     expect(cv.getAttribute('data-density')).toBe('compact');
     expect(tableWrap.getAttribute('data-density')).toBe('compact');
+
+    const densityBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-task-density"]')!;
     expect(densityBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(densityBtn);
+    expect(cv.getAttribute('data-density')).toBe('comfortable');
+    expect(tableWrap.getAttribute('data-density')).toBe('comfortable');
+    expect(densityBtn.getAttribute('aria-pressed')).toBe('false');
   });
 });

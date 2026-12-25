@@ -326,7 +326,7 @@ export function useTaskList({
     autoFallbackHint, scopeFlat, query, setQuery, statusFilter, setStatusFilter, priorityFilter,
     setPriorityFilter, phaseFilter, setPhaseFilter, phaseOptions, lineFilter, changeLines, lineOptions,
     projectFilter, setProjectFilter, sortBy, setSortBy, hasActiveFilters, resetFilters, selectedIds,
-    setSelectedIds, toggleSelect, toggleSelectAll, collapsedIds, toggleExpand, visibleRows,
+    setSelectedIds, toggleSelect, toggleSelectAll, collapsedIds, setCollapsedIds, toggleExpand, roots, visibleRows,
     filteredFlat, filteredTree, matchedCount, pagination,
   };
 }
