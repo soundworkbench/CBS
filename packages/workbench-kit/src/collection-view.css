@@ -2003,10 +2003,12 @@
 }
 
 /* Pinned bottom summary row */
+.sw-cv-grid .ag-floating-bottom,
 .sw-cv-grid-tree .ag-floating-bottom {
   border-top: 1px solid var(--sw-border);
 }
 
+.sw-cv-grid .ag-row.sw-grid-row-summary,
 .sw-cv-grid-tree .ag-row.sw-grid-row-summary {
   background-color: var(--sw-muted-surface, var(--sw-hover));
   font-weight: 600;
@@ -2016,6 +2018,64 @@
 .sw-cv-grid-summary-label {
   font-weight: 600;
   color: var(--sw-text);
+}
+
+/* Grid native utility bar (floating filter toggle, active filter pills, CSV export) */
+.sw-cv-grid-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 4px 8px;
+  border-bottom: 1px solid var(--sw-hairline, var(--sw-border));
+}
+
+.sw-cv-grid-bar-left,
+.sw-cv-grid-bar-right,
+.sw-cv-grid-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sw-cv-grid-filter-pill {
+  padding-inline: 8px 4px;
+  font-size: 12px;
+}
+
+.sw-cv-grid-filter-pill > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Column pin button inside DisplayMenu */
+.sw-cv-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sw-muted-text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sw-cv-pin-btn:hover,
+.sw-cv-pin-btn[data-pinned] {
+  color: var(--sw-accent);
+  background: var(--sw-accent-soft, color-mix(in srgb, var(--sw-accent) 10%, transparent));
+}
+
+/* Pinned column divider in list grid */
+.sw-cv-grid .ag-pinned-left-cols-container,
+.sw-cv-grid .ag-pinned-left-header {
+  border-inline-end: 1px solid var(--sw-hairline, var(--sw-border));
 }
 
 /* Subtree focus-drill button inside grid tree rows */

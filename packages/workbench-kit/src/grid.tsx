@@ -15,6 +15,7 @@ export const gridLocaleZhCN: Record<string, string> = {
   startsWith: '开头是', endsWith: '结尾是', lessThan: '小于', greaterThan: '大于',
   lessThanOrEqual: '小于或等于', greaterThanOrEqual: '大于或等于', inRange: '介于',
   inRangeStart: '从', inRangeEnd: '到', andCondition: '且', orCondition: '或',
+  before: '早于', after: '晚于', dateFormatOoo: 'yyyy-mm-dd',
   applyFilter: '应用', resetFilter: '重置', clearFilter: '清除', cancelFilter: '取消',
   sortAscending: '升序', sortDescending: '降序', sortUnSort: '取消排序', columns: '列', filters: '筛选',
   pinColumn: '固定列', pinLeft: '固定在左侧', pinRight: '固定在右侧', noPin: '取消固定',
