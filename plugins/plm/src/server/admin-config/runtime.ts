@@ -18,7 +18,7 @@ export function defaults(): Settings {
     ...defaultPolicies(),
     product_line: options(RD_PRODUCT_LINE_OPTIONS),
     test_type: options(TEST_CASE_TYPES, {
-      functional: '功能测试', regression: '软件回归', hardware: '硬件测试',
+      functional: '功能测试', regression: '软件回归', firmware_regression: '固件回归', hardware: '硬件测试',
       emc: 'EMC 认证', exproof: '防爆与安规', reliability: '环境可靠性',
     }),
     projects: factoryLayout('projects'), tasks: factoryLayout('tasks'),

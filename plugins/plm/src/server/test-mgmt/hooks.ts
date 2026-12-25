@@ -1,7 +1,7 @@
 import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
-import { readCollectionRowsSafe, txOpts } from './errors';
+import { activeRuns, readCollectionRowsSafe, txOpts } from './errors';
 import { CLOSED_ISSUE_RETEST_STATUSES, type TestPlanSummaryCounts } from './types';
 
 export interface ReviewLinkedTestPlanSummary extends TestPlanSummaryCounts {
@@ -61,7 +61,10 @@ export async function markLinkedTestRunsRetestNeeded(
     );
     let updatedCount = 0;
     const now = new Date();
-    for (const row of linked) {
+    const plans = await readCollectionRowsSafe(db, 'rd_test_plans', { id: linked.map(r => r.plan_id) }, tx);
+    const current = new Map(plans.map(p => [Number(p.id), Number(p.current_round ?? 1)]));
+    for (const row of await activeRuns(db, linked, tx)) {
+      if (current.get(Number(row.plan_id)) !== Number(row.round_no ?? 1)) continue;
       const res = String(row.result ?? '');
       if (res !== 'fail' && res !== 'blocked') continue;
       const runId = Number(row.id ?? 0);
@@ -73,7 +76,7 @@ export async function markLinkedTestRunsRetestNeeded(
           updated_at: now,
         },
         {
-          where: { id: runId, linked_issue_id: issueId },
+          where: { id: runId, linked_issue_id: issueId, lock_version: currentLock },
           ...txOpts(tx),
         },
       );
@@ -93,6 +96,8 @@ export async function markLinkedTestRunsRetestNeeded(
              "updatedAt" = NOW()
          WHERE "linked_issue_id" = $1
            AND "result" IN ('fail', 'blocked')
+           AND EXISTS (SELECT 1 FROM rd_test_cases c WHERE c.id = rd_test_plan_runs.case_id AND c.deleted_at IS NULL)
+           AND EXISTS (SELECT 1 FROM rd_test_plans p WHERE p.id = rd_test_plan_runs.plan_id AND p.current_round = rd_test_plan_runs.round_no)
          RETURNING "id"`,
         { bind: [issueId], ...(tx ? { transaction: tx } : {}) },
       );
@@ -147,7 +152,7 @@ export function buildReviewFlowTestReadiness(params: {
   const { projectId, nodeKey, nodeCode, stage, testPlans, runsByPlanId, issuesById } = params;
 
   const matchedPlans = testPlans.filter((plan) => {
-    if (String(plan.status ?? '') === 'archived') return false;
+    if (['archived', 'cancelled'].includes(plan.status)) return false;
     if (String(plan.project_id ?? '').trim() !== projectId) return false;
     const gateKey = String(plan.review_gate_key ?? '').trim();
     if (gateKey) return matchesReviewGate(gateKey, { projectId, nodeKey, nodeCode });
@@ -171,7 +176,7 @@ export function buildReviewFlowTestReadiness(params: {
 
   for (const plan of matchedPlans) {
     const planId = Number(plan.id ?? 0);
-    const runs = runsByPlanId.get(planId) ?? [];
+    const runs = (runsByPlanId.get(planId) ?? []).filter(r => Number(r.round_no ?? 1) === Number(plan.current_round ?? 1));
     let passCount = 0;
     let failCount = 0;
     let blockedCount = 0;

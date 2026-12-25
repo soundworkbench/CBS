@@ -201,7 +201,7 @@ export const RD_WORKBENCH_COLLECTIONS = [
   ...IPD_OPS_WAVE2A_COLLECTIONS,
   // 7 Wave 1B Product Workbench collections (strictly REST-restricted)
   ...PRODUCT_WORKBENCH_COLLECTIONS,
-  // 4 Native Test Management collections (read-only REST, action-only writes)
+  // 5 Native Test Management collections (read-only REST, action-only writes)
   ...TEST_MGMT_COLLECTIONS,
   // 3 Product Tree 4-Level SSOT & Controlled Image collections (strictly REST-restricted)
   ...SSOT_TREE_IMAGE_COLLECTIONS,

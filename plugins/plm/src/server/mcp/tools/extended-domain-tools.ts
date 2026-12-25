@@ -65,9 +65,9 @@ export const extendedDomainTools = [
     targetEntity: 'rd_test_plans', policyAction: 'test.read',
   }, z.strictObject({
     ...paging, projectId: text.optional(), stage: text.optional(), status: text.optional(),
-    q: text.optional(), planId: id.optional(),
-  }), async (db, { q, planId, ...filters }) => {
-    if (planId) return listTestPlanRuns(db, { planId, search: q });
+    q: text.optional(), planId: id.optional(), roundNo: id.optional(), includeArchived: z.boolean().optional(),
+  }), async (db, { q, planId, roundNo, ...filters }) => {
+    if (planId) return listTestPlanRuns(db, { planId, roundNo, search: q });
     return listTestPlans(db, { ...filters, search: q });
   }),
 
@@ -90,7 +90,7 @@ export const extendedDomainTools = [
   }), async (db, args, auth, tx) => {
     const data = await recordTestPlanRun(bindModel(db, 'rd_test_plan_runs', tx), args, {
       userId: auth.userId, roleLabel: auth.roles[0], effectiveRoles: auth.roles, rolesVerifiedFromDb: true,
-    });
+    }, Date.now(), tx);
     return { data, targetId: String(args.runId) };
   }),
 

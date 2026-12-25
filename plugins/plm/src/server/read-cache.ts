@@ -124,6 +124,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
   testCasesList: { namespaces: ['tests'] },
   testCaseHistory: { namespaces: ['tests'] },
   testPlansList: { namespaces: ['tests', 'projects', 'ipd'] },
+  testPlanRoundsList: { namespaces: ['tests', 'ipd', 'projects'] },
   testPlanRunsList: { namespaces: ['tests', 'ipd'] },
   testCoverageReport: { namespaces: ['tests', 'projects', 'ipd'] },
 
@@ -220,6 +221,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
  * and should NOT invalidate the read cache.
  */
 const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
+  'testCasesExport',
   // `snapshot` uses dedicated `SnapshotCache` (30s TTL, singleflight, viewer/role/view isolated,
   // invalidated by RdReadCache only when writes touch `projects` or `ipd`).
   'snapshot',
@@ -370,7 +372,11 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   testCaseUpdate: ['tests'],
   testPlanCreate: ['tests', 'ipd', 'projects', 'overview'],
   testPlanUpdate: ['tests', 'ipd', 'projects', 'overview'],
-  testPlanAddCases: ['tests', 'ipd', 'projects'],
+  testCasesBatchMove: ['tests'],
+  testCasesBatchDelete: ['tests', 'ipd', 'projects', 'overview'],
+  testPlanArchive: ['tests', 'ipd', 'projects', 'overview'],
+  testPlanRoundCreate: ['tests', 'ipd', 'projects', 'overview'],
+  testPlanAddCases: ['tests', 'ipd', 'projects', 'overview'],
   testPlanRunRecord: ['tests', 'ipd', 'projects', 'overview'],
   testPlanRunCreateIssue: ['tests', 'ipd', 'projects', 'overview', 'inbox', 'insights'],
 
