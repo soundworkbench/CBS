@@ -1,7 +1,7 @@
 import type { IpdNodeStatus, IpdPhaseKey, IpdTemplate, IpdTemplateNode } from '../../shared/ipd/types';
 import {
   CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES, SOFTWARE_FLOW_TEMPLATE_KEY,
-  PRE_RESEARCH_FLOW_TEMPLATE_KEY, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY, TREND_DEV_FLOW_TEMPLATE_KEY,
+  PRE_RESEARCH_FLOW_TEMPLATE_KEY, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY, PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY, TREND_DEV_FLOW_TEMPLATE_KEY,
 } from '../../shared/projectStages';
 
 const PHASE_ORDER: Partial<Record<IpdPhaseKey, number>> = {
@@ -21,6 +21,7 @@ export interface LegacyStageMappingOutcome {
   targetStageLabel: string;
   mappingRule:
     | 'pre_research_flow'
+    | 'public_rd_task_flow'
     | 'customer_flow'
     | 'software_flow'
     | 'cbb_flow'
@@ -61,8 +62,9 @@ export function mapToTemplate(legacy: LegacyStageMappingOutcome, template: IpdTe
     return { ...resolveLegacyStageMapping(first.label), legacyStage: legacy.legacyStage };
   }
   const research = template.templateKey === PRE_RESEARCH_FLOW_TEMPLATE_KEY;
+  const publicTask = template.templateKey === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY;
   const cbb = template.templateKey === CBB_FLOW_TEMPLATE_KEY;
-  if (!research && !cbb && template.templateKey !== SOFTWARE_FLOW_TEMPLATE_KEY) return legacy;
+  if (!research && !publicTask && !cbb && template.templateKey !== SOFTWARE_FLOW_TEMPLATE_KEY) return legacy;
 
   const text = legacy.legacyStage;
   const isClosed = legacy.isClosed || text === '已结项';
@@ -76,13 +78,17 @@ export function mapToTemplate(legacy: LegacyStageMappingOutcome, template: IpdTe
   const researchPhase = /原型/.test(text) ? 'pr_prototype'
     : /方案/.test(text) || legacy.targetPhaseKey === 'plan' ? 'pr_scheme'
     : ['develop', 'verify', 'release'].includes(legacy.targetPhaseKey) ? 'pr_prototype' : 'pr_charter';
-  const key = isClosed ? (research ? 'pr_prototype' : 'release') : exact?.key ?? (research ? researchPhase : fallback);
+  const publicPhase = legacy.targetPhaseKey === 'release' ? 'pub_close'
+    : ['develop', 'verify'].includes(legacy.targetPhaseKey) ? 'pub_execute' : 'pub_start';
+  const key = isClosed ? (publicTask ? 'pub_close' : research ? 'pr_prototype' : 'release')
+    : exact?.key ?? (publicTask ? publicPhase : research ? researchPhase : fallback);
   const phase = template.phases.find(p => p.key === key);
   const first = template.nodes.find(n => n.phaseKey === key && !n.isSummary);
   if (!phase || !first) throw new Error('目标模板缺少阶段或节点');
   return {
     legacyStage: text, isClosed, targetPhaseKey: key, targetStageLabel: phase.label,
-    mappingRule: research ? 'pre_research_flow' : cbb ? 'cbb_flow' : 'software_flow', activeNodeRange: isClosed ? 'all_done' : first.code,
+    mappingRule: publicTask ? 'public_rd_task_flow' : research ? 'pre_research_flow' : cbb ? 'cbb_flow' : 'software_flow',
+    activeNodeRange: isClosed ? 'all_done' : first.code,
   };
 }
 
@@ -193,7 +199,8 @@ export function deriveRematchedNodeStatus(
     return 'done';
   }
 
-  if (mapping.mappingRule === 'pre_research_flow' || mapping.mappingRule === 'software_flow' || mapping.mappingRule === 'cbb_flow') {
+  if (mapping.mappingRule === 'pre_research_flow' || mapping.mappingRule === 'public_rd_task_flow'
+    || mapping.mappingRule === 'software_flow' || mapping.mappingRule === 'cbb_flow') {
     if (mapping.isClosed) return 'done';
     if (firstActiveTracker.activated) return 'not_started';
     if (node.phaseKey !== mapping.targetPhaseKey) return 'done';

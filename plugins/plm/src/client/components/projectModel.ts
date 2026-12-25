@@ -1,6 +1,7 @@
 import {
   CBB_FLOW_STAGES, CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES, CUSTOMER_FLOW_TEMPLATE_KEY,
   PRE_RESEARCH_FLOW_STAGES, PRE_RESEARCH_FLOW_TEMPLATE_KEY,
+  PUBLIC_RD_TASK_FLOW_STAGES, PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY,
   PRODUCT_IMPROVEMENT_FLOW_STAGES, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
   SOFTWARE_FLOW_STAGES, SOFTWARE_FLOW_TEMPLATE_KEY,
   TREND_DEV_FLOW_STAGES, TREND_DEV_FLOW_TEMPLATE_KEY,
@@ -14,7 +15,7 @@ export type ProjectTab = 'list' | 'board';
 export type DetailTab = 'overview' | 'review' | 'ai';
 export type OpenProject = (project: RdProject, tab?: DetailTab, nodeKey?: string) => void;
 export const stages = PROJECT_STAGES.map(s => s.label);
-export const projectFlows = ['全部', '产品开发', '趋势开发', '产品改进', '预研开发', '应用开发', '软研', 'CBB'] as const;
+export const projectFlows = ['全部', '产品开发', '趋势开发', '产品改进', '预研开发', '应用开发', '软研', 'CBB', '公共研发任务流程'] as const;
 export type ProjectFlow = typeof projectFlows[number];
 
 const AI_PREREVIEW_FLOWS: ReadonlySet<ProjectFlow> = new Set(['全部', '产品开发', '趋势开发', '产品改进']);
@@ -29,6 +30,7 @@ const templates = [
   { flow: '应用开发', key: CUSTOMER_FLOW_TEMPLATE_KEY, stages: CUSTOMER_FLOW_STAGES },
   { flow: '软研', key: SOFTWARE_FLOW_TEMPLATE_KEY, stages: SOFTWARE_FLOW_STAGES },
   { flow: 'CBB', key: CBB_FLOW_TEMPLATE_KEY, stages: CBB_FLOW_STAGES },
+  { flow: '公共研发任务流程', key: PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY, stages: PUBLIC_RD_TASK_FLOW_STAGES },
 ] as const;
 
 export function projectFlow(project: RdProject): ProjectFlow | undefined {

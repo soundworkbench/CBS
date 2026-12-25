@@ -46,6 +46,7 @@ import {
   PLAN_STAGE_LABELS,
   PRODUCT_DEV_FLOW_STAGES,
   PROJECT_STAGES,
+  PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY,
   resolveProjectGradeLabel,
   resolveWarningLevel,
   stageTemplateKey,
@@ -253,6 +254,7 @@ export function ProjectDetailPlanView({
     [templateKey, project.templateKey, project.tpl, project.id, ipdDetail],
   );
 
+  const publicTask = resolvedTemplateKey === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY;
   const templateStages = useMemo(() => {
     const raw = getProjectStagesForTemplate(resolvedTemplateKey);
     return raw === PROJECT_STAGES ? PRODUCT_DEV_FLOW_STAGES : raw;
@@ -526,7 +528,7 @@ export function ProjectDetailPlanView({
                 data-plan-summary-rate="true"
                 style={{ fontSize: 20, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: 'var(--foreground)' }}
               >
-                {formatPlanRate(rate)}
+                {publicTask ? '不计入考核' : formatPlanRate(rate)}
               </span>
               {warningInfo.tone ? (
                 <StatusPill tone={warningInfo.tone} data-plan-summary-warning={warning}>
@@ -540,7 +542,7 @@ export function ProjectDetailPlanView({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+          {!publicTask && <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
             <div data-plan-metric="scored">
               <span style={{ color: 'var(--muted-foreground)' }}>参与计分 </span>
               <strong>{summary ? `${summary.scoredCount}/${summary.totalCount}` : '—'}</strong>
@@ -565,7 +567,7 @@ export function ProjectDetailPlanView({
                 {overdueDays} 天
               </strong>
             </div>
-          </div>
+          </div>}
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

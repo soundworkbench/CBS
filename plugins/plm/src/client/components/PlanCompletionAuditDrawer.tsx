@@ -21,6 +21,7 @@ import {
   formatPlanRate,
   PLAN_STAGE_LABELS,
   PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
+  PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY,
   resolveProjectGradeLabel,
   resolveWarningLevel,
   stageTemplateKey,
@@ -142,6 +143,7 @@ export function PlanCompletionAuditDrawer({
     ? stageTemplateKey({ templateKey: project.templateKey, tpl: project.tpl ?? '' })
     : undefined;
   const isTrendDev = resolvedTemplateKey === TREND_DEV_FLOW_TEMPLATE_KEY;
+  const publicTask = resolvedTemplateKey === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY;
   const isProductImprovement = resolvedTemplateKey === PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY;
   const showCharterRow = !isTrendDev && !isProductImprovement;
   const visibleItems = summary
@@ -204,7 +206,7 @@ export function PlanCompletionAuditDrawer({
           <div>
             <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>计划完成率</div>
             <div style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-              {formatPlanRate(rate)}
+              {publicTask ? '不计入考核' : formatPlanRate(rate)}
             </div>
           </div>
           <div>
@@ -338,7 +340,9 @@ export function PlanCompletionAuditDrawer({
               </div>
             )}
 
-            {loading && !summary ? (
+            {publicTask ? (
+              <EmptyState title="公共研发任务流程无需正式评审，不计入计划完成率考核" />
+            ) : loading && !summary ? (
               <div role="status" style={{ fontSize: 13, color: 'var(--muted-foreground)', padding: '16px 0' }}>
                 正在加载核算明细…
               </div>

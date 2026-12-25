@@ -1,5 +1,6 @@
 import { catalogKey, STANDARD_IPD_TEMPLATE_KEY } from '../../shared/ipd/templateCatalog';
-import { PROJECT_MILESTONES } from '../../shared/ipd/projectMilestones';
+import { PROJECT_MILESTONES, PUBLIC_RD_TASK_DEADLINE } from '../../shared/ipd/projectMilestones';
+import { PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY } from '../../shared/projectStages';
 import {
   isNodeLockedForGrade,
   type IpdProjectGrade,
@@ -19,6 +20,7 @@ export function resolveWizardMilestones(
   enabledNodeKeys: readonly string[],
   grade: IpdProjectGrade,
 ): WizardMilestoneItem[] {
+  if (template.templateKey === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY) return [PUBLIC_RD_TASK_DEADLINE];
   const activeNodes = template.nodes
     .filter((node) => !node.isSummary && (isNodeLockedForGrade(node, grade) || enabledNodeKeys.includes(node.nodeKey)))
     .sort((a, b) => a.order - b.order);

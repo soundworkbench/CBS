@@ -1,6 +1,6 @@
 import {
   CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, PRE_RESEARCH_FLOW_TEMPLATE_KEY, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
-  SOFTWARE_FLOW_TEMPLATE_KEY, stageTemplateKey, TREND_DEV_FLOW_TEMPLATE_KEY,
+  PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, stageTemplateKey, TREND_DEV_FLOW_TEMPLATE_KEY,
 } from '../projectStages';
 import { calendarDay } from './calendarDay';
 import { PRODUCT_DEV_FLOW_NODES } from './productDevFlowTemplate';
@@ -88,7 +88,7 @@ export function calculatePlanCompletionRate(input: PlanInput) {
   const asOf = calendarDay(input.asOf);
   const flow = stageTemplateKey({ templateKey: input.templateKey, tpl: input.templateName ?? '' });
   const skip = [PRE_RESEARCH_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY,
-    CBB_FLOW_TEMPLATE_KEY].includes(flow ?? '');
+    CBB_FLOW_TEMPLATE_KEY, PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY].includes(flow ?? '');
   const firstReview = skip ? PLAN_REVIEWS.length : flow === TREND_DEV_FLOW_TEMPLATE_KEY ? 1
     : flow === PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY || input.mergedReview ? 2 : 0;
   const anomalies: string[] = [...input.recordAnomalies ?? []];

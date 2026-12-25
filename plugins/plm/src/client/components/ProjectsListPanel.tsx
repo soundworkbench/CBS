@@ -16,6 +16,7 @@ import type { StageKey } from '../../shared/ipd/planCompletionRate';
 import type { RdProject } from '../../shared/types';
 import {
   getProjectStagesForTemplate, stageTemplateKey, formatPlanRate,
+  PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY,
   resolveProjectGradeLabel,
   resolveStageDates,
   resolveWarningLevel,
@@ -195,7 +196,8 @@ export function useProjectColumns(
         align: 'right',
         accessor: row => row.project.planCompletionRate ?? -1,
         cell: row => {
-          const text = formatPlanRate(row.project.planCompletionRate);
+          const text = stageTemplateKey(row.project) === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY
+            ? '不计入考核' : formatPlanRate(row.project.planCompletionRate);
           return (
             <button
               type="button"
