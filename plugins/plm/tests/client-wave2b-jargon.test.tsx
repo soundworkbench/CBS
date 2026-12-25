@@ -120,7 +120,7 @@ it('飞书审批记录和新建测试卡片都使用中文预览，仍请求模�
   const dispatch = vi.fn().mockResolvedValue({ card: data.items[0], safetyGateReason: 'explicit_dry_run',
     cardPreview: { schema: '2.0', header: { title: { content: '干跑' }, subtitle: { content: 'dry_run' } } } });
   render(<FeishuApprovalLogPanel initialData={data} onFetchCards={vi.fn().mockResolvedValue(data)} onDispatchCard={dispatch} />);
-  fireEvent.click(screen.getByTestId('feishu-preview-btn-CARD-1'));
+  fireEvent.click(await screen.findByTestId('feishu-preview-btn-CARD-1'));
   expect(screen.getByTestId('feishu-dryrun-preview').textContent).toContain('图纸变更');
   checkCopy('审批状态：待审批', '仅预览，未发送');
   fireEvent.click(screen.getByTestId('feishu-toggle-test-form-btn'));
