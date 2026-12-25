@@ -470,18 +470,26 @@ export function ReviewsView({
       ),
     };
     const ledgerWidthByKey = new Map(ledger.columns.map((c) => [c.key, columnWidth(c.width)]));
+    const flowFilterGetters: Record<string, { filter: 'text' | 'number'; getter: (item: IpdReviewFlowRecord) => string | number }> = {
+      project: { filter: 'text', getter: (i) => formatProjectDisplayName(i.projectId, i.projectName) },
+      productLine: { filter: 'text', getter: (i) => i.projectLine || '' },
+      stage: { filter: 'text', getter: (i) => i.stage },
+      node: { filter: 'text', getter: (i) => i.nodeName },
+      nodeStatus: { filter: 'text', getter: (i) => REVIEW_GATE_STATUS_LABELS[i.status] },
+      progress: { filter: 'number', getter: (i) => i.deliverables.completenessPct },
+      veto: { filter: 'text', getter: (i) => REVIEW_VETO_LABELS[i.prereview.vetoStatus].label },
+      status: { filter: 'text', getter: (i) => REVIEW_APPROVAL_LABELS[i.approval.status].label },
+    };
     return Object.entries(headings.reviews)
       .filter(([key]) => Boolean(onOpenProjectReview) || key !== 'actions')
       .map(([key, label]) => {
         const width = ledgerWidthByKey.get(key) ?? columnWidth('standard');
+        const fg = flowFilterGetters[key];
         return {
-          key, label,
-          primary: key === 'project',
-          locked: REVIEW_LOCKED_KEYS.has(key),
-          defaultHidden: REVIEW_DEFAULT_HIDDEN_KEYS.has(key),
-          width,
-          minWidth: Math.min(width, 76),
-          render: renderers[key],
+          key, label, primary: key === 'project', ...(key === 'project' ? { pinned: 'left' as const } : {}),
+          locked: REVIEW_LOCKED_KEYS.has(key), defaultHidden: REVIEW_DEFAULT_HIDDEN_KEYS.has(key),
+          width, minWidth: Math.min(width, 76), render: renderers[key],
+          ...(fg ? { filter: fg.filter, filterValueGetter: fg.getter } : {}),
         };
       });
   }, [ledger.columns, onOpenProjectReview]);
@@ -529,19 +537,19 @@ export function ReviewsView({
 
   const criteriaColumns = useMemo<CollectionColumnOption<ReviewCriteriaRow>[]>(() => [
     {
-      key: 'title', label: '标准名称', primary: true, locked: true, minWidth: 200,
+      key: 'title', label: '标准名称', primary: true, locked: true, pinned: 'left', minWidth: 200,
+      filter: 'text', filterValueGetter: (row) => (row.nodeName ? `${row.nodeName} ${row.title}` : row.title),
       render: (row) => (
         <span className="rd-cell-clamp-2" data-review-criterion-row={row.id} title={row.nodeName ? `${row.nodeName} · ${row.title}` : row.title}>
-          {row.nodeName && <><small>{row.nodeName}</small> · </>}
-          <span style={{ fontWeight: 500 }}>{row.title}</span>
+          {row.nodeName && <><small>{row.nodeName}</small> · </>}<span style={{ fontWeight: 500 }}>{row.title}</span>
         </span>
       ),
     },
-    { key: 'stage', label: '阶段', width: 96, minWidth: 76, render: (row) => <StatusPill tone="info">{row.stage}</StatusPill> },
-    { key: 'kind', label: '类别', width: 108, minWidth: 84, render: (row) => <span className="rd-col-nowrap">{row.kind === 'criterion' ? '评审要素' : '标准交付物'}</span> },
-    { key: 'detail', label: '说明', minWidth: 200, render: (row) => <span className="rd-cell-clamp-2" title={row.detail}>{row.detail}</span> },
-    { key: 'strict', label: '准出约束', width: 120, minWidth: 96, render: (row) => <StatusPill tone={row.strict ? 'danger' : 'quiet'}>{row.strictLabel}</StatusPill> },
-    { key: 'mode', label: '核验方式', width: 104, minWidth: 84, render: (row) => <span className="rd-col-nowrap">{row.mode}</span> },
+    { key: 'stage', label: '阶段', width: 96, minWidth: 76, filter: 'text', filterValueGetter: (row) => row.stage, render: (row) => <StatusPill tone="info">{row.stage}</StatusPill> },
+    { key: 'kind', label: '类别', width: 108, minWidth: 84, filter: 'text', filterValueGetter: (row) => (row.kind === 'criterion' ? '评审要素' : '标准交付物'), render: (row) => <span className="rd-col-nowrap">{row.kind === 'criterion' ? '评审要素' : '标准交付物'}</span> },
+    { key: 'detail', label: '说明', minWidth: 200, filter: 'text', filterValueGetter: (row) => row.detail, render: (row) => <span className="rd-cell-clamp-2" title={row.detail}>{row.detail}</span> },
+    { key: 'strict', label: '准出约束', width: 120, minWidth: 96, filter: 'text', filterValueGetter: (row) => row.strictLabel, render: (row) => <StatusPill tone={row.strict ? 'danger' : 'quiet'}>{row.strictLabel}</StatusPill> },
+    { key: 'mode', label: '核验方式', width: 104, minWidth: 84, filter: 'text', filterValueGetter: (row) => row.mode, render: (row) => <span className="rd-col-nowrap">{row.mode}</span> },
   ], []);
 
   return (
@@ -655,6 +663,7 @@ export function ReviewsView({
           onPageChange={setFlowOffset}
           density="compact"
           tableEngine="grid"
+          exportable={{ fileName: '阶段评审流程.csv' }}
           loading={loading && !flows}
           loadingMessage="正在加载跨项目评审流程…"
           error={errorMsg || undefined}
@@ -758,6 +767,7 @@ export function ReviewsView({
           onPageChange={setCriteriaOffset}
           density="compact"
           tableEngine="grid"
+          exportable={{ fileName: '阶段评审要素标准.csv' }}
           loading={loading && !criteria}
           loadingMessage="正在加载 6 阶段评审要素标准…"
           error={errorMsg || undefined}

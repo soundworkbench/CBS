@@ -1,15 +1,17 @@
 import { useViewer } from '../viewer';
 import { getCached, invalidateSwr, reconciliationPage, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
-  Alert, Badge, Button, StatusPill, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
+  Alert, Badge, Button, StatusPill, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   CollectionView,
   type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type CollectionViewPreset,
 } from '@soundworkbench/workbench-kit';
 import { AlertTriangle, CheckCircle2, Layers, RefreshCw, ShieldAlert } from 'lucide-react';
 import { errorText } from '../api/feedback';
-import { RdSelect } from '../ui/RdSelect';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
@@ -235,6 +237,56 @@ export function ProductReconciliation({
     [issueByCode, openRemediationDrawer],
   );
 
+  const collectionViews = useMemo<readonly CollectionViewPreset<InsightIssue>[]>(
+    () => STATUS_FILTER_PILLS.map((opt) => ({ id: opt.key, label: opt.label })),
+    [],
+  );
+
+  const collectionFilters = useMemo<readonly CollectionFilterDef<InsightIssue>[]>(
+    () => [
+      {
+        key: 'category',
+        label: '问题分类',
+        pinned: true,
+        options: (Object.keys(INSIGHT_CATEGORY_LABELS) as InsightCategory[]).map((k) => ({
+          value: k,
+          label: INSIGHT_CATEGORY_LABELS[k],
+        })),
+      },
+      {
+        key: 'severity',
+        label: '严重等级',
+        pinned: true,
+        options: (Object.keys(INSIGHT_SEVERITY_LABELS) as InsightSeverity[]).map((k) => ({
+          value: k,
+          label: INSIGHT_SEVERITY_LABELS[k],
+        })),
+      },
+    ],
+    [],
+  );
+
+  const collectionFilterValues = useMemo<CollectionFilterValues>(
+    () => ({
+      ...(categoryFilter !== 'ALL' ? { category: [categoryFilter] } : {}),
+      ...(severityFilter !== 'ALL' ? { severity: [severityFilter] } : {}),
+    }),
+    [categoryFilter, severityFilter],
+  );
+
+  const handleCollectionFiltersChange = useCallback((next: CollectionFilterValues) => {
+    const cats = next.category ?? [];
+    const sevs = next.severity ?? [];
+    setCategoryFilter((cats[cats.length - 1] ?? 'ALL') as 'ALL' | InsightCategory);
+    setSeverityFilter((sevs[sevs.length - 1] ?? 'ALL') as 'ALL' | InsightSeverity);
+  }, []);
+
+  const handleClearAllFilters = useCallback(() => {
+    setQuery('');
+    setCategoryFilter('ALL');
+    setSeverityFilter('ALL');
+  }, []);
+
   const columns = useMemo<readonly CollectionColumnOption<InsightIssue>[]>(
     () => [
       {
@@ -245,6 +297,8 @@ export function ProductReconciliation({
         pinned: 'left',
         width: 156,
         minWidth: 132,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.issueCode,
         render: (issue) => (
           <button
             type="button"
@@ -271,6 +325,8 @@ export function ProductReconciliation({
         label: '严重度',
         width: 84,
         minWidth: 72,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.severity,
         render: (issue) => (
           <span className="rd-col-nowrap">
             <StatusPill tone={insightSeverityTone(issue.severity)}>{issue.severity}</StatusPill>
@@ -282,6 +338,8 @@ export function ProductReconciliation({
         label: '来源分类',
         width: 132,
         minWidth: 108,
+        filter: 'text',
+        filterValueGetter: (issue) => INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category,
         render: (issue) => (
           <span className="rd-col-nowrap">{INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}</span>
         ),
@@ -291,6 +349,8 @@ export function ProductReconciliation({
         label: '来源系统',
         width: 120,
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (issue) => formatSourceSystem(issue.sourceSystem),
         render: (issue) => {
           const label = formatSourceSystem(issue.sourceSystem);
           return (
@@ -305,6 +365,8 @@ export function ProductReconciliation({
         label: '产线',
         width: 112,
         minWidth: 92,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.productLine || '',
         render: (issue) => (
           <span className="rd-col-nowrap" style={!issue.productLine ? { color: 'var(--muted-foreground)' } : undefined}>
             {issue.productLine || '—'}
@@ -316,6 +378,8 @@ export function ProductReconciliation({
         label: '型号',
         width: 148,
         minWidth: 116,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.modelCode || '',
         render: (issue) => (
           <span
             className="rd-col-nowrap"
@@ -338,6 +402,8 @@ export function ProductReconciliation({
         label: '问题描述',
         width: 280,
         minWidth: 200,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.title,
         render: (issue) => (
           <div
             style={{
@@ -358,6 +424,8 @@ export function ProductReconciliation({
         label: '整改责任人',
         width: 112,
         minWidth: 96,
+        filter: 'text',
+        filterValueGetter: (issue) => issue.assigneeName || '待分派',
         render: (issue) => (
           <span className="rd-col-nowrap">{issue.assigneeName || '待分派'}</span>
         ),
@@ -367,6 +435,8 @@ export function ProductReconciliation({
         label: '截止日期',
         width: 116,
         minWidth: 100,
+        filter: 'date',
+        filterValueGetter: (issue) => issue.dueDate ?? '',
         render: (issue) => (
           <span
             className="rd-col-nowrap"
@@ -384,6 +454,8 @@ export function ProductReconciliation({
         label: '状态',
         width: 96,
         minWidth: 84,
+        filter: 'text',
+        filterValueGetter: (issue) => INSIGHT_STATUS_LABELS[issue.status],
         render: (issue) => (
           <span className="rd-col-nowrap">
             <StatusPill tone={insightStatusTone(issue.status)}>{INSIGHT_STATUS_LABELS[issue.status]}</StatusPill>
@@ -450,40 +522,6 @@ export function ProductReconciliation({
 
       {errorMsg && <Alert variant="destructive" onRetry={loadIssues}>问题洞察加载失败：{errorMsg}</Alert>}
       <section className="cs-sheet-panel border-border" data-insights-panel="true">
-        <WorkbenchDataTableToolbar
-          search={{
-            id: 'insightsSearch', 'aria-label': '搜索洞察问题', placeholder: '搜索编号、型号、料号或责任人…',
-            value: query, onChange: event => setQuery(event.target.value),
-          }}
-          filters={<>
-            <div role="group" aria-label="按整改状态筛选" className="rd-project-tools">
-              {STATUS_FILTER_PILLS.map(opt => (
-                <Button key={opt.key} size="sm" variant={statusFilter === opt.key ? 'secondary' : 'outline'}
-                  data-insight-status-filter={opt.key} aria-pressed={statusFilter === opt.key}
-                  onClick={() => setStatusFilter(opt.key)}>{opt.label}</Button>
-              ))}
-            </div>
-            <RdSelect
-              aria-label="按问题分类筛选"
-              value={categoryFilter}
-              onValueChange={(nextValue) => setCategoryFilter(nextValue as 'ALL' | InsightCategory)}
-              options={[
-                { value: 'ALL', label: '全部分类' },
-                ...(Object.keys(INSIGHT_CATEGORY_LABELS) as InsightCategory[]).map((k) => ({ value: k, label: INSIGHT_CATEGORY_LABELS[k] })),
-              ]}
-            />
-
-            <RdSelect
-              aria-label="按严重等级筛选"
-              value={severityFilter}
-              onValueChange={(nextValue) => setSeverityFilter(nextValue as 'ALL' | InsightSeverity)}
-              options={[
-                { value: 'ALL', label: '全部等级' },
-                ...(Object.keys(INSIGHT_SEVERITY_LABELS) as InsightSeverity[]).map((k) => ({ value: k, label: INSIGHT_SEVERITY_LABELS[k] })),
-              ]}
-            />
-          </>}
-        />
         <div data-insights-table="true" onClick={handleDelegatedRowClick}>
           <CollectionView<InsightIssue>
             label="整改问题台账"
@@ -491,12 +529,27 @@ export function ProductReconciliation({
             items={filteredIssues}
             getItemId={(issue) => issue.issueCode}
             totalCount={filteredIssues.length}
+            views={collectionViews}
+            defaultViewId={statusFilter}
+            savedViews={[]}
+            onViewChange={(view) => {
+              const nextStatus = (view.value.scope ?? view.id) as 'ACTIVE' | 'ALL' | InsightStatus;
+              setStatusFilter(nextStatus);
+            }}
+            searchable
+            searchPlaceholder="搜索编号、型号、料号或责任人…"
+            search={query}
+            onSearchChange={setQuery}
+            filters={collectionFilters}
+            filterValues={collectionFilterValues}
+            onFilterValuesChange={handleCollectionFiltersChange}
+            onClearAllFilters={handleClearAllFilters}
             columns={columns}
             modes={['list']}
             defaultDisplayMode="list"
             tableEngine="grid"
             density="compact"
-            searchable={false}
+            exportable={{ fileName: '产品对账整改台账.csv' }}
             activeId={selectedCode}
             loading={loading && !data}
             loadingMessage="正在加载整改问题台账…"

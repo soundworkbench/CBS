@@ -389,7 +389,10 @@ export function DrawingPackagesView({
       label: '图纸包名称',
       primary: true,
       locked: true,
+      pinned: 'left',
       minWidth: 200,
+      filter: 'text',
+      filterValueGetter: (pkg) => `${pkg.package_name} ${pkg.package_code}`.trim(),
       render: (pkg) => (
         <div
           className="rd-cell-clamp-2"
@@ -407,6 +410,8 @@ export function DrawingPackagesView({
       width: 112,
       minWidth: 92,
       maxWidth: 160,
+      filter: 'text',
+      filterValueGetter: (pkg) => pkg.product_code || '',
       render: (pkg) => <span className="rd-col-nowrap">{pkg.product_code || '—'}</span>,
     },
     {
@@ -415,6 +420,8 @@ export function DrawingPackagesView({
       width: 200,
       minWidth: 150,
       maxWidth: 320,
+      filter: 'text',
+      filterValueGetter: (pkg) => pkg.craft_folders.join(' '),
       render: (pkg) => (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {pkg.craft_folders.slice(0, 4).map((folder) => (
@@ -434,6 +441,8 @@ export function DrawingPackagesView({
       width: 108,
       minWidth: 92,
       maxWidth: 148,
+      filter: 'text',
+      filterValueGetter: (pkg) => STAGE_STAMP_SHORT_LABELS[pkg.stage_stamp],
       render: (pkg) => (
         <StatusPill tone="quiet">
           <Stamp size={12} aria-hidden />
@@ -447,6 +456,8 @@ export function DrawingPackagesView({
       width: 104,
       minWidth: 88,
       maxWidth: 140,
+      filter: 'text',
+      filterValueGetter: (pkg) => DRAWING_PACKAGE_STATUS_LABELS[pkg.status],
       render: (pkg) => (
         <span
           data-pkg-status={pkg.status}
@@ -464,6 +475,8 @@ export function DrawingPackagesView({
       width: 132,
       minWidth: 112,
       maxWidth: 172,
+      filter: 'text',
+      filterValueGetter: (pkg) => getLockBadgeMeta(pkg).label,
       render: (pkg) => {
         const lockBadge = getLockBadgeMeta(pkg);
         return (
@@ -487,6 +500,8 @@ export function DrawingPackagesView({
       width: 80,
       minWidth: 68,
       maxWidth: 112,
+      filter: 'number',
+      filterValueGetter: (pkg) => pkg.file_count,
       render: (pkg) => (
         <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {pkg.file_count}
@@ -641,6 +656,7 @@ export function DrawingPackagesView({
         emptyDescription="可切换左侧产品型号、调整筛选条件或新建受控图纸包"
         density="compact"
         tableEngine="grid"
+        exportable={{ fileName: '受控图纸包.csv' }}
         actions={
           <Button
             size="sm"

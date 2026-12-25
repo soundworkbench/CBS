@@ -1,7 +1,11 @@
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
   DFMEA_STATUS_LABELS,
   DFMEA_STATUSES,
@@ -17,7 +21,6 @@ import {
 } from '../../shared/dfmea-lab/index';
 import { DfmeaCreateForm } from './DfmeaCreateForm';
 import {
-  BORDER_SUBTLE,
   BTN_PRIMARY_STYLE,
   BTN_SECONDARY_STYLE,
   CARD_STYLE,
@@ -26,7 +29,6 @@ import {
   INPUT_STYLE,
   LABEL_STYLE,
   StatusDot,
-  SURFACE_BASE,
   SURFACE_MUTED,
   TEXT_MUTED,
   TEXT_PRIMARY,
@@ -234,12 +236,67 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
     },
   };
 
+  const collectionFilters = useMemo<readonly CollectionFilterDef<DfmeaItemRecord>[]>(
+    () => [
+      {
+        key: 'subsystem',
+        label: '子系统',
+        pinned: true,
+        options: DFMEA_SUBSYSTEMS.map((s) => ({ value: s, label: DFMEA_SUBSYSTEM_LABELS[s] })),
+      },
+      {
+        key: 'status',
+        label: '闭环状态',
+        pinned: true,
+        options: DFMEA_STATUSES.map((st) => ({ value: st, label: DFMEA_STATUS_LABELS[st] })),
+      },
+      {
+        key: 'risk',
+        label: '风险等级',
+        pinned: true,
+        options: [{ value: 'high', label: '仅看高危 (RPN≥100 或 S≥9)' }],
+      },
+    ],
+    [],
+  );
+
+  const collectionFilterValues = useMemo<CollectionFilterValues>(
+    () => ({
+      ...(filter.subsystem && filter.subsystem !== 'ALL' ? { subsystem: [filter.subsystem] } : {}),
+      ...(filter.status && filter.status !== 'ALL' ? { status: [filter.status] } : {}),
+      ...(filter.high_risk_only ? { risk: ['high'] } : {}),
+    }),
+    [filter.high_risk_only, filter.status, filter.subsystem],
+  );
+
+  const handleCollectionFiltersChange = useCallback(
+    (next: CollectionFilterValues) => {
+      const subs = next.subsystem ?? [];
+      const statuses = next.status ?? [];
+      const highRiskOnly = (next.risk ?? []).includes('high');
+      onFilterChange({
+        subsystem: (subs[subs.length - 1] ?? 'ALL') as DfmeaSubsystem | 'ALL',
+        status: (statuses[statuses.length - 1] ?? 'ALL') as DfmeaStatus | 'ALL',
+        high_risk_only: highRiskOnly,
+        page: 1,
+      });
+    },
+    [onFilterChange],
+  );
+
+  const handleClearAllFilters = useCallback(() => {
+    onFilterChange({ q: '', subsystem: 'ALL', status: 'ALL', high_risk_only: false, page: 1 });
+  }, [onFilterChange]);
+
   const columns = useMemo<readonly CollectionColumnOption<DfmeaItemRecord>[]>(() => [
     {
       key: 'dfmea_code',
       label: '编号 / 产品 / 项目',
       primary: true,
+      pinned: 'left',
       minWidth: 180,
+      filter: 'text',
+      filterValueGetter: (item) => `${item.dfmea_code} ${item.product_sap_code}`,
       render: (item) => <DfmeaCodeCell item={item} />,
     },
     {
@@ -247,6 +304,8 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
       label: '子系统',
       width: 112,
       minWidth: 96,
+      filter: 'text',
+      filterValueGetter: (item) => DFMEA_SUBSYSTEM_LABELS[item.subsystem] ?? item.subsystem,
       render: (item) => (
         <span style={{ color: TEXT_SECONDARY }}>
           {DFMEA_SUBSYSTEM_LABELS[item.subsystem] ?? item.subsystem}
@@ -257,6 +316,8 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
       key: 'failure_mode',
       label: '失效模式与起因',
       minWidth: 220,
+      filter: 'text',
+      filterValueGetter: (item) => `${item.failure_mode} ${item.failure_effect} ${item.failure_cause}`,
       render: (item) => (
         <div style={{ maxWidth: 260 }}>
           <div style={{ fontWeight: 600, color: TEXT_PRIMARY }}>{item.failure_mode}</div>
@@ -270,6 +331,8 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
       label: '初始 RPN (S×O×D)',
       width: 148,
       minWidth: 132,
+      filter: 'number',
+      filterValueGetter: (item) => item.rpn_initial,
       render: (item) => (
         <div style={{ whiteSpace: 'nowrap' }}>
           <div style={{ fontWeight: 700, fontSize: 13, color: item.is_high_risk ? 'var(--cs-danger-fg)' : TEXT_PRIMARY }}>
@@ -285,6 +348,8 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
       key: 'recommended_action',
       label: '预防措施与残余 RPN',
       minWidth: 200,
+      filter: 'text',
+      filterValueGetter: (item) => item.recommended_action || '',
       render: (item) => (
         <div style={{ maxWidth: 240 }}>
           <div style={{ color: TEXT_PRIMARY }}>
@@ -303,6 +368,8 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
       label: '状态 / 责任角色',
       width: 140,
       minWidth: 124,
+      filter: 'text',
+      filterValueGetter: (item) => `${DFMEA_STATUS_LABELS[item.status]} ${item.owner_name}`,
       render: (item) => (
         <div style={{ whiteSpace: 'nowrap' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -333,46 +400,6 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ ...CARD_STYLE, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <input
-            aria-label="搜索 DFMEA"
-            placeholder="搜索编号 / 产品料号 / 失效模式 / 措施..."
-            value={filter.q ?? ''}
-            onChange={(e) => onFilterChange({ q: e.target.value, page: 1 })}
-            style={{ ...INPUT_STYLE, width: 230 }}
-          />
-          <RdSelect
-            aria-label="子系统筛选"
-            value={filter.subsystem ?? 'ALL'}
-            onValueChange={(nextValue) => onFilterChange({ subsystem: nextValue as DfmeaSubsystem | 'ALL', page: 1 })}
-            style={{ ...INPUT_STYLE, width: 132 }}
-            options={[{ value: 'ALL', label: '全部子系统' }, ...DFMEA_SUBSYSTEMS.map((s) => ({ value: s, label: DFMEA_SUBSYSTEM_LABELS[s] }))]}
-          />
-          <RdSelect
-            aria-label="闭环状态筛选"
-            value={filter.status ?? 'ALL'}
-            onValueChange={(nextValue) => onFilterChange({ status: nextValue as DfmeaStatus | 'ALL', page: 1 })}
-            style={{ ...INPUT_STYLE, width: 132 }}
-            options={[{ value: 'ALL', label: '全部状态' }, ...DFMEA_STATUSES.map((st) => ({ value: st, label: DFMEA_STATUS_LABELS[st] }))]}
-          />
-          <label
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: TEXT_PRIMARY,
-              cursor: 'pointer', padding: '4px 8px', borderRadius: 8, border: BORDER_SUBTLE,
-              backgroundColor: filter.high_risk_only ? 'var(--cs-danger-bg)' : SURFACE_BASE,
-            }}
-          >
-            <Checkbox checked={Boolean(filter.high_risk_only)} onCheckedChange={(next) => onFilterChange({ high_risk_only: next === true, page: 1 })} />
-            <StatusDot color="var(--cs-danger-fg)" />
-            <span>仅看高危 (RPN≥100 或 S≥9)</span>
-          </label>
-        </div>
-        <button type="button" style={BTN_PRIMARY_STYLE} onClick={() => setShowCreate((prev) => !prev)}>
-          {showCreate ? '收起表单' : '+ 新增 DFMEA 条目'}
-        </button>
-      </div>
-
       {showCreate && (
         <DfmeaCreateForm
           projectOptions={projectOptions}
@@ -382,27 +409,38 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
         />
       )}
 
-      <div style={{ ...CARD_STYLE, padding: 0, overflowX: 'auto' }}>
-        <DfmeaCellContext.Provider value={cellCtx}>
-          <CollectionView<DfmeaItemRecord>
-            label="DFMEA 失效模式表"
-            manual
-            items={rows}
-            getItemId={getDfmeaRowId}
-            totalCount={rows.length}
-            activeId={editingId !== null ? String(editingId) : projectPromptId !== null ? String(projectPromptId) : undefined}
-            columns={columns}
-            modes={LIST_ONLY_MODES}
-            defaultDisplayMode="list"
-            tableEngine="grid"
-            density="compact"
-            searchable={false}
-            loading={loading && rows.length === 0}
-            loadingMessage="正在加载 DFMEA 条目..."
-            emptyTitle="暂无匹配的 DFMEA 风险条目"
-          />
-        </DfmeaCellContext.Provider>
-      </div>
+      <DfmeaCellContext.Provider value={cellCtx}>
+        <CollectionView<DfmeaItemRecord>
+          label="DFMEA 失效模式表"
+          manual
+          items={rows}
+          getItemId={getDfmeaRowId}
+          totalCount={rows.length}
+          activeId={editingId !== null ? String(editingId) : projectPromptId !== null ? String(projectPromptId) : undefined}
+          columns={columns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: 'DFMEA失效模式表.csv' }}
+          searchable
+          searchPlaceholder="搜索编号 / 产品料号 / 失效模式 / 措施..."
+          search={filter.q ?? ''}
+          onSearchChange={(q) => onFilterChange({ q, page: 1 })}
+          filters={collectionFilters}
+          filterValues={collectionFilterValues}
+          onFilterValuesChange={handleCollectionFiltersChange}
+          onClearAllFilters={handleClearAllFilters}
+          actions={
+            <button type="button" style={BTN_PRIMARY_STYLE} onClick={() => setShowCreate((prev) => !prev)}>
+              {showCreate ? '收起表单' : '+ 新增 DFMEA 条目'}
+            </button>
+          }
+          loading={loading && rows.length === 0}
+          loadingMessage="正在加载 DFMEA 条目..."
+          emptyTitle="暂无匹配的 DFMEA 风险条目"
+        />
+      </DfmeaCellContext.Provider>
 
       {pickingItem && (
         <div style={{ ...CARD_STYLE, backgroundColor: SURFACE_MUTED, padding: 10 }}>
