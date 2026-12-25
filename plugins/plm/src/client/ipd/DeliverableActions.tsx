@@ -9,7 +9,7 @@ export async function readDeliverable(file: File): Promise<Partial<SaveDeliverab
   const filename = file.name.trim();
   const mime = deliverableMime(filename);
   if (!mime || !file.size || file.size > maxDeliverableBytes || filename.length > 180) {
-    throw new Error('请选择不超过 30 MB 的 PDF、Office 文档、Markdown、CSV、TXT、PNG、JPEG 或 ZIP 文件。');
+    throw new Error('请选择不超过 200 MB 的 PDF、Office 文档、Markdown、CSV、TXT、PNG、JPEG、ZIP、STEP/STP、IGES/IGS 或 STL 文件。');
   }
   const contentBase64 = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

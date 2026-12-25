@@ -5,35 +5,54 @@ import { z } from 'zod';
 import {
   serverAttachments, type AttachmentContext, type AttachmentPolicy,
 } from '../../../../workbench-shell/src/shared/server-registry';
-import { upload } from '../../../../workbench-shell/src/shared/attachments';
+import { MAX_ATTACHMENT_BYTES, upload } from '../../../../workbench-shell/src/shared/attachments';
 import { deliverableMime, maxDeliverableBytes } from '../../shared/ipd/deliverableFiles';
 import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import { forProjectViewer, projectScope } from '../project-scope';
 import { resolveSafeUserDisplayName } from '../mcp/key-service';
 import { IpdServiceError, parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
 
-const domain = 'rd_deliverables';
-const entityType = 'node_deliverable';
+import { decodeDeliverable, decodedSize, matchesDeliverable } from './deliverable-validation';
+import {
+  domain, entityType, largeType, partType, partGrant, assembling, largeFileSizes, writeParts, deleteParts, readAttachment,
+} from './deliverable-parts';
+
 const services = new WeakMap<Database, ReturnType<typeof serverAttachments>>();
 const mutation = new AsyncLocalStorage<{ userId: string; entityId: string; deleteId?: string; readId?: string }>();
 export const fileInput = z.object({
   filename: upload.shape.filename,
-  contentBase64: z.string().min(4).max(4 * Math.ceil(maxDeliverableBytes / 3)),
+  contentBase64: z.string().min(4).max(4 * Math.ceil(maxDeliverableBytes / 3))
+    .refine(value => decodedSize(value) <= maxDeliverableBytes, '附件不能超过 200 MB'),
 }).strict()
   .refine(file => !!deliverableMime(file.filename), '不支持该附件类型');
-export type DeliverableAttachment = { id: string; filename: string };
+export type DeliverableAttachment = { id: string; filename: string; large?: boolean };
 export type DeliverableAttachmentDetail = {
   id: string;
   filename: string;
+  large?: boolean;
   mimeType: string;
   sizeBytes: number;
   createdAt: string | null;
 };
 
+export function attachmentDownloadPath(id: string, projectId: string, deliverableId: string | number, large?: boolean) {
+  if (!large) return '/api/workbenchShell:attachmentsGet?id=' + encodeURIComponent(id);
+  return '/api/plmWorkbench:ipdDeliverablePreview?' + new URLSearchParams({
+    projectId, deliverableId: String(deliverableId), attachmentId: id, download: '1',
+  });
+}
+
 export function deliverablePolicy(db: Database): AttachmentPolicy {
   return {
     async canAccess(actor, record) {
-      if (actor.source !== 'session' || record.entityType !== entityType || !/^[1-9]\d*$/.test(record.entityId)) return false;
+      if (actor.source !== 'session' || record.domain !== domain) return false;
+      if (record.entityType === partType) {
+        const grant = partGrant.getStore();
+        return grant?.userId === actor.userId && grant.parent === record.entityId && grant.action === actor.action &&
+          (actor.action === 'register' || grant.id === record.id);
+      }
+      if (![entityType, largeType].includes(record.entityType) || !/^[1-9]\d*$/.test(record.entityId)) return false;
+      if (record.entityType === largeType && actor.action === 'get' && assembling.getStore() !== record.id) return false;
       // Generic shell writes must never bypass the node lock, project ACL or audit.
       if (actor.action === 'register' || actor.action === 'delete') {
         const grant = mutation.getStore();
@@ -88,18 +107,20 @@ export async function fileDetailsByDeliverable(
   const model = db.getCollection('sw_attachments')?.model;
   if (!model) return result;
   const rows = await model.findAll({
-    where: { domain, entity_type: entityType, entity_id: ids, visibility: 'domain', deleted_at: null },
+    where: { domain, entity_type: [entityType, largeType], entity_id: ids, visibility: 'domain', deleted_at: null },
     transaction,
-    attributes: ['id', 'entity_id', 'filename', 'mime_type', 'size_bytes', 'created_at'],
+    attributes: ['id', 'entity_type', 'entity_id', 'filename', 'mime_type', 'size_bytes', 'created_at'],
     order: [['created_at', 'DESC']],
   });
-  for (const raw of rows) {
-    const row = toPlainRow(raw);
+  const entries = rows.map(toPlainRow);
+  const sizes = await largeFileSizes(db, entries.filter(row => row.entity_type === largeType).map(row => String(row.id)), transaction);
+  for (const row of entries) {
     const key = String(row.entity_id);
     const owner = owners.get(key);
     if (!owner || !activeFile(owner, String(row.id))) continue;
     const filename = String(row.filename ?? '');
-    const rawMime = typeof row.mime_type === 'string' && row.mime_type.trim() ? row.mime_type.trim() : '';
+    const large = row.entity_type === largeType;
+    const rawMime = large ? deliverableMime(filename) : typeof row.mime_type === 'string' && row.mime_type.trim() ? row.mime_type.trim() : '';
     const isMarkdown = /\.(md|markdown)$/i.test(filename);
     const mimeType = isMarkdown && (!rawMime || rawMime === 'text/plain')
       ? 'text/markdown'
@@ -113,7 +134,8 @@ export async function fileDetailsByDeliverable(
         ? row.created_at.trim()
         : null;
     const files = result.get(key) ?? [];
-    files.push({ id: String(row.id), filename, mimeType, sizeBytes, createdAt });
+    files.push({ id: String(row.id), filename, mimeType, sizeBytes, createdAt,
+      ...(large && { large, sizeBytes: sizes.get(String(row.id)) ?? 0 }) });
     result.set(key, files);
   }
   return result;
@@ -123,7 +145,7 @@ export async function filesByDeliverable(db: Database, records: Record<string, u
   const detailed = await fileDetailsByDeliverable(db, records, transaction);
   const result = new Map<string, DeliverableAttachment[]>();
   for (const [key, list] of detailed) {
-    result.set(key, list.map(({ id, filename }) => ({ id, filename })));
+    result.set(key, list.map(({ id, filename, large }) => ({ id, filename, ...(large && { large }) })));
   }
   return result;
 }
@@ -137,7 +159,7 @@ export async function getDeliverableFile(
   if (!ctx || !service) {
     throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
   }
-  return service.get(ctx, { id });
+  return readAttachment(db, service, ctx, id);
 }
 
 export function readDeliverableFileForMcp(
@@ -151,14 +173,16 @@ export function readDeliverableFileForMcp(
   if (!ctx || !service || !/^[1-9]\d*$/.test(entityId)) {
     throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
   }
-  return mutation.run({ userId, entityId, readId }, () => service.get(ctx, { id: readId }));
+  return mutation.run({ userId, entityId, readId }, () => readAttachment(db, service, ctx, readId));
 }
 
-export function removeFile(db: Database, ctx: AttachmentContext | undefined, userId: string,
+export async function removeFile(db: Database, ctx: AttachmentContext | undefined, userId: string,
   entityId: string, deleteId: string) {
   const service = services.get(projectScope(db)?.source ?? db);
   if (!ctx || !service) throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
-  return mutation.run({ userId, entityId, deleteId }, () => service.delete(ctx, { id: deleteId }));
+  const removed = await mutation.run({ userId, entityId, deleteId }, () => service.delete(ctx, { id: deleteId }));
+  await deleteParts(db, service, ctx, userId, deleteId);
+  return removed;
 }
 
 export function hasAttachmentService(db: Database): boolean {
@@ -219,16 +243,24 @@ export async function attachFile(db: Database, ctx: AttachmentContext | undefine
     throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
   }
   const mimeType = deliverableMime(file.filename);
-  if (!mimeType || (mimeType === 'application/octet-stream' &&
-      !['504b0304', '504b0506', '504b0708'].includes(Buffer.from(file.contentBase64.slice(0, 8), 'base64').toString('hex', 0, 4)))) {
+  const bytes = decodeDeliverable(file.contentBase64);
+  if (!mimeType || !bytes || !matchesDeliverable(file.filename, bytes)) {
     throw new IpdServiceError('INVALID_INPUT', 400, '附件格式与文件名不符');
   }
-  const { id, filename } = await mutation.run({ userId, entityId }, () =>
-    service.register(ctx, { ...file, domain, entityType, entityId, mimeType, visibility: 'domain' }));
-  return {
-    file: { id, filename },
-    rollback: () => mutation.run({ userId, entityId, deleteId: id }, () => service.delete(ctx, { id })),
-  };
+  const large = bytes.length > MAX_ATTACHMENT_BYTES;
+  const { id, filename } = await mutation.run({ userId, entityId }, () => service.register(ctx, {
+    ...file, domain, entityType, entityId, mimeType, visibility: 'domain',
+    ...(large && { entityType: largeType, mimeType: 'application/octet-stream',
+      contentBase64: bytes.toString('base64', 0, MAX_ATTACHMENT_BYTES) }),
+  }));
+  const rollback = () => removeFile(db, ctx, userId, entityId, id);
+  try {
+    if (large) await writeParts(service, ctx, userId, id, bytes);
+    return { file: { id, filename, ...(large && { large }) }, rollback };
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
 }
 
 export interface QuickPrecheck {
@@ -267,17 +299,13 @@ export function runQuickDeliverablePrecheck(input: {
     issues.push('交付件格式不符，请使用 ' + formats.join('、'));
   }
   if (file) {
-    const data = Buffer.from(file.contentBase64, 'base64');
-    const mime = deliverableMime(file.filename);
-    if (!data.length) issues.push('附件不能为空');
-    else if (mime === 'text/plain') {
-      if (!meaningfulText(data.toString('utf8', 0, 200_000))) issues.push('附件缺少有效正文，请替换占位内容');
-    } else if (!mime ||
-        (mime === 'application/pdf' && !data.subarray(0, 5).equals(Buffer.from('%PDF-'))) ||
-        (mime === 'image/png' && data.toString('hex', 0, 8) !== '89504e470d0a1a0a') ||
-        (mime === 'image/jpeg' && data.toString('hex', 0, 3) !== 'ffd8ff') ||
-        (mime === 'application/octet-stream' && data.toString('hex', 0, 4) !== '504b0304')) {
+    const data = decodeDeliverable(file.contentBase64);
+    if (!data) issues.push('附件为空或编码无效');
+    else if (!matchesDeliverable(file.filename, data) ||
+        (file.filename.match(/\.(?:zip|pptx|xlsx|docx)$/i) && data.toString('hex', 0, 4) !== '504b0304')) {
       issues.push('附件格式与文件名不符');
+    } else if (deliverableMime(file.filename) === 'text/plain' && !meaningfulText(data.toString('utf8', 0, 200_000))) {
+      issues.push('附件缺少有效正文，请替换占位内容');
     }
   } else if (!meaningfulText(contentMarkdown ?? '')) {
     issues.push('请填写有效正文，不能仅包含空白或占位内容');

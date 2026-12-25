@@ -1,7 +1,7 @@
 import { plmConstraints } from '../../rbac-policy';
 import { attachmentId, upload } from '../../../../../workbench-shell/src/shared/attachments';
 import {
-  fileDetailsByDeliverable,
+  attachmentDownloadPath, fileDetailsByDeliverable,
   filesByDeliverable,
   precheckMeta,
   readDeliverableFileForMcp,
@@ -20,7 +20,6 @@ import { assertReviewEditable, assertUpstreamReviews, latestRound } from '../../
 import { evaluateSingleAutoPlmRule } from '../../ipd/plm-link-verifier';
 import type { IpdAutoCheckRule } from '../../../shared/ipd';
 import { verificationFields } from '../../../shared/ipd/deliverableProgress';
-import { maxDeliverableBytes } from '../../../shared/ipd/deliverableFiles';
 import { currentReviewText } from '../../../shared/ipd/reviewRenames';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
@@ -283,16 +282,16 @@ async function list(db: Database, table: string, where: Row, order = 'id') {
 // Only active files resolved by the server can produce a shell download path.
 export class DeliverableDownload {
   readonly download_path: string;
-  constructor(readonly id: string, readonly filename: string) {
-    this.download_path = '/api/workbenchShell:attachmentsGet?id=' + encodeURIComponent(id);
+  constructor(readonly id: string, readonly filename: string, row: Row, large?: boolean) {
+    this.download_path = attachmentDownloadPath(id, String(row.project_work_item_id), String(row.id), large);
   }
 }
 
 function documentView(row: Row, files: DeliverableAttachment[] = []) {
   const meta = precheckMeta(row);
-  const attachments = files.flatMap(({ id, filename }) =>
+  const attachments = files.flatMap(({ id, filename, large }) =>
     attachmentId.safeParse({ id }).success && upload.shape.filename.safeParse(filename).success
-      ? [new DeliverableDownload(id, filename)] : []);
+      ? [new DeliverableDownload(id, filename, row, large)] : []);
   const url = typeof row.artifact_url === 'string' && /^https?:\/\/\S+$/i.test(row.artifact_url)
     ? row.artifact_url : null;
   return {
@@ -466,6 +465,7 @@ function formatReviewCommentBody(rawBody: string): string {
   return prefixed;
 }
 
+const maxAttachmentReadBytes = 30 * 1024 * 1024;
 const attachmentReadInput = z.strictObject({
   ...nodeSchema.shape,
   attachment_id: text,
@@ -474,6 +474,7 @@ const attachmentReadInput = z.strictObject({
 
 const attachmentUploadInput = z.strictObject({
   project_id: text.max(120), node_key: nodeKey, deliverable_id: deliverableId,
+  status: z.enum(['submitted', 'draft']).optional(),
   file_name: z.string().min(1).max(180), content_base64: z.string().min(1),
   mime_type: text.optional(), note: z.string().trim().max(500).optional(), lock_version: version,
 });
@@ -992,7 +993,7 @@ export const ipdReviewEventTools = [
       if (!matchedDeliverable || !matchedFile) {
         throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
       }
-      if (matchedFile.sizeBytes > maxDeliverableBytes) {
+      if (matchedFile.sizeBytes > maxAttachmentReadBytes) {
         throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（30 MB）');
       }
 
@@ -1018,7 +1019,7 @@ export const ipdReviewEventTools = [
         throw new McpServiceError('ATTACHMENT_FORBIDDEN', 403, '仅允许读取当前项目流程节点的交付件附件');
       }
       const body = Buffer.isBuffer(content) ? content : Buffer.from(content);
-      if (body.length > maxDeliverableBytes) {
+      if (body.length > maxAttachmentReadBytes) {
         throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（30 MB）');
       }
 
@@ -1166,7 +1167,7 @@ export const ipdReviewEventTools = [
 export const ipdAgentTools = [
   writeTool({
     name: 'ipd_node_attachment_upload',
-    description: '个人密钥按项目写权限向已有节点交付件上传附件。接受 Base64 或 data URI，最多 30 MB，另受共享附件服务上限约束。不会自动核验通过。',
+    description: '个人密钥按项目写权限向已有节点交付件上传附件。Base64 或 data URI 解码后最多 3.5 MB。默认 submitted，传 draft 可在上游未签批时保存草稿。不会自动核验通过。',
     policyAction: 'mcp.deliverable',
     targetEntity: 'sw_attachments', invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
   }, attachmentUploadInput, uploadNodeAttachment),

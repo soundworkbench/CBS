@@ -223,7 +223,7 @@ export function mapDeliverableRow(row: Record<string, unknown>): IpdNodeDelivera
     nodeKey: String(row.node_key ?? ''),
     deliverableName: currentReviewText(String(row.deliverable_name ?? '')),
     artifactKind: row.artifact_kind as IpdNodeDeliverable['artifactKind'],
-    ...(row.status === 'submitted' && parseJsonArray(row.active_attachment_ids).length > 0 && { hasSubmittedAttachment: true }),
+    ...(parseJsonArray(row.active_attachment_ids).length > 0 && { hasSubmittedAttachment: row.status === 'submitted' }),
     artifactRefId: ref.startsWith(DRAFT_REF_PREFIX) ? '' : ref,
     isRequired: row.is_required !== false,
     autoCheckRule: (row.auto_check_rule as IpdAutoCheckRule | null) ?? null,

@@ -207,7 +207,7 @@ export function ProjectDocsWorkspace({
       ? activeDoc.attachments.find((a) => a.id === selectedAttachmentId)
       : activeDoc.attachments[0];
     if (att) {
-      void downloadDeliverable(att.id, att.filename);
+      void downloadDeliverable(att.id, att.filename, projectId, activeDoc.id);
     } else if (activeDoc.contentMarkdown?.trim()) {
       downloadMarkdownDeliverable(activeDoc.deliverableName, activeDoc.contentMarkdown);
     }

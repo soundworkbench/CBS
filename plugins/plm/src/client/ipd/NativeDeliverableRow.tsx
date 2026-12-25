@@ -1,5 +1,5 @@
 import React from 'react';
-import { Input } from '@soundworkbench/workbench-kit/patterns';
+import { Input, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { Download, Eye } from 'lucide-react';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import {
@@ -129,7 +129,7 @@ export function NativeDeliverableRow({
           )}
         </div>
         <span style={{ color: row.blocked ? 'var(--destructive)' : 'var(--foreground)' }}>
-          {row.status}
+          {agentItem?.status === 'draft' ? <StatusPill tone="quiet">草稿</StatusPill> : row.status}
         </span>
       </div>
 

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { attachmentId as attachmentIdSchema, upload as uploadSchema } from '../../../../workbench-shell/src/shared/attachments';
 import { projectScope } from '../project-scope';
 import {
-  fileDetailsByDeliverable,
+  attachmentDownloadPath, fileDetailsByDeliverable,
   precheckMeta,
   type DeliverablePrecheckMeta,
   type DeliverableAttachmentDetail,
@@ -181,7 +181,7 @@ function buildAttachmentDtos(
       filename: file.filename,
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
-      downloadUrl: `/api/workbenchShell:attachmentsGet?id=${encodeURIComponent(file.id)}`,
+      downloadUrl: attachmentDownloadPath(file.id, projectId, deliverableId, file.large),
       previewUrl:
         `/api/plmWorkbench:ipdDeliverablePreview?projectId=${encodeURIComponent(projectId)}` +
         `&deliverableId=${encodeURIComponent(String(deliverableId))}` +

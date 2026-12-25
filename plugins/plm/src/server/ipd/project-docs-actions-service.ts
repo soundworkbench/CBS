@@ -48,6 +48,7 @@ const DeliverablePreviewQuerySchema = z
     projectId: z.string().trim().min(1).max(120),
     deliverableId: DeliverableIdSchema,
     attachmentId: z.string().uuid().optional(),
+    download: z.boolean().optional(),
   })
   .strict();
 
@@ -161,7 +162,10 @@ export async function previewProjectDeliverable(
   const filename = safeDispositionName(record.filename || target.filename, 'attachment');
   const ext = fileExtension(filename);
   const declaredMime = String(record.mimeType || target.mimeType || '').toLowerCase();
-  const body = Buffer.from(content);
+  const body = Buffer.isBuffer(content) ? content : Buffer.from(content);
+  if (parsed.data.download) {
+    return { contentType: 'application/octet-stream', disposition: 'attachment', filename, body, sandboxCsp: true };
+  }
 
   // Stored XSS defense: NEVER return inline for html/svg/js/xml
   if (DANGEROUS_INLINE_EXTS.has(ext) || DANGEROUS_INLINE_MIME_RE.test(declaredMime)) {
@@ -179,7 +183,7 @@ export async function previewProjectDeliverable(
       contentType: INLINE_TEXT_EXT_MIME[ext],
       disposition: 'inline',
       filename,
-      body: Buffer.from(body.toString('utf8'), 'utf8'),
+      body,
       sandboxCsp: false,
     };
   }

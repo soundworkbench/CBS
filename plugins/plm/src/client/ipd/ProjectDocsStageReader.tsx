@@ -300,7 +300,7 @@ export function ProjectDocsStageReader({
                         size="sm"
                         variant="outline"
                         onClick={() => {
-                          if (firstAtt) void downloadDeliverable(firstAtt.id, firstAtt.filename);
+                          if (firstAtt) void downloadDeliverable(firstAtt.id, firstAtt.filename, projectId, doc.id);
                           else if (doc.contentMarkdown) downloadMarkdownDeliverable(doc.deliverableName, doc.contentMarkdown);
                         }}
                       >

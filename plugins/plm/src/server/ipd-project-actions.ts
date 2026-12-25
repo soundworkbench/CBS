@@ -350,7 +350,7 @@ export function createIpdProjectActions(
           {
             projectId,
             deliverableId,
-            ...(attachmentId ? { attachmentId } : {}),
+            ...(attachmentId ? { attachmentId, download: getQueryString(ctx, 'download') === '1' } : {}),
           },
           ctx,
         );
