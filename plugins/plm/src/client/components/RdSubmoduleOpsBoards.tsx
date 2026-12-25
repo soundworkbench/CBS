@@ -1,13 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
+  CollectionView,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import type { RdDashboardPolicy } from '../../shared/adminConfig';
 import type {
   RdDashboardCapacityData,
@@ -17,28 +13,55 @@ import type {
   RdDashboardTimesheetsData,
 } from '../../shared/ipd-ops/index';
 
-const CARD_STYLE: React.CSSProperties = {
-  background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 'var(--radius, 8px)',
-  padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10,
+type TestingNotReadyItem = RdDashboardTestingData['notReady'][number];
+type TestingStageItem = RdDashboardTestingData['stages'][number];
+type CapacityMatrixRow = RdDashboardCapacityData['matrix'][number];
+type TimesheetReminderItem = RdDashboardTimesheetsData['reminders'][number];
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+
+const SECTION_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
 };
 const KPI_GRID_STYLE: React.CSSProperties = {
-  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8,
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+  gap: 8,
 };
 const KPI_TILE_STYLE: React.CSSProperties = {
-  background: 'var(--muted)', border: '1px solid var(--border)', borderRadius: 6,
-  padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 4,
+  background: 'var(--muted)',
+  border: '1px solid var(--border)',
+  borderRadius: 6,
+  padding: '8px 10px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 4,
 };
 const SPLIT_GRID_STYLE: React.CSSProperties = {
-  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12,
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+  gap: 12,
 };
 const NUM_STYLE: React.CSSProperties = {
-  textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+  textAlign: 'right',
+  fontVariantNumeric: 'tabular-nums',
+  whiteSpace: 'nowrap',
 };
 const TITLE_STYLE: React.CSSProperties = {
-  margin: 0, fontSize: 'var(--sw-text-card-title)', fontWeight: 600, color: 'var(--foreground)',
+  margin: 0,
+  fontSize: 'var(--sw-text-card-title)',
+  fontWeight: 600,
+  color: 'var(--foreground)',
 };
 const BAR_TRACK_STYLE: React.CSSProperties = {
-  width: '100%', minWidth: 80, height: 6, borderRadius: 3, background: 'var(--muted)', overflow: 'hidden',
+  width: '100%',
+  minWidth: 80,
+  height: 6,
+  borderRadius: 3,
+  background: 'var(--muted)',
+  overflow: 'hidden',
 };
 
 function fmtPct(value: number | undefined): string {
@@ -90,6 +113,13 @@ function ShareBar({ pct, danger = false }: { pct: number; danger?: boolean }) {
   );
 }
 
+const getTestingNotReadyId = (plan: TestingNotReadyItem) => `${plan.projectId}:${plan.planCode}`;
+const getTestingStageId = (item: TestingStageItem) => item.stage;
+const getCapacityAlertId = (person: RdDashboardCapacityLoadItem) => person.member;
+const getCapacityMatrixId = (row: CapacityMatrixRow) => row.group;
+const getTimesheetShareId = (row: RdDashboardTimesheetShareItem) => row.group;
+const getTimesheetReminderId = (item: TimesheetReminderItem) => item.member;
+
 export function TestingOverviewBoard({
   data,
   thresholds,
@@ -99,8 +129,145 @@ export function TestingOverviewBoard({
 }) {
   const { summary, notReady, stages } = data;
   const exitPct = thresholds?.testExitPassRatePct ?? 95;
+
+  const notReadyColumns = useMemo<readonly CollectionColumnOption<TestingNotReadyItem>[]>(
+    () => [
+      {
+        key: 'planCode',
+        label: '计划名称',
+        primary: true,
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (plan) => plan.planCode,
+        render: (plan) => (
+          <span
+            data-testing-not-ready={plan.planCode}
+            style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}
+          >
+            {plan.planCode}
+          </span>
+        ),
+      },
+      {
+        key: 'projectId',
+        label: '关联项目',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (plan) => plan.projectId,
+        render: (plan) => plan.projectId,
+      },
+      {
+        key: 'stage',
+        label: '阶段',
+        width: 88,
+        minWidth: 76,
+        filter: 'text',
+        filterValueGetter: (plan) => plan.stage || '',
+        render: (plan) => plan.stage || '—',
+      },
+      {
+        key: 'passRate',
+        label: '通过率',
+        align: 'right',
+        width: 96,
+        minWidth: 84,
+        filter: 'number',
+        filterValueGetter: (plan) => plan.passRate,
+        render: (plan) => <span style={NUM_STYLE}>{fmtPct(plan.passRate)}</span>,
+      },
+      {
+        key: 'openCriticalMajor',
+        label: '未关闭高优缺陷数',
+        align: 'right',
+        width: 130,
+        minWidth: 112,
+        filter: 'number',
+        filterValueGetter: (plan) => plan.openCriticalMajor,
+        render: (plan) => <span style={NUM_STYLE}>{plan.openCriticalMajor}</span>,
+      },
+      {
+        key: 'exitStatus',
+        label: '准出状态',
+        minWidth: 170,
+        filter: 'text',
+        filterValueGetter: (plan) => {
+          const lowRate = plan.passRate < exitPct;
+          const hasBlockers = plan.openCriticalMajor > 0;
+          return lowRate && hasBlockers
+            ? `未达准出 <${exitPct}% 且有高优缺陷`
+            : lowRate
+              ? `通过率 <${exitPct}%`
+              : '存在未闭环高优缺陷';
+        },
+        render: (plan) => {
+          const lowRate = plan.passRate < exitPct;
+          const hasBlockers = plan.openCriticalMajor > 0;
+          const reason = lowRate && hasBlockers
+            ? `未达准出 <${exitPct}% 且有高优缺陷`
+            : lowRate
+              ? `通过率 <${exitPct}%`
+              : '存在未闭环高优缺陷';
+          return <StatusPill tone="danger">{reason}</StatusPill>;
+        },
+      },
+    ],
+    [exitPct],
+  );
+
+  const stageColumns = useMemo<readonly CollectionColumnOption<TestingStageItem>[]>(
+    () => [
+      {
+        key: 'stage',
+        label: '阶段',
+        primary: true,
+        width: 100,
+        minWidth: 84,
+        filter: 'text',
+        filterValueGetter: (item) => item.stage,
+        render: (item) => (
+          <span data-testing-stage={item.stage} style={{ fontWeight: 500 }}>
+            {item.stage}
+          </span>
+        ),
+      },
+      {
+        key: 'progress',
+        label: '通过率进度',
+        minWidth: 160,
+        render: (item) => <ShareBar pct={item.passRate} danger={item.passRate < exitPct} />,
+      },
+      {
+        key: 'passRate',
+        label: '通过率',
+        align: 'right',
+        width: 96,
+        minWidth: 84,
+        filter: 'number',
+        filterValueGetter: (item) => item.passRate,
+        render: (item) => <span style={NUM_STYLE}>{fmtPct(item.passRate)}</span>,
+      },
+      {
+        key: 'exitStatus',
+        label: '准出状态',
+        minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (item) =>
+          item.passRate >= exitPct ? `达标 ≥${exitPct}%` : `低于 ${exitPct}%`,
+        render: (item) => {
+          const ok = item.passRate >= exitPct;
+          return (
+            <StatusPill tone={ok ? 'ok' : 'warn'}>
+              {ok ? `达标 ≥${exitPct}%` : `低于 ${exitPct}%`}
+            </StatusPill>
+          );
+        },
+      },
+    ],
+    [exitPct],
+  );
+
   return (
-    <div data-testid="rd-submodule-board-testing" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div data-testid="rd-submodule-board-testing" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <KpiStrip
         items={[
           { label: '测试计划总数', value: summary.total },
@@ -110,93 +277,39 @@ export function TestingOverviewBoard({
           { label: '缺陷关闭率', value: fmtPct(summary.defectClosureRate) },
         ]}
       />
-      <div style={CARD_STYLE}>
+      <div style={SECTION_STYLE}>
         <h3 style={TITLE_STYLE}>临近评审未达准出清单</h3>
-        <Table aria-label="临近评审未达准出清单">
-          <TableHeader>
-            <TableRow>
-              <TableHead>计划名称</TableHead>
-              <TableHead>关联项目</TableHead>
-              <TableHead>阶段</TableHead>
-              <TableHead style={NUM_STYLE}>通过率</TableHead>
-              <TableHead style={NUM_STYLE}>未关闭高优缺陷数</TableHead>
-              <TableHead>准出状态</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {notReady.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                  当前无临近评审未达准出的测试计划
-                </TableCell>
-              </TableRow>
-            ) : (
-              notReady.map((plan) => {
-                const lowRate = plan.passRate < exitPct;
-                const hasBlockers = plan.openCriticalMajor > 0;
-                const reason = lowRate && hasBlockers
-                  ? `未达准出 <${exitPct}% 且有高优缺陷`
-                  : lowRate
-                    ? `通过率 <${exitPct}%`
-                    : '存在未闭环高优缺陷';
-                return (
-                  <TableRow key={`${plan.projectId}:${plan.planCode}`} data-testing-not-ready={plan.planCode}>
-                    <TableCell style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}>
-                      {plan.planCode}
-                    </TableCell>
-                    <TableCell>{plan.projectId}</TableCell>
-                    <TableCell>{plan.stage || '—'}</TableCell>
-                    <TableCell style={NUM_STYLE}>{fmtPct(plan.passRate)}</TableCell>
-                    <TableCell style={NUM_STYLE}>{plan.openCriticalMajor}</TableCell>
-                    <TableCell>
-                      <StatusPill tone="danger">{reason}</StatusPill>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+        <CollectionView<TestingNotReadyItem>
+          label="临近评审未达准出清单"
+          manual
+          items={notReady}
+          getItemId={getTestingNotReadyId}
+          totalCount={notReady.length}
+          columns={notReadyColumns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '临近评审未达准出清单.csv' }}
+          emptyTitle="当前无临近评审未达准出的测试计划"
+        />
       </div>
-      <div style={CARD_STYLE}>
+      <div style={SECTION_STYLE}>
         <h3 style={TITLE_STYLE}>EVT、DVT、PVT 分阶段通过率</h3>
-        <Table aria-label="分阶段通过率">
-          <TableHeader>
-            <TableRow>
-              <TableHead>阶段</TableHead>
-              <TableHead>通过率进度</TableHead>
-              <TableHead style={NUM_STYLE}>通过率</TableHead>
-              <TableHead>准出状态</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {stages.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                  暂无分阶段测试数据
-                </TableCell>
-              </TableRow>
-            ) : (
-              stages.map((item) => {
-                const ok = item.passRate >= exitPct;
-                return (
-                  <TableRow key={item.stage} data-testing-stage={item.stage}>
-                    <TableCell style={{ fontWeight: 500 }}>{item.stage}</TableCell>
-                    <TableCell style={{ width: '45%' }}>
-                      <ShareBar pct={item.passRate} danger={!ok} />
-                    </TableCell>
-                    <TableCell style={NUM_STYLE}>{fmtPct(item.passRate)}</TableCell>
-                    <TableCell>
-                      <StatusPill tone={ok ? 'ok' : 'warn'}>
-                        {ok ? `达标 ≥${exitPct}%` : `低于 ${exitPct}%`}
-                      </StatusPill>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+        <CollectionView<TestingStageItem>
+          label="分阶段通过率"
+          manual
+          items={stages}
+          getItemId={getTestingStageId}
+          totalCount={stages.length}
+          columns={stageColumns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '分阶段通过率.csv' }}
+          emptyTitle="暂无分阶段测试数据"
+        />
       </div>
     </div>
   );
@@ -204,15 +317,142 @@ export function TestingOverviewBoard({
 
 export function CapacityOverviewBoard({ data }: { data: RdDashboardCapacityData }) {
   const { summary, overloaded, conflicts, matrix } = data;
-  const mergedMap = new Map<string, RdDashboardCapacityLoadItem>();
-  for (const item of [...overloaded, ...conflicts]) {
-    if (!mergedMap.has(item.member)) mergedMap.set(item.member, item);
-  }
-  const alertPeople = [...mergedMap.values()].sort((a, b) => b.loadPct - a.loadPct);
-  const weekHeaders = matrix[0]?.loads.map((l) => l.week) ?? [];
+  const alertPeople = useMemo(() => {
+    const mergedMap = new Map<string, RdDashboardCapacityLoadItem>();
+    for (const item of [...overloaded, ...conflicts]) {
+      if (!mergedMap.has(item.member)) mergedMap.set(item.member, item);
+    }
+    return [...mergedMap.values()].sort((a, b) => b.loadPct - a.loadPct);
+  }, [conflicts, overloaded]);
+  const weekHeaders = useMemo(() => matrix[0]?.loads.map((l) => l.week) ?? [], [matrix]);
+
+  const alertColumns = useMemo<readonly CollectionColumnOption<RdDashboardCapacityLoadItem>[]>(
+    () => [
+      {
+        key: 'member',
+        label: '姓名',
+        primary: true,
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (person) => person.member,
+        render: (person) => (
+          <span data-capacity-alert={person.member} style={{ fontWeight: 500 }}>
+            {person.member}
+          </span>
+        ),
+      },
+      {
+        key: 'group',
+        label: '专业组',
+        minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (person) => groupLabel(person.group),
+        render: (person) => groupLabel(person.group),
+      },
+      {
+        key: 'loadPct',
+        label: '当前负载率',
+        align: 'right',
+        width: 108,
+        minWidth: 96,
+        filter: 'number',
+        filterValueGetter: (person) => person.loadPct,
+        render: (person) => <span style={NUM_STYLE}>{fmtPct(person.loadPct)}</span>,
+      },
+      {
+        key: 'projectCount',
+        label: '并行项目数',
+        align: 'right',
+        width: 108,
+        minWidth: 96,
+        filter: 'number',
+        filterValueGetter: (person) => person.projects.length,
+        render: (person) => (
+          <span style={NUM_STYLE} title={person.projects.join('、')}>
+            {person.projects.length}
+          </span>
+        ),
+      },
+      {
+        key: 'loadStatus',
+        label: '负载状态',
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (person) => {
+          const isConflict = person.projects.length > 1;
+          if (person.overloaded && isConflict) return '超载且多项目冲突';
+          if (person.overloaded) return '超载 >100%';
+          if (isConflict) return '多项目冲突';
+          if (person.idle) return '空闲 <50%';
+          return '正常';
+        },
+        render: (person) => {
+          const isConflict = person.projects.length > 1;
+          const badge = person.overloaded && isConflict
+            ? { tone: 'danger' as const, text: '超载且多项目冲突' }
+            : person.overloaded
+              ? { tone: 'danger' as const, text: '超载 >100%' }
+              : isConflict
+                ? { tone: 'warn' as const, text: '多项目冲突' }
+                : person.idle
+                  ? { tone: 'quiet' as const, text: '空闲 <50%' }
+                  : { tone: 'ok' as const, text: '正常' };
+          return <StatusPill tone={badge.tone}>{badge.text}</StatusPill>;
+        },
+      },
+    ],
+    [],
+  );
+
+  const matrixColumns = useMemo<readonly CollectionColumnOption<CapacityMatrixRow>[]>(
+    () => [
+      {
+        key: 'group',
+        label: '专业组',
+        primary: true,
+        minWidth: 130,
+        filter: 'text',
+        filterValueGetter: (row) => groupLabel(row.group),
+        render: (row) => (
+          <span data-capacity-matrix-row={row.group} style={{ fontWeight: 500 }}>
+            {groupLabel(row.group)}
+          </span>
+        ),
+      },
+      ...weekHeaders.map<CollectionColumnOption<CapacityMatrixRow>>((week) => ({
+        key: `week:${week}`,
+        label: week,
+        align: 'right',
+        minWidth: 108,
+        filter: 'number',
+        filterValueGetter: (row) => row.loads.find((l) => l.week === week)?.loadPct ?? null,
+        render: (row) => {
+          const cell = row.loads.find((l) => l.week === week);
+          if (!cell) return '—';
+          const band = cell.loadPct > 100 ? 'overload' : cell.loadPct < 50 ? 'idle' : 'normal';
+          return (
+            <span
+              data-capacity-cell={`${row.group}:${cell.week}`}
+              data-load-band={band}
+              style={NUM_STYLE}
+            >
+              {band === 'overload' ? (
+                <StatusPill tone="danger">{fmtPct(cell.loadPct)}</StatusPill>
+              ) : band === 'idle' ? (
+                <StatusPill tone="quiet">{fmtPct(cell.loadPct)}</StatusPill>
+              ) : (
+                fmtPct(cell.loadPct)
+              )}
+            </span>
+          );
+        },
+      })),
+    ],
+    [weekHeaders],
+  );
 
   return (
-    <div data-testid="rd-submodule-board-capacity" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div data-testid="rd-submodule-board-capacity" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <KpiStrip
         items={[
           { label: '参与总人数', value: summary.participants },
@@ -221,101 +461,39 @@ export function CapacityOverviewBoard({ data }: { data: RdDashboardCapacityData 
           { label: '空闲人数', value: summary.idle },
         ]}
       />
-      <div style={CARD_STYLE}>
+      <div style={SECTION_STYLE}>
         <h3 style={TITLE_STYLE}>超载与多项目冲突人员清单</h3>
-        <Table aria-label="超载与多项目冲突人员清单">
-          <TableHeader>
-            <TableRow>
-              <TableHead>姓名</TableHead>
-              <TableHead>专业组</TableHead>
-              <TableHead style={NUM_STYLE}>当前负载率</TableHead>
-              <TableHead style={NUM_STYLE}>并行项目数</TableHead>
-              <TableHead>负载状态</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {alertPeople.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                  当前无超载或多项目冲突人员
-                </TableCell>
-              </TableRow>
-            ) : (
-              alertPeople.map((person) => {
-                const isConflict = person.projects.length > 1;
-                const badge = person.overloaded && isConflict
-                  ? { tone: 'danger' as const, text: '超载且多项目冲突' }
-                  : person.overloaded
-                    ? { tone: 'danger' as const, text: '超载 >100%' }
-                    : isConflict
-                      ? { tone: 'warn' as const, text: '多项目冲突' }
-                      : person.idle
-                        ? { tone: 'quiet' as const, text: '空闲 <50%' }
-                        : { tone: 'ok' as const, text: '正常' };
-                return (
-                  <TableRow key={person.member} data-capacity-alert={person.member}>
-                    <TableCell style={{ fontWeight: 500 }}>{person.member}</TableCell>
-                    <TableCell>{groupLabel(person.group)}</TableCell>
-                    <TableCell style={NUM_STYLE}>{fmtPct(person.loadPct)}</TableCell>
-                    <TableCell style={NUM_STYLE} title={person.projects.join('、')}>
-                      {person.projects.length}
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill tone={badge.tone}>{badge.text}</StatusPill>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+        <CollectionView<RdDashboardCapacityLoadItem>
+          label="超载与多项目冲突人员清单"
+          manual
+          items={alertPeople}
+          getItemId={getCapacityAlertId}
+          totalCount={alertPeople.length}
+          columns={alertColumns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '超载与多项目冲突人员清单.csv' }}
+          emptyTitle="当前无超载或多项目冲突人员"
+        />
       </div>
-      <div style={CARD_STYLE}>
+      <div style={SECTION_STYLE}>
         <h3 style={TITLE_STYLE}>专业组未来 4 周负载矩阵</h3>
-        <Table aria-label="专业组未来4周负载矩阵">
-          <TableHeader>
-            <TableRow>
-              <TableHead>专业组</TableHead>
-              {weekHeaders.map((week) => (
-                <TableHead key={week} style={NUM_STYLE}>{week}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {matrix.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={1 + weekHeaders.length} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                  暂无专业组负载矩阵数据
-                </TableCell>
-              </TableRow>
-            ) : (
-              matrix.map((row) => (
-                <TableRow key={row.group} data-capacity-matrix-row={row.group}>
-                  <TableCell style={{ fontWeight: 500 }}>{groupLabel(row.group)}</TableCell>
-                  {row.loads.map((cell) => {
-                    const band = cell.loadPct > 100 ? 'overload' : cell.loadPct < 50 ? 'idle' : 'normal';
-                    return (
-                      <TableCell
-                        key={cell.week}
-                        style={NUM_STYLE}
-                        data-capacity-cell={`${row.group}:${cell.week}`}
-                        data-load-band={band}
-                      >
-                        {band === 'overload' ? (
-                          <StatusPill tone="danger">{fmtPct(cell.loadPct)}</StatusPill>
-                        ) : band === 'idle' ? (
-                          <StatusPill tone="quiet">{fmtPct(cell.loadPct)}</StatusPill>
-                        ) : (
-                          <span>{fmtPct(cell.loadPct)}</span>
-                        )}
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+        <CollectionView<CapacityMatrixRow>
+          label="专业组未来4周负载矩阵"
+          manual
+          items={matrix}
+          getItemId={getCapacityMatrixId}
+          totalCount={matrix.length}
+          columns={matrixColumns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '专业组未来4周负载矩阵.csv' }}
+          emptyTitle="暂无专业组负载矩阵数据"
+        />
       </div>
     </div>
   );
@@ -330,47 +508,113 @@ function TimesheetShareCard({
   colLabel: string;
   rows: RdDashboardTimesheetShareItem[];
 }) {
+  const columns = useMemo<readonly CollectionColumnOption<RdDashboardTimesheetShareItem>[]>(
+    () => [
+      {
+        key: 'group',
+        label: colLabel,
+        primary: true,
+        minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (row) => row.group,
+        render: (row) => <span style={{ fontWeight: 500 }}>{row.group}</span>,
+      },
+      {
+        key: 'bar',
+        label: '占比分布',
+        minWidth: 120,
+        render: (row) => <ShareBar pct={row.sharePct} />,
+      },
+      {
+        key: 'hours',
+        label: '工时',
+        align: 'right',
+        width: 88,
+        minWidth: 78,
+        filter: 'number',
+        filterValueGetter: (row) => row.hours,
+        render: (row) => <span style={NUM_STYLE}>{row.hours} h</span>,
+      },
+      {
+        key: 'sharePct',
+        label: '占比',
+        align: 'right',
+        width: 84,
+        minWidth: 76,
+        filter: 'number',
+        filterValueGetter: (row) => row.sharePct,
+        render: (row) => <span style={NUM_STYLE}>{fmtPct(row.sharePct)}</span>,
+      },
+    ],
+    [colLabel],
+  );
+
   return (
-    <div style={CARD_STYLE}>
+    <div style={SECTION_STYLE}>
       <h3 style={TITLE_STYLE}>{title}</h3>
-      <Table aria-label={title}>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{colLabel}</TableHead>
-            <TableHead>占比分布</TableHead>
-            <TableHead style={NUM_STYLE}>工时</TableHead>
-            <TableHead style={NUM_STYLE}>占比</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={4} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                暂无工时分布数据
-              </TableCell>
-            </TableRow>
-          ) : (
-            rows.map((row) => (
-              <TableRow key={row.group}>
-                <TableCell style={{ fontWeight: 500 }}>{row.group}</TableCell>
-                <TableCell style={{ width: '36%' }}>
-                  <ShareBar pct={row.sharePct} />
-                </TableCell>
-                <TableCell style={NUM_STYLE}>{row.hours} h</TableCell>
-                <TableCell style={NUM_STYLE}>{fmtPct(row.sharePct)}</TableCell>
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+      <CollectionView<RdDashboardTimesheetShareItem>
+        label={title}
+        manual
+        items={rows}
+        getItemId={getTimesheetShareId}
+        totalCount={rows.length}
+        columns={columns}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        exportable={{ fileName: `${title}.csv` }}
+        emptyTitle="暂无工时分布数据"
+      />
     </div>
   );
 }
 
 export function TimesheetsOverviewBoard({ data }: { data: RdDashboardTimesheetsData }) {
   const { summary, byProject, byProductLine, reminders } = data;
+
+  const reminderColumns = useMemo<readonly CollectionColumnOption<TimesheetReminderItem>[]>(
+    () => [
+      {
+        key: 'member',
+        label: '姓名',
+        primary: true,
+        minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (item) => item.member,
+        render: (item) => (
+          <span data-timesheet-reminder={item.member} style={{ fontWeight: 500 }}>
+            {item.member}
+          </span>
+        ),
+      },
+      {
+        key: 'department',
+        label: '所属部门',
+        minWidth: 130,
+        filter: 'text',
+        filterValueGetter: (item) => item.department || '',
+        render: (item) => item.department || '—',
+      },
+      {
+        key: 'reminderStatus',
+        label: '提醒状态',
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (item) =>
+          item.missingDays ? `连续 ${item.missingDays} 天未填` : '连续未填报',
+        render: (item) => (
+          <StatusPill tone="warn">
+            {item.missingDays ? `连续 ${item.missingDays} 天未填` : '连续未填报'}
+          </StatusPill>
+        ),
+      },
+    ],
+    [],
+  );
+
   return (
-    <div data-testid="rd-submodule-board-timesheets" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div data-testid="rd-submodule-board-timesheets" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <KpiStrip
         items={[
           { label: '本周填报覆盖率', value: fmtPct(summary.coverageRate) },
@@ -383,38 +627,22 @@ export function TimesheetsOverviewBoard({ data }: { data: RdDashboardTimesheetsD
         <TimesheetShareCard title="按项目工时占比分布" colLabel="项目" rows={byProject} />
         <TimesheetShareCard title="按产品线工时占比分布" colLabel="产品线" rows={byProductLine} />
       </div>
-      <div style={CARD_STYLE}>
+      <div style={SECTION_STYLE}>
         <h3 style={TITLE_STYLE}>连续未填报提醒名单</h3>
-        <Table aria-label="连续未填报提醒名单">
-          <TableHeader>
-            <TableRow>
-              <TableHead>姓名</TableHead>
-              <TableHead>所属部门</TableHead>
-              <TableHead>提醒状态</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {reminders.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={3} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                  当前无连续未填报提醒人员
-                </TableCell>
-              </TableRow>
-            ) : (
-              reminders.map((item) => (
-                <TableRow key={item.member} data-timesheet-reminder={item.member}>
-                  <TableCell style={{ fontWeight: 500 }}>{item.member}</TableCell>
-                  <TableCell>{item.department || '—'}</TableCell>
-                  <TableCell>
-                    <StatusPill tone="warn">
-                      {item.missingDays ? `连续 ${item.missingDays} 天未填` : '连续未填报'}
-                    </StatusPill>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+        <CollectionView<TimesheetReminderItem>
+          label="连续未填报提醒名单"
+          manual
+          items={reminders}
+          getItemId={getTimesheetReminderId}
+          totalCount={reminders.length}
+          columns={reminderColumns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '连续未填报提醒名单.csv' }}
+          emptyTitle="当前无连续未填报提醒人员"
+        />
       </div>
     </div>
   );

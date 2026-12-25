@@ -1,14 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { DetailDrawer } from '@soundworkbench/workbench-kit';
-import { Button, EmptyState, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@soundworkbench/workbench-kit/table';
+  Button,
+  CollectionView,
+  DetailDrawer,
+  EmptyState,
+  StatusPill,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import type { PlanCompletionSummary } from '../../shared/ipd/planCompletionRate';
 import type { RdProject } from '../../shared/types';
 import { fetchIpdStageBaseline } from '../ipd/ipdEngineApi';
@@ -59,6 +57,27 @@ function explainItemReason(
   if (matchedAnomaly) return matchedAnomaly;
   return '未进入计分';
 }
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const AUDIT_EXPORTABLE = { fileName: '计划完成率核算明细.csv' } as const;
+
+interface AuditReviewRow {
+  id: string;
+  stageKey: string;
+  label: string;
+  stageLabel: string;
+  base: string;
+  plannedEnd: string;
+  end: string;
+  passedAt: string;
+  score: number | null;
+  isCharter: boolean;
+  isPlaceholder: boolean;
+  hasAnomaly: boolean;
+  reason: string;
+}
+
+const getAuditRowId = (row: AuditReviewRow) => row.id;
 
 export type AuditDrawerProject = Pick<
   RdProject,
@@ -159,6 +178,148 @@ export function PlanCompletionAuditDrawer({
     : isProductImprovement
       ? '产品改进 · 4评审计分'
       : null;
+
+  const auditRows = useMemo<AuditReviewRow[]>(() => {
+    if (!summary) return [];
+    const rows: AuditReviewRow[] = [];
+    if (showCharterRow) {
+      rows.push({
+        id: 'charter',
+        stageKey: 'charter',
+        label: '任务书评审',
+        stageLabel: '立项',
+        base: summary.t0 ?? '—',
+        plannedEnd: charterBaseline?.plannedEnd ?? '—',
+        end: '—',
+        passedAt: charterBaseline?.actualEnd ?? '—',
+        score: null,
+        isCharter: true,
+        isPlaceholder: false,
+        hasAnomaly: false,
+        reason: '仅作起点，不计分',
+      });
+    }
+    for (const item of visibleItems) {
+      rows.push({
+        id: item.stageKey,
+        stageKey: item.stageKey,
+        label: item.label,
+        stageLabel: PLAN_STAGE_LABELS[item.stageKey],
+        base: item.base ?? '—',
+        plannedEnd: item.plannedEnd ?? '—',
+        end: item.end ?? '—',
+        passedAt: item.passedAt ?? '—',
+        score: item.score ?? null,
+        isCharter: false,
+        isPlaceholder: Boolean(item.isPlaceholder),
+        hasAnomaly: summary.anomalies.some((a) => a.includes(item.label)),
+        reason: explainItemReason(item, summary.anomalies),
+      });
+    }
+    return rows;
+  }, [charterBaseline?.actualEnd, charterBaseline?.plannedEnd, showCharterRow, summary, visibleItems]);
+
+  const auditColumns = useMemo<readonly CollectionColumnOption<AuditReviewRow>[]>(
+    () => [
+      {
+        key: 'label',
+        label: '评审节点',
+        primary: true,
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (row) => `${row.label} ${row.stageLabel}`,
+        render: (row) => (
+          <div data-audit-review-row={row.stageKey}>
+            <div style={{ fontWeight: 500 }}>{row.label}</div>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{row.stageLabel}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'base',
+        label: '起算日 B',
+        width: 112,
+        minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (row) => row.base,
+        render: (row) => (
+          <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{row.base}</span>
+        ),
+      },
+      {
+        key: 'plannedEnd',
+        label: '计划完成日 P',
+        width: 116,
+        minWidth: 104,
+        filter: 'text',
+        filterValueGetter: (row) => row.plannedEnd,
+        render: (row) => (
+          <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{row.plannedEnd}</span>
+        ),
+      },
+      {
+        key: 'end',
+        label: '计算截止日 E',
+        width: 116,
+        minWidth: 104,
+        filter: 'text',
+        filterValueGetter: (row) => row.end,
+        render: (row) => (
+          <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{row.end}</span>
+        ),
+      },
+      {
+        key: 'passedAt',
+        label: '原始通过日',
+        width: 112,
+        minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (row) => row.passedAt,
+        render: (row) => (
+          <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{row.passedAt}</span>
+        ),
+      },
+      {
+        key: 'score',
+        label: '单项得分',
+        align: 'right',
+        width: 96,
+        minWidth: 88,
+        filter: 'number',
+        filterValueGetter: (row) => row.score,
+        render: (row) => (
+          <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', fontWeight: 500 }}>
+            {formatScore(row.score)}
+          </span>
+        ),
+      },
+      {
+        key: 'reason',
+        label: '计分原因',
+        minWidth: 170,
+        filter: 'text',
+        filterValueGetter: (row) => row.reason,
+        render: (row) => {
+          if (row.isCharter) {
+            return <StatusPill tone="quiet">仅作起点，不计分</StatusPill>;
+          }
+          if (row.isPlaceholder) {
+            return (
+              <span data-placeholder-badge="true">
+                <StatusPill tone="info">暂占位，不代表通过</StatusPill>
+              </span>
+            );
+          }
+          return (
+            <span style={{ fontSize: 12, color: row.hasAnomaly ? 'var(--destructive)' : 'var(--muted-foreground)' }}>
+              {row.reason}
+            </span>
+          );
+        },
+      },
+    ],
+    [],
+  );
 
   return (
     <DetailDrawer
@@ -357,95 +518,25 @@ export function PlanCompletionAuditDrawer({
 
             {publicTask ? (
               <EmptyState title="公共研发任务流程无需正式评审，不计入计划完成率考核" />
-            ) : loading && !summary ? (
-              <div role="status" style={{ fontSize: 13, color: 'var(--muted-foreground)', padding: '16px 0' }}>
-                正在加载核算明细…
-              </div>
-            ) : !summary ? (
+            ) : !summary && !loading ? (
               <EmptyState title="暂无计划完成率核算数据" />
             ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <Table aria-label={auditTableLabel}>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead scope="col">评审节点</TableHead>
-                      <TableHead scope="col">起算日 B</TableHead>
-                      <TableHead scope="col">计划完成日 P</TableHead>
-                      <TableHead scope="col">计算截止日 E</TableHead>
-                      <TableHead scope="col">原始通过日</TableHead>
-                      <TableHead scope="col" align="right">单项得分</TableHead>
-                      <TableHead scope="col">计分原因</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {/* Charter review row: fixed non-scored origin for standard 6-stage product dev */}
-                    {showCharterRow && (
-                      <TableRow data-audit-review-row="charter">
-                        <TableCell>
-                          <div style={{ fontWeight: 500 }}>任务书评审</div>
-                          <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>立项</div>
-                        </TableCell>
-                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                          {summary.t0 ?? '—'}
-                        </TableCell>
-                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                          {charterBaseline?.plannedEnd ?? '—'}
-                        </TableCell>
-                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>—</TableCell>
-                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                          {charterBaseline?.actualEnd ?? '—'}
-                        </TableCell>
-                        <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                          —
-                        </TableCell>
-                        <TableCell>
-                          <StatusPill tone="quiet">仅作起点，不计分</StatusPill>
-                        </TableCell>
-                      </TableRow>
-                    )}
-
-                    {/* Scored formal reviews (5 for product dev / trend dev, 4 for product improvement) */}
-                    {visibleItems.map((item) => {
-                      const reason = explainItemReason(item, summary.anomalies);
-                      const hasItemAnomaly = summary.anomalies.some((a) => a.includes(item.label));
-                      return (
-                        <TableRow key={item.stageKey} data-audit-review-row={item.stageKey}>
-                          <TableCell>
-                            <div style={{ fontWeight: 500 }}>{item.label}</div>
-                            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                              {PLAN_STAGE_LABELS[item.stageKey]}
-                            </div>
-                          </TableCell>
-                          <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            {item.base ?? '—'}
-                          </TableCell>
-                          <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            {item.plannedEnd ?? '—'}
-                          </TableCell>
-                          <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            {item.end ?? '—'}
-                          </TableCell>
-                          <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                            {item.passedAt ?? '—'}
-                          </TableCell>
-                          <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', fontWeight: 500 }}>
-                            {formatScore(item.score)}
-                          </TableCell>
-                          <TableCell>
-                            {item.isPlaceholder ? (
-                              <StatusPill tone="info" data-placeholder-badge="true">暂占位，不代表通过</StatusPill>
-                            ) : hasItemAnomaly ? (
-                              <span style={{ fontSize: 12, color: 'var(--destructive)' }}>{reason}</span>
-                            ) : (
-                              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{reason}</span>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
+              <CollectionView<AuditReviewRow>
+                label={auditTableLabel}
+                manual
+                items={auditRows}
+                getItemId={getAuditRowId}
+                totalCount={auditRows.length}
+                columns={auditColumns}
+                modes={LIST_ONLY_MODES}
+                defaultDisplayMode="list"
+                tableEngine="grid"
+                density="compact"
+                exportable={AUDIT_EXPORTABLE}
+                loading={loading && !summary}
+                loadingMessage="正在加载核算明细…"
+                emptyTitle="暂无计划完成率核算数据"
+              />
             )}
           </div>
           )}
@@ -483,9 +574,9 @@ export function PlanCompletionAuditDrawer({
                           {chg.approved ? '已审批' : '未审批'}
                         </StatusPill>
                         {chg.unapprovedChangeAnomaly && (
-                          <StatusPill tone="danger" data-unapproved-anomaly="true">
-                            公司级未经审批异常
-                          </StatusPill>
+                          <span data-unapproved-anomaly="true">
+                            <StatusPill tone="danger">公司级未经审批异常</StatusPill>
+                          </span>
                         )}
                       </div>
                       <span style={{ fontSize: 12, color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>

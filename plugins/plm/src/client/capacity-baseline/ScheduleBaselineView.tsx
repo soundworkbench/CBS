@@ -1,7 +1,12 @@
-import { Alert, Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import { RdSelect } from '../ui/RdSelect';
 import React, { useMemo, useState } from 'react';
+import {
+  Alert,
+  Button,
+  CollectionView,
+  StatusPill,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { RdSelect } from '../ui/RdSelect';
 import {
   BASELINE_GATE_CODES,
   BASELINE_GATE_LABELS,
@@ -13,6 +18,10 @@ import {
 } from '../../shared/capacity-baseline/index';
 
 type ScheduleBaselineComparisonNode = ScheduleBaselineComparisonResponse['nodes'][number];
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const BASELINE_EXPORTABLE = { fileName: '计划基线偏差对比.csv' } as const;
+const getBaselineNodeId = (node: ScheduleBaselineComparisonNode) => `${node.nodeKey}-${node.nodeCode}`;
 import {
   cardStyle,
   CB_TOKENS,
@@ -67,17 +76,16 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
 
   const summary = comparison?.summary ?? null;
 
-  const columns = useMemo<readonly WorkbenchColumn<ScheduleBaselineComparisonNode>[]>(() => [
+  const columns = useMemo<readonly CollectionColumnOption<ScheduleBaselineComparisonNode>[]>(() => [
     {
       key: 'node',
-      header: '阶段 / 节点',
-      cell: (node) => (
-        <div
-          ref={(el) => {
-            const tr = el?.closest('tr');
-            if (tr) tr.dataset.testid = `baseline-row-${node.nodeCode}`;
-          }}
-        >
+      label: '阶段 / 节点',
+      primary: true,
+      minWidth: 180,
+      filter: 'text',
+      filterValueGetter: (node) => `${node.nodeName} ${node.nodeCode} ${node.stageLabel ?? ''}`.trim(),
+      render: (node) => (
+        <div data-testid={`baseline-row-${node.nodeCode}`}>
           <div style={{ fontWeight: 600, color: CB_TOKENS.textPrimary }}>{node.nodeName}</div>
           <div style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>
             {node.nodeCode}
@@ -88,27 +96,43 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
     },
     {
       key: 'baselinePlannedEnd',
-      header: '冻结基线日',
+      label: '冻结基线日',
       align: 'center',
-      cell: (node) => <span style={{ fontFamily: 'monospace' }}>{node.baselinePlannedEnd ?? '—'}</span>,
+      width: 120,
+      minWidth: 108,
+      filter: 'text',
+      filterValueGetter: (node) => node.baselinePlannedEnd ?? '',
+      render: (node) => <span style={{ fontFamily: 'monospace' }}>{node.baselinePlannedEnd ?? '—'}</span>,
     },
     {
       key: 'currentPlannedEnd',
-      header: '当前计划日',
+      label: '当前计划日',
       align: 'center',
-      cell: (node) => <span style={{ fontFamily: 'monospace' }}>{node.currentPlannedEnd ?? '—'}</span>,
+      width: 120,
+      minWidth: 108,
+      filter: 'text',
+      filterValueGetter: (node) => node.currentPlannedEnd ?? '',
+      render: (node) => <span style={{ fontFamily: 'monospace' }}>{node.currentPlannedEnd ?? '—'}</span>,
     },
     {
       key: 'actualEnd',
-      header: '实际完成日',
+      label: '实际完成日',
       align: 'center',
-      cell: (node) => <span style={{ fontFamily: 'monospace' }}>{node.actualEnd ?? '—'}</span>,
+      width: 120,
+      minWidth: 108,
+      filter: 'text',
+      filterValueGetter: (node) => node.actualEnd ?? '',
+      render: (node) => <span style={{ fontFamily: 'monospace' }}>{node.actualEnd ?? '—'}</span>,
     },
     {
       key: 'slipDays',
-      header: '相对基线偏差',
+      label: '相对基线偏差',
       align: 'center',
-      cell: (node) => {
+      width: 120,
+      minWidth: 108,
+      filter: 'number',
+      filterValueGetter: (node) => node.slipDays,
+      render: (node) => {
         const slipColor =
           node.slipDays === null
             ? CB_TOKENS.textSecondary
@@ -129,9 +153,13 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
     },
     {
       key: 'varianceStatus',
-      header: '状态判定',
+      label: '状态判定',
       align: 'center',
-      cell: (node) => {
+      width: 112,
+      minWidth: 100,
+      filter: 'text',
+      filterValueGetter: (node) => varianceBadgeMeta(node.varianceStatus).label,
+      render: (node) => {
         const badge = varianceBadgeMeta(node.varianceStatus);
         return <StatusPill tone={badge.tone}>{badge.label}</StatusPill>;
       },
@@ -359,15 +387,22 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
       )}
 
       {/* Variance Comparison Table */}
-      <div style={{ ...cardStyle, padding: 0, overflowX: 'auto' }} data-testid="baseline-variance-table">
-        <WorkbenchDataTable<ScheduleBaselineComparisonNode>
+      <div data-testid="baseline-variance-table">
+        <CollectionView<ScheduleBaselineComparisonNode>
           label="计划基线偏差对比"
-          rows={comparison?.nodes ?? []}
+          manual
+          items={comparison?.nodes ?? []}
+          getItemId={getBaselineNodeId}
+          totalCount={comparison?.nodes.length ?? 0}
           columns={columns}
-          rowKey={(node) => `${node.nodeKey}-${node.nodeCode}`}
-          pagination={null}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={BASELINE_EXPORTABLE}
           loading={loading && (!comparison || comparison.nodes.length === 0)}
-          empty="暂无可对比的流程节点数据"
+          loadingMessage="正在加载计划基线对比…"
+          emptyTitle="暂无可对比的流程节点数据"
         />
       </div>
     </div>

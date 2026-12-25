@@ -1,9 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, DetailDrawer,
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  Button,
+  CollectionView,
+  DetailDrawer,
+  StatusPill,
+  type CollectionColumnOption,
 } from '@soundworkbench/workbench-kit';
-import { Button, EmptyState, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/table';
 import { RotateCcw } from 'lucide-react';
 import { errorText } from '../api/feedback';
 import {
@@ -11,6 +18,10 @@ import {
   restoreIpdProject,
   type RecycleBinProjectItem,
 } from '../ipd/ipdEngineApi';
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const RECYCLE_BIN_EXPORTABLE = { fileName: '项目回收站.csv' } as const;
+const getRecycleBinRowId = (item: RecycleBinProjectItem) => item.work_item_id;
 
 export interface ProjectRecycleBinDrawerProps {
   open: boolean;
@@ -105,6 +116,109 @@ export function ProjectRecycleBinDrawer({
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  const columns = useMemo<readonly CollectionColumnOption<RecycleBinProjectItem>[]>(
+    () => [
+      {
+        key: 'name',
+        label: '项目名称',
+        primary: true,
+        minWidth: 160,
+        filter: 'text',
+        filterValueGetter: (item) => item.name,
+        render: (item) => (
+          <span data-recycle-bin-row={item.work_item_id} style={{ fontWeight: 500 }}>
+            {item.name}
+          </span>
+        ),
+      },
+      {
+        key: 'source',
+        label: '来源',
+        width: 84,
+        minWidth: 76,
+        filter: 'text',
+        filterValueGetter: (item) => (item.source === 'meegle' ? '飞书' : '本地'),
+        render: (item) => {
+          const isMeegle = item.source === 'meegle';
+          return <StatusPill tone={isMeegle ? 'info' : 'quiet'}>{isMeegle ? '飞书' : '本地'}</StatusPill>;
+        },
+      },
+      {
+        key: 'line_name',
+        label: '产品线',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (item) => item.line_name || '未分线',
+        render: (item) => (
+          <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
+            {item.line_name || '未分线'}
+          </span>
+        ),
+      },
+      {
+        key: 'stage',
+        label: '阶段',
+        width: 90,
+        minWidth: 76,
+        filter: 'text',
+        filterValueGetter: (item) => item.stage || '',
+        render: (item) => (
+          <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
+            {item.stage || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'deleted_by',
+        label: '删除人',
+        minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (item) => item.deleted_by_nickname || item.deleted_by_user_id || '',
+        render: (item) => (
+          <span className="rd-col-nowrap">
+            {item.deleted_by_nickname || item.deleted_by_user_id || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'deleted_at',
+        label: '删除时间',
+        minWidth: 145,
+        filter: 'text',
+        filterValueGetter: (item) => formatDeletedAt(item.deleted_at),
+        render: (item) => (
+          <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {formatDeletedAt(item.deleted_at)}
+          </span>
+        ),
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        align: 'right',
+        width: 100,
+        minWidth: 92,
+        render: (item) => {
+          const busy = restoringId === item.work_item_id;
+          return (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={Boolean(restoringId)}
+              data-restore-project={item.work_item_id}
+              onClick={() => setConfirmItem(item)}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              {busy ? '恢复中…' : '恢复'}
+            </Button>
+          );
+        },
+      },
+    ],
+    [restoringId],
+  );
+
   return (
     <>
       <DetailDrawer
@@ -154,82 +268,22 @@ export function ProjectRecycleBinDrawer({
             </div>
           )}
 
-          {loading && !items.length ? (
-            <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--muted-foreground)', fontSize: 13 }}>
-              正在加载回收站…
-            </div>
-          ) : (
-            <Table aria-label="项目回收站列表">
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">项目名称</TableHead>
-                  <TableHead scope="col">来源</TableHead>
-                  <TableHead scope="col">产品线</TableHead>
-                  <TableHead scope="col">阶段</TableHead>
-                  <TableHead scope="col">删除人</TableHead>
-                  <TableHead scope="col">删除时间</TableHead>
-                  <TableHead scope="col" align="right">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.length ? items.map(item => {
-                  const isMeegle = item.source === 'meegle';
-                  const busy = restoringId === item.work_item_id;
-                  return (
-                    <TableRow key={item.work_item_id} data-recycle-bin-row={item.work_item_id}>
-                      <TableCell>
-                        <span style={{ fontWeight: 500 }}>{item.name}</span>
-                      </TableCell>
-                      <TableCell>
-                        <StatusPill tone={isMeegle ? 'info' : 'quiet'}>
-                          {isMeegle ? '飞书' : '本地'}
-                        </StatusPill>
-                      </TableCell>
-                      <TableCell>
-                        <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
-                          {item.line_name || '未分线'}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
-                          {item.stage || '—'}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="rd-col-nowrap">
-                          {item.deleted_by_nickname || item.deleted_by_user_id || '—'}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                          {formatDeletedAt(item.deleted_at)}
-                        </span>
-                      </TableCell>
-                      <TableCell align="right">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={Boolean(restoringId)}
-                          data-restore-project={item.work_item_id}
-                          onClick={() => setConfirmItem(item)}
-                        >
-                          <RotateCcw size={13} aria-hidden="true" />
-                          {busy ? '恢复中…' : '恢复'}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                }) : (
-                  <TableRow>
-                    <TableCell colSpan={7} className="sw-table-empty">
-                      <EmptyState title="回收站为空" />
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          )}
+          <CollectionView<RecycleBinProjectItem>
+            label="项目回收站列表"
+            manual
+            items={items}
+            getItemId={getRecycleBinRowId}
+            totalCount={total}
+            columns={columns}
+            modes={LIST_ONLY_MODES}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            exportable={RECYCLE_BIN_EXPORTABLE}
+            loading={loading && items.length === 0}
+            loadingMessage="正在加载回收站…"
+            emptyTitle="回收站为空"
+          />
 
           {totalPages > 1 && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>

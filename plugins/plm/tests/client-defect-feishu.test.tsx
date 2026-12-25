@@ -4,6 +4,7 @@ import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   FeishuApprovalCardListResponse,
@@ -175,8 +176,10 @@ describe('Wave 3 Lane D: UnifiedDefectBoard component', () => {
     });
 
     expect(container.querySelector('[data-testid="defect-kpi-total"]')?.textContent).toContain('2');
-    expect(container.querySelector('[data-testid="severity-dot-ISS-2026-001"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="defect-row-QIS-2026-001"]')?.closest('tr')?.textContent).toContain('ECR-2026-002');
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="severity-dot-ISS-2026-001"]')).toBeTruthy();
+      expect(container.querySelector('[data-testid="defect-row-QIS-2026-001"]')?.closest('tr, [role="row"]')?.textContent).toContain('ECR-2026-002');
+    });
 
     // Switch source filter -> triggers fetch with sourceOrigin: 'plm_dvt'
     const plmTab = container.querySelector('[data-testid="defect-origin-plm_dvt"]') as HTMLButtonElement;
@@ -237,7 +240,11 @@ describe('Wave 3 Lane D: FeishuApprovalLogPanel component', () => {
     expect(container.querySelector('[data-testid="feishu-kpi-dryrun"]')?.textContent).toContain('1');
 
     // Click row dry-run preview
-    const previewBtn = container.querySelector('[data-testid="feishu-preview-btn-fcard_demo_001"]') as HTMLButtonElement;
+    const previewBtn = await waitFor(() => {
+      const el = container.querySelector('[data-testid="feishu-preview-btn-fcard_demo_001"]') as HTMLButtonElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
     await act(async () => {
       previewBtn.click();
     });

@@ -4,6 +4,7 @@ import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CAPACITY_DEPT_CODES,
@@ -410,9 +411,11 @@ describe('CapacityBaselinePanel JSDOM behavior', () => {
 
     expect(onFetchBaselines).toHaveBeenCalledTimes(1);
     expect(onCompareBaseline).toHaveBeenCalledWith({ projectId: 42, baselineId: undefined });
-    expect(container.querySelector('[data-testid="slip-days-TR3"]')?.textContent).toBe('-3d');
-    expect(container.querySelector('[data-testid="slip-days-TR4"]')?.textContent).toBe('+14d');
-    expect(container.querySelector('[data-testid="slip-days-TR5"]')?.textContent).toBe('0d');
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="slip-days-TR3"]')?.textContent).toBe('-3d');
+      expect(container.querySelector('[data-testid="slip-days-TR4"]')?.textContent).toBe('+14d');
+      expect(container.querySelector('[data-testid="slip-days-TR5"]')?.textContent).toBe('0d');
+    });
     expect(container.querySelector('[data-testid="hidden-slip-alert-banner"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="baseline-achievement-rate"]')?.textContent).toBe(
       '66.7%',
