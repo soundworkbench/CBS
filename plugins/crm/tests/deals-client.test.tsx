@@ -1180,4 +1180,143 @@ describe('DealsPage client workbench', () => {
     expect(within(fullDetail).getByText('138****0301')).toBeTruthy();
     expect(postCalls).toHaveLength(0);
   });
+
+  it('syncs latest quote items on 409 conflict refresh so saving quote does not overwrite concurrent edits', async () => {
+    window.history.replaceState({}, '', '/crm/deals/534');
+    const initialDeal = makeDeal({
+      id: '534',
+      dealCode: 'OP-20261234C',
+      name: '示例并发报价商机',
+      amount: 100_000,
+      weightedAmount: 30_000,
+      stage: 'solution',
+      probability: 30,
+      version: 1,
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      stageEnteredAt: '2026-12-22T00:00:00.000Z',
+      health: { stageWorkdays: 2, stagnant: false, closing: false },
+    });
+    const concurrentDeal = {
+      ...initialDeal,
+      amount: 500_000,
+      weightedAmount: 150_000,
+      version: 2,
+    };
+
+    const initialItems = [
+      {
+        id: 'item-old',
+        dealId: '534',
+        productLine: '声学检测',
+        product: 'MODEL-OLD',
+        spec: null,
+        isNonstandard: false,
+        quantity: 1,
+        unitPrice: 100_000,
+        subtotal: 100_000,
+        sortOrder: 0,
+      },
+    ];
+    const concurrentItems = [
+      {
+        id: 'item-new',
+        dealId: '534',
+        productLine: '声学检测',
+        product: 'MODEL-NEW',
+        spec: '定制 24 通道',
+        isNonstandard: true,
+        quantity: 2,
+        unitPrice: 250_000,
+        subtotal: 500_000,
+        sortOrder: 0,
+      },
+    ];
+
+    let getDealCount = 0;
+    const savedQuotePayloads: Array<{ dealId: string; version: number; items: Array<{ product: string; quantity: number; unitPrice: string }> }> = [];
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [initialDeal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        getDealCount += 1;
+        if (getDealCount === 1) {
+          return jsonResponse({
+            deal: initialDeal,
+            transitions: DEAL_TRANSITIONS.solution,
+            items: initialItems,
+            itemsTotal: 100_000,
+            contacts: [],
+            blockers: [],
+          });
+        }
+        return jsonResponse({
+          deal: concurrentDeal,
+          transitions: DEAL_TRANSITIONS.solution,
+          items: concurrentItems,
+          itemsTotal: 500_000,
+          contacts: [],
+          blockers: [],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '534', items: [] });
+      }
+      if (url.includes('crmWorkbench:getAccount')) {
+        return jsonResponse({ account: null, parent: null, collaborators: [], partners: [] });
+      }
+      if (url.includes('crmWorkbench:updateDeal')) {
+        return jsonResponse({ errors: [{ message: 'VERSION_CONFLICT' }] }, 409);
+      }
+      if (url.includes('crmWorkbench:setDealItems')) {
+        savedQuotePayloads.push(body);
+        return jsonResponse({ deal: { ...concurrentDeal, version: 3 } });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    // User A edits core property and triggers 409 conflict
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '编辑属性' }));
+    const nextActionField = within(fullDetail).getByLabelText('编辑下一步') as HTMLInputElement;
+    fireEvent.change(nextActionField, { target: { value: '保留草稿并同步最新报价' } });
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '保存' }));
+
+    const refreshBtn = await within(fullDetail).findByRole('button', { name: '刷新最新数据' });
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => {
+      expect(within(fullDetail).getByText(/已同步最新版本/)).toBeTruthy();
+    });
+    // Property draft remains preserved after conflict refresh
+    expect((within(fullDetail).getByLabelText('编辑下一步') as HTMLInputElement).value).toBe(
+      '保留草稿并同步最新报价',
+    );
+
+    // Switch to quote tab and save: must submit refreshed MODEL-NEW with version 2, NOT stale MODEL-OLD
+    fireEvent.click(within(fullDetail).getByRole('tab', { name: /报价明细/ }));
+    expect(within(fullDetail).getByDisplayValue('MODEL-NEW')).toBeTruthy();
+    expect(within(fullDetail).queryByDisplayValue('MODEL-OLD')).toBeNull();
+
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '保存明细' }));
+    await waitFor(() => expect(savedQuotePayloads).toHaveLength(1));
+    expect(savedQuotePayloads[0]).toMatchObject({
+      dealId: '534',
+      version: 2,
+      items: [
+        {
+          product: 'MODEL-NEW',
+          quantity: 2,
+          unitPrice: '250000',
+        },
+      ],
+    });
+  });
 });

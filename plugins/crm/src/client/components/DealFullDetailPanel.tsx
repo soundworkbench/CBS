@@ -265,6 +265,21 @@ function draftFromDeal(deal: DealRecord): PropertyDraft {
   };
 }
 
+function itemsToEditableRows(
+  items: readonly DealDetailResponse['items'][number][] | undefined,
+): EditableLineItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.map(item => ({
+    localId: item.id,
+    productLine: item.productLine,
+    product: item.product,
+    spec: item.spec ?? '',
+    isNonstandard: item.isNonstandard,
+    quantity: String(item.quantity),
+    unitPrice: String(item.unitPrice),
+  }));
+}
+
 function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
   const seen = new Set<string>();
   const result: T[] = [];
@@ -543,6 +558,7 @@ export function DealFullDetailPanel({
   // Reset per-deal state and clear revealed secrets on dealId switch
   useEffect(() => {
     setDetail(null);
+    setItemRows([]);
     setAccountDetail(null);
     setTimeline([]);
     setOptimisticNotes([]);
@@ -610,17 +626,7 @@ export function DealFullDetailPanel({
         if (!propConflict) {
           setPropDraft(draftFromDeal(detailRes.deal));
         }
-        setItemRows(
-          detailRes.items.map(item => ({
-            localId: item.id,
-            productLine: item.productLine,
-            product: item.product,
-            spec: item.spec ?? '',
-            isNonstandard: item.isNonstandard,
-            quantity: String(item.quantity),
-            unitPrice: String(item.unitPrice),
-          })),
-        );
+        setItemRows(itemsToEditableRows(detailRes.items));
         if (detailRes.deal.accountId && !detailRes.deal.account?.masked) {
           fetchAccountDetail(detailRes.deal.accountId, controller.signal)
             .then(accRes => {
@@ -936,12 +942,16 @@ export function DealFullDetailPanel({
   async function handleRefreshAfterConflict() {
     setPropConflict(false);
     setPropError(null);
+    const targetDealId = deal.id;
     try {
-      const latest = await fetchDealDetail(deal.id);
+      const latest = await fetchDealDetail(targetDealId);
+      if (activeDealIdRef.current !== targetDealId) return;
       setDetail(latest);
+      setItemRows(itemsToEditableRows(latest.items));
       onDealMutated(latest.deal);
       setBannerNotice('已同步最新版本，您可以直接提交已保留的草稿。');
     } catch (err) {
+      if (activeDealIdRef.current !== targetDealId) return;
       setPropError(err instanceof Error ? err.message : '刷新最新数据失败');
     }
   }
