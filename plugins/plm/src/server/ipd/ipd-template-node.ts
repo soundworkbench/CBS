@@ -5,7 +5,7 @@ export function templateNodeRow(
   n: IpdTemplateNode,
   status: IpdNodeStatus,
   nowIso: string,
-  options: { tailoredOut?: boolean; deliverables: string[]; snapshotId?: string },
+  options: { tailoredOut?: boolean; deliverables: string[]; snapshotId?: string; plannedEnd?: string },
 ) {
   return {
     project_work_item_id: projectId,
@@ -22,7 +22,7 @@ export function templateNodeRow(
     owner_name: n.ownerRole,
     is_tailored_out: options.tailoredOut ?? false,
     planned_start: null,
-    planned_end: null,
+    planned_end: options.plannedEnd ?? null,
     actual_start: status === 'in_progress' || status === 'done' ? nowIso : null,
     actual_end: status === 'done' ? nowIso : null,
     delay_days: 0,

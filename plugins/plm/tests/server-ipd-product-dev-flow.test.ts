@@ -27,7 +27,9 @@ import { createIpdEngineActions } from '../src/server/plugin-ipd-actions';
 import { IpdPhaseKeySchema, PRODUCT_DEV_FLOW_ROLES } from '../src/shared/ipd/index';
 import { scanZeroPiiStrict } from '../src/server/pii-guard';
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
-import { forProjectViewer, projectScope } from '../src/server/project-scope';
+import { forProjectViewer, invalidateMembership, projectScope } from '../src/server/project-scope';
+import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
+import { getStageBaseline } from '../src/server/ipd/stage-baseline-service';
 import { PROJECT_STAGES, summarizeStages } from '../src/shared/projectStages';
 import {
   PDT_ACTOR,
@@ -134,6 +136,100 @@ describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 189 delivera
       );
       expect(legacyFlow.project.templateKey).toBe(DEFAULT_IPD_TEMPLATE_KEY);
       expect(legacyFlow.nodes).toHaveLength(24);
+    });
+  });
+
+  describe('Native project creation', () => {
+    const milestonePlannedEnds = {
+      node_1_13: '2027-01-12', node_2_17: '2027-02-12', node_3_22: '2027-03-12',
+      node_4_17: '2027-04-12', node_5_24: '2027-05-12', node_6_15: '2027-06-12',
+    };
+    const input = { name: '合成排期项目', lineName: '数采传感', grade: 'S' as const, milestonePlannedEnds };
+
+    it('keeps a member’s new project private across invalidation and reads all six dates after commit', async () => {
+      await seedIpdTemplatesAndPreReview(db);
+      const actor = { userId: 'member-a', role: 'rd_member' };
+      const viewer = { userId: actor.userId, roles: [actor.role], displayName: '成员甲' };
+      const workItemId = 'NAT-BC-42';
+      const projects = mock.getCollection('rd_projects').model;
+      await projects.create({ work_item_id: 'NAT-BC-41', name: '其他项目', created_by_user_id: 'member-b' });
+      const scoped = forProjectViewer(db, viewer);
+      const nodes = mock.getCollection('rd_workflow_nodes').model;
+      const insertNodes = nodes.bulkCreate.bind(nodes);
+      const readProjects = projects.findAll.bind(projects);
+      let committed = false;
+      // The mock shares table storage. Outside the transaction only committed rows are visible.
+      projects.findAll = async (opts: { transaction?: unknown; attributes?: string[] }) => {
+        const rows = await readProjects(opts);
+        if (opts?.transaction) return rows;
+        if (opts?.attributes) expect(opts.attributes).toContain('created_by_user_id');
+        return rows.filter((row: { work_item_id: string }) => committed || row.work_item_id !== workItemId);
+      };
+      nodes.bulkCreate = async (items: unknown[], opts: { transaction: object }) => {
+        const rows = await insertNodes(items, opts);
+        invalidateMembership();
+        const concurrent = forProjectViewer(db, viewer);
+        expect((await projectScope(concurrent)!.visible()).codes.has(workItemId)).toBe(false);
+        expect(await projectScope(scoped)!.allows('rd_projects', { work_item_id: workItemId }, {})).toBe(false);
+        return rows;
+      };
+
+      const result = await createNativeProject(scoped, { ...input, workItemId, lpdtRoleCode: '经理乙' }, actor);
+      committed = true;
+      expect(result.nodes).toHaveLength(144);
+      expect(result.checklistItemCount).toBeGreaterThan(0);
+      expect(result.auditLog.action).toBe('project_created');
+      expect(projectScope(scoped)!.denied).toBe(false);
+      const project = mock._tables.get('rd_projects')!.find(row => row.work_item_id === workItemId)!;
+      expect(project).toMatchObject({
+        lpdt_role_code: '经理乙', created_by_user_id: actor.userId, planned_release_date: milestonePlannedEnds.node_6_15,
+      });
+      project.raw_json = {};
+      const stored = mock._tables.get('rd_workflow_nodes')!.filter(row => row.project_work_item_id === workItemId);
+      expect(stored).toHaveLength(144);
+      expect(stored.filter(row => row.planned_end !== null)).toHaveLength(6);
+      for (const [nodeKey, date] of Object.entries(milestonePlannedEnds)) {
+        expect(stored.find(row => row.node_key === nodeKey)).toMatchObject({ node_type: 'gate', planned_end: date });
+      }
+      const next = forProjectViewer(db, viewer);
+      expect(await next.getCollection('rd_projects')!.model.findAll()).toMatchObject([{ work_item_id: workItemId }]);
+      const detail = await loadIpdProjectDetail(next, workItemId);
+      expect(detail.nodes).toHaveLength(144);
+      const expected = Object.entries(milestonePlannedEnds).map(([nodeKey, plannedEnd]) => ({ nodeKey, plannedEnd }));
+      expect(detail.project.planCompletionSummary?.stageBaselines).toMatchObject(expected);
+      expect((await getStageBaseline(next, workItemId)).stageBaselines).toMatchObject(expected);
+      const forbidden = { status: 403, code: 'PROJECT_FORBIDDEN' };
+      await expect(loadIpdProjectDetail(next, 'NAT-BC-41')).rejects.toMatchObject(forbidden);
+      await expect(createNativeProject(next, { ...input, workItemId: 'NAT-BC-41' }, actor)).rejects.toMatchObject(forbidden);
+      const outsider = forProjectViewer(db, { userId: 'member-b', roles: [actor.role] });
+      await expect(loadIpdProjectDetail(outsider, workItemId)).rejects.toMatchObject(forbidden);
+    });
+
+    it('preserves explicit release dates and ignores reviews absent from the selected template', async () => {
+      await seedIpdTemplatesAndPreReview(db);
+      const plannedReleaseDate = '2027-07-12';
+      const legacy = await createNativeProject(db, { ...input, templateKey: DEFAULT_IPD_TEMPLATE_KEY, plannedReleaseDate }, PDT_ACTOR);
+      expect(legacy.project.plannedReleaseDate).toBe(plannedReleaseDate);
+      expect(legacy.nodes).toHaveLength(24);
+      expect(legacy.nodes.every(node => node.plannedEnd === null)).toBe(true);
+      const partial = await createNativeProject(db, {
+        ...input, plannedReleaseDate, milestonePlannedEnds: { node_6_15: milestonePlannedEnds.node_6_15 },
+      }, PDT_ACTOR);
+      expect(partial.project.plannedReleaseDate).toBe(plannedReleaseDate);
+      expect(partial.nodes.filter(node => node.plannedEnd)).toMatchObject([
+        { nodeKey: 'node_6_15', plannedEnd: milestonePlannedEnds.node_6_15 },
+      ]);
+    });
+
+    it('rejects invalid calendar dates, timestamp values and non-review keys before writing', async () => {
+      const invalid: Record<string, string>[] = [
+        { node_1_13: '2027-02-29' }, { node_1_13: '2027-03-01T12:00:00Z' }, { node_1_1: '2027-03-01' },
+      ];
+      for (const dates of invalid) {
+        await expect(createNativeProject(db, { ...input, milestonePlannedEnds: dates }, PDT_ACTOR))
+          .rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+      }
+      expect(mock._tables.get('rd_projects')).toHaveLength(0);
     });
   });
 

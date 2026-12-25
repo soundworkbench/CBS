@@ -280,6 +280,37 @@ function makeTrackATrVerdict(
 }
 
 describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No Fake Product IDs)', () => {
+  it.each([true, false])('renders six optional reviews and submits only filled dates (filled=%s)', async (filled) => {
+    const onSubmit = vi.fn();
+    await act(async () => {
+      root.render(<CreateProjectWizard open defaultName="合成项目" templates={[...DEFAULT_IPD_TEMPLATES]}
+        onClose={vi.fn()} onSubmit={onSubmit} />);
+    });
+    const next = container.querySelector<HTMLButtonElement>('[data-testid="wizard-btn-next"]')!;
+    await act(async () => next.click());
+    await act(async () => next.click());
+    const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="date"]'));
+    expect(inputs.map(input => input.closest('label')?.textContent)).toEqual([
+      '任务书评审（立项）', '市场评审（概念）', '研发评审（计划）',
+      'EVT验证评审（开发）', 'DVT交付评审（验证）', '发布（发布评审）',
+    ]);
+    expect(inputs.every(input => !input.required && !input.value)).toBe(true);
+    const dates = {
+      node_1_13: '2027-01-01', node_2_17: '2027-02-01', node_3_22: '2027-03-01',
+      node_4_17: '2027-04-01', node_5_24: '2027-05-01', node_6_15: '2027-06-01',
+    };
+    if (filled) {
+      await act(async () => {
+        Object.values(dates).forEach((date, i) => setNativeInputValue(inputs[i], date));
+      });
+    }
+    await act(async () => next.click());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const payload = onSubmit.mock.calls[0][0];
+    expect(payload.milestonePlannedEnds).toEqual(filled ? dates : undefined);
+    expect(payload.plannedReleaseDate).toBe(filled ? dates.node_6_15 : null);
+  });
+
   it('defaults planningProductCode to null (no fake IDs), validates milestones, locks mandatory gates, and submits Track A payload once', async () => {
     let resolveSubmit!: (val: CreateNativeProjectResult) => void;
     const onSubmit = vi.fn(
@@ -342,9 +373,11 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
     await act(async () => {
       nextBtn.click();
     });
-    const gaInput = container.querySelector('[data-testid="wizard-milestone-GA"]') as HTMLInputElement;
-    const originalGa = gaInput.value;
+    const planInput = container.querySelector<HTMLInputElement>('[data-testid="wizard-milestone-node_3_22"]')!;
+    const gaInput = container.querySelector<HTMLInputElement>('[data-testid="wizard-milestone-node_6_15"]')!;
+    const originalGa = '2027-06-01';
     await act(async () => {
+      setNativeInputValue(planInput, '2027-03-01');
       setNativeInputValue(gaInput, '2020-01-01');
     });
     await act(async () => {
@@ -363,6 +396,7 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     const payload = onSubmit.mock.calls[0][0];
+    expect(payload.milestonePlannedEnds).toEqual({ node_3_22: '2027-03-01', node_6_15: originalGa });
     expect(payload).toEqual(
       expect.objectContaining({
         name: 'GRID8811 便携防护监视器',

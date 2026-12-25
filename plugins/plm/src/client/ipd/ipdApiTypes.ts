@@ -74,6 +74,7 @@ export interface CreateNativeProjectInput {
   isKeyProject?: boolean;
   projectCategory?: IpdProjectCategory;
   plannedReleaseDate?: string | null;
+  milestonePlannedEnds?: Record<string, string>;
   tailoredOutNodeKeys?: string[];
   workItemId?: string;
 }

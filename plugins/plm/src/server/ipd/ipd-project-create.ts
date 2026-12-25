@@ -1,4 +1,5 @@
 import { optionCode, optionGuard } from '../admin-config/runtime';
+import { projectScope } from '../project-scope';
 import { recomputeSummaryParentProgress } from './workflow-node-service';
 import { templateDeliverables } from './node-deliverables';
 import { indexTemplateCriteria } from './node-criteria';
@@ -78,7 +79,7 @@ export async function createNativeProject(
   const workItemId =
     input.workItemId?.trim() || `NAT-${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
 
-  return runInTransaction(db, async (transaction) => {
+  const result = await runInTransaction(db, async (transaction) => {
     const txOpts = { transaction };
     const projCol = requireCollection(db, 'rd_projects');
     const nodeCol = requireCollection(db, 'rd_workflow_nodes');
@@ -105,6 +106,7 @@ export async function createNativeProject(
     );
 
     const outputs = tailoredNodes.map(n => templateDeliverables(template, n));
+    const milestoneEnds = new Map(Object.entries(input.milestonePlannedEnds ?? {}));
     const activeDeliverablesTotal = tailoredNodes.reduce(
       (sum, n, i) => sum + (n.isTailoredOut ? 0 : outputs[i].length), 0,
     );
@@ -131,7 +133,7 @@ export async function createNativeProject(
           project_category: projectCategory,
           is_key_project: isKeyProject,
           is_test: false,
-          planned_release_date: input.plannedReleaseDate ?? null,
+          planned_release_date: input.plannedReleaseDate ?? milestoneEnds.get('node_6_15') ?? null,
           overdue_days: 0,
           missing_deliverables_count: activeDeliverablesTotal,
           data_source: 'native',
@@ -167,7 +169,9 @@ export async function createNativeProject(
       const isInitialActive = !n.isTailoredOut && !startedFirst;
       if (isInitialActive) startedFirst = true;
       return templateNodeRow(workItemId, n, isInitialActive ? 'in_progress' : 'not_started',
-        nowDate.toISOString().slice(0, 10), { tailoredOut: n.isTailoredOut, deliverables: outputs[i] });
+        nowDate.toISOString().slice(0, 10), {
+          tailoredOut: n.isTailoredOut, deliverables: outputs[i], plannedEnd: milestoneEnds.get(n.nodeKey),
+        });
     });
 
     const createdNodes = await nodeCol.model.bulkCreate(nodePayloads, txOpts);
@@ -249,4 +253,7 @@ export async function createNativeProject(
       auditLog: mapAuditRow(toPlainRow(createdAudit)),
     };
   });
+  // A concurrent request may have cached the creator's pre-commit project list.
+  projectScope(db)?.expireViewerMembership();
+  return result;
 }

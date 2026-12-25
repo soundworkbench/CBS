@@ -1,7 +1,8 @@
+import { PROJECT_MILESTONES } from '../../shared/ipd/projectMilestones';
 import { projectLineNames } from '../../shared/product-lines';
 import { useDictionary, useEnabledDefault, usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { Checkbox, Input } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlayStack';
 /**
@@ -26,7 +27,6 @@ import {
   type IpdProjectGrade,
   type IpdProjectLevel,
   type IpdTemplate,
-  type IpdTemplateCategory,
 } from './ipdClientTypes.js';
 import type { RdSnapshotResponse } from '../../shared/types';
 import { createIpdProject, fetchIpdTemplates } from './ipdEngineApi.js';
@@ -68,28 +68,7 @@ const GRADE_OPTIONS: ReadonlyArray<{ key: IpdProjectGrade; title: string; sub: s
 const STEP_LABELS = [{ step: 1, title: '基础信息' }, { step: 2, title: '流程模板与节点裁剪' }, { step: 3, title: '目标里程碑排期' }] as const;
 const EMPTY_PLANNING_PRODUCTS: PlanningProductOption[] = [];
 
-function addDaysIso(base: Date, days: number): string {
-  const next = new Date(base.getTime() + days * 86_400_000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
-}
-
-function buildDefaultMilestones(category: IpdTemplateCategory, now = new Date()): Array<{ key: string; label: string; date: string }> {
-  return category === 'TDP'
-    ? [
-        { key: 'Charter', label: '立项评审 Charter', date: addDaysIso(now, 14) },
-        { key: 'TR2', label: '总体方案 TR2', date: addDaysIso(now, 45) },
-        { key: 'PDCP', label: '研发决策 PDCP', date: addDaysIso(now, 75) },
-        { key: 'TR5', label: '技术货架固化 TR5', date: addDaysIso(now, 120) },
-      ]
-    : [
-        { key: 'CDCP', label: '需求评审 CDCP', date: addDaysIso(now, 21) },
-        { key: 'PDCP', label: '研发决策 PDCP', date: addDaysIso(now, 50) },
-        { key: 'TR4', label: 'EVT 原型评审 TR4', date: addDaysIso(now, 95) },
-        { key: 'TR5', label: 'DVT 交付评审 TR5', date: addDaysIso(now, 130) },
-        { key: 'GA', label: '量产发布 GA', date: addDaysIso(now, 165) },
-      ];
-}
+const milestones = Object.entries(PROJECT_MILESTONES);
 
 export function CreateProjectWizard({
   open,
@@ -125,9 +104,7 @@ export function CreateProjectWizard({
   const [enabledNodeKeys, setEnabledNodeKeys] = useState<string[]>(() =>
     computeRecommendedNodeKeys(initialTemplate, 'S'),
   );
-  const [milestones, setMilestones] = useState(() =>
-    buildDefaultMilestones(initialTemplate.category),
-  );
+  const [dates, setDates] = useState<Record<string, string>>({});
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -164,7 +141,7 @@ export function CreateProjectWizard({
     setGrade('S');
     setTemplateKey(baseTpl.templateKey);
     setEnabledNodeKeys(computeRecommendedNodeKeys(baseTpl, 'S'));
-    setMilestones(buildDefaultMilestones(baseTpl.category));
+    setDates({});
     setValidationError(null);
     setSubmitError(null);
     setIsSubmitting(false);
@@ -192,7 +169,6 @@ export function CreateProjectWizard({
             const matched = merged.find((t) => t.templateKey === prevKey);
             const chosen = matched ?? preferred ?? merged[0];
             setEnabledNodeKeys(computeRecommendedNodeKeys(chosen, gradeRef.current));
-            setMilestones(buildDefaultMilestones(chosen.category));
             return chosen.templateKey;
           });
         }
@@ -218,7 +194,7 @@ export function CreateProjectWizard({
       if (!nextTpl) return;
       setTemplateKey(nextTpl.templateKey);
       setEnabledNodeKeys(computeRecommendedNodeKeys(nextTpl, grade));
-      setMilestones(buildDefaultMilestones(nextTpl.category));
+      setDates({});
       setValidationError(null);
     },
     [templates, grade],
@@ -243,19 +219,17 @@ export function CreateProjectWizard({
       if (currentStep === 2) {
         return enabledNodeKeys.length === 0 ? '至少需启用 1 个管控节点。' : null;
       }
-      for (const ms of milestones) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(ms.date.trim())) {
-          return `请完善 ${ms.label} 日期（YYYY-MM-DD）。`;
-        }
-      }
-      for (let i = 1; i < milestones.length; i += 1) {
-        if (milestones[i].date < milestones[i - 1].date) {
-          return `${milestones[i].label} 日期不可早于 ${milestones[i - 1].label}。`;
-        }
+      let previous: { label: string; date: string } | undefined;
+      for (const [key, label] of milestones) {
+        const date = dates[key];
+        if (!date) continue;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return `请完善 ${label} 日期（YYYY-MM-DD）。`;
+        if (previous && date < previous.date) return `${label} 日期不可早于 ${previous.label}。`;
+        previous = { label, date };
       }
       return null;
     },
-    [name, enabledNodeKeys, milestones],
+    [name, enabledNodeKeys, dates],
   );
 
   const handleNext = useCallback(async () => {
@@ -282,7 +256,7 @@ export function CreateProjectWizard({
     const tailoredOutNodeKeys = activeTemplate.nodes
       .filter((n) => !enabledSet.has(n.nodeKey))
       .map((n) => n.nodeKey);
-    const plannedReleaseDate = milestones[milestones.length - 1]?.date ?? null;
+    const scheduled = Object.entries(dates).filter(([, date]) => date);
 
     const payload: CreateNativeProjectInput = {
       name: name.trim(),
@@ -293,7 +267,8 @@ export function CreateProjectWizard({
       lpdtRoleCode: lpdtRoleCode.trim() || null,
       isKeyProject: projectTier === '公司级',
       projectCategory,
-      plannedReleaseDate,
+      plannedReleaseDate: dates.node_6_15 || null,
+      ...(scheduled.length > 0 && { milestonePlannedEnds: Object.fromEntries(scheduled) }),
       ...(tailoredOutNodeKeys.length > 0 ? { tailoredOutNodeKeys } : {}),
     };
 
@@ -308,7 +283,7 @@ export function CreateProjectWizard({
       setIsSubmitting(false);
     }
   }, [
-    step, validateStep, enabledNodeKeys, activeTemplate, grade, milestones,
+    step, validateStep, enabledNodeKeys, activeTemplate, grade, dates,
     name, lineName, planningProductCode, lpdtRoleCode, projectTier, projectCategory, onSubmit, onCreated, onClose,
   ]);
 
@@ -502,20 +477,20 @@ export function CreateProjectWizard({
 
           {step === 3 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{ fontSize: '12px', color: IPD_TOKENS.textSecondary }}>
+                日期均可选填，请按阶段先后安排。仅保存模板中对应节点的排期，发布日同时作为项目计划发布日期。
+              </div>
               <div style={twoColGridStyle}>
-                {milestones.map((ms) => (
-                  <label key={ms.key} style={fieldGroupStyle}>
-                    <span style={fieldLabelStyle}>{ms.label}</span>
-                    <input
+                {milestones.map(([key, label]) => (
+                  <label key={key} style={fieldGroupStyle}>
+                    <span style={fieldLabelStyle}>{label}</span>
+                    <Input
                       type="date"
-                      data-testid={`wizard-milestone-${ms.key}`}
-                      value={ms.date}
+                      data-testid={`wizard-milestone-${key}`}
+                      value={dates[key] ?? ''}
                       onChange={(e) => {
-                        setMilestones((prev) =>
-                          prev.map((entry) =>
-                            entry.key === ms.key ? { ...entry, date: e.target.value } : entry,
-                          ),
-                        );
+                        const date = e.currentTarget.value;
+                        setDates(prev => ({ ...prev, [key]: date }));
                         if (validationError) setValidationError(null);
                       }}
                       style={fieldControlStyle}
