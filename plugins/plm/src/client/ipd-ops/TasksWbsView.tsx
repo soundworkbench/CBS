@@ -6,7 +6,8 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { GroupBySelect, LIST_GROUP_OPTIONS, useCollapsedGroups, type ListGroupBy } from '../ui/listGrouping';
 import { RdSelect } from '../ui/RdSelect';
 import { useTaskList, computeSummary, buildClientTree } from './useTaskList';
-import { CollectionView, type CollectionFilterValues, type CollectionSavedView, type CollectionViewPreset } from '@soundworkbench/workbench-kit';
+import { CollectionView, SavedViewsBar, type CollectionFilterValues, type CollectionSavedView, type CollectionViewPreset, type SavedView } from '@soundworkbench/workbench-kit';
+import { deferPanel } from '../deferPanel';
 import { Button, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { headings } from '../../shared/adminConfig';
 import { errorText } from '../api/feedback';
@@ -17,7 +18,7 @@ import {
   IPD_TASK_STATUSES, IPD_TASK_STATUS_LABELS,
   type IpdDeriveResult, type IpdTaskCreateInput, type IpdTaskListFilter, type IpdTaskListResponse,
   type IpdTaskPriority, type IpdTaskRecord, type IpdTaskType, type IpdTaskUpdateInput,
-  type IpdWorkItemLink, type IpdWorkItemLinksResponse,
+  type IpdWorkItemLink, type IpdWorkItemLinksResponse, type RdDashboardModule, type RdDashboardResponse,
 } from '../../shared/ipd-ops/index';
 import { MAX_BULK_EDIT_IDS, type BulkEditPatch } from '../../shared/power-ux/index';
 import { bulkEditWorkItemsApi } from '../power-ux/powerUxApi';
@@ -35,6 +36,10 @@ import { extractUnclosedLinksError, isWorkItemClosed } from './workItemLinkHelpe
 export { buildProjectScheduleModel, type ProjectScheduleModel, type ProjectSchedulePhaseGroup, type ProjectScheduleTaskBar };
 
 export type TasksWbsDisplayMode = 'list' | 'gantt' | 'schedule';
+
+const RdSubmoduleOverviewBoard = deferPanel(() =>
+  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
+);
 
 export interface TaskProjectOption {
   projectId: string;
@@ -57,6 +62,7 @@ export interface TasksWbsViewProps {
   onFetchTasks?: (filter: IpdTaskListFilter) => Promise<IpdTaskListResponse>;
   onCreateTask?: (input: IpdTaskCreateInput) => Promise<IpdTaskRecord>;
   onUpdateTask?: (id: number, input: IpdTaskUpdateInput) => Promise<IpdTaskRecord>;
+  onFetchDashboard?: (params: { module: RdDashboardModule; productLine?: string }) => Promise<RdDashboardResponse>;
   onNavigatePath?: (path: string) => void;
 }
 
@@ -88,6 +94,7 @@ export function TasksWbsView({
   onFetchTasks = fetchIpdTasks,
   onCreateTask = createIpdTaskApi,
   onUpdateTask = updateIpdTaskApi,
+  onFetchDashboard,
   onNavigatePath,
 }: TasksWbsViewProps) {
   useIpdWave2bStyles();
@@ -105,6 +112,7 @@ export function TasksWbsView({
   });
 
   const [viewMode, setViewMode] = useState<'tree' | 'gantt'>(() => (initialViewMode === 'list' ? 'tree' : 'gantt'));
+  const [boardActive, setBoardActive] = useState(false);
   const [density, setDensity] = useState<'comfortable' | 'compact'>('compact');
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
@@ -394,7 +402,15 @@ export function TasksWbsView({
   const collectionViews = useMemo<CollectionViewPreset<IpdTaskRecord>[]>(() => [
     { id: 'all', label: '全部任务' },
     { id: 'mine', label: '我的任务' },
+    { id: 'board', label: '看板' },
   ], []);
+  const boardPresets = useMemo<readonly [SavedView<Record<string, never>>, ...SavedView<Record<string, never>>[]]>(
+    () => collectionViews.map((v) => ({ id: v.id, label: v.label, value: {} })) as [
+      SavedView<Record<string, never>>,
+      ...SavedView<Record<string, never>>[],
+    ],
+    [collectionViews],
+  );
 
   const collectionFilters = useMemo(
     () => buildTaskCollectionFilters({ scopeFlat, phaseOptions, lineOptions, availableProjects, createRequest, projectId }),
@@ -546,6 +562,31 @@ export function TasksWbsView({
         />
       ) : null}
 
+      {boardActive ? (
+        <div className="sw-cv">
+          <div className="sw-cv-main">
+            <SavedViewsBar<Record<string, never>>
+              label="任务视图"
+              density={density}
+              presets={boardPresets}
+              activeId="board"
+              currentValue={{}}
+              readOnly
+              onChange={(view) => {
+                if (view.id === 'board') return;
+                setBoardActive(false);
+                const nextScope = view.id === 'mine' ? 'mine' : 'all';
+                if (nextScope !== scopeTab) {
+                  fromViewBarRef.current = true;
+                  handleScopeTabChange(nextScope);
+                }
+                setViewSyncKey((k) => k + 1);
+              }}
+            />
+            <RdSubmoduleOverviewBoard module="tasks" onFetchDashboard={onFetchDashboard} />
+          </div>
+        </div>
+      ) : (
       <CollectionView<IpdTaskRecord>
         key={viewSyncKey}
         label="任务"
@@ -561,6 +602,11 @@ export function TasksWbsView({
         savedViews={savedViews}
         onSavedViewsChange={setSavedViews}
         onViewChange={(view) => {
+          if (view.id === 'board') {
+            setBoardActive(true);
+            return;
+          }
+          setBoardActive(false);
           const nextScope = view.value.scope === 'mine' ? 'mine' : 'all';
           if (nextScope !== scopeTab) {
             fromViewBarRef.current = true;
@@ -769,6 +815,7 @@ export function TasksWbsView({
           ) : undefined
         }
       />
+      )}
 
       {pendingClose ? (
         <UnclosedLinksConfirmDialog

@@ -31,6 +31,7 @@ export type NavKey =
   | 'eng-reuse'
   | 'workbox'
   | 'insights'
+  | 'rd-dashboard'
   | 'projects'
   | 'weekly'
   | 'flow'

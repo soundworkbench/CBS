@@ -21,6 +21,7 @@ const modules = {
   'plan-portfolio': 'portfolio_matrix_list',
   'plan-roadmap': 'roadmap_list',
   'plan-business-case': 'biz_cases_list',
+  'rd-dashboard': 'plm_get_rd_dashboard',
   projects: 'ipd_projects_list',
   weekly: 'ipd_projects_list',
   tasks: 'ipd_tasks_list',
@@ -213,10 +214,10 @@ describe('MCP coverage and access guard', () => {
 
   it('covers every L2 entry and keeps the tool catalog unique and restricted', () => {
     const keys = RD_SHELL_DOMAIN.menus.flatMap(group => group.children.map(child => child.key));
-    expect(keys).toHaveLength(23);
+    expect(keys).toHaveLength(24);
     expect(keys.sort()).toEqual(Object.keys(modules).sort());
     const { domains } = MCP_DOMAIN_COVERAGE_MANIFEST;
-    expect(Object.keys(domains)).toHaveLength(24);
+    expect(Object.keys(domains)).toHaveLength(25);
     expect(Object.keys(domains).sort()).toEqual([...keys, 'pre-research'].sort());
     expect(Object.values(domains).flat().sort()).toEqual(MCP_TOOLS.map(tool => tool.name).sort());
     expect(MCP_TOOLS).toHaveLength(68);

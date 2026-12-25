@@ -1,9 +1,12 @@
 import {
   CollectionView,
+  SavedViewsBar,
   type CollectionFilterValues,
   type CollectionSort,
   type CollectionViewPreset,
+  type SavedView,
 } from '@soundworkbench/workbench-kit';
+import { deferPanel } from '../deferPanel';
 import {
   Button,
   WorkbenchPageHeader,
@@ -44,6 +47,8 @@ import {
   type IpdIssueUpdateInput,
   type IpdWorkItemLink,
   type IpdWorkItemLinksResponse,
+  type RdDashboardModule,
+  type RdDashboardResponse,
   type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
@@ -77,6 +82,10 @@ import { extractUnclosedLinksError } from './workItemLinkHelpers';
 export type { IssueProjectOption };
 export type IssuesHubSubTab = 'ALL' | 'software_bug' | 'hardware_dvt' | 'customer_complaint';
 
+const RdSubmoduleOverviewBoard = deferPanel(() =>
+  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
+);
+
 export interface UnifiedIssuesViewProps {
   projectId?: string;
   readOnly?: boolean;
@@ -94,6 +103,7 @@ export interface UnifiedIssuesViewProps {
     id: number,
     input: IpdIssueEscalateEcrInput,
   ) => Promise<IpdIssueEscalateEcrResponse>;
+  onFetchDashboard?: (params: { module: RdDashboardModule; productLine?: string }) => Promise<RdDashboardResponse>;
   onNavigatePath?: (path: string) => void;
 }
 
@@ -111,10 +121,12 @@ export function UnifiedIssuesView({
   onCreateIssue = createIpdIssueApi,
   onUpdateIssue = updateIpdIssueApi,
   onEscalateToEcr = escalateIpdIssueToEcrApi,
+  onFetchDashboard,
   onNavigatePath,
 }: UnifiedIssuesViewProps) {
   useIpdWave2bStyles();
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
+  const [boardActive, setBoardActive] = useState(false);
   const [viewSyncKey, setViewSyncKey] = useState(0);
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const [sort, setSort] = useState<CollectionSort | null>(null);
@@ -416,7 +428,15 @@ export function UnifiedIssuesView({
     ], 'customer_complaint')
       .filter((o) => o.value !== 'risk')
       .map((o) => ({ id: o.value as IssuesHubSubTab, label: o.label })),
+    { id: 'board', label: '看板' },
   ], [sources]);
+  const boardPresets = useMemo<readonly [SavedView<Record<string, never>>, ...SavedView<Record<string, never>>[]]>(
+    () => issueViews.map((v) => ({ id: v.id, label: v.label, value: {} })) as [
+      SavedView<Record<string, never>>,
+      ...SavedView<Record<string, never>>[],
+    ],
+    [issueViews],
+  );
 
   const collectionFilters = useMemo(
     () => buildIssueCollectionFilters({
@@ -577,6 +597,26 @@ export function UnifiedIssuesView({
         />
       )}
 
+      {boardActive ? (
+        <div className="sw-cv">
+          <div className="sw-cv-main">
+            <SavedViewsBar<Record<string, never>>
+              label="问题视图"
+              density="compact"
+              presets={boardPresets}
+              activeId="board"
+              currentValue={{}}
+              readOnly
+              onChange={(view) => {
+                if (view.id === 'board') return;
+                setBoardActive(false);
+                selectSourceTab(view.id as IssuesHubSubTab);
+              }}
+            />
+            <RdSubmoduleOverviewBoard module="issues" onFetchDashboard={onFetchDashboard} />
+          </div>
+        </div>
+      ) : (
       <CollectionView<IpdIssueRecord>
         key={viewSyncKey}
         label="问题"
@@ -597,6 +637,11 @@ export function UnifiedIssuesView({
         defaultViewId={sourceTab}
         savedViews={[]}
         onViewChange={(view) => {
+          if (view.id === 'board') {
+            setBoardActive(true);
+            return;
+          }
+          setBoardActive(false);
           const nextTab = (view.value.scope ?? view.id) as IssuesHubSubTab;
           if (nextTab !== sourceTab) {
             selectSourceTab(nextTab, true);
@@ -649,6 +694,7 @@ export function UnifiedIssuesView({
           />
         }
       />
+      )}
 
       {rules && showRule && !readOnly && <ComplaintRuleDrawer onClose={() => setRules(false)} />}
       {complaint && <ComplaintDrawer key={complaint} id={complaint} projectId={projectId} projects={availableProjects}
