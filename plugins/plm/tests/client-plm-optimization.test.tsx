@@ -52,16 +52,31 @@ it('keeps financial fields out of the engineering table and drawer even on overc
     data:{sap_code:'A',bom_row_id:'11',version:'v1',expected_lock_version:2}}));
 });
 
+it('renders CollectionView AG Grid engine with zero legacy cs-table for both modes', async () => {
+  setup(['rd_engineer'], 'deadstock');
+  await waitFor(() => expect(screen.getByText('库存件')).toBeTruthy());
+  expect(document.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+  expect(document.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
+  expect(document.querySelector('.cs-table')).toBeNull();
+
+  cleanup();
+  setup(['rd_engineer'], 'normalization');
+  await waitFor(() => expect(screen.getByText('100nF')).toBeTruthy());
+  expect(document.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+  expect(document.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
+  expect(document.querySelector('.cs-table')).toBeNull();
+});
+
 it('requires server and local financial permission and keeps the finance viewer read-only',async () => {
   setup(['finance_viewer']);
-  expect(await screen.findByText('单位成本')).toBeTruthy();
-  expect(screen.getByText('CNY 192')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'BOM 替代'}));
+  await waitFor(() => expect(screen.getByText('单位成本')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('CNY 192')).toBeTruthy());
+  fireEvent.click(await screen.findByRole('button',{name:'BOM 替代'}));
   expect(await screen.findByText(/预计节省.*CNY 72/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'确认替代'})).toBeNull();
   cleanup();
   setup(['finance_viewer'],'deadstock',false);
-  await screen.findByText('库存件');
+  await waitFor(() => expect(screen.getByText('库存件')).toBeTruthy());
   expect(document.body.textContent).not.toMatch(/单位成本|金额|CNY/);
 });
 

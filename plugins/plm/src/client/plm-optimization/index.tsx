@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
-  Alert, Button, EmptyState, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-  WorkbenchDataCard, WorkbenchFacetFilterBar, WorkbenchPagination, type WorkbenchColumn,
-} from '@soundworkbench/workbench-kit/patterns';
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
+import { Button, WorkbenchPagination } from '@soundworkbench/workbench-kit/patterns';
 import { hasFinancialViewRole } from '../../shared/access-control/types';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master';
 import { BOM_SUBSTITUTE_WRITE_ROLES } from '../../shared/bom-substitute';
@@ -11,6 +14,7 @@ import { useWorkbenchCapabilities, useWorkbenchRoleAccess } from '../access-cont
 import { errorText } from '../api/feedback';
 import { requestAction } from '../api/workbenchApi';
 import { Overlay } from '../ui/Overlay';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useViewer } from '../viewer';
 
 type Props = { mode: 'normalization' | 'deadstock'; client?: APIClientLike | null };
@@ -171,148 +175,405 @@ function GovernanceDrawer({ row, client, financial, close, saved }: {
   </Overlay>;
 }
 
-function Panel({ mode,client,canView }: Props & { canView: boolean }) {
-  const stock = mode==='deadstock';
-  const [query,setQuery] = useState('');
-  const [q,setQ] = useState('');
+function Panel({ mode, client, canView }: Props & { canView: boolean }) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
+  const stock = mode === 'deadstock';
+  const [query, setQuery] = useState('');
+  const [q, setQ] = useState('');
   const facetKey = stock ? 'deadstockScope' : 'decisionStatus';
-  const [selectedValues,setSelectedValues] = useState<string[]>([]);
-  const [page,setPage] = useState(1);
-  const [revision,refresh] = useState(0);
-  const [selected,open] = useState<Stock | Cluster>();
-  const [message,notify] = useState('');
+  const [filterValues, setFilterValues] = useState<CollectionFilterValues>({});
+  const selectedValues = filterValues[facetKey] ?? [];
+  const [page, setPage] = useState(1);
+  const [revision, refresh] = useState(0);
+  const [selected, open] = useState<Stock | Cluster>();
+  const [message, notify] = useState('');
+  const [hiddenCols, setHiddenCols] = useState<ReadonlySet<string>>(() => new Set());
   const canEdit = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
+
   useEffect(() => {
-    const timer = window.setTimeout(() => { setQ(query.trim()); setPage(1); },250);
+    const timer = window.setTimeout(() => { setQ(query.trim()); setPage(1); }, 250);
     return () => window.clearTimeout(timer);
-  },[query]);
-  const summary = useData<Summary>(client,stock ? 'plmOptimizationSummary' : '',{},revision);
-  const list = useData<List<Stock> | List<Cluster>>(client,stock ? 'plmDeadstockList' : 'plmNormalizationClusters',
-    { page,pageSize,[facetKey]:selectedValues.join(','),q },revision);
+  }, [query]);
+
+  const summary = useData<Summary>(client, stock ? 'plmOptimizationSummary' : '', {}, revision);
+  const list = useData<List<Stock> | List<Cluster>>(
+    client,
+    stock ? 'plmDeadstockList' : 'plmNormalizationClusters',
+    { page, pageSize, [facetKey]: selectedValues.join(','), q },
+    revision,
+  );
   const financial = canView && list.data?.canViewFinancials === true;
   const counts = summary.data;
-  const stockColumns: WorkbenchColumn<Stock>[] = [
-    { key:'sap_code',header:'SAP 料号',cell:r => <span className="rd-col-nowrap">{r.sap_code}</span> },
-    { key:'name',header:'物料名称',cell:r => <div className="rd-cell-clamp-2" title={r.name || undefined}>{r.name || '—'}</div> },
-    { key:'age',header:<span className="rd-align-right">库龄</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.aging_days == null ? '未知' : r.aging_days+' 天'}</span> },
-    { key:'qty',header:<span className="rd-align-right">总库存</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.total_stock_qty}</span> },
-    { key:'available',header:<span className="rd-align-right">可用库存</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.unrestricted_qty}</span> },
-    { key:'quality',header:<span className="rd-align-right">质检库存</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.quality_qty}</span> },
-    { key:'usage',header:<span className="rd-align-right">在用 BOM</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{r.bom_usage_count || '零 BOM'}</span> },
-  ];
-  if (financial) stockColumns.push(
-    { key:'unit_cost',header:<span className="rd-align-right">单位成本</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{money(r.unit_cost,r.currency,6)}</span> },
-    { key:'stock_value',header:<span className="rd-align-right">库存金额</span>,cell:r => <span className="rd-align-right rd-col-nowrap">{money(r.stock_value,r.currency)}</span> },
-  );
-  stockColumns.push({ key:'action',header:'操作',cell:r =>
-    <Button size="sm" variant="outline" disabled={Number(r.unrestricted_qty)<=0} onClick={e => { e.stopPropagation(); open(r); }}>BOM 替代</Button> });
-  const clusterColumns: WorkbenchColumn<Cluster>[] = [
-    { key:'category',header:'类别',cell:r => <span className="rd-col-nowrap">{r.category}</span> },
-    { key:'spec',header:'核准规格',cell:r => <div className="rd-cell-clamp-2" title={r.spec}>{r.spec}</div> },
-    { key:'members',header:'同规格器件',cell:r => {
-      const preview = r.members.slice(0, 3);
-      return (
-        <div>
-          {preview.map(m => {
-            const dec = formatDecision(m.decision);
-            return (
-              <div key={m.sap_code} className="rd-cell-clamp-2" title={`${m.sap_code} · ${m.name}${dec ? ` · ${dec}` : ''}`}>
-                {m.sap_code} · {m.name}{dec ? ` · ${dec}` : ''}
-              </div>
-            );
-          })}
-          {r.members.length > 3 && <small className="rd-col-nowrap">共 {r.members.length} 个器件</small>}
-        </div>
+  const reload = () => refresh((n) => n + 1);
+
+  const stockColumns = useMemo<CollectionColumnOption<Stock>[]>(() => {
+    const cols: CollectionColumnOption<Stock>[] = [
+      {
+        key: 'sap_code',
+        label: 'SAP 料号',
+        primary: true,
+        pinned: 'left',
+        width: 130,
+        minWidth: 104,
+        filter: 'text',
+        filterValueGetter: (r) => r.sap_code,
+        render: (r) => <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500, whiteSpace: 'nowrap' }}>{r.sap_code}</span>,
+      },
+      {
+        key: 'name',
+        label: '物料名称',
+        width: 200,
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (r) => r.name || '',
+        render: (r) => (
+          <span
+            style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            title={r.name || undefined}
+          >
+            {r.name || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'age',
+        label: '库龄',
+        align: 'right',
+        width: 92,
+        minWidth: 76,
+        filter: 'number',
+        filterValueGetter: (r) => r.aging_days,
+        render: (r) => <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.aging_days == null ? '未知' : `${r.aging_days} 天`}</span>,
+      },
+      {
+        key: 'qty',
+        label: '总库存',
+        align: 'right',
+        width: 92,
+        minWidth: 76,
+        filter: 'number',
+        filterValueGetter: (r) => Number(r.total_stock_qty),
+        render: (r) => <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.total_stock_qty}</span>,
+      },
+      {
+        key: 'available',
+        label: '可用库存',
+        align: 'right',
+        width: 92,
+        minWidth: 76,
+        filter: 'number',
+        filterValueGetter: (r) => Number(r.unrestricted_qty),
+        render: (r) => <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.unrestricted_qty}</span>,
+      },
+      {
+        key: 'quality',
+        label: '质检库存',
+        align: 'right',
+        width: 92,
+        minWidth: 76,
+        filter: 'number',
+        filterValueGetter: (r) => Number(r.quality_qty),
+        render: (r) => <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.quality_qty}</span>,
+      },
+      {
+        key: 'usage',
+        label: '在用 BOM',
+        align: 'right',
+        width: 96,
+        minWidth: 80,
+        filter: 'number',
+        filterValueGetter: (r) => r.bom_usage_count,
+        render: (r) => <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.bom_usage_count || '零 BOM'}</span>,
+      },
+    ];
+    if (financial) {
+      cols.push(
+        {
+          key: 'unit_cost',
+          label: '单位成本',
+          align: 'right',
+          width: 120,
+          minWidth: 96,
+          filter: 'number',
+          filterValueGetter: (r) => (r.unit_cost != null ? Number(r.unit_cost) : null),
+          render: (r) => <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{money(r.unit_cost, r.currency, 6)}</span>,
+        },
+        {
+          key: 'stock_value',
+          label: '库存金额',
+          align: 'right',
+          width: 120,
+          minWidth: 96,
+          filter: 'number',
+          filterValueGetter: (r) => (r.stock_value != null ? Number(r.stock_value) : null),
+          render: (r) => <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{money(r.stock_value, r.currency)}</span>,
+        },
       );
-    } },
-    { key:'action',header:'操作',cell:r => <Button size="sm" variant="outline" onClick={e => { e.stopPropagation(); open(r); }}>
-      {canEdit ? '选择优选料' : '查看详情'}</Button> },
-  ];
-  const choices = stock ? [['180d','≥ 180 天'],['365d','≥ 365 天'],['zero_bom','零 BOM']]
-    : [['pending','待优选'],['preferred','已优选']];
-  const reload = () => refresh(n => n+1);
-  const renderRowsTable = <T,>(
-    label: string,
-    rows: T[],
-    columns: WorkbenchColumn<T>[],
-    rowKey: (row: T) => string,
-    empty: string,
-    canClickRow: (row: T) => boolean,
-    onRowClick: (row: T) => void,
-    isRowSelected: (row: T) => boolean,
-  ) => (
-    <div className="cs-table-wrap">
-      <Table className="cs-table" aria-label={label} aria-busy={list.loading}>
-        <TableHeader>
-          <TableRow>
-            {columns.map(col => <TableHead key={col.key} scope="col">{col.header}</TableHead>)}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {list.loading ? (
-            <TableRow><TableCell colSpan={columns.length}><div role="status" aria-label="正在加载"><Skeleton /><Skeleton /><Skeleton /></div></TableCell></TableRow>
-          ) : list.error ? (
-            <TableRow><TableCell colSpan={columns.length}><Alert variant="destructive" onRetry={reload}>{list.error}</Alert></TableCell></TableRow>
-          ) : rows.length > 0 ? rows.map(row => {
-            const clickable = canClickRow(row);
-            return (
-              <TableRow
-                key={rowKey(row)}
-                className={clickable ? 'is-click' : undefined}
-                data-selected={isRowSelected(row) || undefined}
-                style={clickable ? { cursor: 'pointer' } : undefined}
-                onClick={clickable ? () => onRowClick(row) : undefined}
-              >
-                {columns.map(col => <TableCell key={col.key}>{col.cell(row)}</TableCell>)}
-              </TableRow>
-            );
-          }) : (
-            <TableRow><TableCell colSpan={columns.length} className="sw-table-empty"><EmptyState title={empty} /></TableCell></TableRow>
-          )}
-        </TableBody>
-      </Table>
+    }
+    cols.push({
+      key: 'action',
+      label: '操作',
+      align: 'right',
+      width: 108,
+      minWidth: 96,
+      render: (r) => (
+        <Button size="sm" variant="outline" disabled={Number(r.unrestricted_qty) <= 0} onClick={(e) => { e.stopPropagation(); open(r); }}>
+          BOM 替代
+        </Button>
+      ),
+    });
+    return cols;
+  }, [financial]);
+
+  const clusterColumns = useMemo<CollectionColumnOption<Cluster>[]>(
+    () => [
+      {
+        key: 'category',
+        label: '类别',
+        primary: true,
+        width: 130,
+        minWidth: 96,
+        filter: 'text',
+        filterValueGetter: (r) => r.category,
+        render: (r) => <span style={{ whiteSpace: 'nowrap', fontWeight: 500 }}>{r.category}</span>,
+      },
+      {
+        key: 'spec',
+        label: '核准规格',
+        width: 220,
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (r) => r.spec,
+        render: (r) => (
+          <span
+            style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            title={r.spec}
+          >
+            {r.spec}
+          </span>
+        ),
+      },
+      {
+        key: 'members',
+        label: '同规格器件',
+        minWidth: 260,
+        filter: 'text',
+        filterValueGetter: (r) => r.members.map((m) => `${m.sap_code} ${m.name}`).join(' '),
+        render: (r) => {
+          const preview = r.members.slice(0, 3);
+          return (
+            <div>
+              {preview.map((m) => {
+                const dec = formatDecision(m.decision);
+                const text = `${m.sap_code} · ${m.name}${dec ? ` · ${dec}` : ''}`;
+                return (
+                  <div
+                    key={m.sap_code}
+                    style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                    title={text}
+                  >
+                    {text}
+                  </div>
+                );
+              })}
+              {r.members.length > 3 && <small style={{ whiteSpace: 'nowrap', color: 'var(--muted-foreground)' }}>共 {r.members.length} 个器件</small>}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'action',
+        label: '操作',
+        align: 'right',
+        width: 120,
+        minWidth: 104,
+        render: (r) => (
+          <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); open(r); }}>
+            {canEdit ? '选择优选料' : '查看详情'}
+          </Button>
+        ),
+      },
+    ],
+    [canEdit],
+  );
+
+  const stockFilters = useMemo<CollectionFilterDef<Stock>[]>(
+    () => [
+      {
+        key: 'deadstockScope',
+        label: '呆滞条件',
+        pinned: true,
+        options: [
+          { value: '180d', label: '≥ 180 天' },
+          { value: '365d', label: '≥ 365 天' },
+          { value: 'zero_bom', label: '零 BOM' },
+        ],
+      },
+    ],
+    [],
+  );
+
+  const clusterFilters = useMemo<CollectionFilterDef<Cluster>[]>(
+    () => [
+      {
+        key: 'decisionStatus',
+        label: '优选状态',
+        pinned: true,
+        options: [
+          { value: 'pending', label: '待优选' },
+          { value: 'preferred', label: '已优选' },
+        ],
+      },
+    ],
+    [],
+  );
+
+  const handleFilterValuesChange = (next: CollectionFilterValues) => {
+    setFilterValues(next);
+    setPage(1);
+  };
+
+  const handleSearchChange = (next: string) => {
+    setQuery(next);
+    setPage(1);
+  };
+
+  const handleClearAll = () => {
+    setFilterValues({});
+    setQuery('');
+    setQ('');
+    setPage(1);
+  };
+
+  const handlePageChange = (nextOffset: number) => {
+    setPage(Math.floor(nextOffset / pageSize) + 1);
+  };
+
+  const footerNode = counts ? (
+    <div style={{ fontSize: 12, color: 'var(--muted-foreground)', padding: '6px 2px', display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
+      <span>
+        全部呆滞 {counts.total} · 满 180 天 {counts.aged180} · 满 365 天 {counts.aged365} · 零 BOM {counts.zeroBom}
+      </span>
+      {financial && counts.canViewFinancials && counts.valuations?.map((v) => (
+        <span key={v.currency}>
+          呆滞总额 {money(v.totalDeadstockValue, v.currency)} · 可替代金额 {money(v.substitutableValue, v.currency)}
+        </span>
+      ))}
+    </div>
+  ) : undefined;
+
+  const visibleStockColumns = useMemo(
+    () => stockColumns.filter((col) => !hiddenCols.has(col.key)).map((col) => col.key),
+    [stockColumns, hiddenCols],
+  );
+
+  const handleVisibleStockColumnsChange = (keys: readonly string[]) => {
+    const shown = new Set(keys);
+    const nextHidden = new Set<string>();
+    for (const col of stockColumns) {
+      if (!col.primary && !shown.has(col.key)) nextHidden.add(col.key);
+    }
+    setHiddenCols(nextHidden);
+  };
+
+  const stockItems = (list.data as List<Stock> | undefined)?.items ?? [];
+  const clusterItems = (list.data as List<Cluster> | undefined)?.items ?? [];
+
+  return (
+    <div data-plm-optimization={mode}>
+      {message && <p role="status" style={{ margin: '0 0 8px', fontSize: 13 }}>{message}</p>}
+      {summary.error && <p role="alert" style={{ margin: '0 0 8px', fontSize: 13 }}>{summary.error}</p>}
+      {stock ? (
+        <CollectionView<Stock>
+          label="呆滞库存"
+          manual
+          items={stockItems}
+          getItemId={(r) => r.sap_code}
+          totalCount={list.data?.total ?? 0}
+          pageSize={pageSize}
+          offset={(page - 1) * pageSize}
+          onPageChange={handlePageChange}
+          searchable
+          searchPlaceholder="搜索料号或名称"
+          search={query}
+          onSearchChange={handleSearchChange}
+          filters={stockFilters}
+          filterValues={filterValues}
+          onFilterValuesChange={handleFilterValuesChange}
+          onClearAllFilters={handleClearAll}
+          columns={stockColumns}
+          visibleColumns={visibleStockColumns}
+          onVisibleColumnsChange={handleVisibleStockColumnsChange}
+          activeId={selected && 'sap_code' in selected ? selected.sap_code : null}
+          onActiveIdChange={(id) => {
+            if (!id) return;
+            const hit = stockItems.find((item) => item.sap_code === id);
+            if (hit && Number(hit.unrestricted_qty) > 0) open(hit);
+          }}
+          loading={list.loading}
+          error={list.error || null}
+          onRetry={reload}
+          emptyTitle="未找到符合条件的呆滞库存"
+          density="compact"
+          tableEngine="grid"
+          gridHeight="max(420px, calc(100vh - 340px))"
+          footer={footerNode}
+          actions={<Button size="sm" variant="outline" onClick={reload}>刷新</Button>}
+        />
+      ) : (
+        <CollectionView<Cluster>
+          label="归一优选"
+          manual
+          items={clusterItems}
+          getItemId={(r) => r.cluster_key}
+          totalCount={list.data?.total ?? 0}
+          pageSize={pageSize}
+          offset={(page - 1) * pageSize}
+          onPageChange={handlePageChange}
+          searchable
+          searchPlaceholder="搜索料号或名称"
+          search={query}
+          onSearchChange={handleSearchChange}
+          filters={clusterFilters}
+          filterValues={filterValues}
+          onFilterValuesChange={handleFilterValuesChange}
+          onClearAllFilters={handleClearAll}
+          columns={clusterColumns}
+          activeId={selected && 'cluster_key' in selected ? selected.cluster_key : null}
+          onActiveIdChange={(id) => {
+            if (!id) return;
+            const hit = clusterItems.find((item) => item.cluster_key === id);
+            if (hit) open(hit);
+          }}
+          loading={list.loading}
+          error={list.error || null}
+          onRetry={reload}
+          emptyTitle="暂无重复的已核准规格"
+          density="compact"
+          tableEngine="grid"
+          gridHeight="max(420px, calc(100vh - 340px))"
+          actions={<Button size="sm" variant="outline" onClick={reload}>刷新</Button>}
+        />
+      )}
+      {selected && (
+        <GovernanceDrawer
+          row={selected}
+          client={client}
+          financial={financial}
+          close={() => open(undefined)}
+          saved={() => {
+            open(undefined);
+            notify(stock ? '已建立局部替代关系' : '已保存优选决策');
+            setPage(1);
+            reload();
+          }}
+        />
+      )}
     </div>
   );
-  return <WorkbenchDataCard toolbar={<WorkbenchFacetFilterBar
-    search={{'aria-label':'搜索物料',placeholder:'搜索料号或名称',maxLength:100,value:query,onChange:e => setQuery(e.target.value)}}
-    facets={[{ key:facetKey,title:stock ? '呆滞条件' : '优选状态',options:choices.map(([value,label]) => ({value,label})),
-      value:selectedValues, onChange:values => { setSelectedValues(values); setPage(1); } }]}
-    onReset={() => { setSelectedValues([]); setQuery(''); setQ(''); setPage(1); }}
-    actions={<Button size="sm" variant="outline" onClick={reload}>刷新</Button>}
-  />} pagination={<Pager total={list.data?.total ?? 0} page={page} change={setPage} />}
-    footerSummary={counts && <span>全部呆滞 {counts.total} · 满 180 天 {counts.aged180} · 满 365 天 {counts.aged365} · 零 BOM {counts.zeroBom}
-      {financial && counts.canViewFinancials && counts.valuations?.map(v => <div key={v.currency}>
-        呆滞总额 {money(v.totalDeadstockValue,v.currency)} · 可替代金额 {money(v.substitutableValue,v.currency)}
-      </div>)}
-    </span>}>
-    {message && <p role="status">{message}</p>}
-    {summary.error && <p role="alert">{summary.error}</p>}
-    {stock
-      ? renderRowsTable<Stock>(
-        '呆滞库存',
-        (list.data as List<Stock>)?.items ?? [],
-        stockColumns,
-        r => r.sap_code,
-        '未找到符合条件的呆滞库存',
-        r => Number(r.unrestricted_qty) > 0,
-        r => open(r),
-        r => Boolean(selected && 'sap_code' in selected && selected.sap_code === r.sap_code),
-      )
-      : renderRowsTable<Cluster>(
-        '归一优选',
-        (list.data as List<Cluster>)?.items ?? [],
-        clusterColumns,
-        r => r.cluster_key,
-        '暂无重复的已核准规格',
-        () => true,
-        r => open(r),
-        r => Boolean(selected && 'cluster_key' in selected && selected.cluster_key === r.cluster_key),
-      )}
-    {selected && <GovernanceDrawer row={selected} client={client} financial={financial}
-      close={() => open(undefined)} saved={() => {
-        open(undefined); notify(stock ? '已建立局部替代关系' : '已保存优选决策'); setPage(1); reload();
-      }} />}
-  </WorkbenchDataCard>;
 }
 
 export function OptimizationPanel(props: Props) {

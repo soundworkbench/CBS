@@ -11,6 +11,7 @@ import {
   type CollectionFilterValues,
   type CollectionSort,
   type CollectionSortOption,
+  type CollectionViewPreset,
 } from '@soundworkbench/workbench-kit';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import type { ParamTemplateRecord } from '../../shared/parametric-lib';
@@ -110,6 +111,14 @@ const SORT_OPTIONS: readonly CollectionSortOption<PlmPartsUnifiedRow>[] = [
   { key: 'name', label: '物料名称' },
   { key: 'reuse_count', label: '复用次数' },
   { key: 'updated_at', label: '更新时间' },
+];
+
+const CATALOG_VIEWS: readonly CollectionViewPreset<PlmPartsUnifiedRow>[] = [
+  { id: 'all', label: '全部物料', state: { filters: {} } },
+  { id: 'finished', label: '整机成品', state: { filters: { productType: ['9001'] } } },
+  { id: 'semifinished', label: '自制半成品', state: { filters: { productType: ['9006'] } } },
+  { id: 'purchased', label: '外购元器件', state: { filters: { productType: ['9003', '9004'] } } },
+  { id: 'preferred', label: '优选件', state: { filters: { preferredGrade: ['优选'] } } },
 ];
 
 const SINGLE_SELECT_FILTER_KEYS = new Set(['preferredGrade', 'lifecycle', 'hasBom']);
@@ -534,6 +543,8 @@ export function PlmPartsCatalogView({
         width: 120,
         minWidth: 104,
         maxWidth: 180,
+        filter: 'text',
+        filterValueGetter: (row) => row.sap_code,
         render: (row) => (
           <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500, whiteSpace: 'nowrap' }}>
             {row.sap_code}
@@ -547,6 +558,8 @@ export function PlmPartsCatalogView({
         width: 180,
         minWidth: 136,
         maxWidth: 320,
+        filter: 'text',
+        filterValueGetter: (row) => row.name,
         render: (row) => (
           <span
             style={{
@@ -569,6 +582,8 @@ export function PlmPartsCatalogView({
         width: 136,
         minWidth: 96,
         maxWidth: 260,
+        filter: 'text',
+        filterValueGetter: (row) => row.spec_normalized || row.spec || row.mpn || '',
         render: (row) => {
           const text = row.spec_normalized || row.spec || row.mpn || '';
           return text ? (
@@ -597,6 +612,14 @@ export function PlmPartsCatalogView({
         width: 104,
         minWidth: 84,
         maxWidth: 160,
+        filter: 'text',
+        filterValueGetter: (row) => {
+          const meta = getSapTypeMeta(
+            row.product_type ?? undefined,
+            typeLabels?.[row.product_type?.toUpperCase() ?? ''],
+          );
+          return meta ? meta.label : (row.product_type ?? '');
+        },
         render: (row) => {
           const meta = getSapTypeMeta(
             row.product_type ?? undefined,
@@ -627,6 +650,8 @@ export function PlmPartsCatalogView({
         width: 84,
         minWidth: 76,
         maxWidth: 120,
+        filter: 'text',
+        filterValueGetter: (row) => row.preferred_grade || row.reuse_grade || '',
         render: (row) => {
           const grade = row.preferred_grade || row.reuse_grade;
           if (!grade) return <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
@@ -645,6 +670,8 @@ export function PlmPartsCatalogView({
         width: 84,
         minWidth: 76,
         maxWidth: 120,
+        filter: 'text',
+        filterValueGetter: (row) => row.lifecycle || '',
         render: (row) =>
           row.lifecycle ? (
             <StatusPill tone={row.lifecycle === '已停用' ? 'danger' : 'quiet'}>
@@ -662,6 +689,8 @@ export function PlmPartsCatalogView({
         width: 80,
         minWidth: 72,
         maxWidth: 112,
+        filter: 'number',
+        filterValueGetter: (row) => row.reuse_count ?? 0,
         render: (row) => (
           <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
             {row.reuse_count ?? 0}
@@ -677,6 +706,8 @@ export function PlmPartsCatalogView({
         width: 104,
         minWidth: 92,
         maxWidth: 140,
+        filter: 'date',
+        filterValueGetter: (row) => (row.updated_at ? row.updated_at.slice(0, 10) : null),
         render: (row) => (
           <span style={{ color: 'var(--muted-foreground)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
             {row.updated_at ? row.updated_at.slice(0, 10) : '—'}
@@ -807,7 +838,15 @@ export function PlmPartsCatalogView({
     return (
       <div className="plm-catalog-context-bar" data-plm-catalog-context="true">
         {showCategoryHint && (
-          <div className="plm-catalog-context-head">
+          <div
+            className="plm-catalog-context-head"
+            style={{
+              border: 'none',
+              borderRadius: 0,
+              background: 'transparent',
+              padding: '2px 0',
+            }}
+          >
             <span className="plm-catalog-context-label">
               <span style={{ color: 'var(--muted-foreground)' }}>当前分类：</span>
               <strong data-plm-active-category-label="true">{activeNodeTrail}</strong>
@@ -847,6 +886,8 @@ export function PlmPartsCatalogView({
       <CollectionView<PlmPartsUnifiedRow>
         label="物料主数据"
         manual
+        views={CATALOG_VIEWS}
+        defaultViewId="all"
         items={rows}
         getItemId={(row) => row.sap_code}
         totalCount={total}
