@@ -19,6 +19,7 @@ import { partnerTools } from './workpartner-mcp';
 import type { PartnerService } from './workpartner-service';
 
 export const RESOURCE = 'crmWorkbench';
+export { action, currentActor, queryOf, bodyOf };
 const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS, ...DEAL_COLLECTIONS,
   ...POOL_COLLECTIONS, ...PARTNER_COLLECTIONS].map(table => table.name));
 
