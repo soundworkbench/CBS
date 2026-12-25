@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Switch } from '@soundworkbench/workbench-kit';
 import {
   Button,
   Input,
@@ -321,6 +322,7 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
           roles: normalizedRoles,
           nodePolicies: policy.nodePolicies,
           reviewerConflictPolicy: policy.reviewerConflictPolicy ?? 'allow_with_notice',
+          requireFullRoleSignoffWithoutReject: policy.requireFullRoleSignoffWithoutReject !== false,
           expectedVersion: policy.version,
         },
       });
@@ -413,6 +415,24 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
           />
           <span className="text-[13px] text-muted-foreground">
             适用于发起人、交付件绑定人和否决项自检人担任评审人，仅影响新发起的轮次；任何策略下都不允许代签。
+          </span>
+        </div>
+      )}
+
+      {policy && (
+        <div className="rd-config-row" data-testid="review-strict-signoff-row">
+          <span className="text-[13px] font-medium">正式评审严格会签</span>
+          <Switch
+            aria-label="正式评审要求全员表决且无不同意项才可通过"
+            data-testid="review-strict-signoff-switch"
+            checked={policy.requireFullRoleSignoffWithoutReject !== false}
+            disabled={isDisabled}
+            onCheckedChange={(checked) =>
+              setPolicy({ ...policy, requireFullRoleSignoffWithoutReject: checked })
+            }
+          />
+          <span className="text-[13px] text-muted-foreground">
+            正式评审要求全员表决且无不同意项才可通过（默认开启；关闭后允许存在待表决或不同意角色时直接提交通过）。
           </span>
         </div>
       )}

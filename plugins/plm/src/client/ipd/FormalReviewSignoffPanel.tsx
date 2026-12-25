@@ -306,6 +306,7 @@ export function FormalReviewSignoffPanel({
           initialReviewTodos={review.reviewTodos ?? review.snapshot?.reviewTodos ?? []}
           roundPending={review.status === 'pending'}
           canConclude={review.canConclude !== false}
+          requireFullRoleSignoffWithoutReject={review.requireFullRoleSignoffWithoutReject !== false}
           readonly={readonly}
           busy={submittingKey !== null || loadingRound}
           reviewerNameMap={reviewerNameMap}

@@ -93,6 +93,7 @@ export interface UpdateWorkflowNodeInput {
   expectedLockVersion: number;
   status?: IpdNodeStatus;
   ownerRole?: string;
+  ownerName?: string | null;
   plannedStart?: string | null;
   plannedEnd?: string | null;
   actualStart?: string | null;

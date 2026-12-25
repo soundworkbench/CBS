@@ -2,7 +2,7 @@ import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import { reviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import React, { useState } from 'react';
-import { DetailDrawer } from '@soundworkbench/workbench-kit';
+import { DetailDrawer, Input } from '@soundworkbench/workbench-kit';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { AtSign, Calendar, CheckCircle2, Clock, Lock } from 'lucide-react';
 import type { RdProject, WorkflowNode } from '../../shared/types';
@@ -35,6 +35,7 @@ export interface ProjectDetailNodeSheetProps {
   nodeDetail?: IpdWorkflowNodeDetail | null;
   isReadOnly: boolean;
   canEditNode?: boolean;
+  canEditSchedule?: boolean;
   canEditDeliverables?: boolean;
   availableArtifacts?: IpdPlmCandidateArtifact[];
   agentApi?: NodeAgentSectionsApi & FormalReviewFlowApi;
@@ -112,6 +113,193 @@ function SyncedNodeEditor({ detail, onUpdated, onToast }: {
   );
 }
 
+function diffScheduleDays(start?: string | null, end?: string | null): number | null {
+  if (!start || !end) return null;
+  const s = Date.parse(start);
+  const e = Date.parse(end);
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return null;
+  return Math.max(0, Math.round((e - s) / 86_400_000));
+}
+
+function NodeScheduleEditor({
+  projectId,
+  nodeKey,
+  lockVersion,
+  initialPlannedStart,
+  initialPlannedEnd,
+  initialActualEnd,
+  initialOwnerRole,
+  initialOwnerName,
+  onUpdated,
+  onToast,
+}: {
+  projectId: string;
+  nodeKey: string;
+  lockVersion: number;
+  initialPlannedStart: string;
+  initialPlannedEnd: string;
+  initialActualEnd: string;
+  initialOwnerRole: string;
+  initialOwnerName: string;
+} & Pick<ProjectDetailNodeSheetProps, 'onToast' | 'onUpdated'>) {
+  const [plannedStart, setPlannedStart] = useState(initialPlannedStart);
+  const [plannedEnd, setPlannedEnd] = useState(initialPlannedEnd);
+  const [actualEnd, setActualEnd] = useState(initialActualEnd);
+  const [ownerRole, setOwnerRole] = useState(initialOwnerRole);
+  const [ownerName, setOwnerName] = useState(initialOwnerName);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const invalid = Boolean(plannedStart && plannedEnd && plannedStart > plannedEnd);
+  const durationDays = diffScheduleDays(plannedStart, plannedEnd || actualEnd);
+
+  const trimmedRole = ownerRole.trim();
+  const trimmedName = ownerName.trim();
+  const changes: Record<string, string | null> = {};
+  if ((plannedStart || null) !== (initialPlannedStart || null)) changes.plannedStart = plannedStart || null;
+  if ((plannedEnd || null) !== (initialPlannedEnd || null)) changes.plannedEnd = plannedEnd || null;
+  if ((actualEnd || null) !== (initialActualEnd || null)) changes.actualEnd = actualEnd || null;
+  if (trimmedRole && trimmedRole !== initialOwnerRole.trim()) changes.ownerRole = trimmedRole;
+  if (trimmedName !== initialOwnerName.trim()) changes.ownerName = trimmedName || null;
+
+  const hasChanges = Object.keys(changes).length > 0;
+  const disabled = invalid || saving || !hasChanges;
+
+  async function handleSave() {
+    if (disabled) return;
+    setSaving(true);
+    setError('');
+    try {
+      await updateIpdNode({
+        projectId,
+        nodeKey,
+        expectedLockVersion: lockVersion,
+        ...changes,
+      });
+      onToast?.('节点排期已保存');
+      await onUpdated?.();
+    } catch (err) {
+      setError(errorText(err, '保存节点排期失败，请刷新后重试'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputStyle: React.CSSProperties = {
+    height: 30,
+    fontSize: 12,
+  };
+
+  return (
+    <fieldset
+      data-node-schedule-editor="true"
+      disabled={saving}
+      style={{
+        margin: 0,
+        padding: 12,
+        borderRadius: 'var(--radius-md)',
+        border: '1px solid var(--border)',
+        background: 'var(--card)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <legend style={{ padding: 0, margin: 0, fontSize: 12.5, fontWeight: 600, color: 'var(--foreground)' }}>
+          节点排期与负责人
+        </legend>
+        <span
+          data-node-schedule-duration="true"
+          style={{ fontSize: 12, color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums' }}
+        >
+          工期：{durationDays != null ? `${durationDays} 天` : '—'}
+        </span>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span style={{ color: 'var(--muted-foreground)' }}>计划开始日期</span>
+          <Input
+            type="date"
+            aria-label="计划开始日期"
+            value={plannedStart}
+            onChange={(e) => setPlannedStart(e.target.value)}
+            style={inputStyle}
+          />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span style={{ color: 'var(--muted-foreground)' }}>计划完成日期</span>
+          <Input
+            type="date"
+            aria-label="计划完成日期"
+            value={plannedEnd}
+            onChange={(e) => setPlannedEnd(e.target.value)}
+            style={inputStyle}
+          />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span style={{ color: 'var(--muted-foreground)' }}>实际完成日期</span>
+          <Input
+            type="date"
+            aria-label="实际完成日期"
+            value={actualEnd}
+            onChange={(e) => setActualEnd(e.target.value)}
+            style={inputStyle}
+          />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span style={{ color: 'var(--muted-foreground)' }}>负责角色</span>
+          <Input
+            type="text"
+            aria-label="负责角色"
+            maxLength={80}
+            value={ownerRole}
+            placeholder="如 研发经理"
+            onChange={(e) => setOwnerRole(e.target.value)}
+            style={inputStyle}
+          />
+        </label>
+      </div>
+
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+        <span style={{ color: 'var(--muted-foreground)' }}>负责人</span>
+        <Input
+          type="text"
+          aria-label="负责人"
+          maxLength={120}
+          value={ownerName}
+          placeholder="填写负责岗位或成员"
+          onChange={(e) => setOwnerName(e.target.value)}
+          style={inputStyle}
+        />
+      </label>
+
+      {invalid && (
+        <span role="alert" style={{ fontSize: 12, color: 'var(--destructive)' }}>
+          计划完成日期不能早于计划开始日期
+        </span>
+      )}
+      {error && (
+        <span role="alert" style={{ fontSize: 12, color: 'var(--destructive)' }}>
+          {error}
+        </span>
+      )}
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <Button
+          size="sm"
+          disabled={disabled}
+          data-save-node-schedule="true"
+          onClick={() => void handleSave()}
+        >
+          {saving ? '保存中…' : '保存排期'}
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
 export function ProjectDetailNodeSheet({
   open,
   project,
@@ -119,6 +307,7 @@ export function ProjectDetailNodeSheet({
   nodeDetail,
   isReadOnly,
   canEditNode,
+  canEditSchedule,
   canEditDeliverables = !isReadOnly,
   availableArtifacts = [],
   agentApi,
@@ -178,10 +367,23 @@ export function ProjectDetailNodeSheet({
     current !== 'finished' && node.dl > 0
       ? { label: `延期 ${node.dl} 天`, tone: 'danger' as const }
       : NODE_STATUS_LABELS[current];
-  const owners = node.ow.length > 0 ? node.ow.join('、') : nodeDetail?.ownerRole || node.rl || '待分配';
-  const start = synced && nodeDetail ? nodeDetail.plannedStart : node.es;
-  const end = synced && nodeDetail ? nodeDetail.plannedEnd : node.ef;
+  const owners =
+    (typeof nodeDetail?.ownerName === 'string' && nodeDetail.ownerName.trim() ? nodeDetail.ownerName.trim() : '') ||
+    (node.ow.length > 0 ? node.ow.join('、') : nodeDetail?.ownerRole || node.rl || '待分配');
+  const start = nodeDetail?.plannedStart ?? node.es;
+  const end = nodeDetail?.plannedEnd ?? node.ef;
+  const actualEndValue = nodeDetail?.actualEnd ?? node.af ?? '';
+  const ownerRoleValue = nodeDetail?.ownerRole ?? node.rl ?? '';
+  const ownerNameValue =
+    typeof nodeDetail?.ownerName === 'string'
+      ? nodeDetail.ownerName
+      : node.ow.length > 0
+        ? node.ow.join('、')
+        : '';
   const schedule = start || end ? `${start || '待定'} 至 ${end || '待定'}` : '未排期';
+  const showSyncedEditor = synced && !isReadOnly && Boolean(nodeDetail?.syncedEditable) && open;
+  const scheduleEditable = canEditSchedule ?? (nodeEditable || (!isReadOnly && (!synced || isCoreReview)));
+  const showScheduleEditor = open && !showSyncedEditor && scheduleEditable;
 
   const handleStatusChange = async (nextStatus: IpdNodeStatus) => {
     if (!nodeEditable || !nodeDetail || saving) return;
@@ -217,7 +419,7 @@ export function ProjectDetailNodeSheet({
         style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
       >
 
-          {isReadOnly && !nodeEditable && !docsEditable && (
+          {isReadOnly && !nodeEditable && !docsEditable && !scheduleEditable && (
             <div className="rd-pd-readonly-box" data-node-sheet-readonly="true">
               <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
               <span>当前项目只读，仅可查看节点进度与讨论记录。</span>
@@ -264,9 +466,33 @@ export function ProjectDetailNodeSheet({
             <div role="status">飞书同步状态 · {syncLabels[nodeDetail.syncState]}</div>
           )}
           {synced && isReadOnly && nodeDetail?.note && <p>进展备注 · {nodeDetail.note}</p>}
-          {synced && !isReadOnly && nodeDetail?.syncedEditable && open && (
+          {showSyncedEditor && nodeDetail && (
             <SyncedNodeEditor key={JSON.stringify([project.id, node.k, nodeDetail.lockVersion])}
               detail={nodeDetail} onUpdated={onUpdated} onToast={onToast} />
+          )}
+          {showScheduleEditor && (
+            <NodeScheduleEditor
+              key={JSON.stringify([
+                project.id,
+                effectiveNodeKey,
+                nodeDetail?.lockVersion ?? 0,
+                start ?? '',
+                end ?? '',
+                actualEndValue,
+                ownerRoleValue,
+                ownerNameValue,
+              ])}
+              projectId={project.id}
+              nodeKey={effectiveNodeKey}
+              lockVersion={nodeDetail?.lockVersion ?? 1}
+              initialPlannedStart={start ?? ''}
+              initialPlannedEnd={end ?? ''}
+              initialActualEnd={actualEndValue}
+              initialOwnerRole={ownerRoleValue}
+              initialOwnerName={ownerNameValue}
+              onUpdated={onUpdated}
+              onToast={onToast}
+            />
           )}
           {nodeEditable && nodeDetail && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

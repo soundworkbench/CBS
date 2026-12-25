@@ -21,6 +21,7 @@ import { refreshSnapshot } from '../api/overviewCache';
 import { RdSelect } from '../ui/RdSelect';
 import type { PlmTabKey } from '../plm/PlmView';
 import type { WorkbenchCurrentUser } from './useWorkbenchRouter';
+import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import { ProjectDetailNodeSheet } from './ProjectDetailNodeSheet';
 
 export interface ProjectDetailPageProps {
@@ -405,8 +406,19 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         nodeDetail={selectedNodeDetail}
         canEditDeliverables={canEditProject}
         availableArtifacts={ipdDetail?.project.workItemId === project.id ? ipdDetail.availableArtifacts : undefined}
-        isReadOnly={isReadOnly && !(canEditProject && selectedNodeDetail?.syncedEditable)}
-        canEditNode={canEditNodes && selectedNodeDetail?.source !== 'meegle'}
+        isReadOnly={
+          isReadOnly &&
+          !canEditNodes &&
+          !(canEditProject && (selectedNodeDetail?.syncedEditable || selectedNodeDetail?.source === 'native'))
+        }
+        canEditNode={(canEditNodes || (canEditProject && selectedNodeDetail?.source === 'native')) && selectedNodeDetail?.source !== 'meegle'}
+        canEditSchedule={
+          canEditProject &&
+          (canEditNodes ||
+            selectedNodeDetail?.source === 'native' ||
+            Boolean(selectedNodeDetail?.syncedEditable) ||
+            (selectedNode ? isReviewNodeKey(selectedNode.k) : false))
+        }
         onClose={() => setSheetOpen(false)}
         onOpenInDocsTab={openInDocsTab}
         onUpdated={async () => {
