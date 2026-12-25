@@ -28,6 +28,7 @@ import {
 import { createHmacProvider, createNonceStore } from './workpartner-auth';
 import { createPartnerBridge } from './workpartner-http';
 import { createPartnerService } from './workpartner-service';
+import { registerQuotes, upgradeQuotes } from './modules/quotes';
 
 export { CRM_BLUEPRINT_SPEC };
 export { requireApproval, requireRecordAccess, requireWritable } from './access';
@@ -74,6 +75,7 @@ function runMonitors(app: HostEvents, monitors: Monitor[]) {
 }
 
 export default class CrmServer extends Plugin {
+  async upgrade() { await upgradeQuotes(this.db); }
   private readonly cleanup: Array<() => void> = [];
 
   async beforeLoad() {
@@ -127,6 +129,7 @@ export default class CrmServer extends Plugin {
     this.app.resourceManager.define({ name: RESOURCE, only: Object.keys(actions), actions });
     this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');
     this.unregister();
+    this.cleanup.push(await registerQuotes(this, read));
     this.cleanup.push(registerGovernance());
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
