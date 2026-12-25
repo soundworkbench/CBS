@@ -32,6 +32,26 @@ const variants = [
   { template: improvement, name: '产品改进流程', key: 'ipd_product_improvement_v1', offset: 2, count: 114, gates: 15 },
 ];
 
+it.each([
+  { key: PRODUCT_DEV_FLOW_TEMPLATE.templateKey, offset: 0 },
+  { key: null, offset: 0 },
+  { key: 'legacy', offset: 0 },
+  ...variants,
+])('requires upstream reviews with sparse workflow rows for $key', async ({ key, offset }) => {
+  const { db } = fixture();
+  await db.getCollection('rd_projects')!.model.create({ work_item_id: 'A', template_key: key });
+  const missing = PLAN_REVIEWS.slice(offset, 3).map(r => r.nodeKey);
+  const check = (target: { nodeKey: string } | { slotKey: string }) => assertUpstreamReviews(db, 'A', target, undefined);
+  await expect(check({ slotKey: 'C3' })).rejects.toMatchObject({ status: 409, details: { missing } });
+  const nodes = db.getCollection('rd_workflow_nodes')!.model;
+  await nodes.create({ project_work_item_id: 'A', node_key: missing[0], is_tailored_out: true });
+  if (offset === 0) await nodes.create({ project_work_item_id: 'A', node_key: missing[1], archived: true });
+  for (const target of [{ nodeKey: 'node_4_1' }, { slotKey: 'C3' }]) {
+    if (missing.length === 1) await expect(check(target)).resolves.toBeUndefined();
+    else await expect(check(target)).rejects.toMatchObject({ status: 409, details: { missing: missing.slice(1) } });
+  }
+});
+
 describe.each(variants)('$name', ({ template, name, key, offset, count, gates }) => {
   const reviews = PLAN_REVIEWS.slice(offset);
   const first = reviews[0];
