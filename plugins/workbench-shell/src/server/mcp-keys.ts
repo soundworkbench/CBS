@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { McpToolActor } from '../shared/mcp-registry';
+import { isDesignViewer } from '../shared/design-system';
 import { redactText } from './mcp-privacy';
 import { activeRoleScope, resolveGrantedRoles, type RoleState } from './roles';
 
@@ -243,7 +244,9 @@ export function createMcpKeys(db: McpDatabase) {
       typeof role === 'string' && role.trim() && !/^(guest|anonymous|__union__)$/i.test(role));
     const { activeRole, activeRoles, isApiKey } = activeRoleScope(session);
     const roles = session ? resolveGrantedRoles(activeRole, activeRoles, assigned, isApiKey) : assigned;
-    if (isApiKey || !roles.length) throw new McpError(403, 'Verified session role required');
+    // This identity is shared by MCP and the shell's business actions.
+    // The design viewer can only use the separate shell navigation actions.
+    if (isApiKey || !roles.length || isDesignViewer(roles)) throw new McpError(403, 'Verified session role required');
     return {
       userId, roles: Object.freeze(roles), numericUserId: Number.isSafeInteger(Number(userId)) ? Number(userId) : null,
       displayName: redactText(user.nickname || 'User ' + userId), keyId: '', keyName: '', keyPrefix: '',

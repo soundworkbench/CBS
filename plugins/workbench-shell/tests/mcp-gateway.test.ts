@@ -30,6 +30,21 @@ afterEach(() => {
 });
 
 describe('MCP registry', () => {
+  it('exposes no tools, aliases or business actions to the design viewer', async () => {
+    const viewer = 'design_system_viewer';
+    const { app, session, roles } = await shellFixture({ ...provider, canAccess: () => true });
+    const registry = serverMcpRegistry(app);
+    const limited = { ...actor, roles: [viewer] };
+    expect(registry.listToolsForActor(limited)).toEqual([]);
+    for (const name of ['demo.read', 'old_read', 'shell_blueprints_list']) {
+      expect(registry.resolveTool(name, limited).status).toBe('denied');
+    }
+    roles.set('1', [viewer]);
+    for (const action of ['mcpCreateKey', 'notificationsList', 'feedbackListMine', 'blueprintsList']) {
+      await expect(session(action, {}, '1', viewer)).rejects.toThrow('403');
+    }
+  });
+
   it('isolates apps, stages registration atomically and protects canonical names and aliases', () => {
     const resourceManager = {};
     const registry = serverMcpRegistry({ resourceManager });

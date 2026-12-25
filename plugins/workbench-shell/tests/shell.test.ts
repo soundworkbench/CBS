@@ -11,6 +11,7 @@ import { hasSensitivePriceData } from '../src/shared/search-privacy';
 import { searchTables } from '../src/server/data';
 import { landingPath, WorkbenchShellPlugin, resolvePreferences, visibleDomains, serverWorkbenchRegistry, type HostApp, type HostDatabase } from '../src/server/index';
 import type { RoleGrant, RoleState } from '../src/server/roles';
+import { shellFixture } from './shell-fixture';
 
 const platform: WorkbenchRegistration = {
   id: 'platform', shortName: 'Ontology', group: 'enabling', basePath: '/platform', legacyPaths: ['/ontology-workbench'],
@@ -211,6 +212,57 @@ describe('workbench registrations', () => {
 });
 
 describe('shell resource authorization', () => {
+  it('scopes design-only bootstrap, landing, adapters and preferences to a single page', async () => {
+    const { app, roles, session, actions, context } = await shellFixture();
+    const viewer = 'design_system_viewer';
+    const home = '/platform/design-system';
+    const registry = serverWorkbenchRegistry(app);
+    roles.set('1', ['member', viewer, 'ontology_reader']);
+    const resolver = vi.fn(async () => platform.menus);
+    const search = vi.fn(async () => [{ id: 'hidden', label: 'Hidden', path: '/platform/crosswalk' }]);
+    const pending = vi.fn(async () => ({ count: 2, items: [] }));
+    for (const id of ['rd', 'qms', 'crm', 'planning', 'insights', 'hub']) {
+      registry.register({ id, basePath: '/' + id, shortName: 'Open', group: 'strategy', menus: [] });
+    }
+    expect(visibleDomains(registry.getSnapshot(), [viewer])).toEqual([]);
+    registry.register({
+      ...platform, systemBlueprint: {}, settings: [{ key: 'tools', label: 'Tools', path: '/platform/tools' }],
+      menus: [
+        ...['crosswalk', 'conflicts', 'audit', 'drafts', 'knowledge', 'metrics'].map(key =>
+          ({ key, label: key, path: '/platform/' + key })),
+        { key: 'design-system', label: '设计系统', path: home, badge: 42,
+          children: [{ key: 'hidden', label: 'Hidden', path: '/platform/hidden' }] },
+      ],
+      resolveMenus: resolver, searchAdapter: search, pendingCountAdapter: pending,
+    });
+    const data = parseBootstrap(await session('bootstrap', { includePending: '1' }, '1', viewer));
+    expect(data.roles).toEqual([viewer]);
+    expect(data.domains).toHaveLength(1);
+    expect(data.domains[0]).toMatchObject({ id: 'platform', basePath: home, shortName: '设计系统' });
+    expect(data.domains[0]!.menus).toEqual([{ key: 'design-system', label: '设计系统', path: home }]);
+    expect(data.domains[0]!.settings).toBeUndefined();
+    expect(data.domains[0]!.systemBlueprint).toBeUndefined();
+    expect(data.pending).toEqual({ count: 0, items: [] });
+    expect(data.defaultLandingPath).toBe(home);
+    expect(data.roleLandingPath).toBe(home);
+    expect(landingPath(registry.getSnapshot(), [viewer], { ...data.preferences, defaultHome: '/hub' })).toBe(home);
+    for (const entry of ['/', '/admin', '/my', '/workbench', '/platform/components']) {
+      expect(shellDestination(entry + '?theme=light#palette', data)).toBe(home + '?theme=light#palette');
+    }
+    expect(await session('search', { q: 'query' }, '1', viewer)).toEqual([]);
+    expect(await session('pending', {}, '1', viewer)).toEqual({ count: 0, items: [] });
+    const union = context('bootstrap', 'GET', undefined, '1', '__union__');
+    Object.assign(union.state, { currentRoles: roles.get('1') });
+    await actions.bootstrap!(union, next);
+    expect(union.body).toEqual({ data });
+    expect(resolver).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+    expect(pending).not.toHaveBeenCalled();
+    await expect(actions.preferences!(context('preferences', 'POST', { theme: 'dark' }, '1', viewer), next))
+      .rejects.toThrow('403');
+    expect(visibleDomains(registry.getSnapshot(), ['ontology_reader'])).toHaveLength(7);
+  });
+
   it('recovers a stale interactive role but keeps verified selections and API-key scopes', async () => {
     const grants = [{ roleName: 'planning_admin' }, { roleName: 'root', default: true }, { roleName: 'mcp_readonly' }];
     const find = vi.fn(async (): Promise<RoleGrant[]> => [
@@ -300,7 +352,8 @@ describe('shell resource authorization', () => {
     const getCollection = vi.fn((name: string) => ({ model: { sync: name === 'wb_user_shell_prefs' ? sync : mcpSync } }));
     const db = {
       sequelize: { getDialect: () => 'sqlite', query: (sql: string, options: object) =>
-        /^(CREATE TRIGGER|INSERT INTO sw_mcp_audit_logs)/.test(sql) ? Promise.resolve([]) : query(sql, options) }, getRepository: () => ({
+        /^(CREATE TRIGGER|INSERT INTO sw_mcp_audit_logs)/.test(sql) ? Promise.resolve([]) : query(sql, options) },
+      getRepository: (name: string) => name === 'roles' ? { findOne: async () => ({ name: 'design_system_viewer' }) } : ({
         find: async () => [{ roleName: 'ontology_reader' }],
       }),
       collection: () => ({ model: { findByPk: read, upsert } }),

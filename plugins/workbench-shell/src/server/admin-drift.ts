@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AdminDriftAudit, DriftFinding, RoleException } from '../shared/admin-drift';
+import { DESIGN_VIEWER } from '../shared/design-system';
 import type { McpToolActor } from '../shared/server-registry';
 import { allowlistTable } from './admin-allowlist';
 import { id, privileged, type memberDirectory } from './admin-members';
@@ -159,7 +160,7 @@ export function adminDrift(db: McpDatabase, members: ReturnType<typeof memberDir
       };
       if ((user && !user.active || entry && !entry.active) && access.length) add('departed_with_access', 'high');
       if (!user || !(user.nickname.trim() || user.username.trim())) add('ghost_or_unnamed', 'medium');
-      const excess = assigned.filter(role => role !== 'member' && !covered.get(uid)?.has(role));
+      const excess = assigned.filter(role => role !== 'member' && role !== DESIGN_VIEWER && !covered.get(uid)?.has(role));
       if (user && [user.username, user.nickname].some(value => service.test(value))) {
         const elevated = excess.filter(role => privileged(role) || /_(admin|owner|manager|editor|builder)$/.test(role));
         if (elevated.length) add('service_overprivileged', 'high', elevated.map(roleLabel));

@@ -1,3 +1,22 @@
+import { DESIGN_VIEWER, DESIGN_VIEWER_TITLE, isDesignViewer } from '../shared/design-system';
+
+export interface RoleDatabase {
+  getRepository(name: 'roles'): {
+    findOne(options: object): Promise<unknown>;
+    create(options: object): Promise<unknown>;
+  };
+}
+
+export async function ensureDesignViewer(db: RoleDatabase) {
+  const roles = db.getRepository('roles');
+  if (await roles.findOne({ filterByTk: DESIGN_VIEWER, fields: ['name'] })) return;
+  await roles.create({ values: {
+    name: DESIGN_VIEWER, title: DESIGN_VIEWER_TITLE, default: false,
+    allowConfigure: false, allowNewMenu: false, allowNewMobileMenu: false,
+    snippets: [], strategy: { actions: [] },
+  } });
+}
+
 export interface RoleState {
   readOnly?: boolean;
   isReadOnly?: boolean;
@@ -57,7 +76,8 @@ export function resolveGrantedRoles(
 ): string[] {
   if (typeof activeRole !== 'string' || !activeRole || activeRole === 'anonymous') return [];
   if (activeRole === '__union__') {
-    return !isApiKey && Array.isArray(activeRoles) ? assignedRoles.filter((role) => activeRoles.includes(role)) : [];
+    const verified = !isApiKey && Array.isArray(activeRoles) ? assignedRoles.filter((role) => activeRoles.includes(role)) : [];
+    return isDesignViewer(verified) ? [DESIGN_VIEWER] : verified;
   }
   return assignedRoles.includes(activeRole) ? [activeRole] : [];
 }

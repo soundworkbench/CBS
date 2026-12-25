@@ -39,6 +39,7 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
     status TEXT NOT NULL,lock_version INTEGER NOT NULL, updated_by_user_id INTEGER,updated_at TEXT,created_at TEXT)`);
   const grants = (id: string) => sql.prepare('SELECT * FROM rolesUsers WHERE userId=? ORDER BY roleName').all(id);
   const grantPages: SQLInputValue[][] = [];
+  const createdRoles = new Map<string, { name: string; title: string }>();
   const definitions = new Map<string, Field[]>();
   const db = {
     collection({ name, fields }: { name: string; fields: Field[] }) {
@@ -55,9 +56,10 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
             ({ ...row, passwordHash: 'hidden', accessToken: 'hidden', secret: 'hidden' }));
         },
       } };
-      if (name === 'roles') return { model: { findAll: async () =>
-        ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales', 'crm_global_viewer']
-          .map(name => ({ name, title: name, config: 'hidden' })) } };
+      if (name === 'roles') return { model: { findAll: async () => [
+        ...['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales', 'crm_global_viewer']
+          .map(name => ({ name, title: name, config: 'hidden' })), ...createdRoles.values(),
+      ] } };
       if (name === 'rolesUsers') return { model: {
         async findAll({ where }: { where?: { userId: string | SQLInputValue[] } }) {
           if (!where) return sql.prepare('SELECT * FROM rolesUsers').all();
@@ -87,6 +89,13 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
       } } };
     },
     getRepository(name: string) {
+      if (name === 'roles') return {
+        findOne: async ({ filterByTk }: { filterByTk: string }) => createdRoles.get(filterByTk),
+        async create({ values }: { values: { name: string; title: string } }) {
+          if (createdRoles.has(values.name)) throw new Error('Duplicate role');
+          createdRoles.set(values.name, values);
+        },
+      };
       if (name === 'users') return { findOne: async ({ filterByTk }: { filterByTk: string }) =>
         sql.prepare('SELECT id,nickname FROM users WHERE id=?').get(filterByTk) };
       if (name !== 'rolesUsers') throw new Error('Invalid repository');
@@ -143,7 +152,7 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
     return ctx;
   }
   const logs = () => sql.prepare('SELECT * FROM sw_governance_audit_logs ORDER BY id').all();
-  return { sql, app, db, allow, handlers, guard, context, call, rpc, grants, grantPages, logs, definitions };
+  return { sql, app, db, allow, handlers, guard, context, call, rpc, grants, grantPages, logs, definitions, createdRoles };
 }
 
 describe('admin center', () => {
@@ -228,7 +237,9 @@ describe('admin center', () => {
     const { call } = await fixture();
     const roles = await call('adminListRoles');
     expect(roles).toMatchObject({ groups: {
-      platform: [{ name: 'admin', securityLevel: 'privileged' }, { name: 'root', securityLevel: 'privileged' }],
+      platform: [{ name: 'admin', securityLevel: 'privileged' },
+        { name: 'design_system_viewer', title: '设计系统只读', securityLevel: 'standard' },
+        { name: 'root', securityLevel: 'privileged' }],
       system: [{ name: 'member' }], qms: [{ name: 'qms_admin', securityLevel: 'standard' }],
       crm: [{ name: 'crm_global_viewer', securityLevel: 'standard' }, { name: 'crm_sales', securityLevel: 'standard' }],
     } });
@@ -529,6 +540,31 @@ describe('role drift', () => {
     sql.exec("CREATE TRIGGER fail_log BEFORE INSERT ON sw_governance_audit_logs WHEN NEW.status='ok' BEGIN SELECT RAISE(ABORT,'fail'); END");
     await expect(call(approve, request(30))).rejects.toThrow('500');
     expect(sql.prepare('SELECT id FROM sw_role_exception_grants').all()).toEqual([]);
+  });
+
+  it('provisions a non-default design viewer once and exempts only that grant from department drift', async () => {
+    const { call, sql, createdRoles } = await fixture();
+    const role = 'design_system_viewer';
+    expect([...createdRoles.values()]).toEqual([{
+      name: role, title: '设计系统只读', default: false, allowConfigure: false, allowNewMenu: false,
+      allowNewMobileMenu: false, snippets: [], strategy: { actions: [] },
+    }]);
+    sql.exec(`
+      INSERT INTO users VALUES (5,'design','Design','active'),(6,'other','Other','active');
+      CREATE TABLE rd_org_directory_members(linked_user_id TEXT,department_name TEXT,active INTEGER);
+      INSERT INTO rd_org_directory_members VALUES ('5','Engineering',1),('6','Sales',1);
+    `);
+    await call(setRoles, { userId: 5, roles: [role] });
+    await call(setRoles, { userId: 6, roles: [role, 'qms_admin'] });
+    expect(await call('adminListMembers', { domain: 'platform', role })).toMatchObject({
+      total: 2, items: [{ id: '5', domains: ['platform'] }, { id: '6', domains: ['hub', 'platform', 'qms'] }],
+    });
+    expect(await call('adminListMembers', { domain: 'hub', role })).toMatchObject({ total: 1, items: [{ id: '6' }] });
+    await expect(call('adminListRoles', {}, '5', role)).rejects.toThrow('403');
+    const audit = await call<AdminDriftAudit>(read);
+    expect(audit.items.filter(item => item.type === 'cross_dept_drift')).toMatchObject([
+      { department: 'crm', permissions: ['qms_admin'] },
+    ]);
   });
 
   it('classifies crm_global_viewer as CRM read-only without admin privilege or write drift false positives', async () => {

@@ -17,12 +17,13 @@ import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './m
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { canonicalLocation, isBusinessDomain, shellOrganization } from '../shared/catalog';
+import { designDomains, isDesignViewer } from '../shared/design-system';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, workbenchDomainSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchMenu, type WorkbenchRegistration } from '../shared/registration';
 import { serverBlueprintRegistry, serverWorkbenchRegistry } from '../shared/server-registry';
 import { adapterPending, adapterResults, pendingTables, searchTables, type SearchDatabase } from './data';
-import { activeRoleScope, recoverStaleRoleHeader, resolveGrantedRoles, type RoleGrant, type RoleRequest } from './roles';
+import { activeRoleScope, ensureDesignViewer, recoverStaleRoleHeader, resolveGrantedRoles, type RoleDatabase, type RoleGrant, type RoleRequest } from './roles';
 import {
   computeRuntimeConfigFingerprint,
   createDefaultRuntimeConfig,
@@ -170,7 +171,8 @@ async function resolveDynamicMenus(
   }
 }
 
-export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: readonly string[]) {
+export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: readonly string[]): WorkbenchRegistration[] {
+  if (isDesignViewer(roles)) return designDomains(registrations);
   const catalog = shellOrganization.shell.domains;
   const order = new Map(Object.keys(catalog).map((id, index) => [id, index]));
   return registrations.filter(isBusinessDomain).filter(domain => hasRequiredRole(domain, roles)).map(domain => ({
@@ -218,6 +220,7 @@ export function resolvePreferences(
 }
 
 export function landingPath(domains: readonly WorkbenchDomain[], roles: string[], preferences: ShellPreferences) {
+  if (isDesignViewer(roles)) return designDomains(domains)[0]?.basePath ?? '/';
   domains = domains.filter(isBusinessDomain);
   const pinned = domains.find(({ basePath }) => basePath === preferences.defaultHome);
   if (pinned) return pinned.basePath;
@@ -284,7 +287,8 @@ function createPendingReader(db: SearchDatabase, registry: ReturnType<typeof ser
 
 export class WorkbenchShellPlugin extends Plugin {
   async upgrade() {
-    const db = this.db as unknown as McpDatabase;
+    const db = this.db as unknown as McpDatabase & RoleDatabase;
+    await ensureDesignViewer(db);
     await syncMcpCollections(db);
     await syncGovernance(db);
     await db.getCollection(ATTACHMENTS).model.sync({ force: false, alter: false });
@@ -332,6 +336,13 @@ export class WorkbenchShellPlugin extends Plugin {
     const pendingFor = createPendingReader(this.db, registry);
     const actions = {
       bootstrap: action('GET', async (ctx, id, roles, domains): Promise<ShellBootstrap> => {
+        if (isDesignViewer(roles)) {
+          const home = domains[0]?.basePath ?? '/';
+          return {
+            viewerKey: id, roles, domains, defaultLandingPath: home, roleLandingPath: home,
+            preferences: resolvePreferences(null, domains), pending: { count: 0, items: [] },
+          };
+        }
         const [resolvedDomains, row, pending] = await Promise.all([
           Promise.all(domains.map(domain => resolveDynamicMenus(domain, id, roles))),
           preferences.findByPk(id, { raw: true }),
@@ -347,11 +358,12 @@ export class WorkbenchShellPlugin extends Plugin {
           preferences: prefs, pending,
         };
       }),
-      pending: action('GET', async (_ctx, id, roles, domains) => pendingFor(id, roles, domains, true)),
+      pending: action('GET', async (_ctx, id, roles, domains) =>
+        isDesignViewer(roles) ? { count: 0, items: [] } : pendingFor(id, roles, domains, true)),
       search: action('GET', async (ctx, id, roles, domains) => {
         const input = z.string().trim().max(100).safeParse(ctx.query?.q ?? '');
         if (!input.success) ctx.throw(400, 'Invalid search query');
-        if (!input.data) return [];
+        if (!input.data || isDesignViewer(roles)) return [];
         const actor = { userId: id, roles };
         // Start adapters first so their short, independent budgets receive pool slots
         // before any table scans begin. Both helpers isolate per-source failures.
@@ -362,7 +374,8 @@ export class WorkbenchShellPlugin extends Plugin {
         const tables = tableOutcome.status === 'fulfilled' ? tableOutcome.value : [];
         return [...tables, ...adapters].slice(0, 32);
       }),
-      preferences: action('POST', async (ctx, id, _roles, domains) => {
+      preferences: action('POST', async (ctx, id, roles, domains) => {
+        if (isDesignViewer(roles)) return ctx.throw(403, 'Read-only session');
         const input = PREF_UPDATE.safeParse(ctx.action?.params?.values);
         if (!input.success) return ctx.throw(400, 'Invalid shell preferences');
         const { favorites, defaultHome, theme } = input.data;

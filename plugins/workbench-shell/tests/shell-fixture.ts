@@ -44,6 +44,7 @@ export async function shellFixture(provider?: McpToolProvider) {
       } } };
     },
     getRepository(name: string) {
+      if (name === 'roles') return { findOne: async () => ({ name: 'design_system_viewer' }) };
       if (name === 'users') return { findOne: async ({ filterByTk: id }: { filterByTk: string }) =>
         users.has(id) ? { id, nickname: 'User ' + id } : null };
       if (name !== 'rolesUsers') throw new Error('Unknown repository');

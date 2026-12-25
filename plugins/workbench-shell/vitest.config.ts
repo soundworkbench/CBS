@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  test: { maxWorkers: 2 },
+  test: { maxWorkers: 2, globalSetup: './tests/prepare-amd.mjs' },
   resolve: {
     alias: {
       '@nocobase/client': fileURLToPath(new URL('./tests/host-client.ts', import.meta.url)),

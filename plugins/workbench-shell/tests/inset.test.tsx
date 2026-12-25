@@ -66,6 +66,43 @@ it('renders one deduplicated inset header and a single-row SidebarFooter user me
   expect(menu.querySelector('.sw-signout')).toBeTruthy();
 });
 
+it('keeps only the design page in the sidebar and switcher and never mounts other routes', async () => {
+  const home = '/platform/design-system';
+  const viewer: ShellBootstrap = {
+    ...session, roles: ['design_system_viewer'], defaultLandingPath: home,
+    domains: [...session.domains, {
+      id: 'platform', basePath: '/platform', group: 'enabling', shortName: 'Platform',
+      menus: [{ key: 'audit', label: 'Audit', path: '/platform/audit' },
+        { key: 'design-system', label: '设计系统', path: home }],
+    }],
+  };
+  const { view, user, api } = mount(viewer, home);
+  const links = (selector: string) => Array.from(document.querySelectorAll(selector), a => a.getAttribute('href'));
+  expect(links('.sw-sidebar-nav a')).toEqual([home]);
+  expect(el('.sw-team-switcher').textContent).toBe('设计系统');
+  await user.click(el('.sw-team-switcher'));
+  expect(links('.sw-domain-link')).toEqual([home]);
+  await user.keyboard('{Escape}');
+  expect(document.querySelector('.sw-search-trigger, .sw-inbox-trigger')).toBeNull();
+  await user.click(el('.sw-nav-user'));
+  expect(el('.sw-user-menu').textContent).toContain('设计系统只读');
+  expect(document.querySelector('.sw-user-menu [data-slot="settings-group"]')).toBeNull();
+  el('.sw-signout');
+  await user.keyboard('{Escape}');
+  const route = (path: string) => view.rerender(
+    <WorkbenchShell session={viewer} api={api} location={path}><article>Content</article></WorkbenchShell>);
+  for (const path of ['/rd', '/hub', '/platform', '/platform/audit', '/platform/design-system/extra',
+    '/platform/components/extra', '/ontology-workbench/crosswalk']) {
+    route(path);
+    expect(screen.queryByText('Content')).toBeNull();
+    el('.sw-access-denied');
+  }
+  for (const path of ['/platform/components', home + '?theme=dark#palette']) {
+    route(path);
+    expect(screen.getByText('Content')).toBeTruthy();
+  }
+});
+
 it('publishes desktop collapse on the stable portal slot and restores it on remount', async () => {
   const dispatch = vi.spyOn(window, 'dispatchEvent');
   const { view, user } = mount();

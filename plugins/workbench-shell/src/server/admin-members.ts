@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isBusinessDomain } from '../shared/catalog';
+import { DESIGN_VIEWER, DESIGN_VIEWER_TITLE } from '../shared/design-system';
 import type { McpToolActor } from '../shared/server-registry';
 import type { WorkbenchRegistry } from '../shared/registry';
 import { McpError, type McpDatabase } from './mcp-keys';
@@ -28,7 +29,7 @@ export const privileged = (name: string) => privilegedRoles.includes(name);
 // Both the SQL filter and the displayed domains use these same case-sensitive rules.
 const domainRules = domains.filter(domain => domain !== 'system').map(domain => ({
   domain,
-  names: [domain, ...(domain === 'platform' ? privilegedRoles : domain === 'rd' ? ['plm_admin', 'doc_control'] : [])],
+  names: [domain, ...(domain === 'platform' ? [...privilegedRoles, DESIGN_VIEWER] : domain === 'rd' ? ['plm_admin', 'doc_control'] : [])],
   prefixes: domain === 'platform' ? ['platform_', 'ontology_'] : [domain + '_'],
 }));
 
@@ -74,8 +75,8 @@ function source<Row>(table: Model<Row>, fallback: string, alias: string) {
 
 function domainFilter(domain: typeof domains[number], column: string, required: readonly string[] | undefined,
   param: (value: string) => string) {
-  // An open registration covers every user with at least one grant.
-  if (required && !required.length) return 'TRUE';
+  // Open business domains still require a grant beyond design-only access.
+  if (required && !required.length) return domain === 'platform' ? 'TRUE' : `${column} <> ${param(DESIGN_VIEWER)}`;
   const rules = domainRules.filter(rule => domain === 'system' || rule.domain === domain);
   const conditions = rules.flatMap(rule => [
     `${column} IN (${rule.names.map(param).join(', ')})`,
@@ -94,7 +95,8 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
     const rows = await model('roles').findAll({ attributes: ['name', 'title'], raw: true, order: [['name', 'ASC']], transaction });
     const items = rows
       .map(({ name, title }) => ({
-        name, title: title || name, domain: domainFor(name), securityLevel: privileged(name) ? 'privileged' : 'standard',
+        name, title: name === DESIGN_VIEWER ? DESIGN_VIEWER_TITLE : title || name,
+        domain: domainFor(name), securityLevel: privileged(name) ? 'privileged' : 'standard',
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return { items, groups: Object.fromEntries(domains.map(d => [d, items.filter(item => item.domain === d)])) };
@@ -180,8 +182,9 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
       const user = member(row as unknown as User);
       const assigned = [...byUser.get(user.id) ?? []].sort();
       const covered = new Set<string>(assigned.map(domainFor));
+      const businessRoles = assigned.filter(role => role !== DESIGN_VIEWER);
       for (const entry of registered) {
-        if (assigned.length && (!entry.requiredRoles?.length || entry.requiredRoles.some(r => assigned.includes(r)))) covered.add(entry.id);
+        if (businessRoles.length && (!entry.requiredRoles?.length || entry.requiredRoles.some(r => businessRoles.includes(r)))) covered.add(entry.id);
       }
       return { ...user, roles: assigned, domains: [...covered].sort() };
     });
