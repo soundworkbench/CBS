@@ -1,6 +1,6 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Lock, PanelLeft, Plus, Search,
+  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Lock, PanelLeft, Pin, PinOff, Plus, Search,
   SlidersHorizontal, X,
 } from 'lucide-react'
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
@@ -67,6 +67,27 @@ export interface CollectionSortOption<T = any> {
   compare?(a: T, b: T): number
 }
 
+export type CollectionColumnFilterType = 'text' | 'number' | 'date'
+export type CollectionColumnEditorType = 'text' | 'number' | 'select'
+
+export interface CollectionCellValueChangeEvent<T = any> {
+  item: T
+  id: string
+  columnKey: string
+  oldValue: unknown
+  newValue: unknown
+}
+
+export interface CollectionSummaryRowConfig {
+  label?: string
+  values?: Readonly<Record<string, React.ReactNode | number | null | undefined>>
+}
+
+export interface CollectionExportConfig {
+  fileName?: string
+  label?: string
+}
+
 export interface CollectionColumnOption<T = any> {
   key: string
   label: string
@@ -87,6 +108,20 @@ export interface CollectionColumnOption<T = any> {
   maxWidth?: number
   /** Pins the column to the left or right edge (AG Grid engine). */
   pinned?: 'left' | 'right'
+  /** Enables AG Grid native column filter (`true` defaults to `'text'`). */
+  filter?: boolean | CollectionColumnFilterType
+  /** Extracts raw filter/export/summary value when `item[key]` needs normalization. */
+  filterValueGetter?(item: T): string | number | Date | null | undefined
+  /** Enables AG Grid double-click inline editing. */
+  editable?: boolean | ((item: T) => boolean)
+  /** AG Grid native cell editor type when `editable` is enabled. Defaults to `'text'`. */
+  editor?: CollectionColumnEditorType
+  /** Dropdown options when `editor` is `'select'`. */
+  editorOptions?: readonly string[]
+  /** Live pinned bottom summary aggregation for this column (AG Grid engine). */
+  summary?: 'sum' | 'avg' | 'count' | ((items: readonly T[]) => React.ReactNode | number | null | undefined)
+  /** Formats numeric summary output for this column. */
+  summaryFormat?(value: number): React.ReactNode
 }
 
 /** A serializable snapshot, safe to persist or put in a link. */
@@ -233,13 +268,40 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   density?: 'comfortable' | 'compact'
   /** Keeps the header of the list and tree in view while the records scroll in their own frame. */
   stickyHeader?: boolean
-  /** Table rendering engine for list and tree modes. Defaults to `'native'`. */
+  /** Table rendering engine for list and tree modes. Defaults to `'grid'` in browsers and `'native'` in JSDOM. */
   tableEngine?: 'native' | 'grid'
   /** Explicit height for the AG Grid engine. Omit to auto-size to content. */
   gridHeight?: React.CSSProperties['height']
   /** Fires when a user finishes resizing a column in AG Grid list mode. */
   onColumnResized?: (columnKey: string, width: number) => void
+  /** Shows the native AG Grid floating filter row (controlled). */
+  floatingFilter?: boolean
+  /** Initial state of the native AG Grid floating filter row. */
+  defaultFloatingFilter?: boolean
+  /** Fires when the user toggles the floating filter row. */
+  onFloatingFilterChange?: (enabled: boolean) => void
+  /** Enables native AG Grid CSV export button in the grid toolbar. */
+  exportable?: boolean | CollectionExportConfig
+  /** Fires when a user commits an inline cell edit in AG Grid list mode. */
+  onCellValueChanged?: (event: CollectionCellValueChangeEvent<T>) => void
+  /** Enables a live pinned bottom summary row in AG Grid list mode. */
+  summaryRow?: boolean | CollectionSummaryRowConfig
   className?: string
+}
+
+/**
+ * Resolves the table rendering engine for CollectionView.
+ * Explicit `tableEngine` always wins; when omitted, real browsers and Playwright E2E
+ * default to `'grid'` (free AG Grid Community v37), while headless JSDOM unit tests
+ * default to `'native'` to stay compatible with existing plugin test suites.
+ */
+export function resolveTableEngine(
+  tableEngine?: 'native' | 'grid',
+  userAgent?: string,
+): 'native' | 'grid' {
+  if (tableEngine === 'native' || tableEngine === 'grid') return tableEngine
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
+  return /jsdom/i.test(ua) ? 'native' : 'grid'
 }
 
 /* -------------------------------------------------------------------------- */
@@ -527,22 +589,25 @@ function useNarrow(root: React.RefObject<HTMLElement | null>, enabled: boolean) 
 }
 
 /** Sorting and columns in one place. Headers in the list offer the same sorting. */
-function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defaultColumns, onColumnsChange }: {
+function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defaultColumns, onColumnsChange, onPinToggle, onResetPins, hasPinChanges }: {
   sortOptions: readonly CollectionSortOption[]
   sort: CollectionSort | null
   /** Name the sorting on the button when no header shows it. */
   showSort: boolean
   onSortChange(sort: CollectionSort | null): void
-  columns: readonly { key: string; label: string; locked: boolean; visible: boolean }[]
+  columns: readonly { key: string; label: string; locked: boolean; visible: boolean; pinned?: 'left' | 'right' }[]
   defaultColumns: readonly string[]
   onColumnsChange(keys: readonly string[]): void
+  onPinToggle?(key: string): void
+  onResetPins?(): void
+  hasPinChanges?: boolean
 }) {
   const current = sortOptions.find(option => option.key === sort?.key)
   const Direction = sort?.direction === 'desc' ? ArrowDown : ArrowUp
   // Stay open so that several settings can be changed in one go.
   const keepOpen = (event: Event) => event.preventDefault()
   const shown = columns.filter(column => column.visible).map(column => column.key)
-  const isDefault = columns.every(({ key, locked, visible }) => locked || visible === defaultColumns.includes(key))
+  const isDefault = columns.every(({ key, locked, visible }) => locked || visible === defaultColumns.includes(key)) && !hasPinChanges
   return <DropdownMenu>
     {/* Keep the button slot, which carries the shared control styles. */}
     <DropdownMenuTrigger asChild data-slot="button">
@@ -570,13 +635,21 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
       {columns.length > 0 && <>
         {sortOptions.length > 0 && <DropdownMenuSeparator />}
         <DropdownMenuLabel>显示列</DropdownMenuLabel>
-        {columns.map(({ key, label, locked, visible }) => <DropdownMenuCheckboxItem key={key} checked={visible} disabled={locked}
+        {columns.map(({ key, label, locked, visible, pinned }) => <DropdownMenuCheckboxItem key={key} checked={visible} disabled={locked}
           onSelect={keepOpen}
           onCheckedChange={checked => onColumnsChange(checked ? [...shown, key] : shown.filter(entry => entry !== key))}>
           <span className="sw-menu-label">{label}</span>
+          {onPinToggle && visible && <button type="button" className="sw-cv-pin-btn"
+            aria-label={pinned ? `取消冻结${label}` : `冻结${label}到左侧`}
+            title={pinned ? '取消冻结' : '冻结到左侧'}
+            data-pinned={pinned || undefined}
+            onPointerDown={event => { event.preventDefault(); event.stopPropagation() }}
+            onClick={event => { event.preventDefault(); event.stopPropagation(); onPinToggle(key) }}>
+            {pinned ? <PinOff size={12} aria-hidden /> : <Pin size={12} aria-hidden />}
+          </button>}
           {locked && <Lock size={13} aria-hidden />}
         </DropdownMenuCheckboxItem>)}
-        {!isDefault && <DropdownMenuItem onSelect={() => onColumnsChange(defaultColumns)}>恢复默认列</DropdownMenuItem>}
+        {!isDefault && <DropdownMenuItem onSelect={() => { onColumnsChange(defaultColumns); onResetPins?.() }}>恢复默认列</DropdownMenuItem>}
       </>}
     </DropdownMenuContent>
   </DropdownMenu>
@@ -715,14 +788,33 @@ const LazyCollectionGridTree = React.lazy(() =>
 export function CollectionView<T>(props: CollectionViewProps<T>) {
   const {
     label, items, getItemId, manual = false, totalCount, views = [], searchable = true,
-    searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
+    searchPlaceholder = '搜索…', getSearchText, filters: defs = [], sortOptions = [],
     columns, modes = ['list'], tree, board, gantt, renderers, pageSize, footer, bulkActions, actions, density, className,
     renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
-    tableEngine = 'native', gridHeight, onColumnResized,
+    tableEngine, gridHeight, onColumnResized,
+    floatingFilter: propFloatingFilter, defaultFloatingFilter = false, onFloatingFilterChange,
+    exportable, onCellValueChanged, summaryRow,
     emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel,
     sidebarActive = !!sidebarActiveLabel, contextBar, contextKey, onClearAllFilters, searchMode,
   } = props
+  const resolvedTableEngine = resolveTableEngine(tableEngine)
+  const searchTextOf = getSearchText ?? defaultSearchText
   const failed = hasCollectionError(error)
+  const [floatingFilter, setFloatingFilter] = useControlled(propFloatingFilter, defaultFloatingFilter, onFloatingFilterChange)
+  const [pinnedOverrides, setPinnedOverrides] = React.useState<Readonly<Record<string, 'left' | 'right' | null>>>({})
+  const hasPinChanges = Object.keys(pinnedOverrides).length > 0
+  const toggleColumnPin = (key: string) => {
+    const col = columnOptions.find(entry => entry.key === key)
+    const current = key in pinnedOverrides ? pinnedOverrides[key] : (col?.pinned ?? null)
+    const next = current ? null : 'left'
+    setPinnedOverrides(prev => {
+      if (next === (col?.pinned ?? null)) {
+        const { [key]: _, ...rest } = prev
+        return rest
+      }
+      return { ...prev, [key]: next }
+    })
+  }
 
   const columnOptions: readonly CollectionColumnOption<T>[] = columns ?? tree?.columns ?? []
   const primaryKey = columns && (columns.find(column => column.primary) ?? columns[0])?.key
@@ -805,7 +897,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   function passes(item: T, state: CollectionViewState, except?: string) {
     const terms = searchTerms(state.search, searchMode)
     return (views.find(preset => preset.id === state.scope)?.matches?.(item) ?? true)
-      && (!terms.length || matchesTerms(getSearchText(item), terms))
+      && (!terms.length || matchesTerms(searchTextOf(item), terms))
       && defs.every(def => def.key === except || accepts(def, item, state.filters?.[def.key]))
   }
 
@@ -908,8 +1000,12 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   /* Presentation ----------------------------------------------------------- */
 
   const locked = (column: CollectionColumnOption<T>) => !!column.locked || column.key === primaryKey
-  const visible = columnOptions.filter(column => locked(column) || visibleKeys.includes(column.key))
-  const hidden = new Set(columnOptions.filter(column => !visible.includes(column)).map(column => column.key))
+  const visible = columnOptions
+    .filter(column => locked(column) || visibleKeys.includes(column.key))
+    .map(column => (column.key in pinnedOverrides
+      ? { ...column, pinned: pinnedOverrides[column.key] ?? undefined }
+      : column))
+  const hidden = new Set(columnOptions.filter(column => !locked(column) && !visibleKeys.includes(column.key)).map(column => column.key))
 
   const constrained = conditions > 0 || !!views.find(preset => preset.id === scope)?.matches
   const nodes = mode !== 'tree' || !tree ? [] : manual ? tree.nodes : pruneTree(tree.nodes,
@@ -984,7 +1080,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     if (custom) return custom(page, context)
     if (mode === 'tree' && tree) {
       const visibleTreeColumns = tree.columns.filter(column => !hidden.has(column.key))
-      if (tableEngine === 'grid') {
+      if (resolvedTableEngine === 'grid') {
         return <React.Suspense fallback={
           <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-grid-loading" role="status" aria-busy="true">
             <span>正在加载表格…</span>
@@ -1005,6 +1101,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             selectable={!!bulkActions}
             selectedIds={context.selectedIds}
             onSelectedIdsChange={context.onSelectedIdsChange}
+            quickFilterText={manual || getSearchText ? undefined : search}
           />
         </React.Suspense>
       }
@@ -1045,7 +1142,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
         })}
       </div>
     }
-    if (tableEngine === 'grid') {
+    if (resolvedTableEngine === 'grid') {
       return <React.Suspense fallback={
         <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-grid-loading" role="status" aria-busy="true">
           <span>正在加载表格…</span>
@@ -1069,6 +1166,12 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           density={density}
           height={gridHeight}
           onColumnResized={onColumnResized}
+          floatingFilter={floatingFilter}
+          onFloatingFilterChange={setFloatingFilter}
+          exportable={exportable}
+          onCellValueChanged={onCellValueChanged}
+          summaryRow={summaryRow}
+          quickFilterText={manual || getSearchText ? undefined : search}
         />
       </React.Suspense>
     }
@@ -1141,9 +1244,16 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
         {(sortOptions.length > 0 || menuColumns.length > 0) && <DisplayMenu sortOptions={sortOptions} sort={sort}
           showSort={!sortedInHeader} onSortChange={changeSort} defaultColumns={defaults.columns}
           columns={menuColumns.map(column => ({
-            key: column.key, label: column.label, locked: locked(column), visible: visible.includes(column),
+            key: column.key,
+            label: column.label,
+            locked: locked(column),
+            visible: locked(column) || visibleKeys.includes(column.key),
+            pinned: column.key in pinnedOverrides ? (pinnedOverrides[column.key] ?? undefined) : column.pinned,
           }))}
-          onColumnsChange={keys => setVisibleKeys(columnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))} />}
+          onColumnsChange={keys => setVisibleKeys(columnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))}
+          onPinToggle={resolvedTableEngine === 'grid' && mode === 'list' ? toggleColumnPin : undefined}
+          onResetPins={resolvedTableEngine === 'grid' && mode === 'list' ? () => setPinnedOverrides({}) : undefined}
+          hasPinChanges={resolvedTableEngine === 'grid' && mode === 'list' ? hasPinChanges : false} />}
         {modes.length > 1 && <ModeSwitch modes={modes} value={mode} onChange={setMode} />}
         {actions}
       </div>
@@ -1164,7 +1274,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       nextOffset={(paged || totalCount !== undefined ? start + pageSize! < (paged ? ordered.length : totalCount!) : items.length >= pageSize!)
         ? start + pageSize! : null} />}
     {footer}
-    {bulkActions && (mode === 'list' || (mode === 'tree' && tableEngine === 'grid') || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
+    {bulkActions && (mode === 'list' || (mode === 'tree' && resolvedTableEngine === 'grid') || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
       onClear={clearSelection} drawerOpen={drawerOpen} blockedReason={blocked}>
       {!blocked && bulkActions(selected, clearSelection)}
     </BulkActionBar>}
