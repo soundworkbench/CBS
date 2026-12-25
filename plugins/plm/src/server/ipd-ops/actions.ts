@@ -195,6 +195,7 @@ export function createIpdOpsActions(
         sendJson(ctx, await getRdDashboard(db, {
           module: ctx.action?.params?.module ?? ctx.request?.query?.module,
           productLine: ctx.action?.params?.productLine ?? ctx.request?.query?.productLine,
+          projectScope: ctx.action?.params?.projectScope ?? ctx.request?.query?.projectScope,
         }, { userId: String(user.id), roles, displayName: user.nickname || user.username }));
       } catch (error) {
         handleIpdOpsActionError(ctx, error);

@@ -77,6 +77,55 @@ describe('研发看板', () => {
     expect((await load({ productLine: 'unknown' })).projectCount).toBe(0);
     await expect(load({ module: 'unknown' })).rejects.toMatchObject({ status: 400 });
     await expect(load({ productLine: ['alpha'] })).rejects.toMatchObject({ status: 400 });
+    await expect(load({ projectScope: 'department' })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('总览包含未分配产线的可见项目，动作切换公司级只影响当前产线的项目概况', async () => {
+    const { db, load } = fixture({
+      rolesUsers: [{ userId: admin.userId, roleName: 'admin' }],
+      rd_projects: Array.from({ length: 78 }, (_, i) =>
+        project('P' + i, i === 77 ? '' : i % 2 ? '乙线' : '甲线', '进行中', i < 11)),
+    });
+    const all = await load({ module: 'overview' });
+    expect(all.projectCount).toBe(78);
+    expect(all.overview?.projects).toMatchObject({
+      total: all.visibleProjectCount, allCount: 78, companyCount: 11, departmentCount: 67, projectScope: 'all',
+    });
+    expect(all.overview?.projects.total).toBe(all.projectCount);
+    const ctx: any = { db, state: { currentUser: { id: admin.userId, roles: admin.roles } },
+      request: { query: { projectScope: 'company' } }, action: { params: { module: 'overview' } } };
+    const action = createIpdOpsActions(db).ipdRdDashboard;
+    await action(ctx, async () => {});
+    expect(ctx.body.data).toMatchObject({ projectCount: 78, visibleProjectCount: 78, overview: {
+      projects: { projectScope: 'company', total: 11, allCount: 78, companyCount: 11, departmentCount: 67 },
+    } });
+    ctx.action.params = { module: 'overview', productLine: 'alpha', projectScope: 'all' };
+    await action(ctx, async () => {});
+    expect(ctx.body.data).toMatchObject({ projectCount: 39, visibleProjectCount: 78, overview: {
+      projects: { projectScope: 'all', total: 39, allCount: 39, companyCount: 6, departmentCount: 33 },
+    } });
+    const line = await load({ module: 'overview', productLine: 'alpha', projectScope: 'company' });
+    expect(line.overview?.projects).toMatchObject({ total: 6, companyCount: 6, departmentCount: 33 });
+  });
+
+  it('同步项目从快照补齐级别和类别，保留原生项目及本地编辑的级别', async () => {
+    const synced = { ...project('A', '甲线', ' ', false), source: 'meegle',
+      raw_json: { project: { lv: '公司重点' }, projectCategory: ' 维护中 ' } };
+    const { load } = fixture({ rd_projects: [
+      synced,
+      { ...synced, work_item_id: 'B', source: 'native', raw_json: {
+        project: { lv: '公司级', category: ' paused ' }, projectCategory: '进行中' } },
+      { ...synced, work_item_id: 'C', local_edited_fields: '["is_key_project"]',
+        raw_json: JSON.stringify({ project: { lv: '公司级' }, projectCategory: ' 已结项 ' }) },
+      { ...synced, work_item_id: 'D', project_category: ' in_progress ', is_key_project: true,
+        raw_json: { project: { lv: '部门级' }, projectCategory: '已暂停' } },
+    ] });
+    const all = (await load()).overview!.projects;
+    expect(all).toMatchObject({ total: 4, companyCount: 2, departmentCount: 2,
+      inProgress: 1, maintenance: 1, paused: 1, closed: 1 });
+    const company = (await load({ projectScope: 'company' })).overview!.projects;
+    expect(company).toMatchObject({ total: 2, inProgress: 1, maintenance: 1, paused: 0, closed: 0 });
+    expect(company.stages.flatMap(s => s.projects.map(p => p.projectId))).toEqual(['A', 'D']);
   });
 
   it('同源计入未到期节点，按类别筛选评分和预警，重点项目按六阶段分布', async () => {
@@ -95,6 +144,13 @@ describe('研发看板', () => {
     expect(overview.keyProjects).toMatchObject({ total: 5, inProgress: 2, maintenance: 1, paused: 1, closed: 1 });
     expect(overview.keyProjects.stages).toHaveLength(6);
     expect(overview.keyProjects.stages[1].projects).toHaveLength(5);
+    expect(overview.projects).toMatchObject({ total: 6, inProgress: 3, maintenance: 1, paused: 1, closed: 1 });
+    expect(overview.projects.stages[1]).toMatchObject({ count: 6 });
+    expect(overview.projects.stages[1].projects).toHaveLength(6);
+    const company = (await load({ module: 'overview', projectScope: 'company' })).overview!;
+    expect(company.projects).toMatchObject(overview.keyProjects);
+    expect(company.planCompletion).toEqual(overview.planCompletion);
+    expect(company.warnings).toEqual(overview.warnings);
     // A = (50 + 100) / 2, C = 85, B = 50.
     expect(overview.planCompletion).toMatchObject({ companyGradeAvgRate: 80, departmentGradeAvgRate: 50, overallAvgRate: 70 });
     expect(overview.warnings).toMatchObject({ level1: 1, level2: 1, level3: 1 });
@@ -103,6 +159,7 @@ describe('研发看板', () => {
       mainDelayedReview: { label: '市场评审', overdueDays: 10 }, projectManager: '成员1' });
     settings.push(config({ planRateOnlyInProgress: false }));
     expect((await load()).overview?.warnings.level1).toBe(2);
+    expect((await load({ projectScope: 'company' })).overview?.warnings.level1).toBe(2);
   });
 
   it('状态变更按上海自然日计时，覆盖两档升级边界和关闭率', async () => {
@@ -254,6 +311,7 @@ describe('研发看板', () => {
     }, new AbortController().signal);
     for (const data of [result, ctx.body.data, response.data]) {
       expect(data).toMatchObject({ projectCount: 1, productLines: [{ projectCount: 1 }, { projectCount: 0 }],
+        visibleProjectCount: 1, overview: { projects: { allCount: 1, companyCount: 1, departmentCount: 0 } },
         tasks: { summary: { total: 0 } }, issues: { summary: { total: 0 } }, risks: { summary: { total: 0 } },
         reviews: { summary: { passed: 0 } }, testing: { summary: { total: 0 } }, timesheets: { summary: { totalHours: 0 } },
         capacity: { summary: { participants: 0 } } });

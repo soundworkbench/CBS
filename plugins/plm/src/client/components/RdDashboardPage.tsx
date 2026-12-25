@@ -13,22 +13,36 @@ import {
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
 import type {
-  RdDashboardModule,
+  RdDashboardOverviewData,
   RdDashboardPlanProject,
   RdDashboardResponse,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
-import { fetchRdDashboard } from '../ipd-ops/ipdOpsApi';
+import { requestAction } from '../api/workbenchApi';
 
 type WarningFilter = 'all' | 'level1' | 'level2' | 'level3';
+type ProjectScope = 'all' | 'company';
+type OverviewQuery = { module: 'overview'; productLine?: string; projectScope: ProjectScope };
+type OverviewResponse = RdDashboardResponse & {
+  visibleProjectCount: number;
+  overview: RdDashboardOverviewData & {
+    projects: RdDashboardOverviewData['keyProjects'] & {
+      projectScope: ProjectScope;
+      allCount: number;
+      companyCount: number;
+      departmentCount: number;
+    };
+  };
+};
+
+async function fetchOverview(params: OverviewQuery) {
+  return (await requestAction<OverviewResponse>({ action: 'ipdRdDashboard', params })).data;
+}
 
 export interface RdDashboardPageProps {
   onOpenProject?: (projectId: string) => void;
-  initialData?: RdDashboardResponse;
-  onFetchDashboard?: (params: {
-    module?: RdDashboardModule;
-    productLine?: string;
-  }) => Promise<RdDashboardResponse>;
+  initialData?: OverviewResponse;
+  onFetchDashboard?: (params: OverviewQuery) => Promise<OverviewResponse>;
 }
 
 const CARD_STYLE: React.CSSProperties = {
@@ -77,6 +91,9 @@ const TAB_BAR_STYLE: React.CSSProperties = {
   gap: 6,
 };
 
+const CARD_HEADER_STYLE: React.CSSProperties = { ...TAB_BAR_STYLE, justifyContent: 'space-between' };
+const HINT_STYLE: React.CSSProperties = { ...NUM_CELL_STYLE, fontSize: 12, color: 'var(--muted-foreground)' };
+
 const WARNING_META: Record<
   Exclude<RdDashboardPlanProject['warningLevel'], 'none'>,
   { label: string; tone: 'danger' | 'warn' | 'info' }
@@ -117,23 +134,25 @@ function tabButtonStyle(active: boolean): React.CSSProperties {
 export function RdDashboardPage({
   onOpenProject,
   initialData,
-  onFetchDashboard = fetchRdDashboard,
+  onFetchDashboard = fetchOverview,
 }: RdDashboardPageProps) {
   const [selectedLine, setSelectedLine] = useState<string>('');
+  const [projectScope, setProjectScope] = useState<ProjectScope>(initialData?.overview.projects.projectScope ?? 'all');
   const [warningFilter, setWarningFilter] = useState<WarningFilter>('all');
-  const [data, setData] = useState<RdDashboardResponse | null>(initialData ?? null);
+  const [data, setData] = useState<OverviewResponse | null>(initialData ?? null);
   const [loading, setLoading] = useState(!initialData);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
 
   const loadData = useCallback(
-    async (productLine: string) => {
+    async (productLine: string, scope: ProjectScope) => {
       const seq = ++reqSeqRef.current;
       setLoading(true);
       setErrorMsg(null);
       try {
         const res = await onFetchDashboard({
           module: 'overview',
+          projectScope: scope,
           ...(productLine ? { productLine } : {}),
         });
         if (seq === reqSeqRef.current) setData(res);
@@ -147,21 +166,22 @@ export function RdDashboardPage({
   );
 
   useEffect(() => {
-    if (!initialData) void loadData('');
+    if (!initialData) void loadData('', 'all');
   }, [initialData, loadData]);
 
   const handleSelectLine = (code: string) => {
     if (code === selectedLine) return;
     setSelectedLine(code);
-    void loadData(code);
+    void loadData(code, projectScope);
+  };
+
+  const handleSelectScope = (scope: ProjectScope) => {
+    if (scope === projectScope) return;
+    setProjectScope(scope);
+    void loadData(selectedLine, scope);
   };
 
   const productLines = data?.productLines ?? [];
-  const totalLineProjects = useMemo(
-    () => productLines.reduce((sum, item) => sum + item.projectCount, 0) || (data?.projectCount ?? 0),
-    [productLines, data?.projectCount],
-  );
-
   const overview = data?.overview;
   const thresholds = data?.thresholds;
   const filteredWarnings = useMemo(() => {
@@ -178,22 +198,7 @@ export function RdDashboardPage({
     <section className="sw-page rd-ipd-page" data-testid="rd-dashboard-page">
       <WorkbenchPageHeader
         title="研发看板"
-        actions={
-          <div
-            data-testid="rd-dashboard-rule-hint"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 10,
-              fontSize: 12,
-              color: 'var(--muted-foreground)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            <span>{ruleHint}</span>
-            {data?.asOf ? <span>截至 {data.asOf}</span> : null}
-          </div>
-        }
+        actions={data?.asOf ? <span style={HINT_STYLE}>截至 {data.asOf}</span> : null}
       />
 
       <div
@@ -211,7 +216,7 @@ export function RdDashboardPage({
           onClick={() => handleSelectLine('')}
         >
           <span>总览</span>
-          <span>{totalLineProjects}</span>
+          <span>{data?.visibleProjectCount ?? 0}</span>
         </button>
         {productLines.map((line) => (
           <button
@@ -230,38 +235,51 @@ export function RdDashboardPage({
       </div>
 
       {errorMsg ? (
-        <Alert variant="destructive" onRetry={() => void loadData(selectedLine)}>
+        <Alert variant="destructive" onRetry={() => void loadData(selectedLine, projectScope)}>
           {errorMsg}
         </Alert>
       ) : null}
 
-      {loading && !overview ? (
+      {loading ? (
         <div aria-busy="true" aria-label="正在加载研发看板" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <Skeleton />
           <Skeleton />
           <Skeleton />
         </div>
-      ) : overview ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, opacity: loading ? 0.65 : 1 }}>
-          {/* 1. 重点项目概况 */}
+      ) : overview && !errorMsg ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {/* 1. 项目概况 */}
           <div style={CARD_STYLE} data-testid="rd-dashboard-key-projects">
-            <h2 style={SECTION_TITLE_STYLE}>重点项目概况</h2>
+            <div style={CARD_HEADER_STYLE}>
+              <h2 style={SECTION_TITLE_STYLE}>项目概况</h2>
+              <div role="group" aria-label="项目范围" style={TAB_BAR_STYLE}>
+                <span style={HINT_STYLE}>
+                  公司级 {overview.projects.companyCount} · 部门级 {overview.projects.departmentCount}
+                </span>
+                {(['all', 'company'] as const).map(scope => (
+                  <button key={scope} type="button" aria-pressed={projectScope === scope}
+                    style={tabButtonStyle(projectScope === scope)} onClick={() => handleSelectScope(scope)}>
+                    {scope === 'all' ? '全部' : '仅公司级'}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div style={KPI_GRID_STYLE}>
               {[
-                { label: '重点项目总数', value: overview.keyProjects.total },
-                { label: '进行中', value: overview.keyProjects.inProgress },
-                { label: '维护中', value: overview.keyProjects.maintenance },
-                { label: '已暂停', value: overview.keyProjects.paused },
-                { label: '已结项', value: overview.keyProjects.closed },
+                { label: '项目总数', value: overview.projects.total },
+                { label: '进行中', value: overview.projects.inProgress },
+                { label: '维护中', value: overview.projects.maintenance },
+                { label: '已暂停', value: overview.projects.paused },
+                { label: '已结项', value: overview.projects.closed },
               ].map((kpi) => (
                 <div key={kpi.label} style={KPI_ITEM_STYLE}>
                   <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{kpi.label}</span>
-                  <strong style={{ fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>{kpi.value}</strong>
+                  <strong style={{ ...NUM_CELL_STYLE, fontSize: 20 }}>{kpi.value}</strong>
                 </div>
               ))}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 8 }}>
-              {overview.keyProjects.stages.map((stage) => (
+              {overview.projects.stages.map((stage) => (
                 <div
                   key={stage.key}
                   data-stage-key={stage.key}
@@ -276,7 +294,7 @@ export function RdDashboardPage({
                   }}
                 >
                   <span style={{ color: 'var(--muted-foreground)' }}>{stage.label}</span>
-                  <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{stage.count}</strong>
+                  <strong style={NUM_CELL_STYLE}>{stage.count}</strong>
                 </div>
               ))}
             </div>
@@ -284,7 +302,10 @@ export function RdDashboardPage({
 
           {/* 2. 计划完成率 */}
           <div style={CARD_STYLE} data-testid="rd-dashboard-plan-completion">
-            <h2 style={SECTION_TITLE_STYLE}>计划完成率</h2>
+            <div style={CARD_HEADER_STYLE}>
+              <h2 style={SECTION_TITLE_STYLE}>计划完成率</h2>
+              <span data-testid="rd-dashboard-rule-hint" style={HINT_STYLE}>{ruleHint}</span>
+            </div>
             <div style={KPI_GRID_STYLE}>
               {[
                 { label: '整体平均', value: fmtRate(overview.planCompletion.overallAvgRate) },
@@ -293,7 +314,7 @@ export function RdDashboardPage({
               ].map((kpi) => (
                 <div key={kpi.label} style={KPI_ITEM_STYLE}>
                   <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{kpi.label}</span>
-                  <strong style={{ fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>{kpi.value}</strong>
+                  <strong style={{ ...NUM_CELL_STYLE, fontSize: 20 }}>{kpi.value}</strong>
                 </div>
               ))}
             </div>
@@ -349,7 +370,7 @@ export function RdDashboardPage({
 
           {/* 3. 预警项目 */}
           <div style={CARD_STYLE} data-testid="rd-dashboard-warnings">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div style={CARD_HEADER_STYLE}>
               <h2 style={SECTION_TITLE_STYLE}>预警项目</h2>
               <div role="tablist" aria-label="预警等级筛选" style={TAB_BAR_STYLE}>
                 {(
@@ -444,7 +465,7 @@ export function RdDashboardPage({
               ].map((kpi) => (
                 <div key={kpi.label} style={KPI_ITEM_STYLE}>
                   <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{kpi.label}</span>
-                  <strong style={{ fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>{kpi.value}</strong>
+                  <strong style={{ ...NUM_CELL_STYLE, fontSize: 20 }}>{kpi.value}</strong>
                 </div>
               ))}
             </div>

@@ -3,6 +3,7 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
 import { shanghaiDay } from '../../shared/ipd/calendarDay';
 import { PRODUCT_DEV_FLOW_TEMPLATE_KEY } from '../../shared/ipd/productDevFlowTemplate';
+import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { normalizeProjectStage } from '../../shared/projectStages';
 import { runtimeSettings } from '../admin-config/runtime';
 import { parseJsonObject } from '../ipd/ipd-error';
@@ -20,6 +21,7 @@ import { issueMetrics, overviewMetrics, riskMetrics, taskMetrics } from './rd-da
 export const rdDashboardQuery = z.strictObject({
   module: z.enum(['overview', 'issues', 'tasks', 'risks', 'reviews', 'testing', 'capacity', 'timesheets']).optional(),
   productLine: z.string().trim().min(1).max(128).optional(),
+  projectScope: z.enum(['all', 'company']).optional(),
 });
 
 async function read(db: Database, table: string, fields: string, where: Row = {}): Promise<Row[]> {
@@ -30,8 +32,16 @@ async function read(db: Database, table: string, fields: string, where: Row = {}
   return rows.map(toPlain).filter((r: Row) => !r.deleted_at && !r.archived);
 }
 
-function categoryOf(row: Row, snapshot: Row) {
-  const category = row.project_category || snapshot.category;
+function gradeOf(row: Row, snapshot: Row) {
+  if (row.is_key_project) return '公司级';
+  if (row.source === 'native' || row.data_source === 'native' ||
+    parseLocalEditedFields(row.local_edited_fields).has('is_key_project')) return '部门级';
+  return typeof snapshot.lv === 'string' && snapshot.lv.includes('公司') ? '公司级' : '部门级';
+}
+
+function categoryOf(row: Row, snapshot: Row, raw: Row | null) {
+  const category = [row.project_category, snapshot.category, raw?.projectCategory]
+    .find(value => typeof value === 'string' && value.trim())?.trim();
   if (['暂停', 'paused'].includes(category)) return '已暂停';
   if (category === 'maintenance') return '维护中';
   if (category === 'closed') return '已结项';
@@ -39,10 +49,27 @@ function categoryOf(row: Row, snapshot: Row) {
   return normalizeProjectCategory(category, row.status, snapshot.fin);
 }
 
+function projectSummary(projects: Dashboard['projects'], company: ReturnType<typeof overviewMetrics>['keyProjects'],
+  projectScope: 'all' | 'company') {
+  const counts = { projectScope, allCount: projects.size, companyCount: company.total,
+    departmentCount: projects.size - company.total };
+  if (projectScope === 'company') return { ...counts, ...company };
+  const all = [...projects.values()];
+  const count = (category: string) => all.filter(p => p.category === category).length;
+  return {
+    ...counts, total: all.length, inProgress: count('进行中'), maintenance: count('维护中'),
+    paused: count('已暂停'), closed: count('已结项'),
+    stages: company.stages.map(({ key, label }) => {
+      const rows = all.filter(p => p.stage === key);
+      return { key, label, count: rows.length, projects: rows };
+    }),
+  };
+}
+
 export async function getRdDashboard(source: Database, input: unknown, viewer: ProjectViewer, now = Date.now()) {
   const query = rdDashboardQuery.safeParse(input);
-  if (!query.success) throw new IpdOpsServiceError('INVALID_DASHBOARD_QUERY', 400, '看板模块或产品线参数无效');
-  const { module, productLine } = query.data;
+  if (!query.success) throw new IpdOpsServiceError('INVALID_DASHBOARD_QUERY', 400, '看板模块、产品线或项目范围参数无效');
+  const { module, productLine, projectScope: scope = 'all' } = query.data;
   const canTest = canPlmAction('test.read', viewer.roles);
   if (!viewer.userId.trim() || !canPlmAction('ipd.read', viewer.roles) || (module === 'testing' && !canTest)) {
     throw new IpdOpsServiceError('FORBIDDEN_READ_ROLE', 403, '无权访问该研发看板');
@@ -51,7 +78,8 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
   const [settings, platform, visible] = await Promise.all([
     runtimeSettings(db), readPlatformLines(db),
     read(db, 'rd_projects', 'work_item_id name line_name product_line is_key_project stage status project_category ' +
-      'template_key template_name lock_version raw_json lpdt_role_code project_manager_user_id project_manager_name deleted_at'),
+      'source data_source local_edited_fields template_key template_name lock_version raw_json lpdt_role_code ' +
+      'project_manager_user_id project_manager_name deleted_at'),
   ]);
   const lines = platform.length ? platform : settings.product_line.filter(option => option.enabled)
     .map(option => ({ code: option.option_code, label: option.label }));
@@ -73,10 +101,10 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
     const code = line?.code ?? name;
     counts.set(code, (counts.get(code) ?? 0) + 1);
     if (selected && selected !== code) continue;
-    const category = categoryOf(row, snapshot);
+    const category = categoryOf(row, snapshot, raw);
     projects.set(id, {
       projectId: label(id), projectName: label(row.name), productLine: label(line?.label ?? name),
-      category: label(category), projectGradeLabel: row.is_key_project ? '公司级' : '部门级',
+      category: label(category), projectGradeLabel: gradeOf(row, snapshot),
       stage: normalizeProjectStage(row.stage || snapshot.st || '', '', '', PRODUCT_DEV_FLOW_TEMPLATE_KEY).key,
       projectManager: person(row.project_manager_user_id, row.project_manager_name || row.lpdt_role_code || snapshot.pm),
     });
@@ -125,9 +153,12 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
     planIds.size ? read(db, 'rd_test_plan_runs', 'plan_id case_id round_no result linked_issue_id', { plan_id: [...planIds] }) : [],
   ]);
   const issueData = needIssues ? issueMetrics(ctx, issues, history) : undefined;
+  const overview = wants('overview') ? overviewMetrics(ctx, scores, issueData!) : undefined;
   return {
     asOf: today, thresholds, productLines, projectCount: projects.size,
-    ...(wants('overview') && { overview: overviewMetrics(ctx, scores, issueData!) }),
+    // Include projects without an enabled product line in the global tab.
+    visibleProjectCount: selected ? [...counts.values()].reduce((sum, n) => sum + n, 0) : projects.size,
+    ...(overview && { overview: { ...overview, projects: projectSummary(projects, overview.keyProjects, scope) } }),
     ...(wants('issues') && { issues: issueData }),
     ...(wants('tasks') && { tasks: taskMetrics(ctx, tasks) }),
     ...(wants('risks') && { risks: riskMetrics(ctx, risks) }),

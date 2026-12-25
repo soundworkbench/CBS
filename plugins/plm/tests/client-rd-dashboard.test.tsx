@@ -3,11 +3,11 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RdDashboardPolicy } from '../src/shared/adminConfig';
-import type { RdDashboardResponse } from '../src/shared/ipd-ops/index';
+import { setWorkbenchApiClient } from '../src/client/api/workbenchApi';
 import { RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
 import { NAV_GROUPS } from '../src/client/components/workbenchNavigation';
 import { readInitialRoute } from '../src/client/components/workbenchRoutes';
-import { RdDashboardPage } from '../src/client/components/RdDashboardPage';
+import { RdDashboardPage, type RdDashboardPageProps } from '../src/client/components/RdDashboardPage';
 import { UnifiedIssuesView } from '../src/client/ipd-ops/UnifiedIssuesView';
 import { ReviewsView } from '../src/client/ipd-ops/ReviewsView';
 import { RisksView } from '../src/client/ipd-ops/RisksView';
@@ -26,31 +26,36 @@ const DEFAULT_THRESHOLDS: RdDashboardPolicy = {
   capacityIdlePct: 20,
 };
 
-function makeOverviewResponse(productLine?: string): RdDashboardResponse {
+function makeOverviewResponse(productLine?: string, projectScope: 'all' | 'company' = 'all'):
+  NonNullable<RdDashboardPageProps['initialData']> {
   const isLineB = productLine === 'LINE_B';
+  const allCount = isLineB ? 2 : 78;
+  const companyCount = isLineB ? 1 : 11;
+  const summary = (total: number) => ({
+    total, inProgress: total - 1, maintenance: 1, paused: 0, closed: 0,
+    stages: [
+      { key: 'charter', label: '立项', count: 1, projects: [] },
+      { key: 'concept', label: '概念', count: 0, projects: [] },
+      { key: 'plan', label: '计划', count: 0, projects: [] },
+      { key: 'develop', label: '开发', count: total - 1, projects: [] },
+      { key: 'verify', label: '验证', count: 0, projects: [] },
+      { key: 'release', label: '发布', count: 0, projects: [] },
+    ],
+  });
   return {
     asOf: '2026-12-24',
     thresholds: DEFAULT_THRESHOLDS,
     productLines: [
-      { code: 'LINE_A', label: '声学检测线', projectCount: 5 },
+      { code: 'LINE_A', label: '声学检测线', projectCount: 75 },
       { code: 'LINE_B', label: '振动分析线', projectCount: 2 },
     ],
-    projectCount: isLineB ? 2 : 7,
+    projectCount: allCount,
+    visibleProjectCount: 78,
     overview: {
-      keyProjects: {
-        total: isLineB ? 2 : 5,
-        inProgress: isLineB ? 1 : 3,
-        maintenance: 1,
-        paused: 0,
-        closed: isLineB ? 0 : 1,
-        stages: [
-          { key: 'init', label: '立项', count: 1, projects: [] },
-          { key: 'concept', label: '概念', count: 0, projects: [] },
-          { key: 'plan', label: '计划', count: 1, projects: [] },
-          { key: 'develop', label: '开发', count: isLineB ? 1 : 2, projects: [] },
-          { key: 'verify', label: '验证', count: isLineB ? 0 : 1, projects: [] },
-          { key: 'release', label: '发布', count: 0, projects: [] },
-        ],
+      keyProjects: summary(companyCount),
+      projects: {
+        ...summary(projectScope === 'company' ? companyCount : allCount),
+        projectScope, allCount, companyCount, departmentCount: allCount - companyCount,
       },
       planCompletion: {
         overallAvgRate: isLineB ? 76.5 : 82.4,
@@ -146,6 +151,7 @@ function makeOverviewResponse(productLine?: string): RdDashboardResponse {
 
 afterEach(() => {
   cleanup();
+  setWorkbenchApiClient(null);
   vi.restoreAllMocks();
 });
 
@@ -187,8 +193,11 @@ describe('研发看板菜单、路由与主看板交互', () => {
     await waitFor(() => {
       expect(screen.getByTestId('rd-dashboard-key-projects')).toBeTruthy();
     });
-    expect(onFetchDashboard).toHaveBeenCalledWith({ module: 'overview' });
-    expect(screen.getByTestId('rd-dashboard-rule-hint').textContent).toContain('仅统计进行中项目');
+    expect(onFetchDashboard).toHaveBeenCalledWith({ module: 'overview', projectScope: 'all' });
+    const planHeader = screen.getByRole('heading', { name: '计划完成率' }).parentElement!;
+    expect(within(planHeader).getByTestId('rd-dashboard-rule-hint').textContent).toContain('仅统计进行中项目');
+    expect(screen.getAllByText(/仅统计进行中项目/)).toHaveLength(1);
+    expect(screen.getByText('截至 2026-12-24').parentElement?.textContent).not.toContain('统计口径');
 
     // 动态渲染产品线切换标签
     const switcher = screen.getByTestId('rd-dashboard-line-switcher');
@@ -215,9 +224,41 @@ describe('研发看板菜单、路由与主看板交互', () => {
     // 切换动态产品线后重新请求并刷新指标
     fireEvent.click(within(switcher).getByRole('tab', { name: /振动分析线/ }));
     await waitFor(() => {
-      expect(onFetchDashboard).toHaveBeenCalledWith({ module: 'overview', productLine: 'LINE_B' });
+      expect(onFetchDashboard).toHaveBeenCalledWith({ module: 'overview', productLine: 'LINE_B', projectScope: 'all' });
       expect(screen.getByTestId('rd-dashboard-plan-completion').textContent).toContain('76.5%');
     });
+  });
+
+  it('总览与项目总数一致，切换项目范围和产品线时请求携带两项筛选', async () => {
+    const request = vi.fn(async ({ params }) => ({
+      data: { data: makeOverviewResponse(params.productLine, params.projectScope) },
+    }));
+    setWorkbenchApiClient({ request } as any);
+    render(<RdDashboardPage />);
+    await screen.findByRole('heading', { name: '项目概况' });
+    const total = () => screen.getByText('项目总数').nextElementSibling?.textContent;
+    const globalTab = screen.getByRole('tab', { name: /总览/ });
+    expect(total()).toBe('78');
+    expect(within(globalTab).getByText(total()!)).toBeTruthy();
+    expect(screen.getByText('公司级 11 · 部门级 67')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '全部', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '仅公司级' }));
+    await waitFor(() => expect(total()).toBe('11'));
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
+      url: 'plmWorkbench:ipdRdDashboard', method: 'get', params: { module: 'overview', projectScope: 'company' },
+    }));
+    expect(screen.getByRole('button', { name: '仅公司级', pressed: true })).toBeTruthy();
+    expect(screen.getByText('开发').nextElementSibling?.textContent).toBe('10');
+    expect(globalTab.textContent).toContain('78');
+    fireEvent.click(screen.getByRole('tab', { name: /振动分析线/ }));
+    await waitFor(() => expect(total()).toBe('1'));
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
+      params: { module: 'overview', productLine: 'LINE_B', projectScope: 'company' },
+    }));
+    expect(screen.getByText('公司级 1 · 部门级 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    await waitFor(() => expect(total()).toBe('2'));
+    expect(globalTab.textContent).toContain('78');
   });
 });
 
