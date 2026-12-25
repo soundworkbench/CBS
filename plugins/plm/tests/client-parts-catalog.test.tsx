@@ -416,7 +416,18 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
       '电子元器件 / 被动元件 / 贴片电阻',
     );
     expect(contextSlot?.querySelector('[data-plm-param-filters="true"]')).toBeTruthy();
+    expect(contextSlot?.querySelector('[data-slot="parametric-filter-bar"]')).toBeTruthy();
     expect(await screen.findByRole('region', { name: '动态物理参数筛选' })).toBeTruthy();
+
+    // ParametricFilterBar starts collapsed with summary bar, expands on click
+    const pfbRoot = contextSlot?.querySelector<HTMLElement>('[data-slot="parametric-filter-bar"]');
+    expect(pfbRoot?.dataset.expanded).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: '展开筛选' }));
+    expect(pfbRoot?.dataset.expanded).toBe('true');
+
+    // Dynamic number_si param column header uses right alignment
+    const resistanceHeader = container.querySelector('.ag-header-cell[col-id="param:resistance"]');
+    expect(resistanceHeader?.classList.contains('sw-cv-grid-header-right')).toBe(true);
 
     // Click enum chip '0402'
     fireEvent.click(screen.getByRole('button', { name: '0402' }));
@@ -432,8 +443,8 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
 
     // Enter SI range min/max and switch unit to kΩ
     await chooseOption(screen.getByRole('combobox', { name: '阻值单位' }), 'kΩ');
-    fireEvent.change(screen.getByRole('textbox', { name: '阻值最小值' }), { target: { value: '1' } });
-    fireEvent.change(screen.getByRole('textbox', { name: '阻值最大值' }), { target: { value: '100' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: '阻值最小值' }), { target: { value: '1' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: '阻值最大值' }), { target: { value: '100' } });
 
     await waitFor(() =>
       expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
@@ -443,6 +454,18 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
             { param_key: 'resistance', op: 'range', min: '1', max: '100', unit: 'kΩ' },
             { param_key: 'package', op: 'eq', value: '0402' },
           ]),
+        }),
+        expect.any(Object),
+      ),
+    );
+
+    // Clear all params via ParametricFilterBar reset button
+    fireEvent.click(screen.getByRole('button', { name: '清空参数' }));
+    await waitFor(() =>
+      expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          nodeKey: 'resistor_smd',
+          paramFilters: [],
         }),
         expect.any(Object),
       ),
@@ -461,26 +484,27 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     expect(table.querySelector('.plm-muted')).toBeNull();
 
     const specEl = screen.getAllByTitle('0402 10kΩ ±1% 1/16W')[0]!;
-    expect(specEl.style.minWidth).toBe('88px');
-    expect(specEl.style.maxWidth).toBe('148px');
+    expect(specEl.style.width).toBe('100%');
     expect(specEl.style.whiteSpace).toBe('nowrap');
     expect(specEl.style.overflow).toBe('hidden');
     expect(specEl.style.textOverflow).toBe('ellipsis');
 
     const nameEl = screen.getByTitle('贴片电阻 0402 10kΩ 1%');
-    expect(nameEl.style.minWidth).toBe('136px');
-    expect(nameEl.style.maxWidth).toBe('210px');
+    expect(nameEl.style.width).toBe('100%');
     expect(nameEl.style.whiteSpace).toBe('nowrap');
     expect(nameEl.style.overflow).toBe('hidden');
     expect(nameEl.style.textOverflow).toBe('ellipsis');
 
     const sapTypeEl = screen.getAllByTitle(/9005/)[0]!;
     expect(sapTypeEl.style.display).toBe('inline-block');
-    expect(sapTypeEl.style.maxWidth).toBe('112px');
+    expect(sapTypeEl.style.maxWidth).toBe('100%');
     expect(sapTypeEl.style.whiteSpace).toBe('nowrap');
     expect(sapTypeEl.style.overflow).toBe('hidden');
     expect(sapTypeEl.style.textOverflow).toBe('ellipsis');
     expect(sapTypeEl.style.verticalAlign).toBe('bottom');
+
+    const reuseHeader = container.querySelector('.ag-header-cell[col-id="reuse_count"]');
+    expect(reuseHeader?.classList.contains('sw-cv-grid-header-right')).toBe(true);
   });
 
   it('resets pagination to page 1 and clears row selection via contextKey when switching category or shortcut', async () => {
@@ -554,7 +578,8 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     fireEvent.click(rowCheckbox);
     expect(await screen.findByRole('button', { name: /批量富化 \(1\)/ })).toBeTruthy();
 
-    // Trigger slow request (#2) by clicking chip 0402
+    // Expand ParametricFilterBar and trigger slow request (#2) by clicking chip 0402
+    fireEvent.click(screen.getByRole('button', { name: '展开筛选' }));
     const chip0402 = screen.getByRole('button', { name: '0402' }) as HTMLButtonElement;
     fireEvent.click(chip0402);
 
@@ -767,5 +792,38 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     await waitFor(() => {
       expect(container.querySelector('.ag-floating-filter')).toBeTruthy();
     });
+  });
+
+  it('hides zero-count preferred_cbb shortcut, moves 批量富化导入 into more-actions menu, and keeps crisp search placeholder and #btnPlmExportCsv', async () => {
+    vi.mocked(plmApi.fetchPlmPartsCatalogTree).mockResolvedValueOnce({
+      ...MOCK_TREE,
+      shortcuts: [
+        { key: 'all', label: '全部', count: 120 },
+        { key: 'preferred_cbb', label: '优选/CBB', count: 0 },
+        { key: 'unclassified', label: '待清洗/未归类', count: 14 },
+      ],
+      treeCounts: {
+        ...MOCK_TREE.treeCounts,
+        preferred_cbb: 0,
+      },
+    });
+
+    const { container } = render(<PlmPartsCatalogView />);
+    await screen.findByText('SAP-R0402-10K');
+
+    // Zero-count preferred_cbb shortcut is omitted to avoid clashing with top '优选件'
+    expect(screen.queryByText('优选 CBB')).toBeNull();
+    expect(screen.getByText('待清洗未归类')).toBeTruthy();
+
+    // Search placeholder is concise and #btnPlmExportCsv stays in toolbar
+    const searchBox = screen.getByRole('searchbox', { name: '搜索物料主数据' }) as HTMLInputElement;
+    expect(searchBox.placeholder).toBe('搜索料号 / 名称 / 规格，支持多词组合');
+    expect(container.querySelector('#btnPlmExportCsv')).toBeTruthy();
+
+    // 批量富化导入 is moved out of primary toolbar into the more-actions menu
+    expect(screen.queryByRole('button', { name: '批量富化导入' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+    const bulkBtn = await screen.findByRole('button', { name: '批量富化导入' });
+    expect(bulkBtn.getAttribute('data-plm-open-bulk-enrich')).toBe('true');
   });
 });

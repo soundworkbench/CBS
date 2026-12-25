@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { ArrowUpRight, Download, Layers, Sparkles, Wrench } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, Layers, Sparkles, Wrench } from 'lucide-react';
 import {
   CategoryTreeSidebar as PartsCategoryTree,
   CollectionView,
@@ -13,7 +13,7 @@ import {
   type CollectionSortOption,
   type CollectionViewPreset,
 } from '@soundworkbench/workbench-kit';
-import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { Button, Popover, PopoverContent, PopoverTrigger, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import type { ParamTemplateRecord } from '../../shared/parametric-lib';
 import { PART_PREFERRED_GRADES, RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import type {
@@ -179,6 +179,7 @@ export function PlmPartsCatalogView({
   const [page, setPage] = useState<number>(1);
   const [queryRetryNonce, setQueryRetryNonce] = useState<number>(0);
   const [bulkImportOpen, setBulkImportOpen] = useState<boolean>(false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState<boolean>(false);
 
   // Response state
   const [queryRes, setQueryRes] = useState<PlmPartsUnifiedResponse | null>(null);
@@ -324,22 +325,24 @@ export function PlmPartsCatalogView({
     };
 
     const rawShortcuts = tree.shortcuts?.length ? tree.shortcuts : DEFAULT_SHORTCUTS;
-    const shortcuts: CategoryTreeShortcut[] = rawShortcuts.map((node) => {
-      const displayLabel = SHORTCUT_DISPLAY_LABELS[node.key] ?? node.label;
-      return {
-        id: node.key,
-        label: displayLabel,
-        icon: shortcutIcon(node.key),
-        tone: shortcutTone(node.key),
-        count: baseCountFor(node),
-        hitCount: hitCountFor(node.key),
-        keywords: dedupeKeywords([
-          node.key,
-          node.categoryCode,
-          node.label !== displayLabel ? node.label : undefined,
-        ]),
-      };
-    });
+    const shortcuts: CategoryTreeShortcut[] = rawShortcuts
+      .filter((node) => !(node.key === 'preferred_cbb' && baseCountFor(node) === 0 && nodeKey !== 'preferred_cbb'))
+      .map((node) => {
+        const displayLabel = SHORTCUT_DISPLAY_LABELS[node.key] ?? node.label;
+        return {
+          id: node.key,
+          label: displayLabel,
+          icon: shortcutIcon(node.key),
+          tone: shortcutTone(node.key),
+          count: baseCountFor(node),
+          hitCount: hitCountFor(node.key),
+          keywords: dedupeKeywords([
+            node.key,
+            node.categoryCode,
+            node.label !== displayLabel ? node.label : undefined,
+          ]),
+        };
+      });
 
     const mapNode = (
       node: CatalogNode,
@@ -363,7 +366,7 @@ export function PlmPartsCatalogView({
     );
 
     return { sidebarShortcuts: shortcuts, sidebarNodes: nodes };
-  }, [tree, queryRes?.treeCounts, typeLabels]);
+  }, [tree, queryRes?.treeCounts, typeLabels, nodeKey]);
 
   const sapTypeOptions = useMemo(() => {
     const codes = new Set<string>();
@@ -518,9 +521,9 @@ export function PlmPartsCatalogView({
       key: `param:${tpl.param_key}`,
       label: tpl.param_label,
       align: tpl.data_type === 'number_si' ? 'right' : undefined,
-      width: 96,
-      minWidth: 76,
-      maxWidth: 180,
+      width: 120,
+      minWidth: 104,
+      maxWidth: 200,
       render: (row) => {
         const val = row.params?.[tpl.param_key]?.raw_display_value;
         return val ? (
@@ -540,8 +543,8 @@ export function PlmPartsCatalogView({
         primary: true,
         sortKey: 'sap_code',
         pinned: 'left',
-        width: 120,
-        minWidth: 104,
+        width: 128,
+        minWidth: 112,
         maxWidth: 180,
         filter: 'text',
         filterValueGetter: (row) => row.sap_code,
@@ -555,17 +558,16 @@ export function PlmPartsCatalogView({
         key: 'name',
         label: '物料名称',
         sortKey: 'name',
-        width: 180,
-        minWidth: 136,
-        maxWidth: 320,
+        width: 240,
+        minWidth: 200,
+        maxWidth: 380,
         filter: 'text',
         filterValueGetter: (row) => row.name,
         render: (row) => (
           <span
             style={{
               display: 'block',
-              minWidth: 136,
-              maxWidth: 210,
+              width: '100%',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -579,9 +581,9 @@ export function PlmPartsCatalogView({
       {
         key: 'spec',
         label: '规格型号',
-        width: 136,
-        minWidth: 96,
-        maxWidth: 260,
+        width: 220,
+        minWidth: 180,
+        maxWidth: 340,
         filter: 'text',
         filterValueGetter: (row) => row.spec_normalized || row.spec || row.mpn || '',
         render: (row) => {
@@ -590,8 +592,7 @@ export function PlmPartsCatalogView({
             <span
               style={{
                 display: 'block',
-                minWidth: 88,
-                maxWidth: 148,
+                width: '100%',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -609,9 +610,9 @@ export function PlmPartsCatalogView({
       {
         key: 'product_type',
         label: 'SAP 类型',
-        width: 104,
-        minWidth: 84,
-        maxWidth: 160,
+        width: 132,
+        minWidth: 112,
+        maxWidth: 200,
         filter: 'text',
         filterValueGetter: (row) => {
           const meta = getSapTypeMeta(
@@ -629,7 +630,7 @@ export function PlmPartsCatalogView({
             <span
               style={{
                 display: 'inline-block',
-                maxWidth: 112,
+                maxWidth: '100%',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -647,9 +648,9 @@ export function PlmPartsCatalogView({
       {
         key: 'preferred_grade',
         label: '优选等级',
-        width: 84,
-        minWidth: 76,
-        maxWidth: 120,
+        width: 96,
+        minWidth: 84,
+        maxWidth: 132,
         filter: 'text',
         filterValueGetter: (row) => row.preferred_grade || row.reuse_grade || '',
         render: (row) => {
@@ -667,9 +668,9 @@ export function PlmPartsCatalogView({
       {
         key: 'lifecycle',
         label: '生命周期',
-        width: 84,
-        minWidth: 76,
-        maxWidth: 120,
+        width: 96,
+        minWidth: 84,
+        maxWidth: 132,
         filter: 'text',
         filterValueGetter: (row) => row.lifecycle || '',
         render: (row) =>
@@ -686,9 +687,9 @@ export function PlmPartsCatalogView({
         label: '复用次数',
         align: 'right',
         sortKey: 'reuse_count',
-        width: 80,
-        minWidth: 72,
-        maxWidth: 112,
+        width: 96,
+        minWidth: 88,
+        maxWidth: 128,
         filter: 'number',
         filterValueGetter: (row) => row.reuse_count ?? 0,
         render: (row) => (
@@ -703,9 +704,9 @@ export function PlmPartsCatalogView({
         align: 'right',
         sortKey: 'updated_at',
         defaultHidden: true,
-        width: 104,
-        minWidth: 92,
-        maxWidth: 140,
+        width: 112,
+        minWidth: 100,
+        maxWidth: 148,
         filter: 'date',
         filterValueGetter: (row) => (row.updated_at ? row.updated_at.slice(0, 10) : null),
         render: (row) => (
@@ -718,9 +719,9 @@ export function PlmPartsCatalogView({
         key: 'actions',
         label: '操作',
         align: 'right',
-        width: 88,
-        minWidth: 76,
-        maxWidth: 128,
+        width: 104,
+        minWidth: 92,
+        maxWidth: 140,
         render: (row) =>
           row.has_bom && onJumpToBom ? (
             <Button
@@ -899,11 +900,11 @@ export function PlmPartsCatalogView({
         sidebar={sidebar}
         sidebarCollapsible
         sidebarTitle="分类目录"
-        sidebarActiveLabel={activeNodeLabel}
+        sidebarActiveLabel={nodeKey === 'all' ? undefined : activeNodeLabel}
         sidebarActive={nodeKey !== 'all'}
         contextBar={contextBar}
         searchable
-        searchPlaceholder="搜索 SAP 料号 / 名称 / 规格，支持多词组合（如 0402 10k 1%）…"
+        searchPlaceholder="搜索料号 / 名称 / 规格，支持多词组合"
         search={searchInput}
         onSearchChange={handleSearchChange}
         filters={commonFilters}
@@ -959,16 +960,6 @@ export function PlmPartsCatalogView({
         }
         actions={
           <>
-            {canEditPartMaster && (
-              <Button
-                size="sm"
-                variant="outline"
-                data-plm-open-bulk-enrich="true"
-                onClick={() => setBulkImportOpen(true)}
-              >
-                批量富化导入
-              </Button>
-            )}
             <Button
               size="sm"
               variant="outline"
@@ -979,6 +970,36 @@ export function PlmPartsCatalogView({
               <span>导出 CSV</span>
             </Button>
             {partRequest}
+            {canEditPartMaster && (
+              <Popover open={moreActionsOpen} onOpenChange={setMoreActionsOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label="更多操作"
+                    title="更多操作"
+                    data-plm-more-actions="true"
+                  >
+                    <span>更多</span>
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" sideOffset={6} style={{ padding: 4, minWidth: 140 }}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-plm-open-bulk-enrich="true"
+                    style={{ width: '100%', justifyContent: 'flex-start' }}
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      setBulkImportOpen(true);
+                    }}
+                  >
+                    批量富化导入
+                  </Button>
+                </PopoverContent>
+              </Popover>
+            )}
           </>
         }
       />
