@@ -210,7 +210,15 @@ async function accountLookup(db: Database, transaction?: unknown) {
     if (!member.linkedUserId) return unlinked(member.displayName);
     return enabled.has(member.linkedUserId) ? member.linkedUserId : null;
   };
-  return { unlinked, resolve };
+  const byMemberKey = new Map<string, typeof members[number]>();
+  for (const m of members) {
+    if (m.memberKey) byMemberKey.set(m.memberKey, m);
+  }
+  return { unlinked, resolve, byMemberKey };
+}
+
+export async function readAccountLookup(db: Database, transaction?: unknown) {
+  return accountLookup(db, transaction);
 }
 
 /** Fills in missing account IDs. Refs that do not match exactly one enabled account stay unchanged. */

@@ -729,10 +729,7 @@ export async function syncMeegleWorkItemsToDb(
           root_cause: item.rootCause,
           status: item.status,
           ...(!existingMeegle && { owner_name: '' }),
-          // Complaints use display names only, but explicit clears still remove any stale binding.
-          ...(mappedSourceType === 'customer_complaint' && (item.ownerName || item.ownerUserId)
-            ? (item.ownerName ? { owner_name: item.ownerName } : {})
-            : await assignment(item, existingMeegle)),
+          ...await assignment.forIssue(item, existingMeegle, mappedSourceType),
           source_system: 'meegle',
           external_work_item_id: item.externalWorkItemId,
           external_item_type: item.externalItemType,
