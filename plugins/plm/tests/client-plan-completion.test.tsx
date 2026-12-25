@@ -160,7 +160,13 @@ describe('Item #1304 Batch 2B: Projects list plan columns, warning levels & shar
     );
 
     // Column order: 预警等级 immediately follows 计划完成率
-    const headers = Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent?.trim() ?? '');
+    await waitFor(() => {
+      expect(container.querySelector('[data-plan-rate-trigger="PRJ-90"]')).toBeTruthy();
+      expect(container.querySelectorAll('[role="columnheader"]').length).toBeGreaterThan(5);
+    }, { timeout: 5000 });
+    const headers = Array.from(container.querySelectorAll('[role="columnheader"]'))
+      .filter((th) => th.getAttribute('col-id') !== 'ag-Grid-SelectionColumn')
+      .map((th) => th.textContent?.trim() ?? '');
     const rateIdx = headers.findIndex((h) => h.includes('计划完成率'));
     const warnIdx = headers.findIndex((h) => h.includes('预警等级'));
     expect(rateIdx).toBeGreaterThan(-1);
@@ -193,11 +199,13 @@ describe('Item #1304 Batch 2B: Projects list plan columns, warning levels & shar
 
     expect(container.querySelector('[data-stage-planned-end="PRJ-90"]')?.textContent).toBe('2026-07-01');
     await chooseOption(stageDateTrigger, 'concept');
-    expect(container.querySelector('[data-stage-planned-end="PRJ-90"]')?.textContent).toBe('2026-02-20');
-    expect(container.querySelector('[data-stage-actual-end="PRJ-90"]')?.textContent).toBe('2026-02-20');
+    await waitFor(() => {
+      expect(container.querySelector('[data-stage-planned-end="PRJ-90"]')?.textContent).toBe('2026-02-20');
+      expect(container.querySelector('[data-stage-actual-end="PRJ-90"]')?.textContent).toBe('2026-02-20');
+    }, { timeout: 5000 });
 
     // Clicking percentage opens shared audit drawer without triggering row open
-    fireEvent.click(rateBtn90);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plan-rate-trigger="PRJ-90"]')!);
     expect(onClickRow).not.toHaveBeenCalled();
 
     const drawer = await screen.findByText('计划完成率核算明细');

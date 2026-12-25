@@ -2,6 +2,7 @@
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateProjectWizard } from '../src/client/ipd/CreateProjectWizard';
 import {
@@ -394,14 +395,17 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
 
     // 1. List view: 6-stage project renders "—" in 试产PVT and aligns 发布 under 发布MP
     await renderView('list');
+    await waitFor(() => {
+      expect(container.querySelector('[data-open-proj="MIX-6"]')).toBeTruthy();
+      expect(container.querySelector('[data-open-proj="MIX-7"]')).toBeTruthy();
+    }, { timeout: 5000 });
     expect(container.textContent).toContain('六阶段合成项目');
     expect(container.textContent).toContain('七阶段合成项目');
     const pvtNaCell = container.querySelector('[data-stage-na="pilot"]');
     expect(pvtNaCell?.textContent).toBe('—');
 
     // Click 6-stage project's 发布MP pill -> jumps to review node n6_rel_gate
-    const sixRowEl = container.querySelector('[data-open-proj="MIX-6"]')?.closest('tr');
-    const releasePill = Array.from(sixRowEl?.querySelectorAll<HTMLElement>('.rd-review') ?? []).find((el) =>
+    const releasePill = Array.from(container.querySelectorAll<HTMLElement>('[role="row"][row-id="MIX-6"] .rd-review')).find((el) =>
       el.getAttribute('title')?.includes('发布评审'),
     );
     expect(releasePill).toBeTruthy();
@@ -412,8 +416,10 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
 
     // 2. Weekly board view renders both projects cleanly without TypeError
     await renderView('weekly');
-    expect(container.textContent).toContain('六阶段合成项目');
-    expect(container.textContent).toContain('七阶段合成项目');
+    await waitFor(() => {
+      expect(container.textContent).toContain('六阶段合成项目');
+      expect(container.textContent).toContain('七阶段合成项目');
+    }, { timeout: 5000 });
 
     // 3. Stage board view aligns 6-stage "发布" into "发布MP" column
     await renderView('board');

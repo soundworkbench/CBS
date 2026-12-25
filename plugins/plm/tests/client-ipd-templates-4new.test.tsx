@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateProjectWizard } from '../src/client/ipd/CreateProjectWizard';
 import { DEFAULT_IPD_TEMPLATES } from '../src/client/ipd/ipdClientTypes';
@@ -136,7 +136,7 @@ describe('Item #1346 Batch B — 4 templates frontend wiring', () => {
     expect(payload.milestonePlannedEnds).toEqual({ [fillKey]: '2027-08-15' });
   });
 
-  it('maps legacy 客户定制流程 to 应用开发 and keeps AI pre-review column for 趋势开发 and 产品改进', () => {
+  it('maps legacy 客户定制流程 to 应用开发 and keeps AI pre-review column for 趋势开发 and 产品改进', async () => {
     const trendProj: RdProject = { ...baseProject, id: 'P-TREND', n: '趋势项', tpl: '趋势开发流程', templateKey: TREND_DEV_FLOW_TEMPLATE_KEY };
     const impProj: RdProject = { ...baseProject, id: 'P-IMP', n: '改进项', tpl: '产品改进流程', templateKey: PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY, st: '计划' };
     const preProj: RdProject = { ...baseProject, id: 'P-PRE', n: '预研项', tpl: '预研开发流程', templateKey: PRE_RESEARCH_FLOW_TEMPLATE_KEY, st: '方案' };
@@ -177,10 +177,12 @@ describe('Item #1346 Batch B — 4 templates frontend wiring', () => {
         onClickProjectRow={vi.fn()}
       />,
     );
-    const headers = Array.from(container.querySelectorAll('thead th'), (th) => th.textContent?.trim());
-    expect(headers).toContain('预审');
-    expect(headers).toContain('概念');
-    expect(headers).not.toContain('立项');
+    await waitFor(() => {
+      const headers = Array.from(container.querySelectorAll('[role="columnheader"]'), (th) => th.textContent?.trim()).filter(Boolean);
+      expect(headers).toContain('预审');
+      expect(headers).toContain('概念');
+      expect(headers).not.toContain('立项');
+    }, { timeout: 5000 });
   });
 
   it('filters ProjectDetailPlanView stage rows by template (5 for trend, 4 for improvement, 3 for pre-research)', () => {

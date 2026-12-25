@@ -134,11 +134,14 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     });
     expect(onOpenCreateProject).toHaveBeenCalledTimes(1);
 
-    sampleProjects.forEach((project, index) => {
-      const row = container.querySelectorAll('tbody tr')[index]!;
-      expect(row.children[1]!.textContent).toBe(project.n);
-      expect(row.children[2]!.textContent).toBe(project.ln);
-      expect(row.querySelector('small, [data-project-source]')).toBeNull();
+    sampleProjects.forEach((project) => {
+      const nameCell = container.querySelector(`[role="row"][row-id="${project.id}"] [role="gridcell"][col-id="project"]`);
+      const lineCell = container.querySelector(`[role="row"][row-id="${project.id}"] [role="gridcell"][col-id="productLine"]`);
+      expect(nameCell?.textContent).toBe(project.n);
+      expect(lineCell?.textContent).toBe(project.ln);
+      container.querySelectorAll(`[role="row"][row-id="${project.id}"]`).forEach((row) => {
+        expect(row.querySelector('small, [data-project-source]')).toBeNull();
+      });
     });
   });
 

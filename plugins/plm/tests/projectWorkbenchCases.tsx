@@ -344,7 +344,7 @@ export function projectWorkbenchCases() {
     expect(steps.every((s) => !s.title.includes('步骤'))).toBe(true);
   });
 
-  it('prevents ProjectsView checkbox click from triggering row navigation and removes all status dots', () => {
+  it('prevents ProjectsView checkbox click from triggering row navigation and removes all status dots', async () => {
     const onClickRow = vi.fn();
     const { container } = render(
       <ProjectsView
@@ -367,9 +367,17 @@ export function projectWorkbenchCases() {
         onClickProjectRow={onClickRow}
       />,
     );
+    const checkbox = await waitFor(() => {
+      const el = container.querySelector<HTMLInputElement>(
+        '[role="row"][row-id="PRJ-CHK-1"] .ag-selection-checkbox input[type="checkbox"], [role="row"][row-id="PRJ-CHK-1"] input[type="checkbox"]',
+      );
+      expect(el).toBeTruthy();
+      return el!;
+    }, { timeout: 5000 });
     expect(container.querySelector('.sw-status-dot, .rd-status-dot')).toBeNull();
     expect(container.textContent).not.toContain('保存当前筛选');
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 复选框验证项目' }));
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(checkbox.checked).toBe(true));
     expect(onClickRow).not.toHaveBeenCalled();
   });
 
@@ -407,14 +415,30 @@ export function projectWorkbenchCases() {
         onClickProjectRow={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 选中测试项目 0' }));
-    expect(screen.getByRole('toolbar', { name: '批量操作' })).toBeTruthy();
+    const getProjCheckbox = async (rowId: string) =>
+      await waitFor(() => {
+        const el = projView.container.querySelector<HTMLInputElement>(
+          `[role="row"][row-id="${rowId}"] .ag-selection-checkbox input[type="checkbox"], [role="row"][row-id="${rowId}"] input[type="checkbox"]`,
+        );
+        expect(el).toBeTruthy();
+        return el!;
+      }, { timeout: 5000 });
+    fireEvent.click(await getProjCheckbox('PRJ-SEL-0'));
+    await waitFor(() => {
+      expect(projView.container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeTruthy();
+    }, { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(projView.container.querySelector('[aria-label="批量操作"]')).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 选中测试项目 20' }));
-    expect(screen.getByRole('toolbar', { name: '批量操作' })).toBeTruthy();
+    await waitFor(() => {
+      expect(projView.container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeNull();
+    }, { timeout: 5000 });
+    fireEvent.click(await getProjCheckbox('PRJ-SEL-20'));
+    await waitFor(() => {
+      expect(projView.container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeTruthy();
+    }, { timeout: 5000 });
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索项目' }), { target: { value: '选中测试项目 20' } });
-    expect(projView.container.querySelector('[aria-label="批量操作"]')).toBeNull();
+    await waitFor(() => {
+      expect(projView.container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeNull();
+    }, { timeout: 5000 });
     projView.unmount();
 
     // 2. TasksWbsView: tab switch + pagination + search reset selected
