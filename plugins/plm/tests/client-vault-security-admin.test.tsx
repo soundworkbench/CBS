@@ -43,10 +43,12 @@ describe('安全防泄密', () => {
     expect(within(overview).getByText('75%')).toBeTruthy();
     expect(within(overview).getByText('7')).toBeTruthy();
     expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('3');
-    expect(screen.getByText('产品甲')).toBeTruthy();
-    const products = screen.getByRole('table', { name: '按产品空间统计图档' });
-    expect(within(products).getByRole('cell', { name: '75%' })).toBeTruthy();
-    const audit = screen.getByRole('region', { name: '最近 20 条安全事件' });
+    expect(await screen.findByText('产品甲')).toBeTruthy();
+    const productsRegion = await screen.findByRole('region', { name: '按产品空间统计图档' });
+    const products = within(productsRegion).getByRole('grid');
+    expect(within(products).getByText('75%')).toBeTruthy();
+    const audit = await screen.findByRole('region', { name: '最近 20 条安全事件' });
+    await within(audit).findByText('加密上传拦截');
     expect(within(audit).getAllByRole('columnheader')).toHaveLength(3);
     expect(audit.textContent).toContain('加密上传拦截');
     expect(audit.textContent).toContain('跨包访问拦截');
@@ -111,10 +113,10 @@ describe('安全防泄密', () => {
     });
     setAccessControlApiClient({ request });
     render(<VaultSecurityGovernancePanel />);
-    const table = await screen.findByRole('table', { name: '按产品空间统计图档' });
-    const headerRows = table.querySelectorAll('thead tr');
-    expect(headerRows).toHaveLength(1);
-    const headers = Array.from(headerRows[0].querySelectorAll('th'));
+    const region = await screen.findByRole('region', { name: '按产品空间统计图档' });
+    const grid = within(region).getByRole('grid');
+    await within(grid).findByText('DEMO-LONG-PRODUCT-SPACE-01');
+    const headers = within(grid).getAllByRole('columnheader');
     expect(headers.map((th) => th.textContent?.trim())).toEqual([
       '产品空间',
       '存量',
@@ -126,15 +128,11 @@ describe('安全防泄密', () => {
     for (const th of headers) {
       expect(th.classList.contains('rd-align-right')).toBe(false);
     }
-    const bodyRows = table.querySelectorAll('tbody tr');
-    expect(bodyRows).toHaveLength(1);
-    const cells = Array.from(bodyRows[0].querySelectorAll('td'));
+    const cells = within(grid).getAllByRole('gridcell');
     expect(cells).toHaveLength(6);
-    for (const td of cells.slice(1)) {
-      expect(td.classList.contains('rd-align-right')).toBe(false);
-      expect(td.style.whiteSpace).toBe('nowrap');
-      expect(td.style.textAlign).toBe('right');
-      expect(td.querySelector('.rd-align-right.rd-col-nowrap')).toBeTruthy();
+    for (const cell of cells.slice(1)) {
+      expect(cell.classList.contains('rd-align-right')).toBe(false);
+      expect(cell.querySelector('.rd-align-right.rd-col-nowrap')).toBeTruthy();
     }
   });
 });

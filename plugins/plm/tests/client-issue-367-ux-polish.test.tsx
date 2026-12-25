@@ -256,8 +256,12 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
     expect(container.textContent).toContain('待归类');
   });
 
-  it('2. RoleMatrixView aligns 1:1 with left menu + security redline, 3x2 role grid, hides English codes into title tooltips, and syncs P0 enforcement', () => {
+  it('2. RoleMatrixView aligns 1:1 with left menu + security redline, 3x2 role grid, hides English codes into title tooltips, and syncs P0 enforcement', async () => {
     const { container } = render(<RoleMatrixView />);
+    await screen.findByRole('grid');
+    await waitFor(() => {
+      expect(container.querySelector('[data-matrix-cell="vault_doc:rd_viewer"]')).toBeTruthy();
+    });
 
     // 3x2 balanced grid
     const grid = container.querySelector('[data-role-cards-grid="3x2"]') as HTMLElement;
@@ -269,8 +273,10 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
       expect(container.textContent).not.toContain(code);
       const card = container.querySelector(`[data-role-card="${code}"]`) as HTMLElement;
       expect(card.getAttribute('title')).not.toContain(code);
-      const th = container.querySelector(`[data-role-col="${code}"]`) as HTMLElement;
-      expect(th.getAttribute('title')).not.toContain(code);
+      const colHeader = container.querySelector(`[role="columnheader"][col-id="${code}"]`) as HTMLElement;
+      expect(colHeader).toBeTruthy();
+      expect(colHeader.getAttribute('title') ?? '').not.toContain(code);
+      expect(colHeader.textContent ?? '').not.toContain(code);
     }
 
     // 1:1 left menu domain groups + 数据安全红线 + verbatim left-nav module names

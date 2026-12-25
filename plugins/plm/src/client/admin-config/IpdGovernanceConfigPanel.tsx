@@ -598,7 +598,7 @@ export function IpdGovernanceConfigPanel({
           </Button>
         </div>
         <CollectionView<(typeof ESCALATION_ENTITIES)[number]>
-          label="催办分级提前期配置"
+          label="催办分级提前期列表"
           items={ESCALATION_ENTITIES}
           getItemId={(row) => row.key}
           columns={escalationColumns}

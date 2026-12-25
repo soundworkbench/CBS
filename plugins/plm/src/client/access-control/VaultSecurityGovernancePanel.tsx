@@ -154,20 +154,18 @@ function ProductLedger({ inventory }: { inventory: Inventory }) {
   return (
     <section className="grid min-w-0 gap-2">
       <h3 className="text-sm font-semibold">产品空间 · 加密件清零台账</h3>
-      <div role="region" aria-label="按产品空间统计图档">
-        <CollectionView<Inventory['byProduct'][number]>
-          label="按产品空间统计图档"
-          items={inventory.byProduct}
-          getItemId={(row) => row.productKey}
-          columns={columns}
-          modes={['list']}
-          defaultDisplayMode="list"
-          tableEngine="grid"
-          density="compact"
-          searchable={false}
-          exportable
-        />
-      </div>
+      <CollectionView<Inventory['byProduct'][number]>
+        label="按产品空间统计图档"
+        items={inventory.byProduct}
+        getItemId={(row) => row.productKey}
+        columns={columns}
+        modes={['list']}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+      />
     </section>
   );
 }
@@ -217,20 +215,18 @@ function SecurityLedger({ events }: { events: Posture['recentSecurityEvents'] })
     <section className="grid min-w-0 gap-2">
       <h3 className="text-sm font-semibold">近期拦截与越权审计</h3>
       {events.length === 0 ? <p className="text-[13px] text-muted-foreground">暂无拦截与越权记录</p> : (
-        <div role="region" aria-label="最近 20 条安全事件">
-          <CollectionView<Posture['recentSecurityEvents'][number]>
-            label="最近 20 条安全事件"
-            items={events}
-            getItemId={(event) => event.id}
-            columns={columns}
-            modes={['list']}
-            defaultDisplayMode="list"
-            tableEngine="grid"
-            density="compact"
-            searchable={false}
-            exportable
-          />
-        </div>
+        <CollectionView<Posture['recentSecurityEvents'][number]>
+          label="最近 20 条安全事件"
+          items={events}
+          getItemId={(event) => event.id}
+          columns={columns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable
+        />
       )}
     </section>
   );

@@ -302,7 +302,7 @@ export function PolicyMatrixConfigPanel({
         </label>
 
         <CollectionView<(typeof TOOL_GROUPS)[number]>
-          label="MCP 工具与角色权限矩阵"
+          label="MCP 工具与角色权限列表"
           items={TOOL_GROUPS}
           getItemId={(group) => group.key}
           columns={mcpColumns}
@@ -335,7 +335,7 @@ export function PolicyMatrixConfigPanel({
         </div>
 
         <CollectionView<SapMaterialType>
-          label="SAP 物料类型 9001–9012 统一配置"
+          label="SAP 物料类型 9001–9012 列表"
           items={sapDraft}
           getItemId={(row) => row.code}
           columns={sapColumns}

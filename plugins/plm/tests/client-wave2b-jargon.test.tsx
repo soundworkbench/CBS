@@ -49,7 +49,7 @@ describe('业务文案静态检查', () => {
   });
 });
 
-it('工位验收显示检查项目、待复核人和权限说明', () => {
+it('工位验收显示检查项目、待复核人和权限说明', async () => {
   render(<CadPilotTab loading={false} error={null} toolFilter="ALL" statusFilter="ALL"
     onToolFilterChange={vi.fn()} onStatusFilterChange={vi.fn()} onRefresh={vi.fn()}
     onRegister={vi.fn()} onToggleVerify={vi.fn()} dashboard={{
@@ -63,6 +63,8 @@ it('工位验收显示检查项目、待复核人和权限说明', () => {
         registered_by_user_id: null, registered_by_name: '', verified_by_user_id: null, verified_by_name: null,
         status: 'online', last_heartbeat_at: null, notes: '', lock_version: 1, created_at: null, updated_at: null }],
     }} />);
+  await screen.findByText(/待系统管理员或平台管理员复核/);
+  await screen.findByText(/仅系统管理员或平台管理员可验收/);
   checkCopy('只读访问元器件库', '待系统管理员或平台管理员复核', '仅系统管理员或平台管理员可验收');
 });
 
@@ -85,6 +87,8 @@ it('SAP 预演说明只读范围、审批限制及角色，提交仍使用接口
       permissions: { currentUserId: 1, canApproveSapWriteback: false, canExecuteDryRun: false },
       sapReadOnlyGuard: { mode: 'READ_ONLY_DRYRUN', liveWriteEnabled: false, bannerText: 'READ_ONLY_DRYRUN' },
     }} />);
+  await screen.findAllByText(/文控管理员/);
+  await screen.findByText(/平台管理员可执行预演/);
   checkCopy('不会修改 SAP 正式数据', '文控管理员', '平台管理员可审批', '平台管理员可执行预演');
   fireEvent.click(screen.getByText('新建只读预演单'));
   checkCopy('预检并提交');
@@ -94,7 +98,7 @@ it('SAP 预演说明只读范围、审批限制及角色，提交仍使用接口
   })));
 });
 
-it('催办预览只展示业务内容，不回显投递配置和去重键', () => {
+it('催办预览只展示业务内容，不回显投递配置和去重键', async () => {
   render(<EscalationCenterPanel initialData={{
     total: 1, page: 1, pageSize: 10, hasMore: false,
     policySnapshot: { modeLabel: '干跑 (LIVE=false)', liveEnabled: false, allowAll: false, allowlistCount: 0, safeDefaultActive: true },
@@ -105,7 +109,7 @@ it('催办预览只展示业务内容，不回显投递配置和去重键', () =
       payload: { entityTitle: '核对图纸', overdueDays: 2, dueDate: '2031-01-01', reason: 'dry_run', card: { schema: '2.0' } },
       createdAt: '2031-01-03' }],
   }} />);
-  fireEvent.click(screen.getByTestId('escalation-preview-toggle-1'));
+  fireEvent.click(await screen.findByTestId('escalation-preview-toggle-1'));
   expect(screen.getByTestId('escalation-card-preview-1').textContent).toContain('核对图纸');
   checkCopy('已逾期 2 天', '文控管理员', '仅预览，未发送');
 });

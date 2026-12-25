@@ -22,7 +22,7 @@ it('saves the department switches independently of reminders and shows previews 
   } } }));
   const ui = render(<SignoffReminderRules client={{ request } as any} />);
   expect(await ui.findByRole('heading', { name: '工程变更签批后部门通告' })).toBeTruthy();
-  expect(ui.getByText(/ECR-1 · 样品换料 · 2 个部门/)).toBeTruthy();
+  expect(await ui.findByText(/ECR-1 · 样品换料 · 2 个部门/)).toBeTruthy();
   expect(ui.getByText(/2 个部门 · 研发部、测试部/)).toBeTruthy();
   expect(ui.getByText(/旧记录 · 1 个部门/)).toBeTruthy();
   expect(ui.getByText(/预演回执 1 · 发送 0/)).toBeTruthy();

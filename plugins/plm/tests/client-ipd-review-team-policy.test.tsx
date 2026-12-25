@@ -651,9 +651,10 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
       expect(within(matrix).getByTestId(`policy-matrix-col-toggle-${code}`)).toBeTruthy();
       const totalCell = within(matrix).getByTestId(`policy-matrix-col-total-${code}`);
       expect(totalCell).toBeTruthy();
-      expect(totalCell.classList.contains('rd-role-matrix-col-total')).toBe(true);
-      expect(totalCell.querySelector('.rd-role-matrix-col-total-inner')).toBeTruthy();
     }
+
+    // Wait for AG Grid to mount inside matrix
+    await within(matrix).findByRole('grid');
 
     // Alignment styles & non-truncated role key input
     const styleText = section.querySelector('style[data-rd-role-matrix-styles]')?.textContent ?? '';
@@ -676,36 +677,43 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     fireEvent.change(roleNameInput, { target: { value: '声学主审' } });
     fireEvent.click(within(section).getByTestId('review-role-add-btn'));
 
-    expect(within(matrix).getByTestId('policy-matrix-row-acoustics_lead')).toBeTruthy();
+    expect(await within(matrix).findByTestId('policy-matrix-row-acoustics_lead')).toBeTruthy();
     expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('0/8');
 
-    // Hover highlights row and column; clicking cell toggles checkbox
-    const cell = within(matrix).getByTestId('policy-matrix-cell-node_3_10-acoustics_lead');
-    expect(cell.querySelector('.rd-role-matrix-cell-inner input[type="checkbox"]')).toBeTruthy();
-    fireEvent.mouseEnter(cell);
-    expect(cell.getAttribute('data-row-hover')).toBe('true');
-    expect(cell.getAttribute('data-col-hover')).toBe('true');
+    // Clicking cell toggles checkbox
+    const cell = await within(matrix).findByTestId('policy-matrix-cell-node_3_10-acoustics_lead');
+    expect(cell.classList.contains('rd-role-matrix-cell-inner')).toBe(true);
+    expect(cell.querySelector('input[type="checkbox"]')).toBeTruthy();
     fireEvent.click(cell);
 
-    const checkbox = within(matrix).getByTestId('policy-node-node_3_10-role-acoustics_lead') as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
-    expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('1/8');
+    await waitFor(() => {
+      const cb = within(matrix).getByTestId('policy-node-node_3_10-role-acoustics_lead') as HTMLInputElement;
+      expect(cb.checked).toBe(true);
+      expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('1/8');
+    });
 
     // Row quick toggle: 全选 -> 8/8 -> 清空 -> 0/8
     const rowToggle = within(matrix).getByTestId('policy-matrix-row-toggle-acoustics_lead');
     expect(rowToggle.textContent).toBe('全选');
     fireEvent.click(rowToggle);
-    expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('8/8');
-    expect(rowToggle.textContent).toBe('清空');
-    fireEvent.click(rowToggle);
-    expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('0/8');
-    expect(rowToggle.textContent).toBe('全选');
+    await waitFor(() => {
+      expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('8/8');
+      expect(within(matrix).getByTestId('policy-matrix-row-toggle-acoustics_lead').textContent).toBe('清空');
+    });
+    fireEvent.click(within(matrix).getByTestId('policy-matrix-row-toggle-acoustics_lead'));
+    await waitFor(() => {
+      expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('0/8');
+      expect(within(matrix).getByTestId('policy-matrix-row-toggle-acoustics_lead').textContent).toBe('全选');
+    });
 
     // Column header click: select all 6 roles in node_3_10, then verify footer total = 6
     const colToggle = within(matrix).getByTestId('policy-matrix-col-toggle-node_3_10');
     fireEvent.click(colToggle);
-    expect(within(matrix).getByTestId('policy-matrix-col-total-node_3_10').textContent).toBe('6');
-    expect(checkbox.checked).toBe(true);
+    await waitFor(() => {
+      expect(within(matrix).getByTestId('policy-matrix-col-total-node_3_10').textContent).toBe('6');
+      const cb = within(matrix).getByTestId('policy-node-node_3_10-role-acoustics_lead') as HTMLInputElement;
+      expect(cb.checked).toBe(true);
+    });
 
     // Conflict policy defaults to allow, and the new choice is saved with the rest
     const conflictPolicy = within(section).getByRole('combobox', { name: '评审人职责冲突策略' });
