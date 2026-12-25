@@ -248,7 +248,7 @@ describe('part detail and external import', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     try {
       render(<PartDetailPage api={api} sapCode={COMPANY.sapCode} />);
-      expect(await screen.findByRole('heading', { name: '工程决策卡' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { name: '工程决策与关联' })).toBeTruthy();
       const tabLabels = screen.getAllByRole('tab').map((tab) => tab.textContent);
       expect(tabLabels).toEqual(['规格资料', '整机引用', '二供与变更', '质量合规']);
       expect(tabLabels).toEqual([...PART_DETAIL_TABS]);
@@ -299,6 +299,75 @@ describe('part detail and external import', () => {
     expect(screen.getAllByRole('tab')[0]?.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(docsSection);
     expect(within(docsSection).getByText('cap.pdf')).toBeTruthy();
+  });
+
+  it('consumes v2 RecordDetailLayout primitives for copyable code, lifecycle stepper, focus banner priority, and related rail', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const api = client();
+      const onOpenPart = vi.fn();
+      const onOpenVault = vi.fn();
+      render(<PartDetailPage api={api} sapCode={COMPANY.sapCode} onOpenPart={onOpenPart} onOpenVault={onOpenVault} />);
+
+      const copyCodeBtn = await screen.findByRole('button', { name: `复制编号 ${COMPANY.sapCode}` });
+      fireEvent.click(copyCodeBtn);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(COMPANY.sapCode));
+
+      const stepper = screen.getByRole('navigation', { name: '物料生命周期' });
+      expect(stepper.querySelector('[data-step-id="intro"]')?.getAttribute('data-status')).toBe('completed');
+      expect(stepper.querySelector('[data-step-id="active"]')?.getAttribute('data-status')).toBe('current');
+      expect(stepper.querySelector('[data-step-id="restricted"]')?.getAttribute('data-status')).toBe('upcoming');
+
+      const metrics = document.querySelector('[data-slot="record-mini-metrics"]');
+      expect(metrics?.textContent).toContain('整机引用');
+      expect(metrics?.textContent).toContain('4 台');
+      expect(metrics?.textContent).toContain('合格二供');
+      expect(metrics?.textContent).toContain('1 家');
+
+      expect(document.querySelector('[data-part-detail-actions="true"] [data-slot="record-quick-actions"]')).toBeTruthy();
+
+      const dangerBanner = screen.getByRole('region', { name: '命中防护禁替护栏' });
+      expect(dangerBanner.getAttribute('data-tone')).toBe('danger');
+      fireEvent.click(within(dangerBanner).getByRole('button', { name: '查看整机引用' }));
+      expect(screen.getByRole('tab', { name: '整机引用' }).getAttribute('aria-selected')).toBe('true');
+
+      const rightAside = screen.getByRole('complementary', { name: '工程决策与关联' });
+      fireEvent.click(within(rightAside).getByRole('button', { name: /FERT-1/ }));
+      expect(onOpenPart).toHaveBeenCalledWith('FERT-1');
+      fireEvent.click(within(rightAside).getByRole('button', { name: /补录受控图档/ }));
+      expect(onOpenVault).toHaveBeenCalledWith(COMPANY.sapCode);
+      fireEvent.click(within(rightAside).getByRole('button', { name: '收起工程决策与关联' }));
+      expect(within(rightAside).getByRole('button', { name: '展开工程决策与关联' })).toBeTruthy();
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('falls back focus banner from open RMA (warn) to missing specs (info)', async () => {
+    const api = client();
+    vi.mocked(api.detail).mockResolvedValueOnce({ ...DETAIL, exLocked: false });
+    const { unmount } = render(<PartDetailPage api={api} sapCode={COMPANY.sapCode} />);
+    const rmaBanner = await screen.findByRole('region', { name: '存在 1 项未结 RMA' });
+    expect(rmaBanner.getAttribute('data-tone')).toBe('warn');
+    fireEvent.click(within(rmaBanner).getByRole('button', { name: '查看质量合规' }));
+    expect(screen.getByRole('tab', { name: '质量合规' }).getAttribute('aria-selected')).toBe('true');
+    unmount();
+
+    const onEditEngineering = vi.fn();
+    vi.mocked(api.detail).mockResolvedValueOnce({
+      ...DETAIL,
+      part: { ...SAP_PART, lifecycle: 'NRND' },
+      exLocked: false,
+      rma: [],
+    });
+    render(<PartDetailPage api={api} sapCode={SAP_PART.sapCode} onEditEngineering={onEditEngineering} />);
+    const infoBanner = await screen.findByRole('region', { name: '暂无结构化规格参数' });
+    expect(infoBanner.getAttribute('data-tone')).toBe('info');
+    fireEvent.click(within(infoBanner).getByRole('button', { name: '工程主数据补录' }));
+    expect(onEditEngineering).toHaveBeenCalledWith(SAP_PART.sapCode);
+    const stepper = screen.getByRole('navigation', { name: '物料生命周期' });
+    expect(stepper.querySelector('[data-step-id="restricted"]')?.getAttribute('data-status')).toBe('current');
   });
 
   it.each(['rd_engineer', 'rd_viewer'])('honors the %s role when offering engineering and vault maintenance', async (role) => {
