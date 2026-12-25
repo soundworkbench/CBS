@@ -1,6 +1,6 @@
 import type { NotificationInput } from '../../../workbench-shell/src/shared/server-registry';
 import { BLOCKER_PRIORITIES, BLOCKER_STATUSES, isClosed } from '../shared/deal-domain';
-import { isCrmRole } from '../shared/roles';
+import { isCrmRole, isReadOnlyCrmRole } from '../shared/roles';
 import { CrmDenied, type ActorReader, type CrmActor } from './access';
 import type { AccountStore } from './account-store';
 import { deliveryTime, isPastDue, type DealSettingsReader } from './deal-settings';
@@ -164,6 +164,7 @@ export function createBlockerActions(accounts: AccountStore, store: DealStore, s
 
     async resolveBlocker(colleague: Colleague, raw: unknown) {
       if (colleague.impersonating) throw new CrmDenied('IMPERSONATE_READONLY');
+      if (colleague.roles.length > 0 && colleague.roles.every(isReadOnlyCrmRole)) throw new CrmDenied();
       const input = strictInput(raw, ['blockerId', 'version', 'resolution']);
       const blockerId = requiredId(input, 'blockerId');
       const version = versionOf(input);

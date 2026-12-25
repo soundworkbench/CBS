@@ -1,6 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { UserChannelIdentity } from '../../../workbench-shell/src/shared/server-registry';
-import { isCrmRole, type CrmRole } from '../shared/roles';
+import { isCrmRole, isReadOnlyCrmRole, type CrmRole } from '../shared/roles';
 
 export class CrmDenied extends Error {
   readonly status = 403;
@@ -118,7 +118,7 @@ export async function previewAs(actor: CrmActor, target: unknown, read: ActorRea
 
 export function requireWritable(actor: CrmActor) {
   requireAccess(!actor.impersonating, 'IMPERSONATE_READONLY');
-  requireAccess(actor.roles.some(role => role !== 'crm_viewer'));
+  requireAccess(actor.roles.some(role => !isReadOnlyCrmRole(role)));
 }
 
 export interface SalesRecordScope {
@@ -136,7 +136,8 @@ export function requireRecordAccess(actor: CrmActor, record: SalesRecordScope) {
     switch (role) {
       case 'crm_admin':
       case 'crm_mgmt':
-      case 'crm_product_lead': return true;
+      case 'crm_product_lead':
+      case 'crm_global_viewer': return true;
       case 'crm_dept_head': return record.department === actor.department;
       case 'crm_team_lead': return record.department === actor.department && record.team === actor.team;
       case 'crm_marketing':

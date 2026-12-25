@@ -2,7 +2,7 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { expect, it, vi } from 'vitest';
 import { createMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
-import { CRM_ROLES } from '../src/shared/roles';
+import { CRM_ROLES, isReadOnlyCrmRole, READONLY_CRM_ROLES } from '../src/shared/roles';
 import {
   CrmDenied, createActorReader, previewAs, requireApproval, requireRecordAccess, requireWritable, type CrmActor,
 } from '../src/server/access';
@@ -60,7 +60,12 @@ it('creates missing host roles once and preserves existing roles', async () => {
   await ensureCrmSchema(db);
   expect(roles.get('crm_sales')).toBe('已有角色');
   expect(CRM_ROLES).toEqual(['crm_admin', 'crm_mgmt', 'crm_dept_head', 'crm_team_lead', 'crm_sales',
-    'crm_marketing', 'crm_product_lead', 'crm_ops_channel', 'crm_viewer']);
+    'crm_marketing', 'crm_product_lead', 'crm_ops_channel', 'crm_viewer', 'crm_global_viewer']);
+  expect(READONLY_CRM_ROLES).toEqual(['crm_viewer', 'crm_global_viewer']);
+  expect(isReadOnlyCrmRole('crm_viewer')).toBe(true);
+  expect(isReadOnlyCrmRole('crm_global_viewer')).toBe(true);
+  expect(isReadOnlyCrmRole('crm_mgmt')).toBe(false);
+  expect(isReadOnlyCrmRole('unknown')).toBe(false);
   expect([...roles.keys()].sort()).toEqual([...CRM_ROLES].sort());
 });
 
@@ -106,6 +111,10 @@ it('enforces the independent product line lock and keeps approval within the app
   expect(() => requireApproval(mixed, { ...record, ownerId: '1' }, '3')).toThrow('SELF_APPROVAL');
   expect(() => requireApproval(mixed, { ...record, team: 'B' }, '3')).toThrow(CrmDenied);
   expect(() => requireWritable({ ...admin, roles: ['crm_viewer'] })).toThrow(CrmDenied);
+  expect(() => requireWritable({ ...admin, roles: ['crm_global_viewer'] })).toThrow(CrmDenied);
+  const globalViewer: CrmActor = { ...admin, id: '99', department: 'other', team: 'Z', region: 'west', roles: ['crm_global_viewer'] };
+  expect(() => requireRecordAccess(globalViewer, record)).not.toThrow();
+  expect(() => requireRecordAccess(globalViewer, { ...record, productLine: 'beta' })).toThrow('PRODUCT_LINE_LOCKED');
 });
 
 it('previews only the target scope and rejects nested or non-admin previews and writes', async () => {

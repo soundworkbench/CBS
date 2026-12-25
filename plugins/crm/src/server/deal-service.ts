@@ -5,7 +5,7 @@ import {
   amountOf, CONTROL_LEVELS, DEAL_COLUMNS, DEAL_STAGE_KEYS, DEAL_STAGES, DEAL_TRANSITIONS, isClosed, MAX_CENTS, OPEN_STAGES,
   PRICED_STAGES, PRIORITY_GRADES, toCents, type DealSettings, type DealStage,
 } from '../shared/deal-domain';
-import { CrmDenied, requireCreateScope, scopeKey, type ActorReader, type CrmActor } from './access';
+import { CrmDenied, requireCreateScope, requireWritable, scopeKey, type ActorReader, type CrmActor } from './access';
 import { accountScope, createAccountStore, publicContact, toContact, type Account } from './account-store';
 import { createBlockerActions, type BlockerDependencies } from './deal-blockers';
 import { createDealSettings, DEAL_ACTIONS, dealHealth, type DealAction } from './deal-settings';
@@ -491,7 +491,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
       async starDeal(actor: CrmActor, raw: unknown) {
         const input = strictInput(raw, ['dealId', 'starred']);
         if (typeof input.starred !== 'boolean') throw new LeadError(400, 'INVALID_ARGUMENTS');
-        if (actor.impersonating) throw new CrmDenied('IMPERSONATE_READONLY');
+        requireWritable(actor);
         const scoped = await settings.authorize(actor, 'deal.read');
         const deal = await store.deal(scoped, requiredId(input, 'dealId'));
         const union = await deps.unionId(actor.id);

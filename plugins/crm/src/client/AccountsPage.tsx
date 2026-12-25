@@ -45,6 +45,7 @@ import {
   type AccountStatus,
   type OwnershipType,
 } from '../shared/account-domain';
+import { isReadOnlyCrmRole } from '../shared/roles';
 import {
   batchTransferAccounts,
   CrmApiError,
@@ -449,7 +450,11 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
   }, [metadata, authError, displayMode, refreshTick, handleAuthFailure]);
 
   const roles = access?.roles ?? metadata?.roles ?? [];
-  const readOnly = Boolean(access?.readOnly || isPreviewSession());
+  const readOnly = Boolean(
+    access?.readOnly ||
+    isPreviewSession() ||
+    (roles.length > 0 && roles.every(isReadOnlyCrmRole)),
+  );
   const canEdit = canEditLead(roles);
   const canApprove = canLeaderReassign(roles);
   const canUseManagementView = Boolean(metadata?.views.includes('management'));

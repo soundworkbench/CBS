@@ -42,6 +42,7 @@ import {
   type DealStage,
   type PriorityGrade,
 } from '../shared/deal-domain';
+import { isReadOnlyCrmRole } from '../shared/roles';
 import {
   advanceDeal,
   CrmApiError,
@@ -341,7 +342,8 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
     return () => controller.abort();
   }, [metadata, displayMode, view, filters, refreshTick, handleAuthFailure]);
 
-  const readOnly = Boolean(access?.readOnly) || isPreviewSession();
+  const roles = access?.roles ?? [];
+  const readOnly = Boolean(access?.readOnly) || isPreviewSession() || (roles.length > 0 && roles.every(isReadOnlyCrmRole));
   const canWrite = !readOnly && hasDealAction(metadata, 'deal.write');
   const canStage = !readOnly && hasDealAction(metadata, 'deal.stage');
   const canMark = !readOnly && hasDealAction(metadata, 'deal.mark');

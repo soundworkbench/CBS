@@ -2,6 +2,7 @@ import React, { useState, useSyncExternalStore } from 'react';
 import { WorkbenchTrendChart } from '@soundworkbench/workbench-kit';
 import { Alert, Button, PageHeader, WorkbenchPage, WorkbenchTabs } from '@soundworkbench/workbench-kit/patterns';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
+import { isReadOnlyCrmRole } from '../shared/roles';
 import type { DealsPageProps } from './DealsPage';
 import { fetchAccess, isPreviewSession, poolInsights, poolMetadata } from './api';
 import { Metrics, usePoolRead } from './pool-helpers';
@@ -44,7 +45,8 @@ function PoolWorkspace({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
   const [expanded, setExpanded] = useState(false);
   const [notice, setNotice] = useState('');
   const admin = data?.access.roles.includes('crm_admin');
-  const readOnly = !data || data.access.readOnly || isPreviewSession();
+  const roles = data?.access.roles ?? [];
+  const readOnly = !data || data.access.readOnly || isPreviewSession() || (roles.length > 0 && roles.every(isReadOnlyCrmRole));
   const meta = data?.meta;
   const canInspect = meta?.actions.includes('pool.insights_read');
   function changed(message: string) {

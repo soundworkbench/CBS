@@ -7,7 +7,7 @@ import {
 } from '../shared/lead-domain';
 import { channelItems, defaultChannels, type LeadChannels } from '../shared/lead-channels';
 import { parseMedia, recognizeMedia } from './lead-media';
-import type { CrmRole } from '../shared/roles';
+import { isReadOnlyCrmRole, type CrmRole } from '../shared/roles';
 import {
   CrmDenied, requireCreateScope, requireRecordAccess, requireRoleAccess, requireWritable,
   type ActorReader, type CrmActor, type SalesRecordScope,
@@ -843,7 +843,8 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const names = await people.names([lead.ownerId, ...events.flatMap(event => [event.actorId, receiverOf(event)])]);
       return {
         lead: {
-          ...publicLead(lead, true), overdue: isOverdue(lead, contacted, clock(), calendar, ownerHours),
+          ...publicLead(lead, lead.ownerId === actor.id || !actor.roles.every(isReadOnlyCrmRole)),
+          overdue: isOverdue(lead, contacted, clock(), calendar, ownerHours),
           ownerName: names.get(lead.ownerId) ?? null, matchedAccount,
         },
         events: events.map(event => ({
