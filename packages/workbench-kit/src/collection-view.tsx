@@ -1,6 +1,6 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Lock, PanelLeft, Pin, PinOff, Plus, Search,
+  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Download, Lock, PanelLeft, Pin, PinOff, Plus, Search,
   SlidersHorizontal, X,
 } from 'lucide-react'
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
@@ -589,7 +589,7 @@ function useNarrow(root: React.RefObject<HTMLElement | null>, enabled: boolean) 
 }
 
 /** Sorting and columns in one place. Headers in the list offer the same sorting. */
-function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defaultColumns, onColumnsChange, onPinToggle, onResetPins, hasPinChanges }: {
+function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defaultColumns, onColumnsChange, onPinToggle, onResetPins, hasPinChanges, floatingFilter, onFloatingFilterChange }: {
   sortOptions: readonly CollectionSortOption[]
   sort: CollectionSort | null
   /** Name the sorting on the button when no header shows it. */
@@ -601,6 +601,8 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
   onPinToggle?(key: string): void
   onResetPins?(): void
   hasPinChanges?: boolean
+  floatingFilter?: boolean
+  onFloatingFilterChange?(enabled: boolean): void
 }) {
   const current = sortOptions.find(option => option.key === sort?.key)
   const Direction = sort?.direction === 'desc' ? ArrowDown : ArrowUp
@@ -650,6 +652,17 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
           {locked && <Lock size={13} aria-hidden />}
         </DropdownMenuCheckboxItem>)}
         {!isDefault && <DropdownMenuItem onSelect={() => { onColumnsChange(defaultColumns); onResetPins?.() }}>恢复默认列</DropdownMenuItem>}
+      </>}
+      {onFloatingFilterChange && <>
+        {(sortOptions.length > 0 || columns.length > 0) && <DropdownMenuSeparator />}
+        <DropdownMenuCheckboxItem
+          checked={Boolean(floatingFilter)}
+          data-slot="grid-floating-filter-toggle"
+          onSelect={keepOpen}
+          onCheckedChange={checked => onFloatingFilterChange(checked === true)}
+        >
+          <span className="sw-menu-label">显示列筛选行</span>
+        </DropdownMenuCheckboxItem>
       </>}
     </DropdownMenuContent>
   </DropdownMenu>
@@ -853,6 +866,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const toolbar = React.useRef<HTMLDivElement>(null)
   const searchInput = React.useRef<HTMLInputElement>(null)
   const moreFilters = React.useRef<HTMLButtonElement>(null)
+  const gridExportRef = React.useRef<(() => void) | null>(null)
 
   /* Sidebar ---------------------------------------------------------------- */
 
@@ -1169,6 +1183,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           floatingFilter={floatingFilter}
           onFloatingFilterChange={setFloatingFilter}
           exportable={exportable}
+          exportRef={gridExportRef}
           onCellValueChanged={onCellValueChanged}
           summaryRow={summaryRow}
           quickFilterText={manual || getSearchText ? undefined : search}
@@ -1190,6 +1205,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     ? (manual ? `筛选出 ${total} 条` : `筛选出 ${matched.length} / ${total} 条`)
     : `共 ${total} 条`
   const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
+  const isGridListMode = resolvedTableEngine === 'grid' && mode === 'list' && !renderers?.list
+  const hasFilterableGridColumns = isGridListMode && columnOptions.some(column => Boolean(column.filter))
+  const canExportGrid = isGridListMode && Boolean(exportable)
+  const exportLabel = typeof exportable === 'object' && exportable?.label ? exportable.label : '导出'
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>
   const main = <div className="sw-cv-main">
@@ -1241,7 +1260,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       </div>
       <div className="sw-cv-controls">
         {countText && <span className="sw-cv-count" role="status">{countText}</span>}
-        {(sortOptions.length > 0 || menuColumns.length > 0) && <DisplayMenu sortOptions={sortOptions} sort={sort}
+        {(sortOptions.length > 0 || menuColumns.length > 0 || hasFilterableGridColumns) && <DisplayMenu sortOptions={sortOptions} sort={sort}
           showSort={!sortedInHeader} onSortChange={changeSort} defaultColumns={defaults.columns}
           columns={menuColumns.map(column => ({
             key: column.key,
@@ -1251,9 +1270,21 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             pinned: column.key in pinnedOverrides ? (pinnedOverrides[column.key] ?? undefined) : column.pinned,
           }))}
           onColumnsChange={keys => setVisibleKeys(columnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))}
-          onPinToggle={resolvedTableEngine === 'grid' && mode === 'list' ? toggleColumnPin : undefined}
-          onResetPins={resolvedTableEngine === 'grid' && mode === 'list' ? () => setPinnedOverrides({}) : undefined}
-          hasPinChanges={resolvedTableEngine === 'grid' && mode === 'list' ? hasPinChanges : false} />}
+          onPinToggle={isGridListMode ? toggleColumnPin : undefined}
+          onResetPins={isGridListMode ? () => setPinnedOverrides({}) : undefined}
+          hasPinChanges={isGridListMode ? hasPinChanges : false}
+          floatingFilter={hasFilterableGridColumns ? floatingFilter : undefined}
+          onFloatingFilterChange={hasFilterableGridColumns ? setFloatingFilter : undefined} />}
+        {canExportGrid && <Button
+          size="sm"
+          variant="outline"
+          data-slot="grid-export-csv"
+          title={selectedIds.length > 0 ? `导出已选 ${selectedIds.length} 条记录 CSV` : '导出当前视图 CSV'}
+          onClick={() => gridExportRef.current?.()}
+        >
+          <Download size={14} aria-hidden />
+          {exportLabel}
+        </Button>}
         {modes.length > 1 && <ModeSwitch modes={modes} value={mode} onChange={setMode} />}
         {actions}
       </div>

@@ -2,7 +2,8 @@
 import * as React from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CollectionGridList,
@@ -27,6 +28,7 @@ interface MockGridProps {
   rowClassRules?: Record<string, (params: { data: any }) => boolean>
   getRowClass?: unknown
   rowSelection?: any
+  selectionColumnDef?: any
   domLayout?: string
   rowHeight?: number
   headerHeight?: number
@@ -1047,6 +1049,10 @@ describe('CollectionGridTree HierarchyTreeTable parity capabilities', () => {
       checkboxes: true,
       headerCheckbox: true,
     })
+    expect(lastGridProps?.selectionColumnDef).toMatchObject({
+      pinned: 'left',
+      lockPinned: true,
+    })
 
     // Simulate selecting RD-101 & RD-102 in AG Grid
     const rd101Row = lastGridProps!.rowData!.find(r => r.id === 'RD-101')
@@ -1132,40 +1138,48 @@ describe('AG Grid Community v37 native capabilities & resolveTableEngine', () =>
     expect(resolveTableEngine(undefined, jsdomUa)).toBe('native')
   })
 
-  it('configures native AG Grid column filters, floatingFilter toggle, active filter pills, reset, and CSV export', async () => {
+  it('omits standalone grid bar by default, integrates export next to Display, moves floatingFilter into Display menu, pins selection column left, and shows filter pills on demand', async () => {
     const { api } = installAgGridMock()
+    const user = userEvent.setup()
     const filterableColumns: CollectionColumnOption<Item>[] = [
-      { key: 'title', label: '项目名称', primary: true, filter: 'text' },
+      { key: 'title', label: '项目名称', primary: true, pinned: 'left', filter: 'text' },
       { key: 'status', label: '状态', filter: 'text' },
       { key: 'budget', label: '预算', align: 'right', filter: 'number', summary: 'sum', summaryFormat: v => `${v.toFixed(1)}` },
       { key: 'due', label: '计划日期', filter: 'date', filterValueGetter: item => item.due },
     ]
 
-    render(
-      <CollectionGridList<Item>
+    const { container } = render(
+      <CollectionView<Item>
         label="研发项目"
         items={sampleItems}
         getItemId={item => item.id}
         columns={filterableColumns}
-        primaryKey="title"
-        sort={null}
-        sortKeys={['budget']}
-        onSortChange={vi.fn()}
-        selectable
-        canOpen
-        activeId={null}
-        onOpen={vi.fn()}
-        selectedIds={[]}
-        onSelectedIdsChange={vi.fn()}
+        modes={['list', 'cards']}
+        tableEngine="grid"
         exportable={{ fileName: 'projects.csv' }}
         summaryRow={{ label: '合计' }}
+        bulkActions={(_selected, clear) => (
+          <button type="button" onClick={clear}>批量处理</button>
+        )}
       />,
     )
 
     expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
 
-    // Column filter types mapped to free AG Grid Community filters
+    // 1. Default state: zero standalone secondary grid bar above AG Grid
+    expect(container.querySelector('[data-slot="collection-grid-bar"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '列筛选行' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '导出 CSV' })).toBeNull()
+
+    // 2. Selection checkbox column is pinned left before pinned primary column
+    expect(lastGridProps?.selectionColumnDef).toMatchObject({
+      pinned: 'left',
+      lockPinned: true,
+    })
     const byId = Object.fromEntries((lastGridProps?.columnDefs ?? []).map((c: any) => [c.colId, c]))
+    expect(byId.title.pinned).toBe('left')
+
+    // Column filter types mapped to free AG Grid Community filters
     expect(byId.title.filter).toBe('agTextColumnFilter')
     expect(byId.budget.filter).toBe('agNumberColumnFilter')
     expect(byId.due.filter).toBe('agDateColumnFilter')
@@ -1174,21 +1188,37 @@ describe('AG Grid Community v37 native capabilities & resolveTableEngine', () =>
     expect(byId.due.filterParams.comparator(new Date(2026, 5, 4), '2026-06-03')).toBe(-1)
     expect(byId.due.filterParams.comparator(new Date(2026, 5, 2), '2026-06-03')).toBe(1)
 
-    // Floating filter starts off and toggles on via「列筛选行」button
-    const toggleBtn = screen.getByRole('button', { name: '列筛选行' })
-    expect(toggleBtn.getAttribute('aria-pressed')).toBe('false')
-    expect(lastGridProps?.defaultColDef?.floatingFilter).toBe(false)
+    // 3. Export button sits in main toolbar .sw-cv-controls right next to「显示」button
+    const controls = container.querySelector('.sw-cv-controls') as HTMLElement
+    const displayBtn = within(controls).getByRole('button', { name: '显示' })
+    const exportBtn = within(controls).getByRole('button', { name: '导出' })
+    expect(exportBtn.getAttribute('data-slot')).toBe('grid-export-csv')
+    expect(exportBtn.getAttribute('title')).toBe('导出当前视图 CSV')
+    expect(displayBtn.nextElementSibling).toBe(exportBtn)
 
-    fireEvent.click(toggleBtn)
-    expect(toggleBtn.getAttribute('aria-pressed')).toBe('true')
+    // Clicking「导出」calls AG Grid native exportDataAsCsv
+    fireEvent.click(exportBtn)
+    expect(mockExportDataAsCsv).toHaveBeenCalledWith({
+      fileName: 'projects.csv',
+      columnKeys: ['title', 'status', 'budget', 'due'],
+    })
+
+    // 4.「显示列筛选行」toggle lives inside「显示」dropdown menu, default off, toggles floatingFilter
+    expect(lastGridProps?.defaultColDef?.floatingFilter).toBe(false)
+    await user.click(displayBtn)
+    const floatingToggle = screen.getByRole('menuitemcheckbox', { name: '显示列筛选行' })
+    expect(floatingToggle.getAttribute('aria-checked')).toBe('false')
+    await user.click(floatingToggle)
+    expect(floatingToggle.getAttribute('aria-checked')).toBe('true')
     expect(lastGridProps?.defaultColDef?.floatingFilter).toBe(true)
     expect(lastGridProps?.columnDefs?.find((c: any) => c.colId === 'budget')?.floatingFilter).toBe(true)
+    await user.keyboard('{Escape}')
 
     // Pinned bottom summary row starts with sum of all 3 items (42 + 18 + 86 = 146.0)
     expect(screen.getByTestId('grid-pinned-bottom-row-__sw_summary__').textContent).toContain('146.0')
     expect(screen.getByTestId('grid-pinned-bottom-row-__sw_summary__').textContent).toContain('合计（3 项）')
 
-    // Simulate AG Grid column filter change -> active pills appear and summary row recalculates live
+    // 5. Active column filter pills bar appears ONLY when column filters are active
     mockFilterModel = {
       budget: { filterType: 'number', type: 'greaterThan', filter: 30 },
       status: { filterType: 'text', type: 'contains', filter: '进行中' },
@@ -1197,6 +1227,7 @@ describe('AG Grid Community v37 native capabilities & resolveTableEngine', () =>
     lastGridProps?.onFilterChanged?.({ api })
 
     expect(await screen.findByText(/大于 30/)).toBeTruthy()
+    expect(container.querySelector('[data-slot="collection-grid-bar"]')).toBeTruthy()
     expect(screen.getByText(/包含 进行中/)).toBeTruthy()
     expect(screen.getByTestId('grid-pinned-bottom-row-__sw_summary__').textContent).toContain('42.0')
     expect(screen.getByTestId('grid-pinned-bottom-row-__sw_summary__').textContent).toContain('合计（1 项）')
@@ -1207,16 +1238,28 @@ describe('AG Grid Community v37 native capabilities & resolveTableEngine', () =>
       budget: { filterType: 'number', type: 'greaterThan', filter: 30 },
     })
 
-    // Reset all column filters
-    fireEvent.click(screen.getByRole('button', { name: '重置列筛选' }))
+    // Clear all column filters -> compact bar disappears again
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
     expect(mockSetFilterModel).toHaveBeenLastCalledWith(null)
+    expect(container.querySelector('[data-slot="collection-grid-bar"]')).toBeNull()
 
-    // Export CSV calls AG Grid native exportDataAsCsv
-    fireEvent.click(screen.getByRole('button', { name: '导出 CSV' }))
+    // When rows are selected, top-right「导出」exports selected rows directly
+    mockSelectedRows = [sampleItems[0]!]
+    lastGridProps?.onSelectionChanged?.({ api })
+    await waitFor(() => {
+      expect(exportBtn.getAttribute('title')).toBe('导出已选 1 条记录 CSV')
+    })
+    mockExportDataAsCsv.mockClear()
+    fireEvent.click(exportBtn)
     expect(mockExportDataAsCsv).toHaveBeenCalledWith({
       fileName: 'projects.csv',
       columnKeys: ['title', 'status', 'budget', 'due'],
+      onlySelected: true,
     })
+
+    // Switching to cards mode hides grid-only「导出」button
+    await user.click(screen.getByRole('radio', { name: '卡片视图' }))
+    expect(screen.queryByRole('button', { name: '导出' })).toBeNull()
   })
 
   it('wires colDef editable/cellEditor/cellEditorParams/valueParser and onCellValueChanged for select, number, and text', async () => {

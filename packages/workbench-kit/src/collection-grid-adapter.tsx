@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Download, Filter, RotateCcw, X } from 'lucide-react'
+import { RotateCcw, X } from 'lucide-react'
 import type {
   CellKeyDownEvent,
   CellValueChangedEvent,
@@ -562,6 +562,7 @@ export interface CollectionGridListProps<T> {
   floatingFilter?: boolean
   onFloatingFilterChange?: (enabled: boolean) => void
   exportable?: boolean | CollectionExportConfig
+  exportRef?: React.MutableRefObject<(() => void) | null>
   onCellValueChanged?: (event: CollectionCellValueChangeEvent<T>) => void
   summaryRow?: boolean | CollectionSummaryRowConfig
   quickFilterText?: string
@@ -586,8 +587,8 @@ export function CollectionGridList<T>({
   height,
   onColumnResized,
   floatingFilter: propFloatingFilter,
-  onFloatingFilterChange,
   exportable,
+  exportRef,
   onCellValueChanged,
   summaryRow,
   quickFilterText,
@@ -599,13 +600,7 @@ export function CollectionGridList<T>({
   const selectedIdsRef = React.useRef(selectedIds)
   selectedIdsRef.current = selectedIds
 
-  const [ownFloatingFilter, setOwnFloatingFilter] = React.useState(false)
-  const effectiveFloatingFilter = propFloatingFilter !== undefined ? propFloatingFilter : ownFloatingFilter
-  const toggleFloatingFilter = React.useCallback(() => {
-    const next = !effectiveFloatingFilter
-    if (propFloatingFilter === undefined) setOwnFloatingFilter(next)
-    onFloatingFilterChange?.(next)
-  }, [effectiveFloatingFilter, propFloatingFilter, onFloatingFilterChange])
+  const effectiveFloatingFilter = propFloatingFilter ?? false
 
   const [filterModel, setFilterModel] = React.useState<Record<string, Record<string, unknown>>>({})
   const [filteredItems, setFilteredItems] = React.useState<readonly T[] | null>(null)
@@ -913,8 +908,17 @@ export function CollectionGridList<T>({
     api.exportDataAsCsv?.({
       fileName: config.fileName ?? `${label}.csv`,
       columnKeys: columns.map(col => col.key),
+      ...(selectedIdsRef.current.length > 0 ? { onlySelected: true } : {}),
     })
   }, [exportable, label, columns])
+
+  React.useEffect(() => {
+    if (!exportRef) return
+    exportRef.current = handleExportCsv
+    return () => {
+      if (exportRef.current === handleExportCsv) exportRef.current = null
+    }
+  }, [exportRef, handleExportCsv])
 
   const activeFilterPills = React.useMemo(() => {
     return Object.entries(filterModel).map(([colId, model]) => {
@@ -926,9 +930,6 @@ export function CollectionGridList<T>({
       }
     })
   }, [filterModel, columns])
-
-  const showGridBar = hasFilterableColumns || Boolean(exportable) || activeFilterPills.length > 0
-  const exportLabel = typeof exportable === 'object' && exportable?.label ? exportable.label : '导出 CSV'
 
   const isCompact = density === 'compact'
   const rowHeight = isCompact ? 32 : 38
@@ -944,61 +945,44 @@ export function CollectionGridList<T>({
       }
     : undefined, [selectable])
 
+  const selectionColumnDef = React.useMemo(() => selectable
+    ? {
+        pinned: 'left' as const,
+        lockPinned: true,
+      }
+    : undefined, [selectable])
+
   return (
     <div
       className={isCompact ? 'sw-cv-grid sw-cv-grid-compact' : 'sw-cv-grid'}
       data-slot="collection-grid-list"
       data-density={density}
     >
-      {showGridBar && (
+      {activeFilterPills.length > 0 && (
         <div className="sw-cv-grid-bar" data-slot="collection-grid-bar">
-          <div className="sw-cv-grid-bar-left">
-            {hasFilterableColumns && (
-              <Button
-                size="sm"
-                variant="ghost"
-                data-slot="grid-floating-filter-toggle"
-                aria-pressed={effectiveFloatingFilter}
-                onClick={toggleFloatingFilter}
+          <div className="sw-cv-grid-filter-pills" role="group" aria-label="生效列筛选">
+            {activeFilterPills.map(pill => (
+              <span
+                key={pill.colId}
+                className="sw-cv-pill sw-cv-grid-filter-pill"
+                data-slot="grid-filter-pill"
+                data-filter-col={pill.colId}
               >
-                <Filter size={13} aria-hidden />
-                列筛选行
-              </Button>
-            )}
-            {activeFilterPills.length > 0 && (
-              <div className="sw-cv-grid-filter-pills" role="group" aria-label="生效列筛选">
-                {activeFilterPills.map(pill => (
-                  <span
-                    key={pill.colId}
-                    className="sw-cv-pill sw-cv-grid-filter-pill"
-                    data-slot="grid-filter-pill"
-                    data-filter-col={pill.colId}
-                  >
-                    <span>{pill.label}：<strong>{pill.summary}</strong></span>
-                    <button
-                      type="button"
-                      aria-label={`清除${pill.label}筛选`}
-                      onClick={() => clearColumnFilter(pill.colId)}
-                    >
-                      <X size={13} aria-hidden />
-                    </button>
-                  </span>
-                ))}
-                <Button size="sm" variant="ghost" onClick={resetAllColumnFilters}>
-                  <RotateCcw size={13} aria-hidden />
-                  重置列筛选
-                </Button>
-              </div>
-            )}
+                <span>{pill.label}：<strong>{pill.summary}</strong></span>
+                <button
+                  type="button"
+                  aria-label={`清除${pill.label}筛选`}
+                  onClick={() => clearColumnFilter(pill.colId)}
+                >
+                  <X size={13} aria-hidden />
+                </button>
+              </span>
+            ))}
+            <Button size="sm" variant="ghost" onClick={resetAllColumnFilters}>
+              <RotateCcw size={13} aria-hidden />
+              清除筛选
+            </Button>
           </div>
-          {exportable && (
-            <div className="sw-cv-grid-bar-right">
-              <Button size="sm" variant="ghost" data-slot="grid-export-csv" onClick={handleExportCsv}>
-                <Download size={13} aria-hidden />
-                {exportLabel}
-              </Button>
-            </div>
-          )}
         </div>
       )}
       <WorkbenchDataGrid<T>
@@ -1014,6 +998,7 @@ export function CollectionGridList<T>({
         getRowId={params => (isListSummaryRow(params.data) ? '__sw_summary__' : getItemId(params.data))}
         rowClassRules={rowClassRules}
         rowSelection={rowSelection}
+        selectionColumnDef={selectionColumnDef}
         quickFilterText={quickFilterText}
         singleClickEdit={false}
         suppressCellFocus={!hasEditableColumns}
@@ -1564,6 +1549,13 @@ export function CollectionGridTree<T>({
       }
     : undefined, [selectable])
 
+  const selectionColumnDef = React.useMemo(() => selectable
+    ? {
+        pinned: 'left' as const,
+        lockPinned: true,
+      }
+    : undefined, [selectable])
+
   const hasExpandable = isTreeMode && allExpandableIds.length > 0
   const isAllExpanded = hasExpandable && allExpandableIds.every(id => activeExpandedIds.has(id))
   const isCollapsedToLevel1 = hasExpandable && activeExpandedIds.size === 0
@@ -1672,6 +1664,7 @@ export function CollectionGridTree<T>({
           getRowId={getFlatGridTreeRowId}
           rowClassRules={rowClassRules}
           rowSelection={rowSelection}
+          selectionColumnDef={selectionColumnDef}
           quickFilterText={quickFilterText}
           animateRows={false}
           onGridReady={handleGridReady}
