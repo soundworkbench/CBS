@@ -1,9 +1,10 @@
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { Button, Table, TableBody, TableHeader, TableRow, TableCell, TableHead } from '@soundworkbench/workbench-kit/patterns';
 import type { PlmPart } from '../../shared/plm';
 import { requestAction } from '../api/workbenchApi';
-import { Overlay } from '../ui/Overlay';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import style from './media.css?raw';
 
 const labels = { digikey_v4: 'Digi-Key v4', mouser: 'Mouser', lcsc: 'LCSC', rule: '本地规则', manual: '手工' };
@@ -62,6 +63,10 @@ export function PartSpecCleansingDrawer({ parts, onClose, onChanged, onOpenPartD
   const [index, select] = useState(-1);
   const current = index === -1 ? result?.draft : result?.items[index];
 
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   async function run(task: () => Promise<void>) {
     setBusy(true); setMessage('');
     try { await task(); } catch (e) { setMessage(e instanceof Error ? e.message : '操作失败'); }
@@ -116,60 +121,18 @@ export function PartSpecCleansingDrawer({ parts, onClose, onChanged, onOpenPartD
   }
   const drawerSubtitle = batch ? '批量规格清洗' : `${part.sap} · 规格清洗`;
   const drawerTitle = batch ? `批量核准规格（${parts.length} 项）` : (part.name || part.sap);
-  return <Overlay drawer className="rd-part-overlay" aria-label="规格清洗" onRequestClose={onClose} canClose={() => !busy}>
+  return <DetailDrawer
+    open
+    onOpenChange={(next) => { if (!next && !busy) onClose(); }}
+    recordKey={batch ? `cleanse-batch:${parts.map(p => p.sap).join(',')}` : `cleanse:${part.sap}`}
+    title={drawerTitle}
+    description={drawerSubtitle}
+    size="md"
+    busy={busy}
+    onOpenFullDetail={!batch && onOpenPartDetail ? () => onOpenPartDetail(part.sap) : undefined}
+  >
     <style>{style}</style>
-    <section className="rd-part-panel">
-      <header
-        className="cs-sheet-head"
-        data-sheet-header-variant="ghost-b"
-        style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 12, borderBottom: '1px solid var(--border, var(--sw-border))' }}
-      >
-        <div
-          className="cs-sheet-head-top"
-          data-sheet-header-row="controls"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
-        >
-          <div className="cs-sheet-sub" title={drawerSubtitle} style={{ fontSize: 12, color: 'var(--muted-foreground, var(--sw-muted-text))' }}>
-            {drawerSubtitle}
-          </div>
-          <div className="cs-sheet-head-controls" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            {!batch && onOpenPartDetail && (
-              <>
-                <div className="cs-sheet-head-action">
-                  <button
-                    type="button"
-                    className="cs-sheet-ghost-action"
-                    data-sheet-expand-detail="true"
-                    disabled={busy}
-                    onClick={() => onOpenPartDetail(part.sap)}
-                  >
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" width="14" height="14" aria-hidden="true">
-                      <path d="M9.5 2.5h4v4M13.5 2.5L8.75 7.25M6.5 13.5h-4v-4M2.5 13.5l4.75-4.75" />
-                    </svg>
-                    <span>完整详情</span>
-                  </button>
-                </div>
-                <span className="cs-sheet-head-divider" data-sheet-header-divider="true" aria-hidden="true" />
-              </>
-            )}
-            <button
-              type="button"
-              className="cs-sheet-close-btn"
-              aria-label="关闭"
-              disabled={busy}
-              onClick={onClose}
-              style={{ width: 28, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: 'var(--muted-foreground, var(--sw-muted-text))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="15" height="15" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-          </div>
-        </div>
-        <h2 className="cs-sheet-title" style={{ margin: 0, width: '100%', fontSize: 16, fontWeight: 600, lineHeight: 1.35 }}>
-          {drawerTitle}
-        </h2>
-      </header>
+    <section className="rd-part-panel" style={{ border: 0, padding: 0, background: 'transparent' }}>
       {batch ? <>
         <p>仅核准置信度至少 95% 且无冲突的草稿。任一项未通过时整批撤回。</p>
         <Table><TableHeader><TableRow><TableHead>料号</TableHead><TableHead>名称</TableHead><TableHead>待核准规格</TableHead><TableHead>置信度</TableHead></TableRow></TableHeader><TableBody>
@@ -217,5 +180,5 @@ export function PartSpecCleansingDrawer({ parts, onClose, onChanged, onOpenPartD
       {busy && <div role="status">处理中…</div>}
       {message && <div role="alert">{message}</div>}
     </section>
-  </Overlay>;
+  </DetailDrawer>;
 }

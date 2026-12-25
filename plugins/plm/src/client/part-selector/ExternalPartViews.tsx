@@ -1,13 +1,79 @@
-import { DetailDrawer } from '@soundworkbench/workbench-kit';
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow, WorkbenchPageHeader,
-} from '@soundworkbench/workbench-kit/patterns';
-import React, { useState } from 'react';
+import { CollectionView, DetailDrawer, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { operatingTemperature, partKey, PROVIDER_LABELS, type ExternalPart } from '../../shared/part-selector';
-import { ensureKitRecordsStyles, numericCell, ScrollableTable } from '../ui/WorkbenchDensity';
+import { ensureKitRecordsStyles, numericCell } from '../ui/WorkbenchDensity';
 import { formatTierPrices, PartCompareModal } from './PartCompareModal';
 import { buttonStyle, partStyles as s } from './partSelectorStyles';
 import { usePartComparison, type PartComparison } from './usePartComparison';
+
+type ExternalPartParam = ExternalPart['parameters'][number];
+const LIST_ONLY_MODES = ['list'] as const;
+const getParamRowId = (param: ExternalPartParam) => param.key;
+
+function ExternalPartParamsGrid({
+  label,
+  parameters,
+  emptyTitle,
+  mutedLabel = false,
+}: {
+  label: string;
+  parameters: readonly ExternalPartParam[];
+  emptyTitle: string;
+  mutedLabel?: boolean;
+}) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
+  const columns = useMemo<readonly CollectionColumnOption<ExternalPartParam>[]>(() => [
+    {
+      key: 'label',
+      label: '参数项',
+      primary: true,
+      minWidth: 140,
+      filter: 'text',
+      filterValueGetter: (param) => param.label,
+      render: (param) => (
+        <span style={mutedLabel ? { color: 'var(--muted-foreground)' } : { fontWeight: 500 }}>
+          {param.label}
+        </span>
+      ),
+    },
+    {
+      key: 'value',
+      label: '规格值',
+      minWidth: 160,
+      filter: 'text',
+      filterValueGetter: (param) => param.value,
+      render: (param) => (
+        <span style={mutedLabel ? { fontWeight: 500 } : undefined}>
+          {param.value}
+        </span>
+      ),
+    },
+  ], [mutedLabel]);
+
+  return (
+    <div style={s.tableWrap}>
+      <CollectionView<ExternalPartParam>
+        label={label}
+        manual
+        items={parameters}
+        getItemId={getParamRowId}
+        totalCount={parameters.length}
+        columns={columns}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+        emptyTitle={emptyTitle}
+      />
+    </div>
+  );
+}
 
 export interface ExternalPartDetailPageProps {
   part: ExternalPart;
@@ -176,24 +242,11 @@ export function ExternalPartDetailPage({
           <span style={s.pill}>{part.parameters.length}</span>
         </div>
         {part.parameters.length > 0 ? (
-          <ScrollableTable label="完整电气参数表" style={s.tableWrap}>
-            <Table style={s.table}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col" style={s.th}>参数项</TableHead>
-                  <TableHead scope="col" style={s.th}>规格值</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {part.parameters.map((param) => (
-                  <TableRow key={param.key}>
-                    <TableCell style={{ ...s.td, fontWeight: 500, width: '36%' }}>{param.label}</TableCell>
-                    <TableCell style={s.td}>{param.value}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </ScrollableTable>
+          <ExternalPartParamsGrid
+            label="完整电气参数表"
+            parameters={part.parameters}
+            emptyTitle="暂无公开电气参数"
+          />
         ) : (
           <div style={s.empty}>暂无公开电气参数</div>
         )}
@@ -279,16 +332,12 @@ export function ExternalPartDrawerBody({ part }: { part: ExternalPart }) {
           <span style={s.pill}>{part.parameters.length}</span>
         </div>
         {part.parameters.length > 0 ? (
-          <Table style={s.table}>
-            <TableBody>
-              {part.parameters.map((param) => (
-                <TableRow key={param.key}>
-                  <TableCell style={{ ...s.td, color: 'var(--muted-foreground)', width: '42%' }}>{param.label}</TableCell>
-                  <TableCell style={{ ...s.td, fontWeight: 500 }}>{param.value}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <ExternalPartParamsGrid
+            label="核心参数"
+            parameters={part.parameters}
+            emptyTitle="暂无公开核心参数"
+            mutedLabel
+          />
         ) : (
           <div style={s.empty}>暂无公开核心参数</div>
         )}

@@ -386,7 +386,7 @@ describe('Wave 2 Track A — PartBulkImportModal Wizard & CSV Parser', () => {
 
     // P2-1: Escape in step 3 resets internal wizard state so reopening starts fresh at step 1
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-bulk-import-textarea="true"]')).not.toBeNull();

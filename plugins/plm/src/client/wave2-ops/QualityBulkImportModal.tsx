@@ -1,8 +1,9 @@
 import { errorText } from '../api/feedback';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@soundworkbench/workbench-kit';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
-import { Overlay } from '../ui/Overlay';
 import { TabList } from '../ui/TabList';
-import React, { useCallback, useId, useRef, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { CheckCircle2, Download, FileSpreadsheet, ShieldAlert, Upload, X } from 'lucide-react';
 import type {
@@ -63,25 +64,13 @@ function getButtonStyle(variant: 'primary' | 'secondary', disabled = false): Rea
   };
 }
 
-const OVERLAY_STYLE: React.CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: 16,
-  background: 'rgba(15, 23, 42, 0.32)',
-};
-
-const DIALOG_CARD_STYLE: React.CSSProperties = {
-  width: 'min(820px, 96vw)',
+const DIALOG_CONTENT_STYLE: React.CSSProperties = {
+  maxWidth: 'min(820px, 96vw)',
+  width: '96vw',
   maxHeight: '88vh',
   display: 'flex',
   flexDirection: 'column',
-  background: WAVE2_TOKENS.surface,
-  border: WAVE2_BORDER_1PX,
-  borderRadius: 12,
+  padding: 0,
   color: WAVE2_TOKENS.textPrimary,
   fontSize: 13,
   overflow: 'hidden',
@@ -122,6 +111,10 @@ export function QualityBulkImportModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [preview, setPreview] = useState<BulkImportPreviewResult | null>(null);
   const [commitResult, setCommitResult] = useState<BulkImportPreviewResult | null>(null);
+
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
 
   const resetForm = useCallback((nextKind?: BulkImportKind) => {
     if (nextKind) setKind(nextKind);
@@ -207,17 +200,23 @@ export function QualityBulkImportModal({
     !preview || busy || preview.errorCount > 0 || preview.validRows === 0;
 
   return (
-    <Overlay
-      onRequestClose={handleClose} canClose={() => !(busy)} protectChanges dismissOnBackdrop
-      aria-labelledby={titleId}
-      data-wave2-bulk-import-modal="true"
-      style={OVERLAY_STYLE}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) handleClose();
+      }}
     >
-      <div style={DIALOG_CARD_STYLE}>
-        {/* Header */}
-        <div
+      <DialogContent
+        aria-labelledby={titleId}
+        aria-describedby={undefined}
+        showCloseButton={false}
+        data-wave2-bulk-import-modal="true"
+        style={DIALOG_CONTENT_STYLE}
+      >
+        <DialogHeader
           style={{
             display: 'flex',
+            flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '14px 18px',
@@ -226,13 +225,14 @@ export function QualityBulkImportModal({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileSpreadsheet size={16} strokeWidth={1.8} color={WAVE2_TOKENS.brand} />
-            <strong id={titleId} style={{ fontSize: 15, fontWeight: 600 }}>
+            <DialogTitle id={titleId} style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>
               质量合规与采购 AVL 批量导入
-            </strong>
+            </DialogTitle>
           </div>
           <button
             type="button"
             aria-label="关闭弹窗"
+            disabled={busy}
             onClick={handleClose}
             style={{
               display: 'inline-flex',
@@ -244,12 +244,12 @@ export function QualityBulkImportModal({
               borderRadius: 7,
               background: WAVE2_TOKENS.surface,
               color: WAVE2_TOKENS.textSecondary,
-              cursor: 'pointer',
+              cursor: busy ? 'not-allowed' : 'pointer',
             }}
           >
             <X size={15} />
           </button>
-        </div>
+        </DialogHeader>
 
         {/* Mode Switcher & Step Strip */}
         <div
@@ -512,8 +512,7 @@ export function QualityBulkImportModal({
           ) : null}
         </div>
 
-        {/* Footer */}
-        <div
+        <DialogFooter
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -576,8 +575,8 @@ export function QualityBulkImportModal({
               完成关闭
             </button>
           ) : null}
-        </div>
-      </div>
-    </Overlay>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

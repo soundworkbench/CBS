@@ -1,19 +1,20 @@
 import { errorText } from '../api/feedback';
 import { Button, Checkbox, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
+  CollectionView,
   RecordDetailLayout,
   RecordDetailStepper,
   RecordFocusBanner,
   RecordPropertyGroup,
   RecordQuickActions,
   RecordRelatedGroup,
+  type CollectionColumnOption,
   type RecordDetailStep,
   type RecordDetailTab,
   type RecordMiniMetricItem,
   type RecordQuickActionItem,
   type RecordRelatedItem,
 } from '@soundworkbench/workbench-kit';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { ensureKitRecordsStyles, numericCell, Skeleton } from '../ui/WorkbenchDensity';
 import { Copy, Eye, Layers, Link2, RefreshCw } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -65,14 +66,28 @@ interface IndexedDetailRow {
   cells: ReactNode[];
 }
 
+const LIST_ONLY_MODES = ['list'] as const;
+const getDetailRowId = (row: IndexedDetailRow) => String(row.id);
+
+function extractCellText(node: ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractCellText).join('');
+  if (React.isValidElement<{ children?: ReactNode }>(node)) return extractCellText(node.props.children);
+  return '';
+}
+
 function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]; rows: ReactNode[][]; empty: string; numeric?: number[] }) {
   const columnsKey = columns.join('\0');
   const numericKey = numeric.join(',');
-  const tableColumns = useMemo<WorkbenchColumn<IndexedDetailRow>[]>(() => columns.map((column, index) => ({
+  const tableColumns = useMemo<readonly CollectionColumnOption<IndexedDetailRow>[]>(() => columns.map((column, index) => ({
     key: `col-${index}`,
-    header: column,
+    label: column,
+    primary: index === 0,
     align: numeric.includes(index) ? 'right' : undefined,
-    cell: (row) => {
+    minWidth: index === 0 ? 110 : 120,
+    filterValueGetter: (row) => extractCellText(row.cells[index]),
+    render: (row) => {
       const value = row.cells[index] ?? '—';
       return numeric.includes(index) ? <span style={numericCell}>{value}</span> : value;
     },
@@ -81,13 +96,20 @@ function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]
   if (!rows.length) return <div style={s.empty}>{empty}</div>;
   return (
     <div style={s.tableWrap}>
-      <WorkbenchDataTable<IndexedDetailRow>
+      <CollectionView<IndexedDetailRow>
         label={columns.join('、')}
-        rows={indexedRows}
+        manual
+        items={indexedRows}
+        getItemId={getDetailRowId}
+        totalCount={indexedRows.length}
         columns={tableColumns}
-        rowKey={(row) => row.id}
-        pagination={null}
-        empty={empty}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+        emptyTitle={empty}
       />
     </div>
   );

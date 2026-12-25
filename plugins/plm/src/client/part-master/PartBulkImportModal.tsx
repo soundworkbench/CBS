@@ -1,8 +1,9 @@
 import { errorText } from '../api/feedback';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@soundworkbench/workbench-kit';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import { Overlay } from '../ui/Overlay';
-import React, { useEffect, useMemo, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Download, FileSpreadsheet, Play, Upload, X } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -138,6 +139,10 @@ export function PartBulkImportModal({
   const [dryRunResult, setDryRunResult] = useState<BulkEnrichResult | null>(null);
   const [commitResult, setCommitResult] = useState<BulkEnrichResult | null>(null);
 
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const resetInternalState = () => {
     setStep(1);
     setCsvText('');
@@ -247,42 +252,34 @@ export function PartBulkImportModal({
   ];
 
   return (
-    <Overlay
-      onRequestClose={resetAndClose} canClose={() => !busy} protectChanges={step !== 3}
-      aria-label="批量导入工程属性"
-      data-part-bulk-import-modal="true"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.36)',
-
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) resetAndClose();
       }}
     >
-      <div
+      <DialogContent
+        aria-label="批量导入工程属性"
+        aria-describedby={undefined}
+        showCloseButton={false}
+        data-part-bulk-import-modal="true"
         style={{
-          width: 'min(760px, 96vw)',
+          maxWidth: 'min(760px, 96vw)',
+          width: '96vw',
           maxHeight: '90vh',
           overflowY: 'auto',
-          backgroundColor: SURFACE_BASE,
-          border: BORDER_SUBTLE,
-          borderRadius: 12,
           padding: 20,
           display: 'flex',
           flexDirection: 'column',
           gap: 14,
-          boxShadow: '0 16px 40px rgba(15, 23, 42, 0.14)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <DialogHeader style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileSpreadsheet size={16} color={TEXT_PRIMARY} />
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>
+            <DialogTitle style={{ margin: 0, fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>
               批量导入物料工程属性
-            </h3>
+            </DialogTitle>
           </div>
           <button
             type="button"
@@ -293,7 +290,7 @@ export function PartBulkImportModal({
           >
             <X size={15} />
           </button>
-        </div>
+        </DialogHeader>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {stepLabels.map((s) => {
@@ -566,7 +563,7 @@ export function PartBulkImportModal({
             </div>
           </div>
         )}
-      </div>
-    </Overlay>
+      </DialogContent>
+    </Dialog>
   );
 }
