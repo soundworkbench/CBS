@@ -24,7 +24,7 @@ import { deliverableStatuses, skillKinds } from '../../ipd/agent-collections';
 import { agentEvents, appendAgentEvent } from '../../ipd/agent-events';
 import { assertZeroPiiPayload, buildLockTxOpts, isUniqueConstraintError, requireCollection, toPlainRow } from '../../ipd/ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from '../../ipd/ipd-mappers';
-import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
+import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
 import { criterionPrompt, indexTemplateCriteria } from '../../ipd/node-criteria';
 import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
 import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
@@ -1136,20 +1136,11 @@ export const ipdAgentTools = [
     if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
       throw new McpServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
     }
-    const ordinary = isLocalOrdinaryNode(project, node);
-    if (ordinary && (patch.status === 'verified' || patch.status === 'blocked')) {
-      throw new McpServiceError('INVALID_INPUT', 400, '请在工作台人工核验或退回普通节点交付件');
-    }
     if (patch.status === 'submitted' || patch.status === 'verified') {
       await assertUpstreamReviews(db, project_id, { nodeKey: node_key }, transaction);
     }
     const key = { ...nodeWhere(project_id, node_key), ...(deliverable_id ? { id: deliverable_id } : { deliverable_name }) };
-    const revised = ordinary && (patch.content_markdown !== undefined || patch.artifact_url !== undefined);
-    const changes = revised ? {
-      ...patch, ...verificationFields(patch.status ?? 'draft'),
-      precheck_meta: { uploadedAt: new Date().toISOString(), uploadedBy: auth.userId },
-      bound_by_user_id: auth.userId, bound_by_role: auth.roles[0],
-    } : patch.status ? { ...patch, ...verificationFields(patch.status) } : patch;
+    const changes = patch.status ? { ...patch, ...verificationFields(patch.status) } : patch;
     const row = await save(db, documents, key, changes, lock_version, transaction, {
       artifact_kind: 'document', artifact_ref_id: DRAFT_REF_PREFIX + deliverable_name,
       bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'draft',
