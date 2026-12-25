@@ -2,9 +2,16 @@ import React, { useMemo, useState } from 'react';
 import {
   Button,
   Checkbox,
+  CollectionView,
+  DetailDrawer,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
   StatusPill,
-  Table,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import {
   ExternalLink,
   GitBranch,
@@ -12,7 +19,6 @@ import {
   Link2,
   Plus,
   Unlink,
-  X,
 } from 'lucide-react';
 import {
   PRODUCT_PROJECT_LINK_ROLES,
@@ -25,9 +31,7 @@ import {
   type RdProductVersionRecord,
   type UnlinkedProjectSummary,
 } from '../../shared/product-workbench/types';
-import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
-import { Overlay } from '../ui/Overlay';
 import { RdSelect } from '../ui/RdSelect';
 import {
   LINK_ROLE_LABELS,
@@ -36,6 +40,9 @@ import {
   type LinkedProjectSummary,
   type ProductHubApiClient,
 } from './productHubApi';
+
+const getVersionId = (v: RdProductVersionRecord) => String(v.id);
+const getProjectLinkId = (l: RdProductProjectLinkRecord) => String(l.id);
 
 export interface ProductVersionsLedgerProps {
   productId: number | null;
@@ -150,8 +157,119 @@ export const ProductVersionsLedger: React.FC<ProductVersionsLedgerProps> = ({
     }
   };
 
+  const versionColumns = useMemo<CollectionColumnOption<RdProductVersionRecord>[]>(
+    () => [
+      {
+        key: 'version_code',
+        label: '版本号',
+        primary: true,
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (ver) => ver.version_code,
+        render: (ver) => <strong data-version-row={ver.version_code}>{ver.version_code}</strong>,
+      },
+      {
+        key: 'version_track',
+        label: '版本轨道',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (ver) => VERSION_TRACK_LABELS[ver.version_track]?.label ?? ver.version_track,
+        render: (ver) => {
+          const trackMeta = VERSION_TRACK_LABELS[ver.version_track] ?? {
+            label: ver.version_track,
+            tone: 'neutral' as const,
+          };
+          return <StatusPill tone={trackMeta.tone}>{trackMeta.label}</StatusPill>;
+        },
+      },
+      {
+        key: 'status',
+        label: '状态',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (ver) => VERSION_STATUS_LABELS[ver.status]?.label ?? ver.status,
+        render: (ver) => {
+          const statusMeta = VERSION_STATUS_LABELS[ver.status] ?? {
+            label: ver.status,
+            tone: 'neutral' as const,
+          };
+          return <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>;
+        },
+      },
+      {
+        key: 'bom_key',
+        label: 'BOM Key / 工厂',
+        minWidth: 180,
+        filter: 'text',
+        filterValueGetter: (ver) =>
+          ver.bom_key ? `${ver.bom_key}${ver.bom_plant ? ` / ${ver.bom_plant}` : ''}` : '未关联',
+        render: (ver) =>
+          ver.bom_key ? (
+            <span className="rd-ph-code-mono">
+              {ver.bom_key}
+              {ver.bom_plant ? ` / ${ver.bom_plant}` : ''}
+            </span>
+          ) : (
+            <StatusPill tone="neutral">未关联</StatusPill>
+          ),
+      },
+      {
+        key: 'frozen_baseline_no',
+        label: '冻结基线号',
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (ver) => ver.frozen_baseline_no ?? '未冻结',
+        render: (ver) =>
+          ver.frozen_baseline_no ? (
+            <span className="rd-ph-code-mono">{ver.frozen_baseline_no}</span>
+          ) : (
+            <StatusPill tone="neutral">未冻结</StatusPill>
+          ),
+      },
+      {
+        key: 'schedule',
+        label: '上市日 / 目标 GA',
+        minWidth: 130,
+        filter: 'text',
+        filterValueGetter: (ver) => ver.launch_date ?? ver.target_ga_date ?? '待排期',
+        render: (ver) => <span>{ver.launch_date ?? ver.target_ga_date ?? '待排期'}</span>,
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        minWidth: 150,
+        render: (ver) => (
+          <div className="rd-ph-meta-chips">
+            {onInspectVersionBom && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onInspectVersionBom(ver)}
+              >
+                查看 BOM
+              </Button>
+            )}
+            {canWrite && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openEditModal(ver)}
+              >
+                编辑
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [canWrite, onInspectVersionBom],
+  );
+
   return (
-    <div className="rd-ph-card" data-product-versions-ledger="true">
+    <section
+      style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}
+      data-product-versions-ledger="true"
+    >
       <div className="rd-ph-card-head">
         <div>
           <h3 className="rd-ph-card-title">
@@ -207,117 +325,40 @@ export const ProductVersionsLedger: React.FC<ProductVersionsLedgerProps> = ({
         </div>
       </div>
 
-      <Table aria-label="产品版本台账">
-        <thead>
-          <tr>
-            <th>版本号</th>
-            <th>版本轨道</th>
-            <th>状态</th>
-            <th>BOM Key / 工厂</th>
-            <th>冻结基线号</th>
-            <th>上市日 / 目标 GA</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {visibleVersions.length === 0 ? (
-            <tr>
-              <td colSpan={7} className="rd-ph-empty-inline">
-                当前轨道暂无版本记录。
-              </td>
-            </tr>
-          ) : (
-            visibleVersions.map((ver) => {
-              const trackMeta = VERSION_TRACK_LABELS[ver.version_track] ?? {
-                label: ver.version_track,
-                tone: 'neutral' as const,
-              };
-              const statusMeta = VERSION_STATUS_LABELS[ver.status] ?? {
-                label: ver.status,
-                tone: 'neutral' as const,
-              };
-              return (
-                <tr key={ver.id} data-version-row={ver.version_code}>
-                  <td>
-                    <strong>{ver.version_code}</strong>
-                  </td>
-                  <td>
-                    <StatusPill tone={trackMeta.tone}>{trackMeta.label}</StatusPill>
-                  </td>
-                  <td>
-                    <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>
-                  </td>
-                  <td>
-                    {ver.bom_key ? (
-                      <span className="rd-ph-code-mono">
-                        {ver.bom_key}
-                        {ver.bom_plant ? ` / ${ver.bom_plant}` : ''}
-                      </span>
-                    ) : (
-                      <StatusPill tone="neutral">未关联</StatusPill>
-                    )}
-                  </td>
-                  <td>
-                    {ver.frozen_baseline_no ? (
-                      <span className="rd-ph-code-mono">{ver.frozen_baseline_no}</span>
-                    ) : (
-                      <StatusPill tone="neutral">未冻结</StatusPill>
-                    )}
-                  </td>
-                  <td>
-                    <span>{ver.launch_date ?? ver.target_ga_date ?? '待排期'}</span>
-                  </td>
-                  <td>
-                    <div className="rd-ph-meta-chips">
-                      {onInspectVersionBom && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onInspectVersionBom(ver)}
-                        >
-                          查看 BOM
-                        </Button>
-                      )}
-                      {canWrite && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openEditModal(ver)}
-                        >
-                          编辑
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </Table>
+      <CollectionView<RdProductVersionRecord>
+        label="产品版本台账"
+        items={visibleVersions}
+        getItemId={getVersionId}
+        columns={versionColumns}
+        searchable={false}
+        tableEngine="grid"
+        density="compact"
+        exportable={{ fileName: '产品版本台账.csv' }}
+        emptyTitle="当前轨道暂无版本记录。"
+      />
 
-      {modalOpen && (
-        <Overlay
+      <Dialog
+        open={modalOpen}
+        onOpenChange={(next) => {
+          if (!next && !submitting) setModalOpen(false);
+        }}
+      >
+        <DialogContent
           aria-label={editing ? '编辑产品版本' : '新增产品版本'}
-          className="rd-ph-modal-backdrop"
-          dismissOnBackdrop
-          onRequestClose={() => !submitting && setModalOpen(false)}
+          style={{ maxWidth: 600 }}
         >
-          <form className="rd-ph-modal" onSubmit={handleSave}>
-            <div className="rd-ph-card-head">
-              <h3 className="rd-ph-card-title">
-                {editing ? `编辑版本 ${editing.version_code}` : '新增产品版本'}
-              </h3>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label="关闭弹窗"
-                onClick={() => setModalOpen(false)}
-              >
-                <X size={15} aria-hidden="true" />
-              </Button>
-            </div>
+          <DialogHeader>
+            <DialogTitle>
+              {editing ? `编辑版本 ${editing.version_code}` : '新增产品版本'}
+            </DialogTitle>
+            <DialogDescription>
+              按版本隔离 BOM 基线、冻结号与上市排期，严禁混淆在售与在研版本。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            onSubmit={handleSave}
+          >
             {formError && (
               <div className="rd-ph-error-box" role="alert">
                 {formError}
@@ -424,9 +465,9 @@ export const ProductVersionsLedger: React.FC<ProductVersionsLedgerProps> = ({
               </Button>
             </div>
           </form>
-        </Overlay>
-      )}
-    </div>
+        </DialogContent>
+      </Dialog>
+    </section>
   );
 };
 
@@ -552,8 +593,142 @@ export const ProductProjectLinksSection: React.FC<ProductProjectLinksSectionProp
     }
   };
 
+  const linkColumns = useMemo<CollectionColumnOption<RdProductProjectLinkRecord>[]>(
+    () => [
+      {
+        key: 'project',
+        label: '研发项目',
+        primary: true,
+        minWidth: 220,
+        filter: 'text',
+        filterValueGetter: (link) =>
+          projectByWorkItemId.get(link.project_work_item_id)?.name ?? link.project_work_item_id,
+        render: (link) => {
+          const proj = projectByWorkItemId.get(link.project_work_item_id);
+          return (
+            <div data-project-link-id={link.id}>
+              <div className="rd-ph-meta-chips">
+                {onOpenProject ? (
+                  <button
+                    type="button"
+                    className="rd-ph-row-link"
+                    data-jump-project={link.project_work_item_id}
+                    onClick={() => onOpenProject(link.project_work_item_id)}
+                  >
+                    <span>{proj?.name ?? link.project_work_item_id}</span>
+                    <ExternalLink size={12} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <strong>{proj?.name ?? link.project_work_item_id}</strong>
+                )}
+                {link.is_primary && <StatusPill tone="info">主绑定</StatusPill>}
+              </div>
+              <div className="rd-ph-code-mono">{link.project_work_item_id}</div>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'targetVersion',
+        label: '目标版本',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (link) => {
+          const ver =
+            link.target_version_id !== null ? versionById.get(link.target_version_id) : undefined;
+          return ver?.version_code ?? '整机通用';
+        },
+        render: (link) => {
+          const ver =
+            link.target_version_id !== null ? versionById.get(link.target_version_id) : undefined;
+          return ver ? (
+            <StatusPill tone={VERSION_TRACK_LABELS[ver.version_track]?.tone ?? 'neutral'}>
+              {ver.version_code}
+            </StatusPill>
+          ) : (
+            <StatusPill tone="neutral">整机通用</StatusPill>
+          );
+        },
+      },
+      {
+        key: 'link_role',
+        label: '关联角色',
+        minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (link) => LINK_ROLE_LABELS[link.link_role] ?? link.link_role,
+        render: (link) => (
+          <StatusPill tone="info">
+            {LINK_ROLE_LABELS[link.link_role] ?? link.link_role}
+          </StatusPill>
+        ),
+      },
+      {
+        key: 'stageStatus',
+        label: '当前阶段 / 状态',
+        minWidth: 150,
+        filter: 'text',
+        filterValueGetter: (link) => {
+          const proj = projectByWorkItemId.get(link.project_work_item_id);
+          if (!proj) return '外部引用';
+          const st = PROJECT_STATUS_ZH[(proj.status || '').toLowerCase()] ?? (proj.status || '正常');
+          return `${proj.stage || '待定阶段'} ${st}`;
+        },
+        render: (link) => {
+          const proj = projectByWorkItemId.get(link.project_work_item_id);
+          return proj ? (
+            <div className="rd-ph-meta-chips">
+              <StatusPill tone="neutral">{proj.stage || '待定阶段'}</StatusPill>
+              <span className="rd-ph-card-sub">
+                {PROJECT_STATUS_ZH[(proj.status || '').toLowerCase()] ?? (proj.status || '正常')}
+              </span>
+            </div>
+          ) : (
+            <StatusPill tone="neutral">外部引用</StatusPill>
+          );
+        },
+      },
+      {
+        key: 'note',
+        label: '维护说明',
+        minWidth: 180,
+        filter: 'text',
+        filterValueGetter: (link) => link.note || '',
+        render: (link) => (
+          <div>
+            <div>{link.note || '—'}</div>
+            <div className="rd-ph-card-sub">登记角色：{link.linked_by_role || '未记录'}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        minWidth: 100,
+        render: (link) =>
+          canWrite ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={unbindingId === link.id}
+              data-unbind-link-id={link.id}
+              onClick={() => void handleUnbind(link)}
+            >
+              <Unlink size={13} aria-hidden="true" />
+              <span>{unbindingId === link.id ? '解绑中…' : '解绑'}</span>
+            </Button>
+          ) : (
+            <span className="rd-ph-card-sub">只读</span>
+          ),
+      },
+    ],
+    [canWrite, onOpenProject, projectByWorkItemId, unbindingId, versionById],
+  );
+
   return (
-    <div className="rd-ph-card" data-product-project-links="true">
+    <section
+      style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}
+      data-product-project-links="true"
+    >
       <div className="rd-ph-card-head">
         <div>
           <h3 className="rd-ph-card-title">
@@ -587,96 +762,16 @@ export const ProductProjectLinksSection: React.FC<ProductProjectLinksSectionProp
           </span>
         </div>
       ) : (
-        <Table aria-label="产品关联研发项目列表">
-          <thead>
-            <tr>
-              <th>研发项目</th>
-              <th>目标版本</th>
-              <th>关联角色</th>
-              <th>当前阶段 / 状态</th>
-              <th>维护说明</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {projectLinks.map((link) => {
-              const proj = projectByWorkItemId.get(link.project_work_item_id);
-              const ver =
-                link.target_version_id !== null
-                  ? versionById.get(link.target_version_id)
-                  : undefined;
-              return (
-                <tr key={link.id} data-project-link-id={link.id}>
-                  <td>
-                    <div className="rd-ph-meta-chips">
-                      {onOpenProject ? (
-                        <button
-                          type="button"
-                          className="rd-ph-row-link"
-                          data-jump-project={link.project_work_item_id}
-                          onClick={() => onOpenProject(link.project_work_item_id)}
-                        >
-                          <span>{proj?.name ?? link.project_work_item_id}</span>
-                          <ExternalLink size={12} aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <strong>{proj?.name ?? link.project_work_item_id}</strong>
-                      )}
-                      {link.is_primary && <StatusPill tone="info">主绑定</StatusPill>}
-                    </div>
-                    <div className="rd-ph-code-mono">{link.project_work_item_id}</div>
-                  </td>
-                  <td>
-                    {ver ? (
-                      <StatusPill tone={VERSION_TRACK_LABELS[ver.version_track]?.tone ?? 'neutral'}>
-                        {ver.version_code}
-                      </StatusPill>
-                    ) : (
-                      <StatusPill tone="neutral">整机通用</StatusPill>
-                    )}
-                  </td>
-                  <td>
-                    <StatusPill tone="info">
-                      {LINK_ROLE_LABELS[link.link_role] ?? link.link_role}
-                    </StatusPill>
-                  </td>
-                  <td>
-                    {proj ? (
-                      <div className="rd-ph-meta-chips">
-                        <StatusPill tone="neutral">{proj.stage || '待定阶段'}</StatusPill>
-                        <span className="rd-ph-card-sub">
-                          {PROJECT_STATUS_ZH[(proj.status || '').toLowerCase()] ?? (proj.status || '正常')}
-                        </span>
-                      </div>
-                    ) : (
-                      <StatusPill tone="neutral">外部引用</StatusPill>
-                    )}
-                  </td>
-                  <td>
-                    <div>{link.note || '—'}</div>
-                    <div className="rd-ph-card-sub">登记角色：{link.linked_by_role || '未记录'}</div>
-                  </td>
-                  <td>
-                    {canWrite ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={unbindingId === link.id}
-                        data-unbind-link-id={link.id}
-                        onClick={() => void handleUnbind(link)}
-                      >
-                        <Unlink size={13} aria-hidden="true" />
-                        <span>{unbindingId === link.id ? '解绑中…' : '解绑'}</span>
-                      </Button>
-                    ) : (
-                      <span className="rd-ph-card-sub">只读</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
+        <CollectionView<RdProductProjectLinkRecord>
+          label="产品关联研发项目列表"
+          items={projectLinks}
+          getItemId={getProjectLinkId}
+          columns={linkColumns}
+          searchable={false}
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '产品关联研发项目.csv' }}
+        />
       )}
 
       <DetailDrawer
@@ -805,6 +900,6 @@ export const ProductProjectLinksSection: React.FC<ProductProjectLinksSectionProp
             </label>
           </form>
       </DetailDrawer>
-    </div>
+    </section>
   );
 };

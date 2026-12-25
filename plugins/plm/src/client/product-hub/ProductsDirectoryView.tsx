@@ -2,6 +2,7 @@ import { useProductHubStyles } from './productHubStyles';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
+  Button,
   CollectionView,
   DetailDrawer,
   Dialog,
@@ -9,26 +10,25 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  type HierarchyTreeColumn,
-  type HierarchyTreeNode,
-} from '@soundworkbench/workbench-kit';
-import {
-  Button,
+  FilterBar,
   StatusPill,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   VisualThumbnailGrid,
-  WorkbenchDataTableToolbar,
   WorkbenchEmpty,
   WorkbenchError,
   WorkbenchFacetedFilter,
   WorkbenchLoading,
   WorkbenchPageHeader,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type HierarchyTreeColumn,
+  type HierarchyTreeNode,
   type VisualAssetItem,
   type VisualAssetMetaField,
-} from '@soundworkbench/workbench-kit/patterns';
+} from '@soundworkbench/workbench-kit';
 import {
   ArrowUpRight,
   FolderTree,
@@ -1365,14 +1365,45 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     });
   }, [canWrite, cardThumbnailUrls, filteredProducts, onOpenProduct, previewProduct, versionTrackStats]);
 
-  const directoryToolbar = (
-    <WorkbenchDataTableToolbar
-      search={{
-        'aria-label': '搜索产品',
-        placeholder: '搜索产品名称、编码、产品类、系列、标签或 SAP 料号',
-        value: query,
-        onChange: (e) => setQuery(e.target.value),
-      }}
+  const activeFilterCount =
+    (query.trim() ? 1 : 0) +
+    selectedLines.length +
+    selectedKinds.length +
+    selectedStages.length +
+    selectedMaturities.length;
+
+  const directoryCollectionFilters = useMemo<CollectionFilterDef<ProductTreeNodeData>[]>(
+    () => [
+      { key: 'line', label: '产品线', pinned: true, options: lineOptions },
+      { key: 'kind', label: '主档类型', pinned: true, options: kindOptions },
+      { key: 'stage', label: '生命周期', pinned: true, options: stageOptions },
+      { key: 'maturity', label: '成熟度', pinned: true, options: maturityOptions },
+    ],
+    [lineOptions, kindOptions, stageOptions, maturityOptions],
+  );
+
+  const directoryFilterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (selectedLines.length) next.line = selectedLines;
+    if (selectedKinds.length) next.kind = selectedKinds;
+    if (selectedStages.length) next.stage = selectedStages;
+    if (selectedMaturities.length) next.maturity = selectedMaturities;
+    return next;
+  }, [selectedLines, selectedKinds, selectedStages, selectedMaturities]);
+
+  const handleDirectoryFilterChange = useCallback((next: CollectionFilterValues) => {
+    setSelectedLines([...(next.line ?? [])]);
+    setSelectedKinds([...(next.kind ?? [])]);
+    setSelectedStages([...(next.stage ?? [])]);
+    setSelectedMaturities([...(next.maturity ?? [])]);
+  }, []);
+
+  const directoryFilterBar = (
+    <FilterBar
+      search={query}
+      onSearchChange={setQuery}
+      searchLabel="搜索产品"
+      placeholder="搜索产品名称、编码、产品类、系列、标签或 SAP 料号"
       filters={
         <>
           <WorkbenchFacetedFilter
@@ -1401,7 +1432,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           />
         </>
       }
-      hasActiveFilters={hasActiveFilters}
+      activeCount={activeFilterCount}
       onReset={resetFilters}
     />
   );
@@ -1496,7 +1527,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           </TabsContent>
         ) : viewMode === 'cards' ? (
           <div className="rd-ph-cards-surface" data-products-cards-surface="true">
-            <div className="rd-ph-cards-toolbar">{directoryToolbar}</div>
+            <div className="rd-ph-cards-toolbar">{directoryFilterBar}</div>
             {loading ? (
               <WorkbenchLoading message="正在加载产品目录…" />
             ) : error ? (
@@ -1529,49 +1560,55 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           </div>
         ) : (
         <div className="rd-ph-cards-surface" data-products-directory-surface="true">
-          <div className="rd-ph-cards-toolbar">{directoryToolbar}</div>
+          {viewMode === 'lifecycle' && (
+            <div className="rd-ph-cards-toolbar">{directoryFilterBar}</div>
+          )}
           {loading ? (
             <WorkbenchLoading message="正在加载产品目录…" />
           ) : error ? (
             <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadData()} />
           ) : (
             <>
-              {/* 1. Shared CollectionView Tree Grid (AG Grid v37 + Hierarchy/Flat Toggle + Empty Filter) */}
+              {/* 1. Shared CollectionView Tree Grid (AG Grid v37 + Unified Toolbar + Hierarchy/Flat Toggle + Empty Filter) */}
               <TabsContent value="list">
                 <div data-products-view="list">
-                  {hasActiveFilters && filteredProducts.length === 0 ? (
-                    <WorkbenchEmpty message="当前筛选条件下暂无产品记录" />
-                  ) : (
-                    <div onClick={handleDelegatedRowClick}>
-                      <CollectionView<ProductTreeNodeData>
-                        key={hasActiveFilters ? 'filtered' : 'browse'}
-                        label="产品目录树表"
-                        manual
-                        items={hierarchyFlatItems}
-                        getItemId={getProductTreeItemId}
-                        totalCount={filteredProducts.length}
-                        modes={['tree']}
-                        defaultDisplayMode="tree"
-                        tableEngine="grid"
-                        density="compact"
-                        exportable={{ fileName: '产品目录.csv' }}
-                        searchable={false}
-                        activeId={previewProduct ? `product:${resolveProductKey(previewProduct)}` : null}
-                        tree={{
-                          'aria-label': '产品目录树表',
-                          firstColumnLabel: '产品目录',
-                          nodes: hierarchyNodes,
-                          columns: hierarchyColumns,
-                          density: 'compact',
-                          stickyFirstColumn: true,
-                          showCounts: true,
-                          showModeToggle: true,
-                          showEmptyFilter: true,
-                          defaultExpandedLevel: hasActiveFilters ? Infinity : 2,
-                        }}
-                      />
-                    </div>
-                  )}
+                  <div onClick={handleDelegatedRowClick}>
+                    <CollectionView<ProductTreeNodeData>
+                      key={hasActiveFilters ? 'filtered' : 'browse'}
+                      label="产品目录树表"
+                      manual
+                      items={hasActiveFilters && filteredProducts.length === 0 ? [] : hierarchyFlatItems}
+                      getItemId={getProductTreeItemId}
+                      totalCount={filteredProducts.length}
+                      modes={['tree']}
+                      defaultDisplayMode="tree"
+                      tableEngine="grid"
+                      density="compact"
+                      exportable={{ fileName: '产品目录.csv' }}
+                      searchable
+                      searchPlaceholder="搜索产品名称、编码、产品类、系列、标签或 SAP 料号"
+                      search={query}
+                      onSearchChange={setQuery}
+                      filters={directoryCollectionFilters}
+                      filterValues={directoryFilterValues}
+                      onFilterValuesChange={handleDirectoryFilterChange}
+                      onClearAllFilters={resetFilters}
+                      emptyTitle="当前筛选条件下暂无产品记录"
+                      activeId={previewProduct ? `product:${resolveProductKey(previewProduct)}` : null}
+                      tree={{
+                        'aria-label': '产品目录树表',
+                        firstColumnLabel: '产品目录',
+                        nodes: hasActiveFilters && filteredProducts.length === 0 ? [] : hierarchyNodes,
+                        columns: hierarchyColumns,
+                        density: 'compact',
+                        stickyFirstColumn: true,
+                        showCounts: true,
+                        showModeToggle: true,
+                        showEmptyFilter: true,
+                        defaultExpandedLevel: hasActiveFilters ? Infinity : 2,
+                      }}
+                    />
+                  </div>
 
                   {catalog && catalog.unlinkedProjects.length > 0 && (
                     <div

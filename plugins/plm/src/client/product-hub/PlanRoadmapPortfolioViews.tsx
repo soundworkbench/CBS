@@ -3,15 +3,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { APIClientLike } from '@nocobase/client';
 import {
   Button,
+  CollectionView,
   StatusPill,
-  Table,
   WorkbenchEmpty,
   WorkbenchError,
   WorkbenchFacetedFilter,
   WorkbenchLoading,
   WorkbenchPageHeader,
-  WorkbenchPage, WorkbenchTabs,
-} from '@soundworkbench/workbench-kit/patterns';
+  WorkbenchPage,
+  WorkbenchTabs,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import {
   ArrowUpRight,
   Lock,
@@ -75,8 +77,18 @@ const VERSION_TRACK_FILTER_OPTIONS: ReadonlyArray<{ value: ProductVersionTrack; 
   { value: 'eol', label: '退市' },
 ];
 
-const TEXT_COL_STYLE = { textAlign: 'left' } as const;
-const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
+interface PortfolioRow {
+  lineCode: string;
+  lineName: string;
+  formalCount: number;
+  candidateCount: number;
+  linkedProjectsTotal: number;
+  businessCasesCount: number;
+  plannedRdInvestmentK: number | null;
+  sampleProductKey: string | null;
+}
+
+const getPortfolioRowId = (row: PortfolioRow) => row.lineCode;
 
 /* ============================================================================
  * 1. PlanRoadmapView (`规划 → 产品路标`)
@@ -312,8 +324,16 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
       ) : (
         <>
           <GenerationTimeline products={filteredProducts} versions={versionsByProductId} selected={selectedLines} />
-          <div className="rd-ph-sheet" data-roadmap-product-timeline="true">
-            <div className="rd-ph-card-head" style={{ padding: '14px 16px' }}>
+          <section
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              borderTop: '1px solid var(--border)',
+              minWidth: 0,
+            }}
+            data-roadmap-product-timeline="true"
+          >
+            <div className="rd-ph-card-head" style={{ padding: '12px 0' }}>
               <h2 className="rd-ph-card-title">产品线版本演进时间轴</h2>
               <span className="rd-ph-card-sub">仅展示真实登记的产品版本与排期，未排期项显式标注「待排期」</span>
             </div>
@@ -392,7 +412,7 @@ export const PlanRoadmapView: React.FC<PlanRoadmapViewProps> = ({
                 </div>
               ))
             )}
-          </div>
+          </section>
 
           <RoadmapDepsSection
             items={deps}
@@ -626,6 +646,111 @@ const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
     return Array.from(byLine.values());
   }, [products, productLines, businessCases]);
 
+  const resolveFinancialStatus = useCallback(
+    (row: PortfolioRow): { label: string; tone: 'ok' | 'info' | 'neutral' } => {
+      if (
+        overview?.lineFinancials?.some((lf) => {
+          if (lf.isCombinedGroup) return false;
+          const lfCanonical = resolveClientCanonicalLineCode(lf.lineName, null, lf.lineName);
+          return (
+            (lfCanonical !== null && lfCanonical === row.lineCode) ||
+            lf.lineName === row.lineName
+          );
+        })
+      ) {
+        return { label: '已接入线级实绩', tone: 'ok' };
+      }
+      if (
+        overview?.lineFinancials?.some(
+          (lf) => lf.isCombinedGroup && lf.coveredLineCodes.includes(row.lineCode),
+        )
+      ) {
+        return { label: '合并口径', tone: 'info' };
+      }
+      return { label: '未接入', tone: 'neutral' };
+    },
+    [overview],
+  );
+
+  const portfolioColumns = useMemo<CollectionColumnOption<PortfolioRow>[]>(
+    () => [
+      {
+        key: 'lineName',
+        label: '产品线',
+        primary: true,
+        minWidth: 210,
+        filter: 'text',
+        filterValueGetter: (row) => row.lineName,
+        render: (row) => (
+          <div className="rd-ph-meta-chips">
+            <strong>{row.lineName}</strong>
+            {row.sampleProductKey && onOpenProduct && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onOpenProduct(row.sampleProductKey!)}
+              >
+                查看代表产品
+              </Button>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'productsCount',
+        label: '正式 / 候选产品',
+        align: 'right',
+        minWidth: 160,
+        filter: 'number',
+        filterValueGetter: (row) => row.formalCount + row.candidateCount,
+        render: (row) => (
+          <div className="rd-ph-meta-chips" style={{ justifyContent: 'flex-end' }}>
+            <StatusPill tone="ok">正式 {row.formalCount}</StatusPill>
+            <StatusPill tone="warn">候选 {row.candidateCount}</StatusPill>
+          </div>
+        ),
+      },
+      {
+        key: 'linkedProjectsTotal',
+        label: '显式绑定项目',
+        align: 'right',
+        minWidth: 130,
+        filter: 'number',
+        filterValueGetter: (row) => row.linkedProjectsTotal,
+        render: (row) =>
+          row.linkedProjectsTotal > 0 ? (
+            <StatusPill tone="info">{row.linkedProjectsTotal} 个项目</StatusPill>
+          ) : (
+            <StatusPill tone="warn">未绑定项目</StatusPill>
+          ),
+      },
+      {
+        key: 'plannedRdInvestmentK',
+        label: '商业论证计划投入',
+        align: 'right',
+        minWidth: 150,
+        filter: 'number',
+        filterValueGetter: (row) => row.plannedRdInvestmentK ?? null,
+        render: (row) =>
+          formatMoneyKOrGap(row.plannedRdInvestmentK) ?? (
+            <StatusPill tone="neutral">未接入</StatusPill>
+          ),
+      },
+      {
+        key: 'financialStatus',
+        label: '财务实绩接入状态',
+        minWidth: 150,
+        filter: 'text',
+        filterValueGetter: (row) => resolveFinancialStatus(row).label,
+        render: (row) => {
+          const st = resolveFinancialStatus(row);
+          return <StatusPill tone={st.tone}>{st.label}</StatusPill>;
+        },
+      },
+    ],
+    [onOpenProduct, resolveFinancialStatus],
+  );
+
   return (
     <WorkbenchPage as="section"
       className="rd-ph"
@@ -705,90 +830,36 @@ const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
             </div>
           </div>
 
-          <div className="rd-ph-card">
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
             <div className="rd-ph-card-head">
               <h2 className="rd-ph-card-title">产品线投资组合矩阵</h2>
               <span className="rd-ph-card-sub">
                 共 {portfolioRows.length} 条产品线 · {businessCases.length} 份商业论证
               </span>
             </div>
-            {portfolioRows.length === 0 ? (
-              <WorkbenchEmpty message="暂无产品线投资组合记录" />
-            ) : (
-              <Table aria-label="产品线投资组合矩阵">
-                <thead>
-                  <tr>
-                    <th style={TEXT_COL_STYLE}>产品线</th>
-                    <th style={NUM_COL_STYLE}>正式 / 候选产品</th>
-                    <th style={NUM_COL_STYLE}>显式绑定项目</th>
-                    <th style={NUM_COL_STYLE}>商业论证计划投入</th>
-                    <th>财务实绩接入状态</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {portfolioRows.map((row) => (
-                    <tr key={row.lineCode}>
-                      <td style={TEXT_COL_STYLE}>
-                        <div className="rd-ph-meta-chips">
-                          <strong>{row.lineName}</strong>
-                          {row.sampleProductKey && onOpenProduct && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => onOpenProduct(row.sampleProductKey!)}
-                            >
-                              查看代表产品
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                      <td style={NUM_COL_STYLE}>
-                        <div className="rd-ph-meta-chips" style={{ justifyContent: 'flex-end' }}>
-                          <StatusPill tone="ok">正式 {row.formalCount}</StatusPill>
-                          <StatusPill tone="warn">候选 {row.candidateCount}</StatusPill>
-                        </div>
-                      </td>
-                      <td style={NUM_COL_STYLE}>
-                        {row.linkedProjectsTotal > 0 ? (
-                          <StatusPill tone="info">{row.linkedProjectsTotal} 个项目</StatusPill>
-                        ) : (
-                          <StatusPill tone="warn">未绑定项目</StatusPill>
-                        )}
-                      </td>
-                      <td style={NUM_COL_STYLE}>
-                        {formatMoneyKOrGap(row.plannedRdInvestmentK) ?? (
-                          <StatusPill tone="neutral">未接入</StatusPill>
-                        )}
-                      </td>
-                      <td>
-                        {overview?.lineFinancials?.some((lf) => {
-                          if (lf.isCombinedGroup) return false;
-                          const lfCanonical = resolveClientCanonicalLineCode(
-                            lf.lineName,
-                            null,
-                            lf.lineName,
-                          );
-                          return (
-                            (lfCanonical !== null && lfCanonical === row.lineCode) ||
-                            lf.lineName === row.lineName
-                          );
-                        }) ? (
-                          <StatusPill tone="ok">已接入线级实绩</StatusPill>
-                        ) : overview?.lineFinancials?.some((lf) => lf.isCombinedGroup && lf.coveredLineCodes.includes(row.lineCode)) ? (
-                          <StatusPill tone="info">合并口径</StatusPill>
-                        ) : (
-                          <StatusPill tone="neutral">未接入</StatusPill>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            )}
-          </div>
+            <CollectionView<PortfolioRow>
+              label="产品线投资组合矩阵"
+              items={portfolioRows}
+              getItemId={getPortfolioRowId}
+              columns={portfolioColumns}
+              searchable={false}
+              tableEngine="grid"
+              density="compact"
+              exportable={{ fileName: '产品线投资组合矩阵.csv' }}
+              emptyTitle="暂无产品线投资组合记录"
+            />
+          </section>
 
           {dataGaps.length > 0 && (
-            <div className="rd-ph-card">
+            <section
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                paddingTop: 10,
+                borderTop: '1px solid var(--border)',
+              }}
+            >
               <h3 className="rd-ph-card-title">经营指标接入缺口台账</h3>
               <div className="rd-ph-meta-chips">
                 {dataGaps.map((gap) => {
@@ -803,7 +874,7 @@ const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </section>
           )}
         </>
       )}
@@ -1015,22 +1086,23 @@ const PlanBusinessCaseViewContent: React.FC<PlanBusinessCaseViewProps> = ({
         tab === '立项评审' ? <CaseReview key={revision} api={api} apiClient={apiClient} items={items} onOpenProjectReview={onOpenProjectReview} /> : (
         <>
           {commercialGaps.length > 0 && (
-        <div className="rd-ph-card">
-          <div className="rd-ph-card-head">
-            <span className="rd-ph-card-sub">实绩对账接入状态（未接入项不折算为 0）</span>
-            <div className="rd-ph-meta-chips">
-              {commercialGaps.slice(0, 4).map((g) => {
-                const st = DATA_GAP_STATUS_LABELS[g.status] ?? {
-                  label: g.status,
-                  tone: 'neutral' as const,
-                };
-                return (
-                  <StatusPill key={g.metric_key} tone={st.tone}>
-                    {g.metric_label}：{st.label}
-                  </StatusPill>
-                );
-              })}
-            </div>
+        <div
+          className="rd-ph-card-head"
+          style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}
+        >
+          <span className="rd-ph-card-sub">实绩对账接入状态（未接入项不折算为 0）</span>
+          <div className="rd-ph-meta-chips">
+            {commercialGaps.slice(0, 4).map((g) => {
+              const st = DATA_GAP_STATUS_LABELS[g.status] ?? {
+                label: g.status,
+                tone: 'neutral' as const,
+              };
+              return (
+                <StatusPill key={g.metric_key} tone={st.tone}>
+                  {g.metric_label}：{st.label}
+                </StatusPill>
+              );
+            })}
           </div>
         </div>
       )}
