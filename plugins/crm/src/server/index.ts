@@ -21,6 +21,7 @@ import { createLeadSlaMonitor } from './lead-sla';
 import { createPoolMonitor } from './pool-monitor';
 import { createPoolService } from './pool-service';
 import { registerPoolPolicy } from './pool-settings';
+import { seedCrmRbac } from './rbac-seed';
 import {
   ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, DEAL_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, PARTNER_COLLECTIONS, POOL_COLLECTIONS,
   verifyAccountSchema, verifyDealSchema, verifyLeadSchema, verifyPartnerSchema, verifyPoolSchema,
@@ -95,6 +96,7 @@ export default class CrmServer extends Plugin {
     await verifyDealSchema(this.db);
     await verifyPoolSchema(this.db);
     await verifyPartnerSchema(this.db);
+    await seedCrmRbac(this.db);
     const lookup = serverNotifications(this.app);
     const identity = (id: string) => lookup.resolveUserChannelIdentity(id, 'feishu');
     const read = createActorReader(this.db, identity);
