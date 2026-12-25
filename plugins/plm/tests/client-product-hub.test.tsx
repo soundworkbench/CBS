@@ -1131,6 +1131,174 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
     expect(document.querySelector('[data-product-subtab="bom"]')?.getAttribute('data-active')).toBe('true');
     expect(document.querySelector('[data-active-product-tab="bom"]')).toBeTruthy();
   });
+
+  it('renders CBS v2 detail primitives: copyable code, quick actions, mini metrics, property groups, readonly lifecycle stepper, focus banner priority, and collapsible right panel with quiet empty actions', async () => {
+    const onToast = vi.fn();
+    const onNavigateGrowth = vi.fn();
+    const requestNoLinks = createMockRequest({
+      productDetailGet: () => ({
+        product: {
+          id: 11,
+          product_code: 'PRD-V2-TEST',
+          display_name: '声学巡检终端 V2',
+          lifecycle_kind: 'formal',
+          lifecycle_stage: 'on_sale',
+          planning_line_code: 'L1',
+          parent_line_name: '工业声学',
+          planning_product_id: null,
+          ontology_entity_id: null,
+          primary_sap_code: null,
+          maturity_code: 'M3',
+          owner_role: 'PDT 经理',
+          eol_date: null,
+          eol_replacement_product_id: null,
+          quality_health_override: null,
+          note: null,
+        },
+        versions: [],
+        projectLinks: [],
+        linkedProjects: [],
+        financialsRestricted: true,
+      }),
+    });
+    mockHost.client = { request: requestNoLinks };
+
+    const { unmount } = renderWithRole(
+      'rd_pmo',
+      <ProductDetailPage
+        productId="11"
+        apiClient={mockHost.client as any}
+        onBack={vi.fn()}
+        onNavigateGrowth={onNavigateGrowth}
+        onToast={onToast}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('声学巡检终端 V2')).toBeTruthy();
+    });
+
+    // Copyable code + onCopyCode
+    const copyBtn = document.querySelector<HTMLButtonElement>('[data-slot="record-code-copy"]')!;
+    expect(copyBtn).toBeTruthy();
+    fireEvent.click(copyBtn);
+    await waitFor(() => {
+      expect(onToast).toHaveBeenCalledWith('已复制编号 PRD-V2-TEST');
+    });
+
+    // Quick actions (4 items when onNavigateGrowth is provided)
+    const quickBtns = document.querySelectorAll('[data-slot="record-quick-action"]');
+    expect(Array.from(quickBtns).map((el) => el.getAttribute('aria-label'))).toEqual([
+      '关联项目',
+      '产品 BOM',
+      '工程变更',
+      '商业增长',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '商业增长' }));
+    expect(onNavigateGrowth).toHaveBeenCalledWith('11', 'performance');
+
+    // Mini metrics
+    const miniMetrics = document.querySelectorAll('[data-slot="record-mini-metric"]');
+    expect(miniMetrics).toHaveLength(2);
+    expect(miniMetrics[0]?.textContent).toContain('在售版本');
+    expect(miniMetrics[1]?.textContent).toContain('在研版本');
+
+    // RecordPropertyGroup (no legacy PropertyGrid)
+    expect(document.querySelectorAll('[data-slot="record-property-group"]').length).toBeGreaterThanOrEqual(2);
+
+    // Readonly 5-stage lifecycle stepper mapped from on_sale
+    const stepper = document.querySelector('[data-slot="record-detail-stepper"]')!;
+    expect(stepper.getAttribute('data-readonly')).toBe('true');
+    const stepStatuses = Array.from(
+      stepper.querySelectorAll('[data-slot="record-detail-step"]'),
+    ).map((el) => `${el.getAttribute('data-step-id')}:${el.getAttribute('data-status')}`);
+    expect(stepStatuses).toEqual([
+      'concept:completed',
+      'developing:completed',
+      'pilot:completed',
+      'on_sale:current',
+      'retired:upcoming',
+    ]);
+
+    // Focus banner priority #1: no project links (warn) -> button navigates to projects
+    const banner = document.querySelector('[data-slot="record-focus-banner"]')!;
+    expect(banner.getAttribute('data-tone')).toBe('warn');
+    expect(banner.textContent).toContain('尚未绑定研发项目');
+
+    // Collapsible right rail ("关联与风险") with quiet empty action rows
+    expect(screen.getByRole('heading', { name: '关联与风险' })).toBeTruthy();
+    const emptyActions = Array.from(
+      document.querySelectorAll('[data-slot="record-related-empty-action"]'),
+    ).map((el) => el.textContent?.trim());
+    expect(emptyActions).toEqual(['绑定研发项目', '登记产品版本']);
+
+    const collapseBtn = screen.getByRole('button', { name: '收起关联与风险' });
+    fireEvent.click(collapseBtn);
+    expect(screen.getByRole('button', { name: '展开关联与风险' })).toBeTruthy();
+
+    // Clicking focus banner CTA navigates to projects & hides overview-only focus banner
+    fireEvent.click(screen.getByRole('button', { name: '前往绑定项目' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-active-product-tab="projects"]')).toBeTruthy();
+    });
+    expect(document.querySelector('[data-slot="record-focus-banner"]')).toBeNull();
+    unmount();
+
+    // Focus banner priority #2: has project link, missing primary_sap_code -> info banner to bom
+    clearSwrCache();
+    const requestNoSap = createMockRequest({
+      productDetailGet: () => ({
+        product: {
+          id: 12,
+          product_code: 'PRD-NO-SAP',
+          display_name: '待配料号产品',
+          lifecycle_kind: 'formal',
+          lifecycle_stage: 'developing',
+          planning_line_code: 'L1',
+          parent_line_name: '工业声学',
+          planning_product_id: null,
+          ontology_entity_id: null,
+          primary_sap_code: null,
+          maturity_code: 'M2',
+          owner_role: 'PDT 经理',
+          eol_date: null,
+          eol_replacement_product_id: null,
+          quality_health_override: null,
+          note: null,
+        },
+        versions: [],
+        projectLinks: [
+          {
+            id: 401,
+            product_id: 12,
+            project_work_item_id: 'PROJ-2026-01',
+            link_role: 'primary_delivery',
+            note: '',
+          },
+        ],
+        linkedProjects: [],
+        financialsRestricted: true,
+      }),
+    });
+    mockHost.client = { request: requestNoSap };
+    renderWithRole(
+      'rd_pmo',
+      <ProductDetailPage
+        productId="12"
+        apiClient={mockHost.client as any}
+        onBack={vi.fn()}
+      />,
+    );
+    await waitFor(() => {
+      const infoBanner = document.querySelector('[data-slot="record-focus-banner"]');
+      expect(infoBanner?.getAttribute('data-tone')).toBe('info');
+      expect(infoBanner?.textContent).toContain('尚未绑定主 SAP 料号');
+    });
+    fireEvent.click(screen.getByRole('button', { name: '查看产品 BOM' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-active-product-tab="bom"]')).toBeTruthy();
+    });
+  });
 });
 
 describe('Track 2C Product Hub: Planning Roadmap, Portfolio & Business Case Views', () => {

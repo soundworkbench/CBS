@@ -10,16 +10,25 @@ import {
   WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
-  PropertyGrid,
   RecordDetailLayout,
-  RelatedRecordsSection,
+  RecordDetailStepper,
+  RecordFocusBanner,
+  RecordPropertyGroup,
+  RecordQuickActions,
+  RecordRelatedGroup,
+  type RecordDetailStep,
   type RecordDetailTab,
+  type RecordMiniMetricItem,
+  type RecordQuickActionItem,
+  type RecordRelatedItem,
 } from '@soundworkbench/workbench-kit';
 import {
   ArrowRight,
   ChevronLeft,
   ExternalLink,
   FileText,
+  FolderKanban,
+  GitBranch,
   Layers,
   Lock,
   ShieldAlert,
@@ -85,6 +94,31 @@ import {
   ProductProjectLinksSection,
   ProductVersionsLedger,
 } from './ProductVersionsAndLinks';
+
+const PRODUCT_LIFECYCLE_STEPS: readonly RecordDetailStep[] = [
+  { id: 'concept', label: '概念/立项' },
+  { id: 'developing', label: '研发' },
+  { id: 'pilot', label: '试产' },
+  { id: 'on_sale', label: '在售量产' },
+  { id: 'retired', label: '退市/维护' },
+];
+
+function resolveProductLifecycleStepId(stage: RdProductItem['lifecycle_stage']): string {
+  switch (stage) {
+    case 'planning':
+      return 'concept';
+    case 'developing':
+      return 'developing';
+    case 'on_sale':
+      return 'on_sale';
+    case 'eos':
+    case 'eol':
+    case 'retired':
+      return 'retired';
+    default:
+      return 'concept';
+  }
+}
 
 const INITIAL_SOURCE_STATE: DataSourceState = { status: 'idle', error: null };
 
@@ -2537,13 +2571,62 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       </div>
   );
 
+  const quickActionItems: RecordQuickActionItem[] = [
+    {
+      id: 'projects',
+      label: '关联项目',
+      icon: <FolderKanban size={15} aria-hidden="true" />,
+      active: activeTab === 'projects',
+      onClick: () => setActiveTab('projects'),
+    },
+    {
+      id: 'bom',
+      label: '产品 BOM',
+      icon: <Layers size={15} aria-hidden="true" />,
+      active: activeTab === 'bom',
+      onClick: () => setActiveTab('bom'),
+    },
+    {
+      id: 'changes',
+      label: '工程变更',
+      icon: <GitBranch size={15} aria-hidden="true" />,
+      active: activeTab === 'changes',
+      onClick: () => setActiveTab('changes'),
+    },
+    ...(onNavigateGrowth
+      ? [
+          {
+            id: 'growth',
+            label: '商业增长',
+            icon: <TrendingUp size={15} aria-hidden="true" />,
+            tone: 'accent' as const,
+            onClick: () => onNavigateGrowth(navProductKey, 'performance'),
+          },
+        ]
+      : []),
+  ];
+
+  const miniMetrics: RecordMiniMetricItem[] = [
+    {
+      id: 'on-sale-versions',
+      label: '在售版本',
+      value: onSaleVersionCount,
+      tone: onSaleVersionCount > 0 ? 'ok' : 'default',
+    },
+    {
+      id: 'in-dev-versions',
+      label: '在研版本',
+      value: inDevVersionCount,
+      tone: inDevVersionCount > 0 ? 'accent' : 'default',
+    },
+  ];
+
   const detailProperties = [
     {
       id: 'core',
       title: '核心属性',
       content: (
-        <PropertyGrid
-          columns={1}
+        <RecordPropertyGroup
           items={[
             { id: 'line', label: '产品线', value: canonicalLineDisplay },
             ...(product.family_code
@@ -2566,23 +2649,70 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       id: 'anchors',
       title: '身份与锚点',
       content: (
-        <PropertyGrid
-          columns={1}
+        <RecordPropertyGroup
           items={[
             {
               id: 'sap',
               label: '主 SAP 料号',
-              value: product.primary_sap_code ?? '未绑定',
+              value: product.primary_sap_code,
+              emptyText: '未绑定',
               mono: Boolean(product.primary_sap_code),
             },
-            { id: 'planning', label: '规划锚点', value: product.planning_product_id ?? '未绑定' },
-            { id: 'ontology', label: '本体锚点', value: product.ontology_entity_id ?? '未绑定' },
-            { id: 'eol', label: '退市状态', value: product.eol_date ?? '未计划退市' },
+            {
+              id: 'planning',
+              label: '规划锚点',
+              value: product.planning_product_id,
+              emptyText: '未绑定',
+              mono: Boolean(product.planning_product_id),
+            },
+            {
+              id: 'ontology',
+              label: '本体锚点',
+              value: product.ontology_entity_id,
+              emptyText: '未绑定',
+              mono: Boolean(product.ontology_entity_id),
+            },
+            {
+              id: 'eol',
+              label: '退市状态',
+              value: product.eol_date,
+              emptyText: '未计划退市',
+              tabular: Boolean(product.eol_date),
+            },
           ]}
         />
       ),
     },
   ];
+
+  const lifecycleStepId = resolveProductLifecycleStepId(product.lifecycle_stage);
+
+  const overviewFocusBanner = (() => {
+    if (activeTab !== 'overview') return undefined;
+    if (projectLinks.length === 0) {
+      return (
+        <RecordFocusBanner
+          tone="warn"
+          title="尚未绑定研发项目"
+          description="当前产品未显式绑定研发项目，请前往项目页签完成关联，系统不会按名称自动猜测匹配。"
+          actionLabel="前往绑定项目"
+          onAction={() => setActiveTab('projects')}
+        />
+      );
+    }
+    if (!product.primary_sap_code) {
+      return (
+        <RecordFocusBanner
+          tone="info"
+          title="尚未绑定主 SAP 料号"
+          description="绑定主 SAP 料号或产品版本 BOM 后，可查看多级 BOM、受控图档与防爆禁替锁。"
+          actionLabel="查看产品 BOM"
+          onAction={() => setActiveTab('bom')}
+        />
+      );
+    }
+    return undefined;
+  })();
 
   const detailTabs: readonly RecordDetailTab[] = PRODUCT_DETAIL_TAB_GROUPS.map((group) => ({
     id: group.key,
@@ -2590,63 +2720,68 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     content: activeGroup.key === group.key ? activeGroupPanelBody : null,
   }));
 
+  const relatedProjectItems: RecordRelatedItem[] = projectLinks.map((link) => ({
+    id: String(link.id),
+    code: link.project_work_item_id,
+    title:
+      link.link_role === 'primary_delivery'
+        ? '主交付项目'
+        : link.link_role === 'version_iteration'
+          ? '版本迭代项目'
+          : '关联研发项目',
+    meta: link.note || undefined,
+    onClick: onOpenProject
+      ? () => onOpenProject(link.project_work_item_id)
+      : () => setActiveTab('projects'),
+  }));
+
+  const relatedVersionItems: RecordRelatedItem[] = versions.slice(0, 4).map((v) => ({
+    id: String(v.id),
+    code: v.version_code,
+    title: VERSION_TRACK_LABELS[v.version_track]?.label ?? v.version_track,
+    meta: v.bom_plant ? `工厂 ${v.bom_plant}` : undefined,
+    onClick: () => {
+      setSelectedVersionId(String(v.id));
+      setActiveTab('bom');
+    },
+  }));
+
+  const relatedChangeQualityItems: RecordRelatedItem[] = [
+    {
+      id: 'changes-nav',
+      title: '工程变更（ECR / ECN）',
+      meta: product.primary_sap_code ? `主料号 ${product.primary_sap_code}` : '查看产品变更记录',
+      onClick: () => setActiveTab('changes'),
+    },
+    {
+      id: 'quality-nav',
+      title: '质量与合规认证',
+      meta: product.eol_date ? `退市 ${product.eol_date}` : stageMeta.label,
+      onClick: () => setActiveTab('quality'),
+    },
+  ];
+
   const relatedPanel = (
     <>
-      <RelatedRecordsSection
+      <RecordRelatedGroup
         title="关联研发项目"
         count={projectLinks.length}
         actionLabel="管理"
         onAction={() => setActiveTab('projects')}
-        emptyText="当前未绑定研发项目"
-        items={projectLinks.map((link) => ({
-          id: String(link.id),
-          code: link.project_work_item_id,
-          title:
-            link.link_role === 'primary_delivery'
-              ? '主交付项目'
-              : link.link_role === 'version_iteration'
-                ? '版本迭代项目'
-                : '关联研发项目',
-          meta: link.note || undefined,
-          onClick: onOpenProject
-            ? () => onOpenProject(link.project_work_item_id)
-            : () => setActiveTab('projects'),
-        }))}
+        emptyActionLabel="绑定研发项目"
+        onEmptyAction={() => setActiveTab('projects')}
+        items={relatedProjectItems}
       />
-      <RelatedRecordsSection
+      <RecordRelatedGroup
         title="版本与 BOM"
         count={versions.length}
         actionLabel="BOM"
         onAction={() => setActiveTab('bom')}
-        emptyText="暂无登记产品版本"
-        items={versions.slice(0, 4).map((v) => ({
-          id: String(v.id),
-          code: v.version_code,
-          title: VERSION_TRACK_LABELS[v.version_track]?.label ?? v.version_track,
-          meta: v.bom_plant ? `工厂 ${v.bom_plant}` : undefined,
-          onClick: () => {
-            setSelectedVersionId(String(v.id));
-            setActiveTab('bom');
-          },
-        }))}
+        emptyActionLabel="登记产品版本"
+        onEmptyAction={() => setActiveTab('bom')}
+        items={relatedVersionItems}
       />
-      <RelatedRecordsSection
-        title="变更与质量"
-        items={[
-          {
-            id: 'changes-nav',
-            title: '工程变更（ECR / ECN）',
-            meta: product.primary_sap_code ? `主料号 ${product.primary_sap_code}` : '查看产品变更记录',
-            onClick: () => setActiveTab('changes'),
-          },
-          {
-            id: 'quality-nav',
-            title: '质量与合规认证',
-            meta: product.eol_date ? `退市 ${product.eol_date}` : stageMeta.label,
-            onClick: () => setActiveTab('quality'),
-          },
-        ]}
-      />
+      <RecordRelatedGroup title="变更与质量" items={relatedChangeQualityItems} />
     </>
   );
 
@@ -2658,6 +2793,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     >
       <RecordDetailLayout
         code={product.product_code}
+        copyableCode
+        onCopyCode={async (code) => {
+          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+            await navigator.clipboard.writeText(code);
+          }
+          onToast?.(`已复制编号 ${code}`);
+        }}
         title={product.display_name}
         subtitle={canonicalLineDisplay}
         status={
@@ -2671,22 +2813,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             )}
           </span>
         }
-        metric={`在售 ${onSaleVersionCount} · 在研 ${inDevVersionCount}`}
-        actions={
-          onNavigateGrowth ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onNavigateGrowth(navProductKey, 'performance')}
-            >
-              <TrendingUp size={13} aria-hidden="true" />
-              <span>查看商业增长</span>
-            </Button>
-          ) : undefined
-        }
+        actions={<RecordQuickActions items={quickActionItems} />}
+        miniMetrics={miniMetrics}
         onBack={onBack}
         backLabel="产品"
         properties={detailProperties}
+        lifecycleBar={
+          <RecordDetailStepper
+            steps={PRODUCT_LIFECYCLE_STEPS}
+            currentStepId={lifecycleStepId}
+            aria-label="产品生命周期阶段"
+            readonly
+          />
+        }
+        focusBanner={overviewFocusBanner}
         tabs={detailTabs}
         activeTab={activeGroup.key}
         onTabChange={(groupId) => {
@@ -2695,6 +2835,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             setActiveTab(target.tabs[0]!);
           }
         }}
+        rightTitle="关联与风险"
+        rightCollapsible
         related={relatedPanel}
         alertCount={projectLinks.length === 0 ? 1 : 0}
       />
