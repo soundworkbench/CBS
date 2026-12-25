@@ -57,17 +57,17 @@ describe('workbench-web vite.config.mjs aliases and styles.css', () => {
     }
   });
 
-  it('expands nested record styles in the global CSS and RD text asset', async () => {
+  it('exports empty string for records.css?raw while keeping expanded record styles in src/styles.css', async () => {
     const styles = viteConfig.plugins.find((plugin: { name: string }) => plugin.name === 'workbench-web-virtual-styles');
     const raw = await styles.load(path.join(repoRoot, 'packages/workbench-kit/src/records.css?raw').replaceAll('\\', '/'));
+    expect(raw).toBe('export default "";');
+
     const global = await styles.transform('', path.join(appRoot, 'src/styles.css'));
-    for (const output of [raw, global.code]) {
-      expect(output.match(/\.sw-rc-view-modified\b/g)).toHaveLength(1);
-      expect(output).toContain('.sw-rc-tree');
-      expect(output).toContain('.sw-cv-toolbar');
-      expect(output).toContain('.sw-rc-section');
-      expect(output).not.toContain('@import');
-    }
+    expect(global.code.match(/\.sw-rc-view-modified\b/g)).toHaveLength(1);
+    expect(global.code).toContain('.sw-rc-tree');
+    expect(global.code).toContain('.sw-cv-toolbar');
+    expect(global.code).toContain('.sw-rc-section');
+    expect(global.code).not.toContain('@import');
   });
 
   it('exports empty string for @workbench-shell/style while keeping full shell styles in src/styles.css', async () => {
