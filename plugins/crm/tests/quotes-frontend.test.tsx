@@ -269,6 +269,98 @@ describe('QuotesPage and ChannelPanel (7B frontend)', () => {
     expect(getCalls).toBe(1);
   });
 
+  it('locks editing during in-flight draft save and re-saves subsequent edits before submit', async () => {
+    const firstSave = deferred<Response>();
+    const savePayloads: Array<{ lockVersion?: number; items?: unknown[] }> = [];
+    const submitPayloads: Array<{ id?: string; lockVersion?: number }> = [];
+
+    setupFetchMock((url, init) => {
+      if (url.includes('/api/crmQuotes:list')) {
+        return jsonResponse({ rows: [draftSummary], total: 1, allowedActions: ['list', 'get', 'save', 'submit'] });
+      }
+      if (url.includes('/api/crmWorkbench:dealList')) return jsonResponse(dealListPayload);
+      if (url.includes('/api/crmQuotes:products')) return jsonResponse({ rows: [sampleProduct], total: 1 });
+      if (url.includes('/api/crmQuotes:get')) return jsonResponse(draftDetail);
+      if (url.includes('/api/crmQuotes:preview')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { items?: unknown[] };
+        const count = body.items?.length ?? 1;
+        return jsonResponse({
+          currency: 'CNY',
+          taxIncluded: false,
+          netTotal: count > 1 ? '300.00' : '200.00',
+          grossTotal: count > 1 ? '339.00' : '226.00',
+          requiresApproval: false,
+          approvalLevel: 0,
+          items: (body.items ?? []).map(() => ({
+            productCode: 'TEST-A',
+            product: sampleProduct,
+            spec: null,
+            qty: '1',
+            unitPrice: '100',
+            discount: '1',
+            taxRate: '0.13',
+            subtotal: '100.00',
+            net: '100.00',
+            gross: '113.00',
+          })),
+        } satisfies QuotePreview);
+      }
+      if (url.includes('/api/crmQuotes:save')) {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as { lockVersion?: number; items?: unknown[] };
+        savePayloads.push(payload);
+        if (savePayloads.length === 1) return firstSave.promise;
+        return jsonResponse({ ...draftSummary, lockVersion: 4, netTotal: '300.00', grossTotal: '339.00' });
+      }
+      if (url.includes('/api/crmQuotes:submit')) {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as { id?: string; lockVersion?: number };
+        submitPayloads.push(payload);
+        return jsonResponse({ ...draftSummary, status: 'approved', lockVersion: 5, allowedActions: ['get'] });
+      }
+      return jsonResponse({});
+    });
+
+    render(<QuotesPage onOpenBlueprint={vi.fn()} />);
+    fireEvent.click(await screen.findByText('Q-2026-001'));
+    const readyDrawer = await screen.findByTestId('quote-editor-ready');
+    await waitFor(() => expect(within(readyDrawer).getByText('示例产品')).toBeTruthy());
+
+    fireEvent.click(within(readyDrawer).getByRole('button', { name: '整页编辑' }));
+    const fullPage = await screen.findByTestId('quote-fullpage-editor');
+    await waitFor(() => expect(within(fullPage).getByRole('button', { name: '提交确认' }).hasAttribute('disabled')).toBe(false));
+
+    // Start saving draft; while in flight, all edit controls must be locked.
+    fireEvent.click(within(fullPage).getByRole('button', { name: '保存草稿' }));
+    await waitFor(() => expect(savePayloads).toHaveLength(1));
+
+    const addSpecBtn = within(fullPage).getByRole('button', { name: '非标规格' });
+    expect(addSpecBtn.hasAttribute('disabled')).toBe(true);
+    expect(within(fullPage).getByLabelText('有效期至').hasAttribute('disabled')).toBe(true);
+    expect(within(fullPage).getByRole('button', { name: /移除行/ }).hasAttribute('disabled')).toBe(true);
+
+    // Attempting to click add custom spec during save must not add a row.
+    fireEvent.click(addSpecBtn);
+    expect(within(fullPage).queryByText('定制规格')).toBeNull();
+
+    // Finish first save -> editing unlocks.
+    firstSave.resolve(jsonResponse({ ...draftSummary, lockVersion: 3 }));
+    await waitFor(() => expect(within(fullPage).getByRole('button', { name: '非标规格' }).hasAttribute('disabled')).toBe(false));
+
+    // Add a new line after save finishes, wait for preview, then submit.
+    fireEvent.click(within(fullPage).getByRole('button', { name: '非标规格' }));
+    await waitFor(() => expect(within(fullPage).getByText('定制规格')).toBeTruthy());
+    await waitFor(() => expect(within(fullPage).getByTestId('quote-gross-total').textContent).toBe('¥339.00'));
+    await waitFor(() => expect(within(fullPage).getByRole('button', { name: '提交确认' }).hasAttribute('disabled')).toBe(false));
+
+    fireEvent.click(within(fullPage).getByRole('button', { name: '提交确认' }));
+    await waitFor(() => expect(submitPayloads).toHaveLength(1));
+
+    // Submit must save the 2-line draft first (lockVersion 3 -> 4), then submit lockVersion 4.
+    expect(savePayloads).toHaveLength(2);
+    expect(savePayloads[1].lockVersion).toBe(3);
+    expect(savePayloads[1].items).toHaveLength(2);
+    expect(submitPayloads[0]).toEqual({ id: '101', lockVersion: 4 });
+  });
+
   it('discards out-of-order preview responses, displays floor approval without leaking rules, and guards submit while pending', async () => {
     const preview1 = deferred<Response>();
     const preview2 = deferred<Response>();

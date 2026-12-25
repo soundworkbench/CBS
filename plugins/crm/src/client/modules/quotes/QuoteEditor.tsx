@@ -8,7 +8,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  CategoryTreeSidebar,
+  CategoryTreeSidebar as ProductCategoryTree,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -199,6 +199,8 @@ export function useQuoteEditorSession(options: {
   const loadAbortRef = useRef<AbortController | null>(null);
   const previewSeqRef = useRef(0);
   const previewAbortRef = useRef<AbortController | null>(null);
+  const draftRevisionRef = useRef(0);
+  const mutatingRef = useRef(false);
 
   const clearPreviewState = useCallback(() => {
     previewSeqRef.current += 1;
@@ -213,6 +215,7 @@ export function useQuoteEditorSession(options: {
     setDetailRecord(null);
     setDraft(emptyDraft());
     setDirty(false);
+    draftRevisionRef.current += 1;
     setStaleConflict(false);
     setLatestForDiff(null);
     setBlockedMessage(null);
@@ -239,6 +242,7 @@ export function useQuoteEditorSession(options: {
     setExportedDoc(null);
     setSentDone(false);
     setDirty(false);
+    draftRevisionRef.current += 1;
     // Keep draft empty until full detail (with items) arrives from server.
     setDraft(emptyDraft());
     setDetailRecord(null);
@@ -253,6 +257,7 @@ export function useQuoteEditorSession(options: {
           setDraft(detailToDraft(detail));
         }
         setDirty(false);
+        draftRevisionRef.current += 1;
         setDetailState('ready');
       },
       error => {
@@ -281,6 +286,7 @@ export function useQuoteEditorSession(options: {
     setDetailState('ready');
     setDetailError(null);
     setFieldError(null);
+    draftRevisionRef.current += 1;
     setDraft(emptyDraft(dealId));
   }, [clearRestricted]);
 
@@ -300,6 +306,7 @@ export function useQuoteEditorSession(options: {
     setDetailState('idle');
     setDetailError(null);
     setFieldError(null);
+    draftRevisionRef.current += 1;
   }, [clearRestricted]);
 
   const isMasked = detailRecord !== null && isMaskedDetail(detailRecord);
@@ -367,16 +374,17 @@ export function useQuoteEditorSession(options: {
   }, []);
 
   const updateDraft = useCallback((updater: (prev: QuoteDraftInput) => QuoteDraftInput) => {
-    if (!canEdit) return;
+    if (!canEdit || saving || submitting || actionBusy || mutatingRef.current) return;
     setFieldError(null);
     setBlockedMessage(null);
+    draftRevisionRef.current += 1;
     setDraft(prev => {
       const next = updater(prev);
       setDirty(true);
       runPreview(next);
       return next;
     });
-  }, [canEdit, runPreview]);
+  }, [actionBusy, canEdit, runPreview, saving, submitting]);
 
   const addProductItem = useCallback((product: QuoteProduct) => {
     updateDraft(prev => ({
@@ -421,7 +429,7 @@ export function useQuoteEditorSession(options: {
   }, [updateDraft]);
 
   const commitLineCell = useCallback((rowId: string, colKey: string, nextValue: string | number): void | Promise<void | boolean> => {
-    if (!canEdit) return Promise.resolve(false);
+    if (!canEdit || saving || submitting || actionBusy || mutatingRef.current) return Promise.resolve(false);
     const raw = String(nextValue).trim();
     if (colKey === 'spec') {
       if (!raw) return Promise.resolve(false);
@@ -441,10 +449,10 @@ export function useQuoteEditorSession(options: {
       ...prev,
       items: prev.items.map(item => (item.id === rowId ? { ...item, [colKey]: raw } : item)),
     }));
-  }, [canEdit, updateDraft]);
+  }, [actionBusy, canEdit, saving, submitting, updateDraft]);
 
   const handleSave = useCallback(async (): Promise<QuoteSummary | null> => {
-    if (!canEdit || detailState !== 'ready' || saving) return null;
+    if (!canEdit || detailState !== 'ready' || saving || submitting || actionBusy || mutatingRef.current) return null;
     if (!draft.dealId) {
       setFieldError('请先选择关联商机');
       return null;
@@ -457,6 +465,8 @@ export function useQuoteEditorSession(options: {
       setFieldError('请至少添加一条报价行项目');
       return null;
     }
+    const saveRevision = draftRevisionRef.current;
+    mutatingRef.current = true;
     setSaving(true);
     setFieldError(null);
     setBlockedMessage(null);
@@ -466,7 +476,9 @@ export function useQuoteEditorSession(options: {
       setActiveId(saved.id);
       setDetailRecord(prev => ({ ...(prev ?? {}), ...saved, items: prev?.items }));
       setDraft(prev => ({ ...prev, id: saved.id, lockVersion: saved.lockVersion }));
-      setDirty(false);
+      if (draftRevisionRef.current === saveRevision) {
+        setDirty(false);
+      }
       setStaleConflict(false);
       setLatestForDiff(null);
       toast.success('报价草稿已保存');
@@ -495,9 +507,10 @@ export function useQuoteEditorSession(options: {
       toast.error(formatSafeError(error));
       return null;
     } finally {
+      mutatingRef.current = false;
       setSaving(false);
     }
-  }, [canEdit, clearRestricted, detailState, draft, loadExistingById, onMutated, saving]);
+  }, [actionBusy, canEdit, clearRestricted, detailState, draft, loadExistingById, onMutated, saving, submitting]);
 
   const canSave = detailState === 'ready' && canEdit && !saving && !submitting && !actionBusy;
   const canSubmit = useMemo(() => {
@@ -508,7 +521,8 @@ export function useQuoteEditorSession(options: {
   }, [actionBusy, canEdit, detailRecord, detailState, draft.dealId, draft.expiresAt, draft.items.length, mode, previewState, saving, submitting]);
 
   const handleSubmit = useCallback(async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || mutatingRef.current) return;
+    mutatingRef.current = true;
     setSubmitting(true);
     setFieldError(null);
     setBlockedMessage(null);
@@ -516,12 +530,17 @@ export function useQuoteEditorSession(options: {
       let targetId = draft.id;
       let targetLock = draft.lockVersion;
       if (!targetId || targetLock === undefined || dirty) {
+        const saveRevision = draftRevisionRef.current;
         const saved = await saveQuote(draft);
         targetId = saved.id;
         targetLock = saved.lockVersion;
         setMode('existing');
         setActiveId(saved.id);
+        setDetailRecord(prev => ({ ...(prev ?? {}), ...saved, items: prev?.items }));
         setDraft(prev => ({ ...prev, id: saved.id, lockVersion: saved.lockVersion }));
+        if (draftRevisionRef.current !== saveRevision) {
+          return;
+        }
         setDirty(false);
       }
       if (!targetId || targetLock === undefined) return;
@@ -559,6 +578,7 @@ export function useQuoteEditorSession(options: {
       }
       toast.error(formatSafeError(error));
     } finally {
+      mutatingRef.current = false;
       setSubmitting(false);
     }
   }, [canSubmit, clearRestricted, dirty, draft, loadExistingById, onApproved, onMutated]);
@@ -697,6 +717,7 @@ export function useQuoteEditorSession(options: {
       runPreview(next);
     }
     setDirty(false);
+    draftRevisionRef.current += 1;
     setStaleConflict(false);
     setLatestForDiff(null);
   }, [latestForDiff, runPreview]);
@@ -883,11 +904,14 @@ export function QuoteEditor({
     return list;
   }, [deals, draft.dealId]);
 
+  const isMutating = saving || submitting || actionBusy;
+  const editableNow = canEdit && !isMutating;
+
   const lineColumns = useMemo<InlineEditableColumn[]>(() => [
     {
       key: 'spec',
       label: '产品 / 规格',
-      editable: canEdit,
+      editable: editableNow,
       inputType: 'text',
       validate: value => (value.trim() ? null : '规格不能为空'),
     },
@@ -895,7 +919,7 @@ export function QuoteEditor({
       key: 'qty',
       label: '数量',
       align: 'right',
-      editable: canEdit,
+      editable: editableNow,
       inputType: 'number',
       validate: value => (Number(value) > 0 ? null : '数量需大于 0'),
     },
@@ -903,7 +927,7 @@ export function QuoteEditor({
       key: 'unitPrice',
       label: '单价',
       align: 'right',
-      editable: canEdit,
+      editable: editableNow,
       inputType: 'number',
       validate: value => (Number(value) > 0 ? null : '单价需大于 0'),
     },
@@ -911,7 +935,7 @@ export function QuoteEditor({
       key: 'discount',
       label: '折扣系数',
       align: 'right',
-      editable: canEdit,
+      editable: editableNow,
       inputType: 'number',
       validate: value => {
         const n = Number(value);
@@ -922,7 +946,7 @@ export function QuoteEditor({
       key: 'taxRate',
       label: '税率',
       align: 'right',
-      editable: canEdit,
+      editable: editableNow,
       inputType: 'number',
       validate: value => {
         const n = Number(value);
@@ -935,7 +959,7 @@ export function QuoteEditor({
       align: 'right',
       editable: false,
     },
-  ], [canEdit]);
+  ], [editableNow]);
 
   const lineRows = useMemo<InlineEditableRow[]>(() => draft.items.map(item => ({
     id: item.id,
@@ -1050,6 +1074,7 @@ export function QuoteEditor({
             <Select
               label="切换版本"
               value={detailRecord?.id ?? ''}
+              disabled={isMutating}
               options={versions.map(v => ({
                 value: v.id,
                 label: `v${v.versionNo} · ${QUOTE_STATUS_LABELS[v.status]}`,
@@ -1159,7 +1184,7 @@ export function QuoteEditor({
             label="选择关联商机"
             value={draft.dealId}
             options={dealOptions}
-            disabled={!canEdit || mode === 'existing'}
+            disabled={!editableNow || mode === 'existing'}
             onValueChange={dealId => session.updateDraft(prev => ({ ...prev, dealId }))}
           />
           {selectedDeal?.account?.name && (
@@ -1174,7 +1199,7 @@ export function QuoteEditor({
             label="选择币种"
             value={draft.currency}
             options={CURRENCY_OPTIONS}
-            disabled={!canEdit}
+            disabled={!editableNow}
             onValueChange={currency => session.updateDraft(prev => ({ ...prev, currency }))}
           />
         </div>
@@ -1185,7 +1210,7 @@ export function QuoteEditor({
             id="quote-expires-input"
             type="date"
             value={draft.expiresAt}
-            disabled={!canEdit}
+            disabled={!editableNow}
             onChange={event => session.updateDraft(prev => ({ ...prev, expiresAt: event.target.value }))}
           />
         </div>
@@ -1200,7 +1225,7 @@ export function QuoteEditor({
           <Switch
             aria-label="单价含税"
             checked={draft.taxIncluded}
-            disabled={!canEdit}
+            disabled={!editableNow}
             onCheckedChange={checked => session.updateDraft(prev => ({ ...prev, taxIncluded: Boolean(checked) }))}
           />
         </div>
@@ -1211,7 +1236,7 @@ export function QuoteEditor({
           <div className="flex flex-col gap-2 rounded-md border border-[var(--sw-border)] bg-[var(--sw-surface)] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-medium">只读产品树</span>
-              <Button variant="outline" size="sm" onClick={session.addCustomSpecItem}>
+              <Button variant="outline" size="sm" disabled={!editableNow} onClick={session.addCustomSpecItem}>
                 <Plus size={14} aria-hidden />
                 非标规格
               </Button>
@@ -1230,7 +1255,7 @@ export function QuoteEditor({
                 onValueChange={setSelectedCategory}
               />
             </div>
-            <CategoryTreeSidebar
+            <ProductCategoryTree
               title="选择产品型号"
               nodes={treeNodes}
               selectedId={selectedNodeId}
@@ -1241,6 +1266,7 @@ export function QuoteEditor({
               onRetry={loadProducts}
               emptyMessage="暂无可选产品"
               onSelect={id => {
+                if (!editableNow) return;
                 setSelectedNodeId(id);
                 if (id && id.startsWith('prod:')) {
                   const product = productByCode.get(id.slice(5));
@@ -1262,7 +1288,7 @@ export function QuoteEditor({
             aria-label="报价行项目"
             columns={lineColumns}
             rows={lineRows}
-            readOnly={!canEdit}
+            readOnly={!editableNow}
             onCommitCell={session.commitLineCell}
             rowActionsLabel="移除"
             renderRowActions={canEdit ? (row => (
@@ -1270,6 +1296,7 @@ export function QuoteEditor({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`移除行 ${row.id}`}
+                disabled={!editableNow}
                 onClick={() => session.removeItem(row.id)}
               >
                 <Trash2 size={14} aria-hidden />
