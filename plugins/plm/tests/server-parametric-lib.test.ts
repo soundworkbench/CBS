@@ -331,6 +331,63 @@ describe('Parametric Lib — SI Unit Parser Precision & Safety', () => {
 });
 
 describe('Parametric Lib — Deterministic SAP Part Auto-Parser', () => {
+  it.each([
+    ['贴片TVS二极管-PESD5V0S1BA-SOD-323', 'TVS/ESD 防护', 5, 'SOD-323'],
+    ['ZMM5V1 SOD-123', '稳压二极管', 5.1, 'SOD-123'],
+    ['BZV55C6V8/SOD-523', '稳压二极管', 6.8, 'SOD-523'],
+    ['静电保护 3V3 DFN1006', 'TVS/ESD 防护', 3.3, 'DFN1006'],
+    ['肖特基二极管-SS14-40V-SMA', '肖特基二极管', 40, 'SMA'],
+    ['1N4148 100 V SOT-23', '开关二极管', 100, 'SOT-23'],
+    ['N-Channel 30V SOT-223', 'NMOS', 30, 'SOT-223'],
+    ['P沟道 20V sot-23', 'PMOS', 20, 'SOT-23'],
+    ['MMBT3904 NPN 40V SOT-23', '三极管', 40, 'SOT-23'],
+    ['SMBJ12A 12V DO-214AA', 'TVS/ESD 防护', 12, 'DO-214AA'],
+    ['SMCJ24A 24V SMC', 'TVS/ESD 防护', 24, 'SMC'],
+    ['SMAJ5.0A 5V DO-214AC', 'TVS/ESD 防护', 5, 'DO-214AC'],
+  ])('extracts semiconductor type, voltage and package from %s', (name, kind, volts, pkg) => {
+    const result = parseSapPartText({ name });
+    expect(result.category_code).toBe('diode_mos');
+    const fields = Object.fromEntries(result.params.map(p => [p.param_key, p]));
+    expect(fields.semiconductor_kind.raw_display_value).toBe(kind);
+    expect(fields.voltage_v).toMatchObject({ numeric_base_value: volts, raw_display_value: volts + 'V', unit: 'V' });
+    expect(fields.package_case.raw_display_value).toBe(pkg);
+    expect(fields.rated_current_a).toBeUndefined();
+  });
+
+  it.each([
+    ['NMOS', '2.5A 18mΩ', 2.5, 0.018],
+    ['PMOS', '250 mA/0.2 Ω', 0.25, 0.2],
+  ])('normalizes %s current and on-resistance to SI base units', (name, spec, amps, ohms) => {
+    const result = parseSapPartText({ name, spec, mpn: 'AO3401A' });
+    const fields = Object.fromEntries(result.params.map(p => [p.param_key, p]));
+    expect(fields.semiconductor_kind.raw_display_value).toBe(name);
+    expect(fields.rated_current_a).toMatchObject({ numeric_base_value: amps, unit: 'A' });
+    expect(fields.rds_on_ohm).toMatchObject({ numeric_base_value: ohms, unit: 'Ω' });
+  });
+
+  it.each([
+    ['0V5', 0.5], ['12V05_AB', 12.05], ['2000V', 2000], ['PESD5V0S1BA 3000V 5.5V', 5.5],
+  ])('uses the first valid explicit voltage before model notation in %s', (spec, volts) => {
+    const { params } = parseSapPartText({ name: '二极管', spec });
+    expect(params.filter(p => p.param_key === 'voltage_v').map(p => p.numeric_base_value)).toEqual([volts]);
+  });
+
+  it.each([
+    '0.49V 2001V 0V4 1234V5 5V123 12VDC 15mV',
+    'AO3400A 100mAh 3A5 20mΩX 5MΩ 3kΩ',
+    'SS304 XSMA SMBX SMC99 SOT-2301 XDFN1006 DO-214ACX',
+  ])('rejects unrelated codes, partial units and invalid voltages in %s', (spec) => {
+    expect(parseSapPartText({ name: '二极管', spec }).params).toEqual([]);
+  });
+
+  it('keeps shorthand and semiconductor keywords scoped to the selected category', () => {
+    expect(parseSapPartText({ name: '3V3' }).category_code).toBeNull();
+    expect(parseSapPartText({ name: '稳压电源' }).category_code).toBeNull();
+    const battery = parseSapPartText({ name: '电池 3.7V 500mAh', spec: 'ESD 5V0' });
+    expect(battery.category_code).toBe('battery_pack');
+    expect(battery.params.map(p => [p.param_key, p.numeric_base_value])).toEqual([['voltage_v', 3.7], ['capacity_ah', 0.5]]);
+  });
+
   it('accurately decodes real production SAP sample 贴片电阻-0805W8F6804T5E-厚声', () => {
     const res = parseSapPartText({ name: '贴片电阻-0805W8F6804T5E-厚声' });
     expect(res.category_code).toBe('resistor_smd');
