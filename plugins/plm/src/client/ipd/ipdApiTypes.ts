@@ -295,6 +295,7 @@ export interface SaveReviewRolePolicyInput {
   roles: IpdReviewRoleDef[];
   nodePolicies: Record<ReviewNodeKey, string[]>;
   reviewerConflictPolicy?: IpdReviewerConflictPolicy;
+  requireFullRoleSignoffWithoutReject?: boolean;
   expectedVersion?: number;
 }
 
@@ -472,6 +473,7 @@ export interface FormalReviewDetailResponse {
   reviewTodos?: IpdReviewTodoItem[];
   reviewStepStatus?: IpdFormalReviewStepStatus;
   canConclude?: boolean;
+  requireFullRoleSignoffWithoutReject?: boolean;
 }
 
 export type GetFormalReviewParams =

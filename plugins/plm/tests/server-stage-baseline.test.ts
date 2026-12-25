@@ -7,6 +7,7 @@ import { getStageBaseline, updateStageBaseline } from '../src/server/ipd/stage-b
 import { computeMcpCapabilitiesFromRoles, getMcpToolByName } from '../src/server/mcp';
 import { forProjectViewer } from '../src/server/project-scope';
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
+import { detailStageSummaries } from '../src/client/components/projectDetailModel';
 import { PLAN_REVIEWS } from '../src/shared/ipd/planCompletionRate';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 
@@ -240,5 +241,70 @@ describe('项目阶段基线', () => {
     vi.spyOn(model('rd_node_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit unavailable'));
     await expect(updateStageBaseline(db, edit, actor)).rejects.toThrow('audit unavailable');
     expect(await getStageBaseline(db, 'A', now)).toMatchObject({ changes: [], lockVersion: 1, planCompletionRate: 50 });
+  });
+
+  it('手填已通过阶段实际完成时间直接重算完成率与预警等级，且不被后续同步覆盖', async () => {
+    const { db, model } = await setup();
+    await model('rd_workflow_nodes').update(
+      { status: 'finished', actual_end: '2026-10-21' },
+      { where: { project_work_item_id: 'B', node_key: 'node_2_17' } },
+    );
+    const before = await getStageBaseline(db, 'B', now);
+    expect(before.planCompletionSummary.items[0]).toMatchObject({
+      passed: true, rawPassedAt: '2026-10-21', passedAt: '2026-10-21', score: 50,
+    });
+    expect(before.planCompletionRate).toBe(75);
+    expect(before.warningLevel).toBe('level2');
+
+    const updated = await updateStageBaseline(db, {
+      projectId: 'B', stageKey: 'concept', actualEnd: '2026-10-10', reason: '修正真实通过日', expectedLockVersion: 1,
+    }, actor, now);
+    expect(updated.planCompletionSummary.items[0]).toMatchObject({
+      passed: true, rawPassedAt: '2026-10-21', passedAt: '2026-10-10', end: '2026-10-10', score: 100,
+    });
+    expect(updated.planCompletionRate).toBe(100);
+    expect(updated.warningLevel).toBe('none');
+
+    // Simulate subsequent sync overwriting node actual_end
+    await model('rd_workflow_nodes').update(
+      { actual_end: '2026-10-25' },
+      { where: { project_work_item_id: 'B', node_key: 'node_2_17' } },
+    );
+    const reloaded = await getStageBaseline(db, 'B', now);
+    expect(reloaded.planCompletionSummary.items[0]).toMatchObject({
+      rawPassedAt: '2026-10-25', passedAt: '2026-10-10', score: 100,
+    });
+    expect(reloaded.planCompletionRate).toBe(100);
+    expect(reloaded.planCompletionSummary.charter).toMatchObject({
+      stageKey: 'charter', nodeKey: 'node_1_13', passed: true,
+    });
+  });
+
+  it('六阶段核心关口已完成时直接判定阶段为已完成，不被未手点过程节点或待检预评审清单降级且前后端同源', async () => {
+    const { db, model } = await setup();
+    await model('rd_projects').update(
+      { source: 'native', template_key: 'ipd_product_dev_flow_20260923' },
+      { where: { work_item_id: 'A' } },
+    );
+    await model('rd_workflow_nodes').update(
+      { node_type: 'gate', stage_label: '立项', status: 'done' },
+      { where: { project_work_item_id: 'A', node_key: 'node_1_13' } },
+    );
+    await model('rd_workflow_nodes').create({
+      project_work_item_id: 'A', node_key: 'node_1_1', stage_key: 'charter', stage_label: '立项',
+      node_type: 'activity', source: 'native', status: 'not_started', name: '未手点过程节点',
+    });
+    await model('rd_prereview_checklists').create({
+      project_work_item_id: 'A', node_key: 'node_1_13', item_key: 'auto_pending',
+      title: '历史导入自动生成清单', is_veto: true, verdict: 'pending',
+    });
+    const full = await buildSnapshotFromDb(db, now, 'full');
+    const proj = full.projects.find(p => p.id === 'A')!;
+    const charterFromSnapshot = proj.stageSummaries?.find(s => s.key === 'charter');
+    expect(charterFromSnapshot).toMatchObject({ status: 'passed', tone: 'ok', label: '已完成' });
+
+    const detail = await loadIpdProjectDetail(db, 'A');
+    const detailSummaries = detailStageSummaries(proj, full.workflows.A.nodes, detail as any);
+    expect(detailSummaries.find(s => s.key === 'charter')).toEqual(charterFromSnapshot);
   });
 });

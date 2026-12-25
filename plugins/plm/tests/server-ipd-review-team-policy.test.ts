@@ -799,4 +799,142 @@ describe('Issue #875 Batch 1 后端底座：项目团队、评审角色配置与
       unregister();
     }
   });
+
+  it('Item #1323: 严格会签校验默认开启（拦截 pending/no 并透出配置）、fail 不拦截、关闭开关允许提前通过', async () => {
+    const { db, app, projectId, nodeKey, unregister } = await setupFixture('node_1_13');
+    try {
+      const initialPolicy = await getReviewRolePolicy(db);
+      expect(initialPolicy.requireFullRoleSignoffWithoutReject).toBe(true);
+
+      const prefill = await getFormalReview(db, { projectId, nodeKey, prefill: true }, pmoActor);
+      expect(prefill.requireFullRoleSignoffWithoutReject).toBe(true);
+
+      const started = await startFormalReview(db, {
+        projectId,
+        nodeKey,
+        expectedLockVersion: 1,
+        roleAssessments: [
+          { roleKey: 'product_line_owner', reviewers: [{ userId: '8', displayName: '张伟' }] },
+          { roleKey: 'system_engineer', reviewers: [{ userId: '9', displayName: '李娜' }] },
+        ],
+      }, pmoActor, app);
+
+      const activeDetail = await getFormalReview(db, { roundId: started.roundId }, pmoActor);
+      expect(activeDetail.requireFullRoleSignoffWithoutReject).toBe(true);
+      expect(activeDetail.canConclude).toBe(true);
+
+      // Both pending -> blocked with 409 naming roles
+      await expect(signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, overallDecision: 'pass',
+      }, pmoActor)).rejects.toMatchObject({
+        status: 409,
+        code: 'ROLE_SIGNOFF_INCOMPLETE',
+        message: expect.stringContaining('产品线负责人'),
+      });
+
+      // One yes, one no -> still blocked with 409 naming rejected role
+      await signFormalReview(db, { projectId, nodeKey, roundNo: 1, roleKey: 'product_line_owner', decision: 'yes' }, memberActor);
+      await signFormalReview(db, { projectId, nodeKey, roundNo: 1, roleKey: 'system_engineer', decision: 'no' }, reviewer2Actor);
+      await expect(signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, overallDecision: 'pass',
+      }, pmoActor)).rejects.toMatchObject({
+        status: 409,
+        code: 'ROLE_SIGNOFF_INCOMPLETE',
+        message: expect.stringContaining('系统工程师'),
+      });
+
+      // overallDecision='fail' is not blocked
+      const failed = await signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, overallDecision: 'fail', reviewTodos: '补充方案',
+      }, pmoActor);
+      expect(failed.status).toBe('returned');
+
+      // Turn off switch -> persists, exposes false, and allows early pass
+      const savedPolicy = await saveReviewRolePolicy(db, {
+        roles: initialPolicy.roles,
+        nodePolicies: initialPolicy.nodePolicies,
+        requireFullRoleSignoffWithoutReject: false,
+      }, pmoActor);
+      expect(savedPolicy.requireFullRoleSignoffWithoutReject).toBe(false);
+      // Omitting field preserves saved value
+      const preserved = await saveReviewRolePolicy(db, {
+        roles: initialPolicy.roles,
+        nodePolicies: initialPolicy.nodePolicies,
+      }, pmoActor);
+      expect(preserved.requireFullRoleSignoffWithoutReject).toBe(false);
+
+      const round2 = await startFormalReview(db, {
+        projectId,
+        nodeKey,
+        expectedLockVersion: failed.nodeLockVersion,
+        roleAssessments: [
+          { roleKey: 'product_line_owner', reviewers: [{ userId: '8', displayName: '张伟' }] },
+        ],
+      }, pmoActor, app);
+      const detail2 = await getFormalReview(db, { roundId: round2.roundId }, pmoActor);
+      expect(detail2.requireFullRoleSignoffWithoutReject).toBe(false);
+
+      const passedEarly = await signFormalReview(db, {
+        projectId, nodeKey, roundNo: 2, overallDecision: 'pass',
+      }, pmoActor);
+      expect(passedEarly.status).toBe('passed');
+    } finally {
+      unregister();
+    }
+  });
+
+  it('Item #1323: 正式评审通过同事务激活首批后继节点并推进项目阶段至下一适用阶段', async () => {
+    const { db, app, model, rows, projectId, nodeKey, unregister } = await setupFixture('node_1_13');
+    try {
+      await model('rd_projects').update({ stage: '立项', lock_version: 1 }, { where: { work_item_id: projectId } });
+      await model('rd_workflow_nodes').update(
+        { stage_key: 'charter', stage_label: '立项', raw_json: { preReviewStage: '立项', deliverables: ['任务书评审决议'], successors: ['node_2_1', 'node_2_2'] } },
+        { where: { project_work_item_id: projectId, node_key: nodeKey } },
+      );
+      await model('rd_workflow_nodes').create({
+        project_work_item_id: projectId, node_key: 'node_2_1', name: '市场需求调研',
+        stage_key: 'concept', stage_label: '概念', node_type: 'activity', status: 'not_started',
+        lock_version: 1, source: 'native', raw_json: { predecessors: ['node_1_13'] },
+      });
+      await model('rd_workflow_nodes').create({
+        project_work_item_id: projectId, node_key: 'node_2_2', name: '已有开工日节点',
+        stage_key: 'concept', stage_label: '概念', node_type: 'activity', status: 'not_started',
+        actual_start: '2026-10-01', lock_version: 1, source: 'native', raw_json: { predecessors: ['node_1_13'] },
+      });
+      await model('rd_workflow_nodes').create({
+        project_work_item_id: projectId, node_key: 'node_2_3', name: '待多前置节点',
+        stage_key: 'concept', stage_label: '概念', node_type: 'activity', status: 'not_started',
+        lock_version: 1, source: 'native', raw_json: { predecessors: ['node_1_13', 'node_2_1'] },
+      });
+
+      await startFormalReview(db, {
+        projectId,
+        nodeKey,
+        expectedLockVersion: 1,
+        roleAssessments: [{ roleKey: 'product_line_owner', reviewers: [{ userId: '8', displayName: '张伟' }] }],
+      }, pmoActor, app);
+      await signFormalReview(db, { projectId, nodeKey, roundNo: 1, roleKey: 'product_line_owner', decision: 'yes' }, memberActor);
+
+      const concluded = await signFormalReview(db, {
+        projectId, nodeKey, roundNo: 1, overallDecision: 'pass',
+      }, pmoActor);
+      expect(concluded.status).toBe('passed');
+      expect(concluded.activatedNextNodeKeys).toEqual(['node_2_1', 'node_2_2']);
+      expect(concluded.advancedStage).toBe('概念');
+
+      const n21 = rows('rd_workflow_nodes').find(r => r.node_key === 'node_2_1')!;
+      const n22 = rows('rd_workflow_nodes').find(r => r.node_key === 'node_2_2')!;
+      const n23 = rows('rd_workflow_nodes').find(r => r.node_key === 'node_2_3')!;
+      expect(n21.status).toBe('in_progress');
+      expect(String(n21.actual_start)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(n22.status).toBe('in_progress');
+      expect(n22.actual_start).toBe('2026-10-01');
+      expect(n23.status).toBe('not_started');
+
+      const proj = rows('rd_projects').find(r => r.work_item_id === projectId)!;
+      expect(proj.stage).toBe('概念');
+    } finally {
+      unregister();
+    }
+  });
 });

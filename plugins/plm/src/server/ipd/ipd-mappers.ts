@@ -176,6 +176,11 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     status: normalizeIpdNodeStatus(row.status),
     source: row.source === 'native' ? 'native' : 'meegle',
     ownerRole: String(row.owner_role ?? ''),
+    ...(typeof row.owner_name === 'string' && row.owner_name.trim()
+      ? { ownerName: row.owner_name }
+      : row.owner_name === null
+        ? { ownerName: null }
+        : {}),
     isTailoredOut: Boolean(row.is_tailored_out),
     plannedStart: typeof row.planned_start === 'string' ? row.planned_start :
       row.source === 'meegle' && typeof rawMeta?.es === 'string' ? rawMeta.es : null,

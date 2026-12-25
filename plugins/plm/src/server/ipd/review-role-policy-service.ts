@@ -6,6 +6,7 @@ import { AI_PREREVIEW_STAGE_CODES, type ReviewNodeKey } from '../../shared/ai-pr
 import {
   DEFAULT_IPD_NODE_REVIEW_ROLES,
   DEFAULT_IPD_REVIEW_ROLES,
+  DEFAULT_REQUIRE_FULL_ROLE_SIGNOFF_WITHOUT_REJECT,
   DEFAULT_REVIEWER_CONFLICT_POLICY,
   type IpdActor,
   type IpdPresetRoleReviewers,
@@ -43,6 +44,7 @@ const savePolicyInputSchema = z.object({
   roles: z.array(roleDefSchema).min(1).max(100),
   nodePolicies: nodePoliciesSchema,
   reviewerConflictPolicy: conflictPolicySchema.optional(),
+  requireFullRoleSignoffWithoutReject: z.boolean().optional(),
   expectedVersion: z.number().int().nonnegative().max(2147483646).optional(),
 }).strict();
 
@@ -73,6 +75,7 @@ function normalizeStoredPolicy(
     roles?: unknown;
     nodePolicies?: unknown;
     reviewerConflictPolicy?: unknown;
+    requireFullRoleSignoffWithoutReject?: unknown;
     updatedAt?: unknown;
     updatedBy?: unknown;
   }>(rawPayload);
@@ -127,6 +130,10 @@ function normalizeStoredPolicy(
     nodePolicies,
     reviewerConflictPolicy: conflictPolicySchema.catch(DEFAULT_REVIEWER_CONFLICT_POLICY)
       .parse(payload?.reviewerConflictPolicy),
+    requireFullRoleSignoffWithoutReject:
+      typeof payload?.requireFullRoleSignoffWithoutReject === 'boolean'
+        ? payload.requireFullRoleSignoffWithoutReject
+        : DEFAULT_REQUIRE_FULL_ROLE_SIGNOFF_WITHOUT_REJECT,
     updatedAt: typeof payload?.updatedAt === 'string' ? payload.updatedAt : null,
     updatedBy: typeof payload?.updatedBy === 'string' ? payload.updatedBy : null,
   };
@@ -152,6 +159,7 @@ export async function getReviewRolePolicy(
     roles: defaultRoles(),
     nodePolicies: defaultNodePolicies(),
     reviewerConflictPolicy: DEFAULT_REVIEWER_CONFLICT_POLICY,
+    requireFullRoleSignoffWithoutReject: DEFAULT_REQUIRE_FULL_ROLE_SIGNOFF_WITHOUT_REJECT,
     updatedAt: null,
     updatedBy: null,
   };
@@ -224,6 +232,7 @@ export async function saveReviewRolePolicy(
           roles: defaultRoles(),
           nodePolicies: defaultNodePolicies(),
           reviewerConflictPolicy: DEFAULT_REVIEWER_CONFLICT_POLICY,
+          requireFullRoleSignoffWithoutReject: DEFAULT_REQUIRE_FULL_ROLE_SIGNOFF_WITHOUT_REJECT,
           updatedAt: null,
           updatedBy: null,
         };
@@ -237,14 +246,17 @@ export async function saveReviewRolePolicy(
       }
     }
 
-    // Older clients omit this field. Keep the saved choice instead of resetting it.
+    // Older clients omit these fields. Keep the saved choices instead of resetting them.
     const reviewerConflictPolicy = input.reviewerConflictPolicy ?? previous.reviewerConflictPolicy;
+    const requireFullRoleSignoffWithoutReject =
+      input.requireFullRoleSignoffWithoutReject ?? previous.requireFullRoleSignoffWithoutReject;
     const nextVersion = currentVersion + 1;
     const nowIso = new Date().toISOString();
     const payload = {
       roles: normalizedRoles,
       nodePolicies: mergedNodePolicies,
       reviewerConflictPolicy,
+      requireFullRoleSignoffWithoutReject,
       updatedAt: nowIso,
       updatedBy: actorUid,
     };
@@ -273,6 +285,7 @@ export async function saveReviewRolePolicy(
             roles: previous.roles,
             nodePolicies: previous.nodePolicies,
             reviewerConflictPolicy: previous.reviewerConflictPolicy,
+            requireFullRoleSignoffWithoutReject: previous.requireFullRoleSignoffWithoutReject,
           },
           payload,
           operation: '保存评审角色配置',
@@ -288,6 +301,7 @@ export async function saveReviewRolePolicy(
       roles: normalizedRoles,
       nodePolicies: mergedNodePolicies,
       reviewerConflictPolicy,
+      requireFullRoleSignoffWithoutReject,
       updatedAt: nowIso,
       updatedBy: actorUid,
     };
