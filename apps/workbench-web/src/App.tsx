@@ -79,7 +79,7 @@ function OntologyLegacyRedirect() {
 
 function DesignSystemLegacyRedirect() {
   const location = useLocation();
-  return <Navigate to={`/platform/design-system${location.search}${location.hash}`} replace />;
+  return <Navigate to={`/design${location.search}${location.hash}`} replace />;
 }
 
 function PlmLegacyRedirect({ targetBasePath = '/plm' }: { targetBasePath?: string }) {
@@ -509,6 +509,16 @@ function AuthenticatedWorkbenchAppShell() {
     return <PlmLegacyRedirect targetBasePath={rdLegacyTarget} />;
   }
 
+  const isDesignLegacyPath =
+    location.pathname === '/platform/design-system' ||
+    location.pathname.startsWith('/platform/design-system/') ||
+    location.pathname === '/platform/components' ||
+    location.pathname.startsWith('/platform/components/');
+
+  if (isDesignLegacyPath) {
+    return <DesignSystemLegacyRedirect />;
+  }
+
   const viewerBoundaryKey = `${effectiveSession.viewerKey ?? 'anon'}:${sessionIdentityKey ?? 'none'}`;
   const isBlueprintPath =
     location.pathname === '/blueprint' || location.pathname.startsWith('/blueprint/');
@@ -571,8 +581,12 @@ function AuthenticatedWorkbenchAppShell() {
         <Route path="/crm/blueprint/*" element={<Navigate to="/blueprint/crm" replace />} />
         <Route path="/crm" element={<CrmView />} />
         <Route path="/crm/*" element={<CrmView />} />
-        <Route path="/platform/design-system" element={<DesignShowcaseRoute />} />
+        <Route path="/design" element={<DesignShowcaseRoute />} />
+        <Route path="/design/*" element={<DesignShowcaseRoute />} />
+        <Route path="/platform/design-system" element={<DesignSystemLegacyRedirect />} />
+        <Route path="/platform/design-system/*" element={<DesignSystemLegacyRedirect />} />
         <Route path="/platform/components" element={<DesignSystemLegacyRedirect />} />
+        <Route path="/platform/components/*" element={<DesignSystemLegacyRedirect />} />
         <Route path="/platform/*" element={<PlatformView locale={runtimeConfig.locale} />} />
         <Route path="/ontology-workbench" element={<OntologyLegacyRedirect />} />
         <Route path="/ontology-workbench/*" element={<OntologyLegacyRedirect />} />
