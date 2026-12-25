@@ -16,8 +16,9 @@ import type {
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { fetchRdDashboard } from '../ipd-ops/ipdOpsApi';
+import { CapacityOverviewBoard, TestingOverviewBoard, TimesheetsOverviewBoard } from './RdSubmoduleOpsBoards';
 
-export type RdSubmoduleBoardKind = 'issues' | 'reviews' | 'risks' | 'tasks';
+export type RdSubmoduleBoardKind = 'issues' | 'reviews' | 'risks' | 'tasks' | 'testing' | 'capacity' | 'timesheets';
 
 export interface RdSubmoduleOverviewBoardProps {
   module: RdSubmoduleBoardKind;
@@ -473,6 +474,10 @@ export function RdSubmoduleOverviewBoard({
       </div>
     );
   }
+
+  if (module === 'testing' && data?.testing) return <TestingOverviewBoard data={data.testing} thresholds={thresholds} />;
+  if (module === 'capacity' && data?.capacity) return <CapacityOverviewBoard data={data.capacity} />;
+  if (module === 'timesheets' && data?.timesheets) return <TimesheetsOverviewBoard data={data.timesheets} />;
 
   return null;
 }

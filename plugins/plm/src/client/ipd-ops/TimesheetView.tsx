@@ -40,6 +40,12 @@ import { useListPage } from '../ui/useListPage';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { TimesheetSummaryStrip } from './TimesheetSummaryStrip';
 import { TimesheetInlineTable } from './TimesheetInlineTable';
+import { deferPanel } from '../deferPanel';
+import type { RdSubmoduleOverviewBoardProps } from '../components/RdSubmoduleOverviewBoard';
+
+const RdSubmoduleOverviewBoard = deferPanel(() =>
+  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
+);
 
 export interface ProjectOption {
   projectId: string;
@@ -65,6 +71,7 @@ export interface TimesheetViewProps {
   onCreateTimesheet?: (input: IpdTimesheetCreateInput) => Promise<IpdTimesheetRecord>;
   onUpdateTimesheet?: (id: number, input: IpdTimesheetUpdateInput) => Promise<IpdTimesheetRecord>;
   onDeleteTimesheet?: (id: number) => Promise<{ deletedId: number }>;
+  onFetchDashboard?: RdSubmoduleOverviewBoardProps['onFetchDashboard'];
 }
 
 /**
@@ -103,6 +110,7 @@ function UserTimesheet({
   onCreateTimesheet = createIpdTimesheetApi,
   onUpdateTimesheet = updateIpdTimesheetApi,
   onDeleteTimesheet = deleteIpdTimesheetApi,
+  onFetchDashboard,
 }: TimesheetViewProps) {
   useIpdWave2bStyles();
   const session = useViewer();
@@ -117,7 +125,7 @@ function UserTimesheet({
   const viewer = !fixedProjectId && session?.viewerKey === currentUserId ? session : undefined;
   const formRef = useRef<HTMLFormElement>(null);
   const autoSwitchedMonthlyRef = useRef(false);
-  const [viewTab, setViewTab] = useState<'daily' | 'monthly'>('daily');
+  const [viewTab, setViewTab] = useState<'daily' | 'monthly' | 'board'>('daily');
   const warmTimesheet = pages.timesheet.get(viewer);
   const [listData, setListData] = useState<IpdTimesheetListResponse | null>(() => initialList ?? warmTimesheet ?? null);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
@@ -315,7 +323,7 @@ function UserTimesheet({
     if (!isAdmin && accessControl.loading) return;
     autoSwitchedMonthlyRef.current = true;
     if (hasSummaryAdminAccess && listData.items.length === 0) {
-      setViewTab('monthly');
+      setViewTab((prev) => (prev === 'daily' ? 'monthly' : prev));
     }
   }, [accessControl.loading, hasSummaryAdminAccess, isAdmin, listData, listFailed, loading]);
 
@@ -529,7 +537,7 @@ function UserTimesheet({
       )}
 
       <div className="rd-seg-row">
-        <WorkbenchTabs<'daily' | 'monthly'>
+        <WorkbenchTabs<'daily' | 'monthly' | 'board'>
           label="工时视图"
           value={viewTab}
           onChange={setViewTab}
@@ -537,13 +545,16 @@ function UserTimesheet({
           items={[
             { key: 'daily', label: '日常填报' },
             { key: 'monthly', label: '月度汇总' },
+            { key: 'board', label: '看板' },
           ]}
         />
       </div>
 
       {errorMsg && <Alert variant="destructive">{errorMsg}</Alert>}
 
-      {viewTab === 'monthly' ? (
+      {viewTab === 'board' ? (
+        <RdSubmoduleOverviewBoard module="timesheets" onFetchDashboard={onFetchDashboard} />
+      ) : viewTab === 'monthly' ? (
         <div className="space-y-6" data-timesheet-tab="monthly">
           <Tabs value={period} onValueChange={handlePeriodChange}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
