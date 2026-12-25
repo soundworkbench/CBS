@@ -171,7 +171,7 @@ function toDbUserId(userId: string): number | string {
   return trimmed;
 }
 
-function commentStorageKey(type: CollabEntityType, id: string, projectId?: string): string {
+export function commentStorageKey(type: CollabEntityType, id: string, projectId?: string): string {
   if (type === 'review_node') {
     const parts = parseReviewNodeCommentId(id);
     if (!parts || (projectId !== undefined && parts[0] !== projectId)) {

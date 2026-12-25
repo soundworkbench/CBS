@@ -25,7 +25,7 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     tests: ['test_plans_list', 'test_run_record', 'ipd_rtm_and_complaints_get'],
     reviews: [
       'ipd_reviews_list', 'ipd_review_criteria_get', 'ipd_review_findings_submit',
-      'ipd_prereview_checklist_toggle', 'ipd_node_attachment_read', 'ipd_node_comment_create',
+      'ipd_prereview_checklist_toggle', 'ipd_node_attachment_read', 'ipd_node_comment_create', 'ipd_node_comments_list',
     ],
     schedule: ['schedule_capacity_list'],
     timesheet: ['ipd_timesheet_list', 'ipd_timesheet_log'],

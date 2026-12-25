@@ -12,11 +12,15 @@ import {
 import { projectScope } from '../../project-scope';
 import { appendMcpAuditLog } from '../key-service';
 import { scanZeroPiiStrict } from '../../pii-guard';
-import { redactFreeTextPii } from '../../ai-prereview/errors';
+import { parseSafeBigIntId, redactFreeTextPii, sanitizeAiPrereviewActorName } from '../../ai-prereview/errors';
+import { reviewNodeCommentId } from '../../../shared/collab-ops/reviewNode';
+import { commentStorageKey, listComments, normalizeAndDedupeMentions } from '../../collab-ops/comments-service';
+import { sanitizePlainText } from '../../plain-text';
 import { assertReviewEditable, assertUpstreamReviews, latestRound } from '../../ipd/formal-review-state';
 import { evaluateSingleAutoPlmRule } from '../../ipd/plm-link-verifier';
 import type { IpdAutoCheckRule } from '../../../shared/ipd';
 import { verificationFields } from '../../../shared/ipd/deliverableProgress';
+import { maxDeliverableBytes } from '../../../shared/ipd/deliverableFiles';
 import { currentReviewText } from '../../../shared/ipd/reviewRenames';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
@@ -48,6 +52,7 @@ const IPD_AGENT_MINIMAL_WRITE_TOOLS = new Set([
 const IPD_AGENT_MINIMAL_READ_TOOLS = new Set([
   'ipd_events_poll',
   'ipd_node_attachment_read',
+  'ipd_node_comments_list',
 ]);
 const GOVERNANCE_TOOL_NAMES = new Set(['ipd_node_skill_upsert']);
 const PREREVIEW_WRITE_TOOL_NAMES = new Set([
@@ -56,6 +61,7 @@ const PREREVIEW_WRITE_TOOL_NAMES = new Set([
   'ipd_event_ack',
   'ipd_events_poll',
   'ipd_node_attachment_read',
+  'ipd_node_comments_list',
   'ipd_node_comment_create',
 ]);
 
@@ -431,10 +437,9 @@ async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
 
 const findingsTable = 'rd_ipd_review_findings';
 const checklistsTable = 'rd_prereview_checklists';
-const commentsTable = 'rd_node_comments';
+const commentsTable = 'rd_comments';
 const MCP_PREREVIEW_ROLE = 'mcp_prereview';
 const AI_REVIEW_COMMENT_PREFIX = '[AI 评审意见]';
-const MAX_MCP_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const UTF8_ATTACHMENT_EXT_RE = /\.(md|markdown|txt|json|csv|tsv|yml|yaml|log)$/i;
 const UTF8_ATTACHMENT_MIME_SET = new Set([
   'text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values',
@@ -447,7 +452,10 @@ function isUtf8Attachment(filename: string, mimeType: string): boolean {
 }
 
 function formatReviewCommentBody(rawBody: string): string {
-  const trimmed = rawBody.trim();
+  const trimmed = sanitizePlainText(rawBody);
+  if (!trimmed || trimmed === AI_REVIEW_COMMENT_PREFIX) {
+    throw new McpServiceError('INVALID_INPUT', 400, '评审意见正文不能为空');
+  }
   const prefixed = trimmed.startsWith(AI_REVIEW_COMMENT_PREFIX)
     ? trimmed
     : `${AI_REVIEW_COMMENT_PREFIX} ${trimmed}`;
@@ -463,8 +471,9 @@ const attachmentReadInput = z.strictObject({
   deliverable_id: deliverableId.optional(),
 });
 
+const commentNode = { project_id: text.max(128), node_key: nodeKey };
 const nodeCommentCreateInput = z.strictObject({
-  ...nodeSchema.shape,
+  ...commentNode,
   body: z.string().trim().min(1).max(2000),
   mention_roles: z.array(z.string().trim().min(1).max(60)).max(12).optional(),
 });
@@ -929,7 +938,7 @@ export const ipdReviewEventTools = [
 
   {
     name: 'ipd_node_attachment_read',
-    description: '按项目、节点和附件编号只读读取节点交付件附件元信息与正文（文本/Markdown/JSON/CSV 返回 UTF-8，PDF/图片等在 10 MB 内返回 base64）。',
+    description: '按项目、节点和附件编号只读读取不超过 30 MB 的节点交付件附件（文本/Markdown/JSON/CSV 返回 UTF-8，PDF/图片等返回 base64）。',
     actionKind: 'read' as const,
     accessTier: 'read' as const,
     policyAction: 'mcp.review.event' as const,
@@ -976,8 +985,8 @@ export const ipdReviewEventTools = [
       if (!matchedDeliverable || !matchedFile) {
         throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
       }
-      if (matchedFile.sizeBytes > MAX_MCP_ATTACHMENT_BYTES) {
-        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（10 MB）');
+      if (matchedFile.sizeBytes > maxDeliverableBytes) {
+        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（30 MB）');
       }
 
       const syntheticCtx = {
@@ -1001,9 +1010,9 @@ export const ipdReviewEventTools = [
       ) {
         throw new McpServiceError('ATTACHMENT_FORBIDDEN', 403, '仅允许读取当前项目流程节点的交付件附件');
       }
-      const body = Buffer.from(content);
-      if (body.length > MAX_MCP_ATTACHMENT_BYTES) {
-        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（10 MB）');
+      const body = Buffer.isBuffer(content) ? content : Buffer.from(content);
+      if (body.length > maxDeliverableBytes) {
+        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（30 MB）');
       }
 
       const filename = String(record.filename || matchedFile.filename || 'attachment');
@@ -1050,32 +1059,66 @@ export const ipdReviewEventTools = [
     },
   },
 
-  writeTool({
-    name: 'ipd_node_comment_create',
-    description: '将草稿预检或审图反馈写入节点自带评论区，自动附带 [AI 评审意见] 来源标记并执行零 PII 校验与审计留痕。',
+  readTool({
+    name: 'ipd_node_comments_list',
+    description: '按创建时间升序读取指定项目节点的协同讨论。page 从 1 开始，limit 每页 1 至 100 条，默认 50 条。隐藏作者和提及人身份。',
     policyAction: 'mcp.review.event',
     targetEntity: commentsTable,
-    invalidateNamespaces: ['ipd', 'projects'],
+  }, z.strictObject({
+    ...commentNode, page: id.max(1000).default(1), limit: id.max(100).default(50),
+  }), async (db, { project_id, node_key, page, limit }) => {
+    await projectScope(db)?.requireProject(project_id);
+    await projectRow(db, project_id);
+    await nodeRows(db, project_id, node_key);
+    const { items, total, hasMore } = await listComments(db, {
+      entityType: 'review_node', entityId: reviewNodeCommentId(project_id, node_key), page, pageSize: limit,
+    });
+    return {
+      project_id, node_key, page, limit, total, has_more: hasMore,
+      items: items.map(comment => ({
+        comment_id: comment.id, parent_comment_id: comment.parentCommentId,
+        body: summaryText(comment.body).replace(/@[\p{L}\p{N}_-]+/gu, '@[已脱敏]'),
+        created_at: comment.createdAt, is_deleted: comment.isDeleted,
+      })),
+    };
+  }),
+
+  writeTool({
+    name: 'ipd_node_comment_create',
+    description: '将草稿预检或审图反馈写入节点协同讨论，自动附带 [AI 评审意见] 来源标记并执行零 PII 校验与审计留痕。',
+    policyAction: 'mcp.review.event',
+    targetEntity: commentsTable,
+    invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.commentsCreate,
   }, nodeCommentCreateInput, async (db, { project_id, node_key, body, mention_roles }, auth, transaction) => {
     const mentionRoles = mention_roles ?? [];
     const formattedBody = formatReviewCommentBody(body);
     assertZeroPiiPayload({ body: formattedBody, mentionRoles }, '节点协作评论');
 
     await projectScope(db)?.requireProject(project_id);
-    await projectRow(db, project_id, transaction);
+    const project = await projectRow(db, project_id, transaction);
+    if (project.source !== 'native') {
+      throw new McpServiceError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能发表节点评论');
+    }
     await nodeRows(db, project_id, node_key, transaction);
 
     const commentCol = requireCollection(db, commentsTable);
     const authorRole = auth.roles[0] ?? IPD_AGENT_ROLE;
+    const authorId = parseSafeBigIntId(auth.userId);
+    if (!authorId) throw new McpServiceError('INVALID_AUTHOR', 403, '评论作者身份无效');
+    const entityId = reviewNodeCommentId(project_id, node_key);
+    const now = new Date();
     const created = await commentCol.model.create({
-      project_work_item_id: project_id,
-      node_key,
-      author_user_id: auth.userId,
-      author_role: authorRole,
-      mention_roles: mentionRoles,
+      entity_type: 'review_node',
+      entity_id: commentStorageKey('review_node', entityId, project_id),
+      project_id,
+      parent_comment_id: null,
+      author_user_id: authorId,
+      author_name: sanitizeAiPrereviewActorName(null, auth.roles),
+      mentions_json: normalizeAndDedupeMentions([], formattedBody),
       body: formattedBody,
-      source_channel: 'mcp',
-      feishu_message_id: null,
+      is_deleted: false,
+      created_at: now,
+      updated_at: now,
     }, { transaction });
     const row = toPlainRow(created);
 
@@ -1107,8 +1150,8 @@ export const ipdReviewEventTools = [
       author_role: authorRole,
       mention_roles: mentionRoles,
       body: row.body,
-      source_channel: row.source_channel,
-      created_at: row.created_at ?? null,
+      source_channel: 'mcp',
+      created_at: now.toISOString(),
     });
   }),
 ];
