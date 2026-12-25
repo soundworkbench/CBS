@@ -486,7 +486,7 @@ export function IssuesGroupedList({
                 <span
                   data-group-count={group.items.length}
                   style={{
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: 500,
                     color: 'var(--muted-foreground)',
                     fontVariantNumeric: 'tabular-nums',

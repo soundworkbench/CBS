@@ -125,7 +125,7 @@ export function NativeDeliverableRow({
         <div style={{ minWidth: 0 }}>
           <span style={{ fontWeight: 500 }}>{row.name}</span>
           {row.subtitle && (
-            <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{row.subtitle}</div>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{row.subtitle}</div>
           )}
         </div>
         <span style={{ color: row.blocked ? 'var(--destructive)' : 'var(--foreground)' }}>
@@ -154,7 +154,7 @@ export function NativeDeliverableRow({
               type="button"
               data-testid={`native-deliverable-spot-reject-${row.key}`}
               disabled={saving}
-              style={{ ...compactButtonStyle, height: '24px', fontSize: '11.5px', color: 'var(--destructive)' }}
+              style={{ ...compactButtonStyle, height: '24px', fontSize: '12px', color: 'var(--destructive)' }}
               onClick={onStartReject}
             >
               抽查退回
@@ -194,7 +194,7 @@ export function NativeDeliverableRow({
             type="button"
             data-testid={`native-deliverable-reject-confirm-${row.key}`}
             disabled={saving || !rejectionReason.trim()}
-            style={{ ...compactButtonStyle, height: '26px', fontSize: '11.5px', color: 'var(--destructive)' }}
+            style={{ ...compactButtonStyle, height: '26px', fontSize: '12px', color: 'var(--destructive)' }}
             onClick={() => onConfirmReject(agentItem, rejectionReason.trim())}
           >
             确认退回
@@ -202,7 +202,7 @@ export function NativeDeliverableRow({
           <button
             type="button"
             disabled={saving}
-            style={{ ...compactButtonStyle, height: '26px', fontSize: '11.5px' }}
+            style={{ ...compactButtonStyle, height: '26px', fontSize: '12px' }}
             onClick={onCancelReject}
           >
             取消
@@ -213,14 +213,14 @@ export function NativeDeliverableRow({
       {agentItem && (agentItem.status === 'blocked' || agentItem.lastVerifiedStatus === 'fail') && (
         <div
           data-testid="native-deliverable-rejection-reason"
-          style={{ fontSize: 11.5, color: 'var(--destructive)', fontWeight: 500 }}
+          style={{ fontSize: 12, color: 'var(--destructive)', fontWeight: 500 }}
         >
           已退回，请整改重传{agentItem.rejectionReason ? `：${agentItem.rejectionReason}` : ''}
         </div>
       )}
 
       {agentItem?.quickPrecheck && !agentItem.quickPrecheck.passed && (
-        <div style={{ fontSize: 11.5, color: IPD_TOKENS.errText }}>
+        <div style={{ fontSize: 12, color: IPD_TOKENS.errText }}>
           预检未达标：{agentItem.quickPrecheck.issues.join('；') || agentItem.quickPrecheck.summary}
         </div>
       )}

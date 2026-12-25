@@ -194,7 +194,7 @@ function BaselineComparison({
           <span className="plm-wu-parent-name" title={r.name}>
             {r.name || r.sap}
           </span>
-          <span className="plm-code" style={{ fontSize: 11 }}>
+          <span className="plm-code" style={{ fontSize: 12 }}>
             {r.sap}{r.itemNo && ` · 行号 ${r.itemNo}`}
           </span>
           {Boolean(r.parentPath?.length) && (

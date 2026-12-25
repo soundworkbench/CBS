@@ -367,7 +367,7 @@
 }
 
 .sw-rd-root .rd-pd-task-subcount {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

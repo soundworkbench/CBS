@@ -199,7 +199,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
             borderRadius: '3px',
             border: `1px solid ${IPD_TOKENS.border}`,
             backgroundColor: IPD_TOKENS.surfaceSubtle,
-            fontSize: '11.5px',
+            fontSize: '12px',
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
           }}
         >
@@ -290,7 +290,7 @@ export function SafeMarkdownPreview({
                 border: `1px solid ${IPD_TOKENS.border}`,
                 borderRadius: IPD_TOKENS.radius,
                 backgroundColor: IPD_TOKENS.surfaceSubtle,
-                fontSize: '11.5px',
+                fontSize: '12px',
                 overflowX: 'auto',
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
               }}

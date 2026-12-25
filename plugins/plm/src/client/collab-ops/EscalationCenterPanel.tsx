@@ -190,7 +190,7 @@ export function EscalationCenterPanel({
             {COLLAB_ENTITY_LABELS[log.entityType] ?? '其他事项'} · {log.entityId}
           </div>
           {typeof log.payload?.entityTitle === 'string' ? (
-            <div style={{ fontSize: 11, color: COLLAB_TOKENS.textSecondary }}>{log.payload.entityTitle}</div>
+            <div style={{ fontSize: 12, color: COLLAB_TOKENS.textSecondary }}>{log.payload.entityTitle}</div>
           ) : null}
         </div>
       ),
@@ -240,7 +240,7 @@ export function EscalationCenterPanel({
               type="button"
               data-testid={`escalation-preview-toggle-${log.id}`}
               onClick={() => setExpandedLogId(isExpanded ? null : log.id)}
-              style={{ ...secondaryBtnStyle(false), height: 24, padding: '0 7px', fontSize: 11.5 }}
+              style={{ ...secondaryBtnStyle(false), height: 24, padding: '0 7px', fontSize: 12 }}
             >
               <span>卡片预览</span>
               {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -447,7 +447,7 @@ export function EscalationCenterPanel({
             border: COLLAB_BORDER,
             borderRadius: 6,
             background: COLLAB_TOKENS.surfaceMuted,
-            fontSize: 11.5,
+            fontSize: 12,
             overflowX: 'auto',
             whiteSpace: 'pre-wrap',
           }}

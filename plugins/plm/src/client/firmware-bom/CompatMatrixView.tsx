@@ -100,7 +100,7 @@ export function CompatMatrixView({
             {entry.firmware.firmware_code}{' '}
             <span style={{ fontWeight: 500, color: TEXT_SECONDARY }}>{entry.firmware.version}</span>
           </div>
-          <div style={{ fontSize: 11, color: TEXT_MUTED }}>
+          <div style={{ fontSize: 12, color: TEXT_MUTED }}>
             {FIRMWARE_KIND_LABELS[entry.firmware.firmware_kind]} · {entry.firmware.target_mcu}
           </div>
         </td>
@@ -118,7 +118,7 @@ export function CompatMatrixView({
             style={{
               ...BTN_SECONDARY_STYLE,
               padding: '3px 8px',
-              fontSize: 11,
+              fontSize: 12,
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             }}
           >
@@ -331,7 +331,7 @@ export function CompatMatrixView({
                 padding: '10px 12px',
               }}
             >
-              <div style={{ fontSize: 11, color: TEXT_MUTED }}>{stat.label}</div>
+              <div style={{ fontSize: 12, color: TEXT_MUTED }}>{stat.label}</div>
               <div style={{ fontSize: 20, fontWeight: 700, color: stat.color, marginTop: 2 }}>
                 {stat.value}
               </div>
@@ -383,7 +383,7 @@ export function CompatMatrixView({
                   </span>
                   <span
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       padding: '2px 7px',
                       borderRadius: 999,
                       border: BORDER_SUBTLE,
@@ -401,7 +401,7 @@ export function CompatMatrixView({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 4,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 600,
                         color: 'var(--cs-warning-fg)',
                       }}
@@ -417,7 +417,7 @@ export function CompatMatrixView({
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 5,
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 600,
                       color: 'var(--cs-danger-fg)',
                     }}
@@ -429,7 +429,7 @@ export function CompatMatrixView({
               </div>
               <Table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
-                  <tr style={{ fontSize: 11, color: TEXT_MUTED, backgroundColor: SURFACE_BASE }}>
+                  <tr style={{ fontSize: 12, color: TEXT_MUTED, backgroundColor: SURFACE_BASE }}>
                     <th style={{ padding: '8px 10px', fontWeight: 500 }}>配套状态</th>
                     <th style={{ padding: '8px 10px', fontWeight: 500 }}>固件编码与版本</th>
                     <th style={{ padding: '8px 10px', fontWeight: 500 }}>最低 Bootloader</th>

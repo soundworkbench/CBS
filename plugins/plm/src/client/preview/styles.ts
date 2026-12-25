@@ -12,7 +12,7 @@ export const styles = `
   font-weight:500;display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;flex-shrink:0}
 .rd-pv-ghost:hover{background:var(--muted);color:var(--foreground)}
 .rd-pv-fname{font-size:13.5px;font-weight:600;color:var(--foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.rd-pv-ver{font-size:11px;font-weight:500;padding:1px 7px;border-radius:999px;background:var(--muted);color:var(--muted-foreground);white-space:nowrap;flex-shrink:0}
+.rd-pv-ver{font-size:12px;font-weight:500;padding:1px 7px;border-radius:999px;background:var(--muted);color:var(--muted-foreground);white-space:nowrap;flex-shrink:0}
 .rd-pv-vsep{width:1px;height:16px;background:var(--border);flex-shrink:0}
 .rd-pv-close{width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);
   display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:17px;line-height:1;flex-shrink:0}
@@ -30,8 +30,8 @@ export const styles = `
 .rd-pv-main{flex:1;display:flex;min-height:0;overflow:hidden}
 .rd-pv-tree{width:264px;flex:0 0 264px;border-right:1px solid var(--border);background:var(--card);overflow-y:auto;padding:12px;
   display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}
-.rd-pv-sec-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;font-weight:600;color:var(--muted-foreground);margin-bottom:6px}
-.rd-pv-link-btn{border:0;background:transparent;color:var(--primary);font:inherit;font-size:11.5px;font-weight:500;padding:0;cursor:pointer}
+.rd-pv-sec-head{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;font-weight:600;color:var(--muted-foreground);margin-bottom:6px}
+.rd-pv-link-btn{border:0;background:transparent;color:var(--primary);font:inherit;font-size:12px;font-weight:500;padding:0;cursor:pointer}
 .rd-pv-link-btn:disabled{opacity:.4;cursor:default}
 .rd-pv-views{display:flex;flex-direction:column;gap:2px}
 .rd-pv-view-btn{width:100%;text-align:left;padding:7px 9px;border:0;border-radius:6px;background:transparent;color:var(--foreground);
@@ -56,7 +56,7 @@ export const styles = `
 .rd-pv-raw-layers{border-top:1px solid var(--border);padding-top:10px}
 .rd-pv-raw-layers summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--muted-foreground);padding:4px 2px;user-select:none}
 .rd-pv-raw-list{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:220px;overflow-y:auto}
-.rd-pv-raw-item{font-size:11.5px;color:var(--muted-foreground);padding:3px 6px;border-radius:4px;display:flex;justify-content:space-between;gap:6px;background:var(--muted)}
+.rd-pv-raw-item{font-size:12px;color:var(--muted-foreground);padding:3px 6px;border-radius:4px;display:flex;justify-content:space-between;gap:6px;background:var(--muted)}
 .rd-pv-tree details:not(.rd-pv-raw-layers){padding-left:8px}
 .rd-pv-tree details:not(.rd-pv-raw-layers)>summary{cursor:pointer;padding:4px 0;font-size:12px;color:var(--muted-foreground)}
 .rd-pv-tree .rd-pv-tree-btn{display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:var(--foreground);font:inherit;font-size:12.5px;cursor:pointer;margin-bottom:2px}

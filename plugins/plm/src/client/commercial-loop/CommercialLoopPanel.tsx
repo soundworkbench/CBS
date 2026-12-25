@@ -298,15 +298,15 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
         <div style={mutedBoxStyle}>
-          <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>基准情景组合 NPV</div>
+          <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>基准情景组合 NPV</div>
           <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{formatMoneyK(kpis.totalNpvK)}</div>
         </div>
         <div style={mutedBoxStyle}>
-          <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>已冻结基线论证</div>
+          <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>已冻结基线论证</div>
           <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{kpis.frozenCount} 份</div>
         </div>
         <div style={mutedBoxStyle}>
-          <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>路标延期红线告警</div>
+          <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>路标延期红线告警</div>
           <div
             style={{
               fontSize: 18,
@@ -320,7 +320,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
           </div>
         </div>
         <div style={mutedBoxStyle}>
-          <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>上市复盘平均营收偏差</div>
+          <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>上市复盘平均营收偏差</div>
           <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
             {kpis.avgVariance !== null ? `${kpis.avgVariance > 0 ? '+' : ''}${kpis.avgVariance.toFixed(1)}%` : '—'}
           </div>

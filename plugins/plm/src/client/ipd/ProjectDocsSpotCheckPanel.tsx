@@ -389,7 +389,7 @@ export function ProjectDocsSpotCheckView({
                           {item.nodeCode ? `${item.nodeCode} ` : ''}
                           {item.nodeName}
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--muted-foreground)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
                           {item.stageLabel}
                           {item.nodeStatus ? ` · ${NODE_STATUS_TEXT[item.nodeStatus] ?? item.nodeStatus}` : ''}
                         </div>
@@ -418,7 +418,7 @@ export function ProjectDocsSpotCheckView({
                           <span>{item.deliverableName}</span>
                         </button>
                         {item.isRequired && (
-                          <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--muted-foreground)' }}>
+                          <span style={{ marginLeft: 6, fontSize: 12, color: 'var(--muted-foreground)' }}>
                             必交
                           </span>
                         )}
@@ -430,7 +430,7 @@ export function ProjectDocsSpotCheckView({
                             <StatusPill tone={item.quickPrecheck.passed ? 'ok' : 'danger'}>
                               {item.quickPrecheck.passed ? '预检通过' : '预检未达标'}
                             </StatusPill>
-                            <span style={{ fontSize: 11.5, color: item.quickPrecheck.passed ? 'var(--muted-foreground)' : 'var(--destructive)' }}>
+                            <span style={{ fontSize: 12, color: item.quickPrecheck.passed ? 'var(--muted-foreground)' : 'var(--destructive)' }}>
                               {item.quickPrecheck.passed
                                 ? item.quickPrecheck.summary
                                 : item.quickPrecheck.issues.join('；') || item.quickPrecheck.summary}
@@ -447,7 +447,7 @@ export function ProjectDocsSpotCheckView({
                           {item.verificationStatus === 'rejected' && item.rejectionReason && (
                             <span
                               data-testid={`spot-check-rejection-reason-${rowId}`}
-                              style={{ fontSize: 11.5, color: 'var(--destructive)', fontWeight: 500 }}
+                              style={{ fontSize: 12, color: 'var(--destructive)', fontWeight: 500 }}
                             >
                               整改意见：{item.rejectionReason}
                             </span>
@@ -459,7 +459,7 @@ export function ProjectDocsSpotCheckView({
                         <div style={{ color: 'var(--foreground)' }}>
                           {item.uploadedBy || item.owner.role || '—'}
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>
+                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>
                           {formatUploadTime(item.uploadedAt)}
                         </div>
                       </TableCell>
@@ -495,11 +495,11 @@ export function ProjectDocsSpotCheckView({
                               </Button>
                             )}
                             {!canApprove && !canReject && (
-                              <span style={{ fontSize: 11.5, color: 'var(--muted-foreground)' }}>待责任人重传</span>
+                              <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>待责任人重传</span>
                             )}
                           </div>
                         ) : (
-                          <span style={{ fontSize: 11.5, color: 'var(--muted-foreground)' }}>只读</span>
+                          <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>只读</span>
                         )}
                       </TableCell>
                     </TableRow>

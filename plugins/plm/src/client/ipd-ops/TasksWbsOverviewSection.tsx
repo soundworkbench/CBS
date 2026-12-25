@@ -39,7 +39,7 @@ const BULK_CONTROL_STYLE: React.CSSProperties = {
 };
 
 const BULK_BADGE_BASE: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   padding: '2px 8px',
   borderRadius: 6,
   whiteSpace: 'nowrap',

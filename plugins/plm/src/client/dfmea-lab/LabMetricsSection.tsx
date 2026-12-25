@@ -193,7 +193,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
           </button>
         </div>
         {comparison && (
-          <span style={{ fontSize: 11, color: TEXT_SECONDARY }}>
+          <span style={{ fontSize: 12, color: TEXT_SECONDARY }}>
             已对比版本：{comparison.hw_revs.join(' → ') || '暂无多版本数据'}
           </span>
         )}
@@ -222,7 +222,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
                 <tr key={s.group_key} style={{ borderBottom: BORDER_SUBTLE }}>
                   <td style={{ padding: '7px 8px' }}>
                     <div style={{ fontWeight: 600 }}>{s.label}</div>
-                    <div style={{ fontSize: 10, color: TEXT_MUTED }}>
+                    <div style={{ fontSize: 12, color: TEXT_MUTED }}>
                       {LAB_TEST_DOMAIN_LABELS[s.test_domain]} · {s.test_standard}
                     </div>
                   </td>
@@ -238,7 +238,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
                           marginTop: 2,
                           padding: '1px 6px',
                           borderRadius: 999,
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: 600,
                           backgroundColor: 'var(--cs-warning-bg)',
                           color: 'var(--cs-warning-fg)',
@@ -264,7 +264,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
                             {pt.normalizedValue !== null &&
                               pt.normalizedUnit &&
                               pt.unit.toLowerCase() !== pt.normalizedUnit.toLowerCase() && (
-                                <span style={{ fontSize: 10, color: TEXT_MUTED }}>
+                                <span style={{ fontSize: 12, color: TEXT_MUTED }}>
                                   (= {pt.normalizedValue} {pt.normalizedUnit})
                                 </span>
                               )}
@@ -333,7 +333,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
                 </span>
                 <span
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     padding: '2px 7px',
                     borderRadius: 6,
                     backgroundColor: SURFACE_MUTED,
@@ -344,7 +344,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
                   {report.test_standard}
                 </span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: TEXT_MUTED }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: TEXT_MUTED }}>
                 <span>HW {report.hw_rev}</span>
                 {report.fw_version && <span>FW {report.fw_version}</span>}
                 {report.lab_name && <span>{report.lab_name}</span>}

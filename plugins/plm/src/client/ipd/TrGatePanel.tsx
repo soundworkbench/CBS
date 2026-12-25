@@ -47,7 +47,7 @@ const TR_CHECK_COLUMNS: readonly WorkbenchColumn<TrCheckItem>[] = [
           <span>{check.label}</span>
           {check.isVeto && <span style={mutedPillStyle}>一票否决</span>}
         </div>
-        <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted, marginTop: '2px' }}>
+        <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted, marginTop: '2px' }}>
           {IPD_TR_CHECK_SOURCE_LABELS[check.source] ?? check.source}
         </div>
       </div>

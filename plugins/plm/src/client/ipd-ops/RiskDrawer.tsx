@@ -314,7 +314,7 @@ export function RiskDrawer({
             marginTop: 12,
             padding: '8px 10px',
             borderTop: NEUTRAL_BORDER,
-            fontSize: 11.5,
+            fontSize: 12,
             color: IPD_OPS_TOKENS.textSecondary,
             display: 'flex',
             flexWrap: 'wrap',

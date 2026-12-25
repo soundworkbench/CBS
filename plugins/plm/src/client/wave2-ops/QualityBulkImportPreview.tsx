@@ -85,7 +85,7 @@ function MetricCard({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 5,
-          fontSize: 11.5,
+          fontSize: 12,
           color: WAVE2_TOKENS.textSecondary,
         }}
       >

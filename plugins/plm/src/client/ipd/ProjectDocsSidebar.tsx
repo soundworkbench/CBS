@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, FileText, Search, X } from 'lucide-react';
+import { QuickFilterStrip } from '@soundworkbench/workbench-kit';
 import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import type {
   ProjectDocItemDto,
@@ -149,56 +150,28 @@ export function ProjectDocsTreeNav({
       </div>
 
       {/* Stage filter pills */}
-      <div
-        role="group"
-        aria-label="阶段筛选"
-        style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}
-      >
-        <button
-          type="button"
-          data-docs-stage-pill="all"
-          aria-pressed={selectedStage === ''}
-          onClick={() => onSelectStage('')}
-          style={{
-            height: 24,
-            padding: '0 9px',
-            borderRadius: 999,
-            border: '1px solid var(--border)',
-            background: selectedStage === '' ? 'var(--primary)' : 'var(--muted)',
-            color: selectedStage === '' ? 'var(--primary-foreground)' : 'var(--foreground)',
-            fontSize: 11.5,
-            fontWeight: 500,
-            cursor: 'pointer',
-          }}
-        >
-          全部
-        </button>
-        {stages.map((st) => {
-          const active = selectedStage === st.stageKey;
-          return (
-            <button
-              key={st.stageKey}
-              type="button"
-              data-docs-stage-pill={st.stageKey}
-              aria-pressed={active}
-              onClick={() => onSelectStage(st.stageKey)}
-              style={{
-                height: 24,
-                padding: '0 9px',
-                borderRadius: 999,
-                border: '1px solid var(--border)',
-                background: active ? 'var(--primary)' : 'var(--muted)',
-                color: active ? 'var(--primary-foreground)' : 'var(--foreground)',
-                fontSize: 11.5,
-                fontWeight: 500,
-                cursor: 'pointer',
-              }}
-            >
-              {st.stageLabel} {st.uploadedCount}/{st.totalCount}
-            </button>
-          );
-        })}
-      </div>
+      <QuickFilterStrip
+        label="阶段筛选"
+        groups={[
+          {
+            key: 'stage',
+            label: '阶段筛选',
+            selection: 'one',
+            options: [
+              { value: '__all__', label: '全部' },
+              ...stages.map((st) => ({
+                value: st.stageKey,
+                label: `${st.stageLabel} ${st.uploadedCount}/${st.totalCount}`,
+              })),
+            ],
+          },
+        ]}
+        value={selectedStage ? { stage: [selectedStage] } : { stage: ['__all__'] }}
+        onChange={(next) => {
+          const picked = next.stage?.[0];
+          onSelectStage(!picked || picked === '__all__' ? '' : picked);
+        }}
+      />
 
       {/* Only uploaded toggle */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 2px' }}>
@@ -220,7 +193,7 @@ export function ProjectDocsTreeNav({
             padding: '3px 10px',
             background: onlyUploaded ? 'var(--accent)' : 'var(--background)',
             color: onlyUploaded ? 'var(--foreground)' : 'var(--muted-foreground)',
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: onlyUploaded ? 600 : 500,
             cursor: 'pointer',
           }}

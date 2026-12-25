@@ -57,7 +57,7 @@ export const pillStyle: React.CSSProperties = {
   borderRadius: 999,
   border: COLLAB_BORDER,
   background: COLLAB_TOKENS.surfaceMuted,
-  fontSize: 11.5,
+  fontSize: 12,
   color: COLLAB_TOKENS.textPrimary,
 };
 
@@ -118,7 +118,7 @@ export const avatarCircleStyle: React.CSSProperties = {
   borderRadius: 999,
   background: COLLAB_TOKENS.surfaceMuted,
   border: COLLAB_BORDER,
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: 600,
   color: COLLAB_TOKENS.brand,
 };

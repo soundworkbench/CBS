@@ -287,7 +287,7 @@ export function PartEngineeringEditor({
               border: BORDER_SUBTLE,
               backgroundColor: SURFACE_MUTED,
               color: TEXT_SECONDARY,
-              fontSize: 11,
+              fontSize: 12,
               fontFamily: 'ui-monospace, SFMono-Regular, monospace',
             }}
           >

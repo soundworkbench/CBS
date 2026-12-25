@@ -92,7 +92,7 @@ export function AiPrereviewDetailsSection({
                           border: `1px solid ${badge.border}`,
                           backgroundColor: badge.bg,
                           color: badge.color,
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: 600,
                         }}
                       >
@@ -201,7 +201,7 @@ export function AiPrereviewDetailsSection({
                             border: `1px solid ${sev.border}`,
                             backgroundColor: sev.bg,
                             color: sev.text,
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: 600,
                           }}
                         >
@@ -219,7 +219,7 @@ export function AiPrereviewDetailsSection({
                     </div>
                     <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>{f.evidenceSummary}</div>
                     {f.recommendedAction ? (
-                      <div style={{ fontSize: 11, color: TEXT_MUTED }}>
+                      <div style={{ fontSize: 12, color: TEXT_MUTED }}>
                         责任角色：{f.ownerRole ?? 'PDT经理'} ｜ 建议动作：{f.recommendedAction}
                       </div>
                     ) : null}

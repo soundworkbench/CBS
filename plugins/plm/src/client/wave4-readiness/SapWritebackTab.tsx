@@ -271,7 +271,7 @@ export function SapWritebackTab({
             ) : (
               <span
                 data-testid={`sap-approve-locked-${rec.id}`}
-                style={{ fontSize: 11, color: TEXT_MUTED, alignSelf: 'center' }}
+                style={{ fontSize: 12, color: TEXT_MUTED, alignSelf: 'center' }}
               >
                 {rec.submitted_by_user_id === data?.permissions?.currentUserId
                   ? '提交人不能审批自己的预演单'
@@ -291,7 +291,7 @@ export function SapWritebackTab({
             ) : (
               <span
                 data-testid={`sap-dryrun-locked-${rec.id}`}
-                style={{ fontSize: 11, color: TEXT_MUTED, alignSelf: 'center' }}
+                style={{ fontSize: 12, color: TEXT_MUTED, alignSelf: 'center' }}
               >
                 仅系统管理员或平台管理员可执行预演
               </span>

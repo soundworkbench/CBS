@@ -43,7 +43,7 @@ const control = {
   fontSize: 12,
   fontFamily: 'inherit',
 } satisfies CSSProperties;
-const small = { fontSize: 11, color: muted } satisfies CSSProperties;
+const small = { fontSize: 12, color: muted } satisfies CSSProperties;
 const caption = { margin: 0, fontSize: 12, color: muted } satisfies CSSProperties;
 const heading = { margin: 0, fontSize: 16, color: text, fontWeight: 650 } satisfies CSSProperties;
 const number = { fontSize: 20, fontWeight: 700, color: brand, fontVariantNumeric: 'tabular-nums' } satisfies CSSProperties;
@@ -91,7 +91,7 @@ export function gtmChip(tone: GtmTone = 'neutral'): CSSProperties {
     borderWidth: 1,
     borderStyle: 'solid',
     borderRadius: 6,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: 600,
   };
 }

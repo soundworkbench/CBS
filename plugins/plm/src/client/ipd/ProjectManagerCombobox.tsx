@@ -377,7 +377,7 @@ export function ProjectManagerCombobox({
           {effectiveSource === 'project_fallback' && (
             <div
               style={{
-                fontSize: '11px',
+                fontSize: '12px',
                 color: IPD_TOKENS.textMuted,
                 padding: '4px 8px 6px',
                 borderBottom: `1px solid ${IPD_TOKENS.border}`,
@@ -426,7 +426,7 @@ export function ProjectManagerCombobox({
                 >
                   <span>{name}</span>
                   {selected && (
-                    <span style={{ fontSize: '11px', color: IPD_TOKENS.brand }}>已选</span>
+                    <span style={{ fontSize: '12px', color: IPD_TOKENS.brand }}>已选</span>
                   )}
                 </div>
               );

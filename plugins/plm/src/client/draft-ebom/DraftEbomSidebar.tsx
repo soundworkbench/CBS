@@ -266,7 +266,7 @@ export function DraftList({
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 5,
-                      fontSize: 11,
+                      fontSize: 12,
                       color: DRAFT_EBOM_TOKENS.textSecondary,
                     }}
                   >
@@ -290,7 +290,7 @@ export function DraftList({
                     display: 'flex',
                     alignItems: 'center',
                     gap: 8,
-                    fontSize: 11,
+                    fontSize: 12,
                     color: DRAFT_EBOM_TOKENS.textSecondary,
                   }}
                 >

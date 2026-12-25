@@ -107,7 +107,7 @@ export const DrawingAnnotations: React.FC<DrawingAnnotationsProps> = ({
           <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: TEXT_PRIMARY }}>
             审图锚点批注 ({filteredMarkups.length}/{markups.length})
           </h3>
-          <p style={{ margin: '2px 0 0', fontSize: 11, color: TEXT_MUTED }}>
+          <p style={{ margin: '2px 0 0', fontSize: 12, color: TEXT_MUTED }}>
             点击左侧图纸落点添加批注，支持一键转统一缺陷或 ECR
           </p>
         </div>
@@ -290,7 +290,7 @@ export const DrawingAnnotations: React.FC<DrawingAnnotationsProps> = ({
                 </span>
                 <span
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     padding: '1px 7px',
                     borderRadius: 6,
                     backgroundColor: statusStyle.bg,
@@ -309,7 +309,7 @@ export const DrawingAnnotations: React.FC<DrawingAnnotationsProps> = ({
                 </p>
               )}
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 11, color: TEXT_MUTED }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12, color: TEXT_MUTED }}>
                 <span>
                   P{markup.page_number} ({formatCoordPercent(markup.x_ratio)},{' '}
                   {formatCoordPercent(markup.y_ratio)})

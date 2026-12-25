@@ -345,7 +345,7 @@ export const PRE_RESEARCH_CSS = `
   border: 1px solid var(--border);
   background: var(--muted);
   color: color-mix(in srgb, var(--foreground) 80%, var(--muted-foreground));
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.3;
   white-space: nowrap;
@@ -413,7 +413,7 @@ export const PRE_RESEARCH_CSS = `
   min-width: 0;
 }
 .cry-rd-root .pr-metric-mini-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   white-space: nowrap;
   overflow: hidden;
@@ -577,7 +577,7 @@ export const PRE_RESEARCH_CSS = `
   white-space: nowrap;
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   padding: 1px 6px;
   border-radius: 999px;
@@ -716,7 +716,7 @@ export const PRE_RESEARCH_CSS = `
   border-color: var(--primary);
 }
 .cry-rd-root .pr-step-num {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
@@ -991,7 +991,7 @@ export const PRE_RESEARCH_CSS = `
   padding: 10px 12px;
 }
 .cry-rd-root .pr-kv-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   margin-bottom: 4px;
 }

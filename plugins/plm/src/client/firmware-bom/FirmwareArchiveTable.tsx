@@ -54,7 +54,7 @@ export function FirmwareArchiveTable({
     <div style={{ ...CARD_STYLE, padding: 0, overflow: 'hidden' }}>
       <Table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
         <thead>
-          <tr style={{ fontSize: 11, color: TEXT_MUTED, backgroundColor: SURFACE_MUTED }}>
+          <tr style={{ fontSize: 12, color: TEXT_MUTED, backgroundColor: SURFACE_MUTED }}>
             <th style={{ padding: '9px 12px', fontWeight: 500 }}>固件编码与版本</th>
             <th style={{ padding: '9px 12px', fontWeight: 500 }}>类型 / 目标芯片</th>
             <th style={{ padding: '9px 12px', fontWeight: 500 }}>受控镜像文件</th>
@@ -97,11 +97,11 @@ export function FirmwareArchiveTable({
                     <div style={{ fontSize: 12, color: TEXT_PRIMARY }}>
                       {FIRMWARE_KIND_LABELS[fw.firmware_kind]}
                     </div>
-                    <div style={{ fontSize: 11, color: TEXT_MUTED }}>{fw.target_mcu}</div>
+                    <div style={{ fontSize: 12, color: TEXT_MUTED }}>{fw.target_mcu}</div>
                   </td>
                   <td style={{ padding: '9px 12px' }}>
                     <div style={{ fontSize: 12, color: TEXT_PRIMARY }}>{fw.file_name}</div>
-                    <div style={{ fontSize: 11, color: TEXT_MUTED }}>
+                    <div style={{ fontSize: 12, color: TEXT_MUTED }}>
                       {formatFileSizeBytes(fw.file_size_bytes)}
                       {fw.vault_file_id ? ` · Vault #${fw.vault_file_id}` : ''}
                     </div>
@@ -115,7 +115,7 @@ export function FirmwareArchiveTable({
                       style={{
                         ...BTN_SECONDARY_STYLE,
                         padding: '3px 8px',
-                        fontSize: 11,
+                        fontSize: 12,
                         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                       }}
                     >
@@ -138,7 +138,7 @@ export function FirmwareArchiveTable({
                     </span>
                   </td>
                   {showRelease && (
-                    <td style={{ padding: '9px 12px', fontSize: 11, color: TEXT_MUTED }}>
+                    <td style={{ padding: '9px 12px', fontSize: 12, color: TEXT_MUTED }}>
                       <div>{fw.released_by_name}</div>
                       <div>{formatShortDate(fw.released_at)}</div>
                     </td>
@@ -195,7 +195,7 @@ export function FirmwareArchiveTable({
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 4,
-                            fontSize: 11,
+                            fontSize: 12,
                             color: TEXT_MUTED,
                           }}
                         >

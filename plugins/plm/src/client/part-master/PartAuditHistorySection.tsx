@@ -100,17 +100,17 @@ export function PartAuditHistorySection({
                   <span style={{ fontWeight: 500, color: TEXT_PRIMARY }}>
                     {log.actor_name} · {PART_AUDIT_SOURCE_LABELS[log.source] ?? log.source}
                   </span>
-                  <span style={{ fontSize: 11, color: TEXT_MUTED }}>
+                  <span style={{ fontSize: 12, color: TEXT_MUTED }}>
                     v{log.lock_version_before} → v{log.lock_version_after} ·{' '}
                     {formatAuditTimestamp(log.changed_at)}
                   </span>
                 </div>
                 {log.reason && (
-                  <div style={{ fontSize: 11, color: TEXT_SECONDARY }}>说明：{log.reason}</div>
+                  <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>说明：{log.reason}</div>
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {log.diff_json.map((d) => (
-                    <div key={d.field} style={{ fontSize: 11, color: TEXT_SECONDARY }}>
+                    <div key={d.field} style={{ fontSize: 12, color: TEXT_SECONDARY }}>
                       <strong style={{ color: TEXT_PRIMARY }}>
                         {PLM_ENGINEERING_FIELD_LABELS[d.field as PlmEngineeringFieldKey] ?? d.field}
                       </strong>

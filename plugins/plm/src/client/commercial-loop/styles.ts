@@ -93,7 +93,7 @@ export const thStyle: React.CSSProperties = {
   background: CL_TOKENS.surfaceMuted,
   color: CL_TOKENS.textSecondary,
   fontWeight: 600,
-  fontSize: 11.5,
+  fontSize: 12,
   whiteSpace: 'nowrap',
 };
 

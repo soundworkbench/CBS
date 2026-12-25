@@ -336,7 +336,7 @@ export function ProjectTeamConfigCard({
                   <span style={{ fontSize: '12.5px', fontWeight: 600, color: IPD_TOKENS.textPrimary }}>
                     {role.roleName}
                   </span>
-                  <span style={{ fontSize: '11px', color: IPD_TOKENS.textMuted }}>
+                  <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
                     {assigned.length > 0 ? `${assigned.length} 人` : '未指定'}
                   </span>
                 </div>

@@ -295,7 +295,7 @@ export function FirmwareArchiveModal({
             onChange={(e) => setForm((prev) => ({ ...prev, sha256: e.target.value }))}
             required
           />
-          <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 3 }}>
+          <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 3 }}>
             当前长度：{form.sha256.trim().length} / 64 · 已发布受控后摘要与文件名将永久锁定防篡改
           </div>
         </div>

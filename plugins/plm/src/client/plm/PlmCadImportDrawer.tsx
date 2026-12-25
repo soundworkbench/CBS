@@ -75,7 +75,7 @@ export function PlmCadImportDrawer({
             <span className="plm-wu-parent-name" title={r.sapName || r.inputName}>
               {r.sapName || r.inputName || r.sapCode}
             </span>
-            <span className="plm-code" style={{ fontSize: 11 }}>
+            <span className="plm-code" style={{ fontSize: 12 }}>
               {r.sapCode}
               {r.designator ? ` · ${r.designator}` : ''}
             </span>

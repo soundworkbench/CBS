@@ -473,7 +473,7 @@ export function SavedViewsBar({
       ) : null}
 
       {errorMsg ? (
-        <div data-testid="saved-views-error" style={{ fontSize: 11, color: 'var(--cs-danger-fg)' }}>
+        <div data-testid="saved-views-error" style={{ fontSize: 12, color: 'var(--cs-danger-fg)' }}>
           {errorMsg}
         </div>
       ) : null}

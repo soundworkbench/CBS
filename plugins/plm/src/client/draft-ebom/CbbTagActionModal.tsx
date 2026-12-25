@@ -352,7 +352,7 @@ export function CbbTagActionModal({
                       />
                       {grade}
                     </span>
-                    <span style={{ fontSize: 11, color: DRAFT_EBOM_TOKENS.textSecondary }}>
+                    <span style={{ fontSize: 12, color: DRAFT_EBOM_TOKENS.textSecondary }}>
                       {GRADE_DESCRIPTIONS[grade]}
                     </span>
                   </button>

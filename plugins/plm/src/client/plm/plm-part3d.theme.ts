@@ -64,7 +64,7 @@ export const PLM_PART3D_CSS = `
   background: var(--primary);
   color: var(--primary-foreground);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -82,7 +82,7 @@ export const PLM_PART3D_CSS = `
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .cry-rd-root .plm-drawer-3d-cta {
   flex-shrink: 0;
@@ -145,7 +145,7 @@ export const PLM_PART3D_CSS = `
   gap: 5px;
 }
 .cry-rd-root .plm-drawer-3d-empty-err {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--destructive);
 }
 

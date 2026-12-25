@@ -192,7 +192,7 @@ export function partCategoryBadge(category: BomPartReuseCategory): {
     display: 'inline-block',
     padding: '2px 8px',
     borderRadius: CTS_TOKENS.radiusPill,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
     whiteSpace: 'nowrap',
   };

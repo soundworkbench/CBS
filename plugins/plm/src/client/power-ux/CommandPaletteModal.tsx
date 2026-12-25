@@ -310,7 +310,7 @@ export function CommandPaletteModal({
               borderRadius: 6,
               background: SURFACE_MUTED,
               color: TEXT_SECONDARY,
-              fontSize: 11,
+              fontSize: 12,
               cursor: 'pointer',
             }}
           >
@@ -373,7 +373,7 @@ export function CommandPaletteModal({
                   alignItems: 'center',
                   gap: 6,
                   padding: '4px 8px 6px',
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 600,
                   color: TEXT_SECONDARY,
                   letterSpacing: '0.02em',
@@ -455,7 +455,7 @@ export function CommandPaletteModal({
                           {item.subtitle ? (
                             <div
                               style={{
-                                fontSize: 11,
+                                fontSize: 12,
                                 color: TEXT_SECONDARY,
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
@@ -476,7 +476,7 @@ export function CommandPaletteModal({
                               borderRadius: 999,
                               background: SURFACE,
                               color: TEXT_SECONDARY,
-                              fontSize: 11,
+                              fontSize: 12,
                               whiteSpace: 'nowrap',
                             }}
                           >
@@ -503,7 +503,7 @@ export function CommandPaletteModal({
             padding: '8px 14px',
             borderTop: BORDER,
             background: SURFACE_MUTED,
-            fontSize: 11,
+            fontSize: 12,
             color: TEXT_SECONDARY,
           }}
         >

@@ -151,7 +151,7 @@ export function FeishuApprovalLogPanel({
       cell: (card) => (
         <div data-testid={`feishu-card-row-${card.cardToken}`}>
           <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>{card.cardToken}</div>
-          <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 3 }}>
+          <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 3 }}>
             {FEISHU_APPROVAL_TARGET_LABELS[card.targetType]} · {card.targetId}
           </div>
         </div>
@@ -163,7 +163,7 @@ export function FeishuApprovalLogPanel({
       cell: (card) => (
         <div>
           <div style={{ fontWeight: 500 }}>{card.title}</div>
-          <span style={{ display: 'inline-block', marginTop: 4, fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>
+          <span style={{ display: 'inline-block', marginTop: 4, fontSize: 12, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>
             {deliveryLabels[card.deliveryMode]}
           </span>
         </div>
@@ -175,7 +175,7 @@ export function FeishuApprovalLogPanel({
       cell: (card) => {
         const st = CARD_STATUS_BADGE[card.status];
         return (
-          <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
+          <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
             {FEISHU_APPROVAL_STATUS_LABELS[card.status]}
           </span>
         );
@@ -245,7 +245,7 @@ export function FeishuApprovalLogPanel({
             { label: '仅预览', value: data?.dryRunCount ?? 0, testId: 'feishu-kpi-dryrun' },
           ].map((kpi) => (
             <div key={kpi.testId} data-testid={kpi.testId} style={KPI_BOX}>
-              <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{kpi.label}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{kpi.label}</div>
               <div style={{ fontSize: 20, fontWeight: 600, marginTop: 2 }}>{kpi.value}</div>
             </div>
           ))}

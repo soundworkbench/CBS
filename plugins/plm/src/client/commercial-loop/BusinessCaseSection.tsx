@@ -310,7 +310,7 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                   <tr key={item.id}>
                     <td style={tdStyle}>
                       <div style={{ fontWeight: 600 }}>{item.project_code}</div>
-                      <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>
+                      <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>
                         {item.title} · {item.product_line}
                       </div>
                     </td>
@@ -333,7 +333,7 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                     </td>
                     <td style={tdStyle}>
                       {isFrozen ? (
-                        <span style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ fontSize: 12, color: CL_TOKENS.textSecondary, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <Lock size={12} /> 不可篡改
                         </span>
                       ) : !canFreeze || item.title.startsWith('【待测算】') ? '—' : (

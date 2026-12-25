@@ -219,7 +219,7 @@ export function AiPrereviewBriefView({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 5,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 600,
                         color: theme.text,
                       }}
@@ -228,10 +228,10 @@ export function AiPrereviewBriefView({
                       {item.readiness_score} 分
                     </span>
                   </div>
-                  <div style={{ fontSize: 11, color: TEXT_SECONDARY }}>
+                  <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>
                     {AI_PREREVIEW_VERDICT_LABELS[item.overall_verdict]} · 否决未过 {item.veto_fail_count} 项
                   </div>
-                  <div style={{ fontSize: 11, color: TEXT_MUTED }}>
+                  <div style={{ fontSize: 12, color: TEXT_MUTED }}>
                     {item.actor_name} · {formatRunTimestamp(item.created_at)}
                   </div>
                 </button>

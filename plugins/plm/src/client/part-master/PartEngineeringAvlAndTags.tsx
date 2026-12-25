@@ -128,7 +128,7 @@ export function PartEngineeringAvlAndTags({
                   border: active ? `1px solid ${TEXT_PRIMARY}` : BORDER_SUBTLE,
                   backgroundColor: active ? TEXT_PRIMARY : SURFACE_BASE,
                   color: active ? 'var(--primary-foreground)' : TEXT_SECONDARY,
-                  fontSize: 11,
+                  fontSize: 12,
                   cursor: readOnly ? 'default' : 'pointer',
                 }}
               >
@@ -176,7 +176,7 @@ export function PartEngineeringAvlAndTags({
               type="button"
               data-pm-avl-add="true"
               onClick={addAvlRow}
-              style={{ ...BTN_SECONDARY_STYLE, padding: '3px 8px', fontSize: 11 }}
+              style={{ ...BTN_SECONDARY_STYLE, padding: '3px 8px', fontSize: 12 }}
             >
               <Plus size={12} />
               新增供应商

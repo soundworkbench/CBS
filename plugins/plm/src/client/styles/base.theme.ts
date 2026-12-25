@@ -720,7 +720,7 @@ export const SCOPED_WORKBENCH_CSS = `
   transform: translateX(-50%);
   background: var(--primary);
   color: var(--primary-foreground);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.01em;
   padding: 1px 7px;
@@ -1174,7 +1174,7 @@ export const SCOPED_WORKBENCH_CSS = `
 }
 
 .cry-rd-root .waist-gtitle{
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted-foreground);
   letter-spacing: 0.01em;
@@ -1198,7 +1198,7 @@ export const SCOPED_WORKBENCH_CSS = `
   background: var(--background);
   color: var(--foreground);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.3;
   cursor: pointer;
   text-align: left;
@@ -1276,7 +1276,7 @@ export const SCOPED_WORKBENCH_CSS = `
 }
 
 .cry-rd-root .ptree-fam-meta{
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   display: flex;
   align-items: center;
@@ -1436,7 +1436,7 @@ export const SCOPED_WORKBENCH_CSS = `
 .cry-rd-root .ttree-st{
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--muted-foreground);
 }
@@ -1764,7 +1764,7 @@ export const SCOPED_WORKBENCH_CSS = `
   display: inline-flex;
   align-items: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--foreground);
   padding: 1px 6px;
@@ -1780,7 +1780,7 @@ export const SCOPED_WORKBENCH_CSS = `
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--background);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--foreground);
   white-space: nowrap;
 }
@@ -1790,7 +1790,7 @@ export const SCOPED_WORKBENCH_CSS = `
   align-items: center;
   padding: 1px 7px;
   border-radius: var(--r-pill, 99999px);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1818,7 +1818,7 @@ export const SCOPED_WORKBENCH_CSS = `
   gap: 4px;
   padding: 2px 8px;
   border-radius: var(--r-pill, 99999px);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1952,7 +1952,7 @@ export const SCOPED_WORKBENCH_CSS = `
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--background);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   text-align: center;
   white-space: nowrap;
@@ -1987,7 +1987,7 @@ export const SCOPED_WORKBENCH_CSS = `
   align-items: center;
   padding: 1px 6px;
   border-radius: var(--radius);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -2026,7 +2026,7 @@ export const SCOPED_WORKBENCH_CSS = `
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 
@@ -2078,7 +2078,7 @@ export const SCOPED_WORKBENCH_CSS = `
   gap: 4px;
   padding: 2px 8px;
   border-radius: var(--r-pill, 99999px);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -2153,7 +2153,7 @@ export const SCOPED_WORKBENCH_CSS = `
 }
 
 .cry-rd-root .plm-arch-head span{
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   white-space: nowrap;
 }
@@ -2265,7 +2265,7 @@ export const SCOPED_WORKBENCH_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   pointer-events: none;
 }

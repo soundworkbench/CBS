@@ -361,7 +361,7 @@ export const DfmeaLabPanel: React.FC<DfmeaLabPanelProps> = ({
               padding: '10px 14px',
             }}
           >
-            <div style={{ fontSize: 11, color: TEXT_MUTED }}>{kpi.label}</div>
+            <div style={{ fontSize: 12, color: TEXT_MUTED }}>{kpi.label}</div>
             <div style={{ fontSize: 20, fontWeight: 700, color: kpi.accent, marginTop: 2 }}>
               {kpi.value}
             </div>

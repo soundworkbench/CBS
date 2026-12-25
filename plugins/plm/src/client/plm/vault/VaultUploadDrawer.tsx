@@ -417,7 +417,7 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
         </div>
         <div className="cs-deliv-row">
           <span className="plm-muted">文档主对象 ID</span>
-          <span className="plm-code" style={{ fontSize: 11 }}>
+          <span className="plm-code" style={{ fontSize: 12 }}>
             {file.docMasterId}
           </span>
         </div>

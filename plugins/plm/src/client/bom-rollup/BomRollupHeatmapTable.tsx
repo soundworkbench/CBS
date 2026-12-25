@@ -293,7 +293,7 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
                         gap: 4,
                         padding: '2px 7px',
                         borderRadius: 999,
-                        fontSize: 11,
+                        fontSize: 12,
                         border: `1px solid ${ROLLUP_TOKENS.healthyGreenBorder}`,
                         background: ROLLUP_TOKENS.healthyGreenBg,
                         color: ROLLUP_TOKENS.healthyGreen,
@@ -313,7 +313,7 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
                             gap: 4,
                             padding: '2px 7px',
                             borderRadius: 999,
-                            fontSize: 11,
+                            fontSize: 12,
                             border: `1px solid ${palette.border}`,
                             background: palette.bg,
                             color: palette.text,
@@ -346,7 +346,7 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
                 <div style={{ fontWeight: 500 }}>
                   {formatQty(item.total_qty_per_unit)} {item.unit}
                 </div>
-                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary }}>
                   L{item.min_level}
                   {item.max_level !== item.min_level ? `~L${item.max_level}` : ''} ·{' '}
                   {item.occurrences} 处
@@ -354,7 +354,7 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
               </td>
               <td style={TD_STYLE}>
                 <div style={{ fontSize: 12 }}>有效 AVL: {item.valid_avl_count}</div>
-                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary }}>
                   活跃替代: {item.active_substitute_count}
                 </div>
               </td>
@@ -366,7 +366,7 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
                       ? formatCny(item.target_unit_cost_cny)
                       : '区间受控'}
                 </div>
-                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary }}>
                   {item.cost_tier ? COST_TIER_LABELS[item.cost_tier] : '未定档'}
                 </div>
               </td>
@@ -378,7 +378,7 @@ export const BomRollupHeatmapTable: React.FC<BomRollupHeatmapTableProps> = ({
                       ? formatCny(item.extended_cost_cny)
                       : '脱敏受控'}
                 </div>
-                <div style={{ fontSize: 11, color: ROLLUP_TOKENS.textSecondary }}>
+                <div style={{ fontSize: 12, color: ROLLUP_TOKENS.textSecondary }}>
                   {canManageCosts && item.cost_share_pct !== null
                     ? `占比 ${item.cost_share_pct}%`
                     : '仅管理员见明细价'}

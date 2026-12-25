@@ -191,7 +191,7 @@ export function pillStyle(
     alignItems: 'center',
     padding: '2px 9px',
     borderRadius: AC_TOKENS.radiusPill,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
     backgroundColor: map.bg,
     color: map.fg,

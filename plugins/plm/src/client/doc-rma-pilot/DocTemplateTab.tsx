@@ -338,7 +338,7 @@ export function DocTemplateTab({
                       </td>
                       <td style={TD_STYLE}>
                         <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{tpl.name}</div>
-                        <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
+                        <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>
                           {DOC_CATEGORY_LABELS[tpl.doc_category]} · 维护：{tpl.created_by_name}
                         </div>
                       </td>

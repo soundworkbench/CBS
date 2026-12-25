@@ -222,7 +222,7 @@ export function PilotBatchForm({
           options={projectOptions}
         />
         {projectList.length === 0 && (
-          <div data-testid="pilot-projects-empty-hint" style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 4 }}>
+          <div data-testid="pilot-projects-empty-hint" style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 4 }}>
             暂无可选研发项目，可不关联直接保存
           </div>
         )}

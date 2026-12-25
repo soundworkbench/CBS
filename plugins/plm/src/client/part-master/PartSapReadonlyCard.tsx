@@ -86,7 +86,7 @@ export function PartSapReadonlyCard({ part, complianceTags }: PartSapReadonlyCar
                 border: BORDER_SUBTLE,
                 backgroundColor: 'var(--cs-warning-bg)',
                 color: 'var(--cs-warning-fg)',
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 500,
               }}
             >
@@ -102,7 +102,7 @@ export function PartSapReadonlyCard({ part, complianceTags }: PartSapReadonlyCar
               border: BORDER_SUBTLE,
               backgroundColor: SURFACE_MUTED,
               color: TEXT_MUTED,
-              fontSize: 11,
+              fontSize: 12,
             }}
           >
             SAP 只读同步
@@ -182,7 +182,7 @@ export function PartSapReadonlyCard({ part, complianceTags }: PartSapReadonlyCar
             whiteSpace: 'pre-wrap',
           }}
         >
-          <div style={{ fontSize: 11, color: TEXT_MUTED, marginBottom: 4 }}>SAP 采购长文本</div>
+          <div style={{ fontSize: 12, color: TEXT_MUTED, marginBottom: 4 }}>SAP 采购长文本</div>
           {part.purchase_text}
         </div>
       )}
