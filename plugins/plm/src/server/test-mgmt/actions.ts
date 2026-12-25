@@ -18,6 +18,12 @@ import {
 } from './errors';
 import {
   addCasesToTestPlan,
+  archiveOrRestoreTestPlan,
+  batchDeleteTestCases,
+  batchMoveTestCases,
+  createTestPlanRound,
+  exportTestCases,
+  listTestPlanRounds,
   createIssueFromTestPlanRun,
   createTestCase,
   createTestPlan,
@@ -40,6 +46,8 @@ export const TEST_MGMT_READ_ACTION_NAMES = [
   'testCaseHistory',
   'testPlansList',
   'testPlanRunsList',
+  'testPlanRoundsList',
+  'testCasesExport',
   'testCoverageReport',
 ] as const;
 
@@ -51,6 +59,10 @@ export const TEST_MGMT_WRITE_ACTION_NAMES = [
   'testPlanCreate',
   'testPlanUpdate',
   'testPlanAddCases',
+  'testPlanRoundCreate',
+  'testPlanArchive',
+  'testCasesBatchMove',
+  'testCasesBatchDelete',
   'testPlanRunRecord',
   'testPlanRunCreateIssue',
 ] as const;
@@ -88,9 +100,7 @@ function resolveIntParam(
   keys: readonly string[],
 ): number {
   for (const key of keys) {
-    const qVal = parseOptionalInt(getQueryString(ctx, key));
-    if (qVal !== undefined) return qVal;
-    const bVal = body[key];
+    const bVal = getQueryString(ctx, key) ?? body[key];
     if (typeof bVal === 'number' && Number.isSafeInteger(bVal)) return bVal;
     if (typeof bVal === 'string' && /^\d+$/.test(bVal.trim())) {
       const parsed = Number.parseInt(bVal.trim(), 10);
@@ -127,7 +137,14 @@ function wrapGuarded(
       else assertTestMgmtWriteAccess(actor, label);
 
       const data = await fn(ctx, lookupDb, actor);
-      sendJson(ctx, data, successStatus);
+      if (Buffer.isBuffer(data)) {
+        ctx.withoutDataWrapping = true;
+        ctx.status = successStatus;
+        ctx.set?.('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        ctx.set?.('Content-Disposition', 'attachment; filename="test-cases.xlsx"');
+        ctx.set?.('Cache-Control', 'private, no-store');
+        ctx.body = data;
+      } else sendJson(ctx, data, successStatus);
     } catch (err) {
       handleTestMgmtError(ctx, err);
     }
@@ -206,10 +223,28 @@ export function createTestMgmtActions(
       return getTestCaseHistory(lookupDb, caseId);
     }),
 
+    testCasesBatchMove: wrapGuarded(db, 'write', '批量移动测试用例', (ctx, lookupDb, actor) =>
+      batchMoveTestCases(lookupDb, getRequestBody(ctx), actor),
+    ),
+    testCasesBatchDelete: wrapGuarded(db, 'write', '批量删除测试用例', (ctx, lookupDb, actor) =>
+      batchDeleteTestCases(lookupDb, getRequestBody(ctx), actor),
+    ),
+    testCasesExport: wrapGuarded(db, 'read', '导出测试用例', (ctx, lookupDb) => {
+      const body = getRequestBody(ctx);
+      const suite = getQueryString(ctx, 'suiteId');
+      const ids = getQueryString(ctx, 'caseIds');
+      return exportTestCases(lookupDb, {
+        ...body,
+        ...(suite !== undefined && { suiteId: Number(suite) }),
+        ...(ids !== undefined && { caseIds: ids.split(',').map(Number) }),
+      });
+    }),
+
     // ---- Plans ----
     testPlansList: wrapGuarded(db, 'read', '查看测试计划列表', (ctx, lookupDb) =>
       listTestPlans(lookupDb, {
         projectId: getProjectQuery(ctx),
+        includeArchived: parseOptionalBoolean(getQueryString(ctx, 'includeArchived')),
         testType: getQueryString(ctx, 'testType') ?? getQueryString(ctx, 'test_type'),
         stage: getQueryString(ctx, 'stage'),
         status: getQueryString(ctx, 'status'),
@@ -239,12 +274,25 @@ export function createTestMgmtActions(
       addCasesToTestPlan(lookupDb, getRequestBody(ctx), actor),
     ),
 
+    testPlanRoundsList: wrapGuarded(db, 'read', '查看回归轮次', (ctx, lookupDb) =>
+      listTestPlanRounds(lookupDb, resolveIntParam(ctx, getRequestBody(ctx), ['planId', 'plan_id'])),
+    ),
+    testPlanRoundCreate: wrapGuarded(db, 'write', '创建回归轮次', (ctx, lookupDb, actor) =>
+      createTestPlanRound(lookupDb, getRequestBody(ctx), actor), 201,
+    ),
+    testPlanArchive: wrapGuarded(db, 'write', '归档或恢复测试计划', (ctx, lookupDb, actor) => {
+      const body = getRequestBody(ctx);
+      const planId = resolveIntParam(ctx, body, ['planId', 'id']);
+      return archiveOrRestoreTestPlan(lookupDb, { ...omitKeys(body, ['id']), planId }, actor);
+    }),
+
     // ---- Plan Runs & Closed Loop 1 ----
     testPlanRunsList: wrapGuarded(db, 'read', '查看测试计划执行列表', (ctx, lookupDb) => {
       const body = getRequestBody(ctx);
       const planId = resolveIntParam(ctx, body, ['planId', 'plan_id']);
+      const round = getQueryString(ctx, 'roundNo') ?? body.roundNo;
       return listTestPlanRuns(lookupDb, {
-        planId,
+        planId, roundNo: round === undefined ? undefined : Number(round),
         suiteName: getQueryString(ctx, 'suiteName') ?? getQueryString(ctx, 'suite_name'),
         result: getQueryString(ctx, 'result'),
         search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),

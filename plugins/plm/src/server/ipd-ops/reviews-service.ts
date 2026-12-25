@@ -1,3 +1,4 @@
+import { activeRuns } from '../test-mgmt/errors';
 import { nodeAttributes, unarchivedNodes } from '../workflow-node-query';
 import { criterionNodeKeys } from '../ipd/node-criteria';
 import { normalizeProjectStage } from '../../shared/projectStages';
@@ -98,8 +99,8 @@ const reviewFields = {
   rd_node_deliverables: ['project_work_item_id', 'node_key', 'is_required', 'last_verified_status'],
   rd_prereview_checklists: ['project_work_item_id', 'node_key', 'verdict', 'is_veto'],
   rd_feishu_approval_cards: ['id', 'target_type', 'target_id', 'status', 'decided_at', 'decided_by_name'],
-  rd_test_plans: ['id', 'project_id', 'review_gate_key', 'plan_code', 'name', 'stage', 'test_type', 'status'],
-  rd_test_plan_runs: ['plan_id', 'result', 'linked_issue_id'],
+  rd_test_plans: ['current_round', 'id', 'project_id', 'review_gate_key', 'plan_code', 'name', 'stage', 'test_type', 'status'],
+  rd_test_plan_runs: ['round_no', 'case_id', 'plan_id', 'result', 'linked_issue_id'],
   rd_ipd_issues: ['id', 'status', 'severity'],
   rd_ipd_templates: ['is_active', 'template_key', 'name', 'deliverables_schema_json', 'criteria_schema_json'],
 };
@@ -200,7 +201,7 @@ export async function listIpdReviewFlows(
   ]);
 
   const runsByPlanId = new Map<number, Array<Record<string, any>>>();
-  for (const run of testPlanRunRows) {
+  for (const run of await activeRuns(db, testPlanRunRows)) {
     const pid = Number(run.plan_id ?? 0);
     if (!pid) continue;
     const list = runsByPlanId.get(pid) ?? [];

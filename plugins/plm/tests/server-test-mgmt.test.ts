@@ -1,3 +1,7 @@
+import JSZip from 'jszip';
+import { defaults } from '../src/server/admin-config/runtime';
+import { forProjectViewer } from '../src/server/project-scope';
+import { PLM_POLICY_ACTIONS } from '../src/server/plugin-access';
 import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +31,7 @@ import { PluginRdWorkbenchServer } from '../src/server/plugin';
 import {
   CACHED_READ_ACTION_SPECS,
   RD_CACHE_NAMESPACES,
+  isReadOnlyAction,
   RdReadCache,
   WRITE_INVALIDATION_NAMESPACES,
 } from '../src/server/read-cache';
@@ -98,9 +103,9 @@ function createTestMgmtDb(pg?: PGlite) {
         };
         if (
           name === 'rd_test_plan_runs' &&
-          ensureTable(name).some((r) => r.plan_id === row.plan_id && r.case_id === row.case_id)
+          ensureTable(name).some((r) => r.plan_id === row.plan_id && (r.round_no ?? 1) === (row.round_no ?? 1) && r.case_id === row.case_id)
         ) {
-          const err: any = new Error('duplicate (plan_id, case_id)');
+          const err: any = new Error('duplicate (plan_id, round_no, case_id)');
           err.code = '23505';
           throw err;
         }
@@ -220,6 +225,7 @@ function makeCtx(
   return {
     db,
     status: 200,
+    set: vi.fn(),
     body: undefined as any,
     headers,
     state: user ? { currentUser: user } : {},
@@ -253,7 +259,7 @@ async function invokeAction(
 }
 
 describe('Native Test Management: PG16 Idempotent DDL & Plugin Wiring', () => {
-  it('creates all 4 rd_test_* tables & <=60B indexes idempotently on real PGlite PG16 and enforces unique (plan_id, case_id)', async () => {
+  it('creates all 5 rd_test_* tables & <=60B indexes idempotently on real PGlite PG16 and enforces unique (plan_id, round_no, case_id)', async () => {
     for (const idx of TEST_MGMT_INDEX_NAMES) {
       expect(Buffer.byteLength(idx, 'utf8')).toBeLessThanOrEqual(60);
     }
@@ -261,15 +267,19 @@ describe('Native Test Management: PG16 Idempotent DDL & Plugin Wiring', () => {
       'rd_test_suites',
       'rd_test_cases',
       'rd_test_plans',
+      'rd_test_plan_rounds',
       'rd_test_plan_runs',
     ]);
-    expect(TEST_MGMT_COLLECTIONS).toHaveLength(4);
+    expect(TEST_MGMT_COLLECTIONS).toHaveLength(5);
 
     // Zero hard-delete actions exposed
     for (const actionName of TEST_MGMT_ACTION_NAMES) {
-      expect(actionName.toLowerCase()).not.toMatch(/delete|remove|destroy/);
+      expect(PLM_POLICY_ACTIONS.has(actionName)).toBe(true);
+      if (actionName === 'testCasesBatchDelete') {
+        expect(TEST_MGMT_WRITE_ACTION_NAMES).toContain(actionName);
+      } else expect(actionName.toLowerCase()).not.toMatch(/delete|remove|destroy/);
     }
-    expect(TEST_MGMT_ACTION_NAMES).toHaveLength(15);
+    expect(TEST_MGMT_ACTION_NAMES).toHaveLength(21);
 
     const pg = new PGlite();
     const db = createTestMgmtDb(pg);
@@ -277,22 +287,37 @@ describe('Native Test Management: PG16 Idempotent DDL & Plugin Wiring', () => {
     const first = await ensureTestMgmtTables(db);
     expect(first.executed).toBe(TEST_MGMT_DDL_STATEMENTS.length);
 
+    // Simulate an upgrade with an existing plan and the legacy uniqueness rule.
+    await pg.exec(`INSERT INTO rd_test_plans (plan_code, name) VALUES ('TP-OLD', '旧计划');
+      DROP INDEX uq_rd_test_run_plan_round_case;
+      CREATE UNIQUE INDEX uq_rd_test_run_plan_case ON rd_test_plan_runs(plan_id, case_id);
+      ALTER TABLE rd_test_plan_runs DROP COLUMN round_no;
+      INSERT INTO rd_test_plan_runs (plan_id,case_id,case_code,case_title) VALUES (1,1,'TC-A','原有记录');`);
+
     // Second run must be 100% idempotent
     const second = await ensureTestMgmtTables(db);
     expect(second.executed).toBe(TEST_MGMT_DDL_STATEMENTS.length);
 
-    // Verify all 4 tables exist in PG16
+    await ensureTestMgmtTables(db);
+    expect((await pg.query('SELECT round_no, scope FROM rd_test_plan_rounds')).rows)
+      .toEqual([{ round_no: 1, scope: 'all' }]);
+    expect((await pg.query('SELECT round_no, step_results_json, evidence_attachment_ids FROM rd_test_plan_runs')).rows)
+      .toEqual([{ round_no: 1, step_results_json: [], evidence_attachment_ids: [] }]);
+    await expect(pg.query('INSERT INTO rd_test_plan_rounds(plan_id,round_no) VALUES (1,1)')).rejects.toThrow();
+
+    // Verify all 5 tables exist in PG16
     const tblRes = await pg.query<{ tablename: string }>(
       `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'rd_test_%' ORDER BY tablename`,
     );
     expect(tblRes.rows.map((r) => r.tablename)).toEqual([
       'rd_test_cases',
+      'rd_test_plan_rounds',
       'rd_test_plan_runs',
       'rd_test_plans',
       'rd_test_suites',
     ]);
 
-    // Verify all 13 indexes exist in PG16
+    // Verify all 15 indexes exist in PG16
     const idxRes = await pg.query<{ indexname: string }>(
       `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename LIKE 'rd_test_%'`,
     );
@@ -301,7 +326,10 @@ describe('Native Test Management: PG16 Idempotent DDL & Plugin Wiring', () => {
       expect(createdIndexNames.has(idx), `missing index ${idx}`).toBe(true);
     }
 
-    // Verify DB-level unique constraint on (plan_id, case_id)
+    expect(createdIndexNames.has('uq_rd_test_run_plan_case')).toBe(false);
+    await pg.query(`INSERT INTO rd_test_plan_runs (plan_id,round_no,case_id,case_code,case_title)
+      VALUES (1,2,1,'TC-A','回归')`);
+    // Verify DB-level unique constraint on (plan_id, round_no, case_id)
     await pg.query(
       `INSERT INTO "rd_test_plan_runs" ("plan_id", "case_id", "case_code", "case_title") VALUES (10, 20, 'TC-0001', '声学采样测试')`,
     );
@@ -314,14 +342,16 @@ describe('Native Test Management: PG16 Idempotent DDL & Plugin Wiring', () => {
     await pg.close();
   }, 30_000);
 
-  it('registers rd_test_* in RD_WORKBENCH_COLLECTION_NAMES, READONLY_REST_COLLECTION_NAMES, and mounts all 15 actions under loggedIn only', async () => {
+  it('registers rd_test_* in RD_WORKBENCH_COLLECTION_NAMES, READONLY_REST_COLLECTION_NAMES, and mounts all 21 actions under loggedIn only', async () => {
     for (const col of TEST_MGMT_COLLECTION_NAMES) {
       expect(RD_WORKBENCH_COLLECTION_NAMES).toContain(col);
       expect(READONLY_REST_COLLECTION_NAMES).toContain(col);
     }
     expect(RD_CACHE_NAMESPACES).toContain('tests');
     for (const readAction of TEST_MGMT_READ_ACTION_NAMES) {
-      expect(CACHED_READ_ACTION_SPECS[readAction]?.namespaces).toContain('tests');
+      expect(isReadOnlyAction(readAction)).toBe(true);
+      if (readAction === 'testCasesExport') expect(CACHED_READ_ACTION_SPECS[readAction]).toBeUndefined();
+      else expect(CACHED_READ_ACTION_SPECS[readAction]?.namespaces).toContain('tests');
     }
     for (const writeAction of TEST_MGMT_WRITE_ACTION_NAMES) {
       expect(WRITE_INVALIDATION_NAMESPACES[writeAction]).toContain('tests');
@@ -1017,7 +1047,7 @@ describe('Closed Loop 1 (Issue <-> Retest), Closed Loop 2 (Review Readiness), RT
 });
 
 describe('Security: DB-Verified RBAC, Forged Header Rejection, Zero-PII & Cache Invalidation', () => {
-  it('enforces 401 for anonymous/guest, 403 for rd_viewer/mcp_readonly & forged X-Role on all 9 write actions, and 400 on PII', async () => {
+  it('enforces 401 for anonymous/guest, 403 for rd_viewer/mcp_readonly & forged X-Role on all 13 write actions, and 400 on PII', async () => {
     const db = createTestMgmtDb();
     db.seedRole('301', 'rd_viewer');
     db.seedRole('302', 'mcp_readonly');
@@ -1040,7 +1070,7 @@ describe('Security: DB-Verified RBAC, Forged Header Rejection, Zero-PII & Cache 
       expect(guestRes.status, `guest ${name}`).toBe(401);
     }
 
-    // 2. rd_viewer & mcp_readonly can read (200), but get 403 on ALL 9 writes even with forged X-Role: admin!
+    // 2. rd_viewer & mcp_readonly can read (200), but get 403 on ALL 13 writes even with forged X-Role: admin!
     const viewerRead = await invokeAction(actions, 'testSuitesList', db, viewer, { method: 'GET' });
     expect(viewerRead.status).toBe(200);
     const mcpRead = await invokeAction(actions, 'testPlansList', db, mcpRo, { method: 'GET' });
@@ -1103,5 +1133,185 @@ describe('Security: DB-Verified RBAC, Forged Header Rejection, Zero-PII & Cache 
     await wrappedList(ctxR3, async () => {});
     expect(listExecutions).toBe(2);
     expect(ctxR3.body.data.total).toBe(1);
+  });
+});
+
+describe('Regression plans, library operations and spreadsheet download', () => {
+  function setup() {
+    const db = createTestMgmtDb();
+    db.seedRole('71', 'rd_engineer');
+    const actions = createTestMgmtActions(db);
+    const model = (table: string) => db.getCollection(table).model;
+    const post = (name: string, body: Record<string, unknown>) =>
+      invokeAction(actions, name, db, { id: '71' }, { body });
+    const get = (name: string, query: Record<string, unknown> = {}) =>
+      invokeAction(actions, name, db, { id: '71' }, { method: 'GET', query });
+    return { db, model, post, get };
+  }
+
+  it('binds a directory account, validates editable text and restores the pre-archive status', async () => {
+    const { model, post, get } = setup();
+    expect(defaults().test_type).toContainEqual(expect.objectContaining({
+      option_code: 'firmware_regression', label: '固件回归',
+    }));
+    await model('users').create({ id: 72, nickname: '示例乙' });
+    const owner = { ownerUserId: '72', ownerName: '示例乙' };
+    const created = await post('testPlanCreate', { name: '验证计划', testType: 'firmware_regression', ...owner });
+    expect(created.status).toBe(201);
+    expect(created.body.data.plan).toMatchObject({ ...owner, currentRound: 1, status: 'draft' });
+    const planId = created.body.data.plan.id;
+    const update = (patch: Record<string, unknown>) => post('testPlanUpdate', { planId, ...patch });
+    expect((await update({ ownerUserId: '72', ownerName: '示例甲' })).status).toBe(400);
+    const address = ['sample', 'example.invalid'].join('@');
+    expect((await update({ ...owner, fwVersion: address })).body.code).toBe('PII_REJECTED');
+    expect((await update({ ownerName: address })).body.code).toBe('PII_REJECTED');
+    expect((await update({ plannedStart: '2026-03-02', plannedEnd: '2026-03-01' })).status).toBe(400);
+    const patch = { status: 'cancelled', plannedStart: '2026-04-01', plannedEnd: '2026-05-01',
+      hwVersion: 'H1', fwVersion: 'F1', swVersion: 'S1', ...owner };
+    expect((await update(patch)).body.data.plan).toMatchObject(patch);
+    expect((await post('testPlanArchive', { planId, lockVersion: 1 })).status).toBe(409);
+    expect((await post('testPlanArchive', { planId })).body.data.plan).toMatchObject({
+      status: 'archived', archivedPrevStatus: 'cancelled', archivedAt: expect.any(String),
+    });
+    expect((await get('testPlansList')).body.data.total).toBe(0);
+    expect((await get('testPlansList', { includeArchived: 'true' })).body.data.total).toBe(1);
+    expect((await post('testPlanRoundCreate', { planId })).status).toBe(409);
+    expect((await post('testPlanArchive', { planId, restore: true })).body.data.plan).toMatchObject({
+      ...patch, archivedAt: null, archivedPrevStatus: null,
+    });
+    expect((await update({ ownerUserId: null })).body.data.plan).toMatchObject({ ownerName: null, ownerUserId: null });
+  });
+
+  it('isolates versions, results, attachments, summary and diff per round with idempotent bulk add', async () => {
+    const { post, get } = setup();
+    const planId = (await post('testPlanCreate', { name: '回归计划', fwVersion: 'F0' })).body.data.plan.id;
+    const caseIds: number[] = [];
+    for (const title of ['样机甲', '样机乙', '样机丙', '样机丁']) {
+      const res = await post('testCaseCreate', { title, caseType: 'firmware_regression' });
+      expect(res.status).toBe(201);
+      caseIds.push(res.body.data.testCase.id);
+    }
+    expect((await post('testPlanUpdate', { planId, fwVersion: 'F1', status: 'running' })).status).toBe(200);
+    const first = await post('testPlanAddCases', { planId, caseIds: caseIds.slice(0, 3) });
+    expect(first.body.data).toMatchObject({ addedCount: 3, roundNo: 1 });
+    for (const [index, result] of ['fail', 'pass', 'blocked'].entries()) {
+      const runId = first.body.data.addedRuns[index].id;
+      expect((await post('testPlanRunRecord', { runId, result, actualNote: '首轮' })).status).toBe(200);
+    }
+    const versions = { hwVersion: 'H2', fwVersion: 'F2', swVersion: 'S2' };
+    const input = { planId, scope: 'failed_blocked', changeNote: '修订', ...versions };
+    expect((await post('testPlanRoundCreate', { ...input, expectedLockVersion: 1 })).status).toBe(409);
+    const second = await post('testPlanRoundCreate', { ...input, expectedLockVersion: 2 });
+    expect(second.status).toBe(201);
+    expect(second.body.data).toMatchObject({ currentRound: 2, copiedCount: 2, round: versions });
+    const current = (await get('testPlanRunsList', { planId })).body.data;
+    expect(current).toMatchObject({ roundNo: 2, total: 2, plan: versions, summary: { untestedCount: 2 } });
+    expect(current.items.map((r: any) => r.caseId)).toEqual([caseIds[0], caseIds[2]]);
+    expect(current.items[0]).toMatchObject({ actualNote: '', stepResultsJson: [], evidenceAttachmentIds: [], linkedIssueId: null });
+    await post('testPlanRunRecord', { runId: current.items[0].id, result: 'pass' });
+    expect((await post('testPlanAddCases', { planId, roundNo: 2, caseIds: [...caseIds, caseIds[0]] })).body.data)
+      .toMatchObject({ addedCount: 2, skippedCount: 2, summary: { totalCases: 4, passCount: 1 } });
+    expect((await post('testPlanAddCases', { planId, roundNo: 3, caseIds })).status).toBe(400);
+    expect((await get('testPlanRunsList', { planId, roundNo: '1' })).body.data)
+      .toMatchObject({ total: 3, plan: { fwVersion: 'F1' }, summary: { failCount: 1, passCount: 1 } });
+    expect((await get('testPlanRoundsList', { planId })).body.data.items).toMatchObject([
+      { roundNo: 1, fwVersion: 'F1', summary: { totalCases: 3, blockedCount: 1 }, diff: [] },
+      { roundNo: 2, ...versions, summary: { totalCases: 4 }, diff: expect.arrayContaining([
+        expect.objectContaining({ caseId: caseIds[0], from: 'fail', to: 'pass' }),
+      ]) },
+    ]);
+    expect((await post('testPlanRoundCreate', { planId, scope: 'all' })).body.data)
+      .toMatchObject({ currentRound: 3, copiedCount: 4, round: versions });
+    expect((await get('testPlansList')).body.data.items[0]).toMatchObject({ totalCases: 4, untestedCount: 4 });
+    expect((await get('testCoverageReport')).body.data.kpis.totalRuns).toBe(4);
+  });
+
+  it('limits round and case access by membership, respecting bound IDs over namesakes', async () => {
+    const { db, model } = setup();
+    for (const key of ['A', 'B']) {
+      await model('rd_projects').create({ work_item_id: key });
+      const plan = await model('rd_test_plans').create({ project_id: key, plan_code: key,
+        owner_user_id: key === 'A' ? '71' : '72', owner_name: '示例乙', current_round: 1, lock_version: 1 });
+      await model('rd_test_plan_rounds').create({ plan_id: plan.id, round_no: 1 });
+      await model('rd_test_cases').create({ case_code: key, project_id: key });
+    }
+    const view = forProjectViewer(db, { userId: '71', displayName: '示例乙', roles: ['rd_member'] });
+    const rounds = await view.getCollection('rd_test_plan_rounds')!.model.findAll({ attributes: ['id'] });
+    expect(rounds).toHaveLength(1);
+    const foreign = db.tables.get('rd_test_plans')[1].id;
+    const actions = createTestMgmtActions(view);
+    const invoke = (action: string, body: Record<string, unknown>) =>
+      invokeAction(actions, action, view, { id: '71' }, { body });
+    for (const action of ['testPlanRoundsList', 'testPlanRoundCreate', 'testPlanArchive']) {
+      expect((await invoke(action, { planId: foreign })).status).toBe(403);
+    }
+    const caseIds = db.tables.get('rd_test_cases').map((c: any) => c.id);
+    for (const action of ['testCasesBatchDelete', 'testCasesExport']) {
+      expect((await invoke(action, { caseIds })).status).toBe(404);
+    }
+    expect(db.tables.get('rd_test_cases').some((c: any) => c.deleted_at)).toBe(false);
+    expect((await invoke('testPlanCreate', { name: '同事务首轮', projectId: 'A' })).status).toBe(201);
+    expect(db.tables.get('rd_test_plan_rounds')).toHaveLength(3);
+  });
+
+  it('moves atomically, exports descendants or selection as text, and excludes soft-deleted cases everywhere', async () => {
+    const { model, post, get, db } = setup();
+    const parent = await model('rd_test_suites').create({ suite_code: 'A', name: '+父目录' });
+    const child = await model('rd_test_suites').create({ suite_code: 'B', name: '-子目录', parent_id: parent.id });
+    const cases = model('rd_test_cases');
+    const first = await cases.create({
+      case_code: '@公式', title: '=1+1', suite_id: child.id, preconditions: ' +前置',
+      owner_role: '-责任', steps_json: [{ step: '<启动>', expected: 'A&B' }], linked_req_ids: ['@需求'], lock_version: 1,
+    });
+    const other = await cases.create({ case_code: 'OTHER', title: '另一条', lock_version: 1 });
+    const caseIds = [other.id, other.id];
+    const move = (targetSuiteId: number | null) => post('testCasesBatchMove', { caseIds, targetSuiteId });
+    expect((await move(999)).status).toBe(404);
+    expect((await move(parent.id)).body.data.movedCount).toBe(1);
+    expect((await cases.findOne({ where: { id: other.id } })).suite_id).toBe(parent.id);
+    const sheet = async (body: Record<string, unknown>) => {
+      const ctx = await post('testCasesExport', body);
+      expect(ctx.status).toBe(200);
+      expect(ctx.set).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('.xlsx'));
+      expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+      const zip = await JSZip.loadAsync(ctx.body);
+      expect(zip.file('xl/workbook.xml')).toBeTruthy();
+      return zip.file('xl/worksheets/sheet1.xml')!.async('string');
+    };
+    const xml = await sheet({ suiteId: parent.id });
+    expect(xml).toContain('OTHER');
+    for (const text of ['@公式', '-子目录', '=1+1', ' +前置', '@需求', '-责任']) {
+      expect(xml).toContain(">'" + text + '</t>');
+    }
+    expect(xml).toContain('&lt;启动&gt;');
+    expect(xml).toContain('A&amp;B');
+    expect(xml).not.toContain('<f>');
+    expect(await sheet({ caseIds: [first.id] })).not.toContain('OTHER');
+    expect((await post('testCasesExport', {})).status).toBe(400);
+    expect((await post('testCasesExport', { caseIds, suiteId: parent.id })).status).toBe(400);
+    expect((await move(null)).body.data.movedCount).toBe(1);
+    expect(await sheet({ suiteId: parent.id })).not.toContain('OTHER');
+    const planId = (await post('testPlanCreate', { name: '删除测试' })).body.data.plan.id;
+    const attach = { planId, caseIds: [first.id] };
+    const runId = (await post('testPlanAddCases', attach)).body.data.addedRuns[0].id;
+    const destroy = vi.spyOn(cases, 'destroy');
+    const deleted = await post('testCasesBatchDelete', { caseIds: [first.id, first.id] });
+    expect(deleted.body.data.deletedCount).toBe(1);
+    expect(destroy).not.toHaveBeenCalled();
+    expect(await cases.findOne({ where: { id: first.id } })).toMatchObject({
+      deleted_by_user_id: '71', deleted_at: expect.any(Date), lock_version: 2,
+    });
+    expect(db.tables.get('rd_workbox_audit_logs').at(-1)).toMatchObject({ action: 'testCasesBatchDelete' });
+    expect((await get('testSuitesList')).body.data.tree[0].totalCaseCount).toBe(0);
+    expect((await get('testCasesList')).body.data.total).toBe(1);
+    expect((await get('testCaseHistory', { caseId: first.id })).status).toBe(404);
+    expect((await get('testPlanRunsList', { planId })).body.data.total).toBe(0);
+    expect((await get('testPlanRoundsList', { planId })).body.data.items[0].summary.totalCases).toBe(0);
+    expect((await get('testPlansList')).body.data.items[0].totalCases).toBe(0);
+    expect((await get('testCoverageReport')).body.data.kpis.totalRuns).toBe(0);
+    expect((await post('testPlanRunRecord', { runId, result: 'pass' })).status).toBe(404);
+    expect((await post('testPlanAddCases', attach)).status).toBe(404);
+    expect((await post('testCasesExport', { caseIds: [first.id] })).status).toBe(404);
+    expect(await sheet({ suiteId: parent.id })).not.toContain('@公式');
   });
 });
