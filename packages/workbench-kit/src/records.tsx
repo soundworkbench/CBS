@@ -27,3 +27,4 @@ export { TimelineList, type TimelineItem, type TimelineItemKind, type TimelineLi
 
 export * from './record-forms'
 export * from './attachments'
+export * from './parametric-filter-bar'

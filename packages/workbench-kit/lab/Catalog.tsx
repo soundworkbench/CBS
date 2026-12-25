@@ -1,20 +1,32 @@
 import * as React from 'react'
 import { SampleHeader, useShowcase } from './Sample'
-import { Button, CellCode, CellEmpty, CellText, Input, StatusPill } from '../src/patterns'
+import { Button, CellCode, CellEmpty, CellText, StatusPill } from '../src/patterns'
 import {
   CategoryTreeSidebar, matchesTerms, searchTerms, type CategoryTreeNode, type CategoryTreeShortcut,
 } from '../src/shared-kit'
 import { Boxes, Cpu, Layers, Settings, Star, Wrench } from '../src/shared-icons'
 import {
-  CollectionView, PropertyGrid, type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
-  type CollectionSortOption,
+  CollectionView, ParametricFilterBar, PropertyGrid, countActiveParametricFilters,
+  type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
+  type CollectionSortOption, type ParametricFilterField, type ParametricFilterRangeValue,
+  type ParametricFilterValues,
 } from '../src/records'
+
+interface UnitScale {
+  value: string
+  label: string
+  /** Multiplier relative to the param's base unit. */
+  factor: number
+}
 
 interface Param {
   label: string
-  /** Numbers are narrowed down by a range, texts by picking some. */
+  /** Numbers are narrowed down by a range, texts by picking chips or text match. */
   values: readonly (string | number)[]
   unit?: string
+  unitScales?: readonly UnitScale[]
+  inputKind?: 'chips' | 'text'
+  placeholder?: string
 }
 interface Kind {
   id: string
@@ -28,24 +40,38 @@ const lengths = (...values: number[]): Param => ({ label: '长度', values, unit
 const bores = (...values: number[]): Param => ({ label: '内径', values, unit: 'mm' })
 const metals: Param = { label: '材质', values: ['不锈钢', '镀锌碳钢'] }
 
+const resistanceScales: readonly UnitScale[] = [
+  { value: 'Ω', label: 'Ω', factor: 0.001 },
+  { value: 'kΩ', label: 'kΩ', factor: 1 },
+  { value: 'MΩ', label: 'MΩ', factor: 1000 },
+]
+const capacitanceScales: readonly UnitScale[] = [
+  { value: 'nF', label: 'nF', factor: 1 },
+  { value: 'μF', label: 'μF', factor: 1000 },
+]
+
 const catalog: { id: string; label: string; icon: React.ReactNode; groups: { id: string; label: string; kinds: Kind[] }[] }[] = [
   { id: 'electronic', label: '电子元件', icon: <Cpu />, groups: [
     { id: 'resistor', label: '电阻', kinds: [
       { id: 'chip-resistor', label: '贴片电阻', params: [
-        { label: '阻值', values: [1, 4.7, 10, 100], unit: 'kΩ' }, { label: '封装', values: ['0402', '0603', '0805'] },
+        { label: '阻值', values: [1, 4.7, 10, 100], unit: 'kΩ', unitScales: resistanceScales },
+        { label: '封装', values: ['0402', '0603', '0805'] },
         { label: '精度', values: ['1%', '5%'] },
       ] },
       { id: 'power-resistor', label: '功率电阻', params: [
-        { label: '阻值', values: [10, 47, 100], unit: 'Ω' }, { label: '功率', values: [5, 10, 25], unit: 'W' },
+        { label: '阻值', values: [10, 47, 100], unit: 'Ω' },
+        { label: '功率', values: [5, 10, 25], unit: 'W' },
       ] },
     ] },
     { id: 'capacitor', label: '电容', kinds: [
       { id: 'ceramic-capacitor', label: '陶瓷电容', params: [
-        { label: '容量', values: [10, 100, 1000], unit: 'nF' }, { label: '封装', values: ['0402', '0603'] },
+        { label: '容量', values: [10, 100, 1000], unit: 'nF', unitScales: capacitanceScales },
         { label: '耐压', values: [16, 50], unit: 'V' },
+        { label: '封装', values: ['0402', '0603'], inputKind: 'text', placeholder: '如 0402、0603' },
       ] },
       { id: 'film-capacitor', label: '薄膜电容', params: [
-        { label: '容量', values: [47, 220], unit: 'nF' }, { label: '耐压', values: [250, 630], unit: 'V' },
+        { label: '容量', values: [47, 220], unit: 'nF', unitScales: capacitanceScales },
+        { label: '耐压', values: [250, 630], unit: 'V' },
       ] },
     ] },
   ] },
@@ -120,13 +146,13 @@ const filters: CollectionFilterDef<Component>[] = [
 ]
 const sortOptions: CollectionSortOption<Component>[] = [{ key: 'code', label: '编号' }, { key: 'stock', label: '库存' }]
 const columns: CollectionColumnOption<Component>[] = [
-  { key: 'name', label: '名称', primary: true },
-  { key: 'code', label: '编号', render: item => <CellCode>{item.code}</CellCode> },
-  { key: 'model', label: '型号', render: item => item.model ? <CellCode>{item.model}</CellCode> : <CellEmpty /> },
-  { key: 'spec', label: '规格', render: item => <CellText truncate>{item.spec}</CellText> },
-  { key: 'brand', label: '品牌' },
-  { key: 'grade', label: '等级', render: item => <StatusPill tone={grades[item.grade]}>{item.grade}</StatusPill> },
-  { key: 'stock', label: '库存', align: 'right', render: item => item.stock.toLocaleString('zh-CN') },
+  { key: 'name', label: '名称', primary: true, minWidth: 132 },
+  { key: 'code', label: '编号', width: 96, render: item => <CellCode>{item.code}</CellCode> },
+  { key: 'model', label: '型号', minWidth: 160, render: item => item.model ? <CellCode>{item.model}</CellCode> : <CellEmpty /> },
+  { key: 'spec', label: '规格', minWidth: 180, render: item => <CellText truncate>{item.spec}</CellText> },
+  { key: 'brand', label: '品牌', width: 108 },
+  { key: 'grade', label: '等级', width: 92, render: item => <StatusPill tone={grades[item.grade]}>{item.grade}</StatusPill> },
+  { key: 'stock', label: '库存', align: 'right', width: 104, render: item => item.stock.toLocaleString('zh-CN') },
 ]
 
 /** Search and filters decide the hits, whichever category is open. Its parameters mean nothing to the others. */
@@ -136,46 +162,69 @@ function matches(item: Component, terms: readonly string[], values: CollectionFi
       || values[key]!.includes(String(getValue ? getValue(item) : item[key as keyof Component])))
 }
 
-/** `[from, to]` for a range, else the values picked. */
-type ParamValues = Record<string, readonly string[]>
 const isRange = ({ values }: Param) => typeof values[0] === 'number'
+const MODEL_KEYWORD_KEY = '__model'
 
-function fits(item: Component, params: readonly Param[], chosen: ParamValues) {
-  return params.every(param => {
-    const value = item.values[param.label]!
-    const picked = chosen[param.label] ?? []
-    if (!isRange(param)) return !picked.length || picked.includes(String(value))
-    const [from, to] = picked
-    return (!from || Number(value) >= Number(from)) && (!to || Number(value) <= Number(to))
+function buildParametricFields(kind: Kind): ParametricFilterField[] {
+  const fields: ParametricFilterField[] = kind.params.map(param => {
+    if (isRange(param)) {
+      return {
+        kind: 'range',
+        key: param.label,
+        label: param.label,
+        unit: param.unit,
+        defaultUnit: param.unit,
+        unitOptions: param.unitScales?.map(({ value, label }) => ({ value, label })),
+        min: 0,
+      }
+    }
+    if (param.inputKind === 'text') {
+      return {
+        kind: 'text',
+        key: param.label,
+        label: param.label,
+        placeholder: param.placeholder,
+      }
+    }
+    return {
+      kind: 'chips',
+      key: param.label,
+      label: param.label,
+      options: param.values.map(String),
+    }
   })
+  fields.push({
+    kind: 'text',
+    key: MODEL_KEYWORD_KEY,
+    label: '型号关键词',
+    placeholder: '如 R02、QH0004',
+  })
+  return fields
 }
 
-function ParamFilters({ kind, value, onChange }: { kind: Kind; value: ParamValues; onChange(value: ParamValues): void }) {
-  return <div className="lab-params" role="group" aria-label={`${kind.label}参数`}>
-    {kind.params.map(param => {
-      const { label, unit, values } = param
-      const current = value[label] ?? []
-      const set = (next: readonly string[]) => onChange({ ...value, [label]: next })
-      return <div key={label} className="lab-param" role="group" aria-label={label}>
-        <span>{label}</span>
-        {isRange(param) ? <>
-          {(['最小', '最大'] as const).map((bound, index) => <React.Fragment key={bound}>
-            {index > 0 && <span aria-hidden>–</span>}
-            <Input type="number" step="any" min={0} autoComplete="off" placeholder={bound} aria-label={`${label}${bound}值`}
-              value={current[index] ?? ''} onChange={event => set(index
-                ? [current[0] ?? '', event.target.value] : [event.target.value, current[1] ?? ''])} />
-          </React.Fragment>)}
-          <span>{unit}</span>
-        </> : values.map(String).map(option => {
-          const picked = current.includes(option)
-          return <button key={option} type="button" className="sw-rc-chip" aria-pressed={picked}
-            onClick={() => set(picked ? current.filter(entry => entry !== option) : [...current, option])}>{option}</button>
-        })}
-      </div>
-    })}
-    {Object.values(value).some(entry => entry.some(Boolean)) &&
-      <Button size="sm" variant="ghost" onClick={() => onChange({})}>清空参数</Button>}
-  </div>
+function fits(item: Component, params: readonly Param[], chosen: ParametricFilterValues) {
+  const modelQuery = typeof chosen[MODEL_KEYWORD_KEY] === 'string' ? chosen[MODEL_KEYWORD_KEY].trim().toLowerCase() : ''
+  if (modelQuery && !(item.model ?? '').toLowerCase().includes(modelQuery)) return false
+
+  return params.every(param => {
+    const value = item.values[param.label]!
+    const picked = chosen[param.label]
+    if (!picked) return true
+    if (isRange(param)) {
+      const range = picked as ParametricFilterRangeValue
+      const factor = param.unitScales?.find(scale => scale.value === range.unit)?.factor ?? 1
+      const from = range.min ? Number(range.min) * factor : undefined
+      const to = range.max ? Number(range.max) * factor : undefined
+      return (from === undefined || Number.isNaN(from) || Number(value) >= from)
+        && (to === undefined || Number.isNaN(to) || Number(value) <= to)
+    }
+    if (param.inputKind === 'text') {
+      const text = typeof picked === 'string' ? picked.trim().toLowerCase() : ''
+      return !text || String(value).toLowerCase().includes(text)
+    }
+    const list = Array.isArray(picked) ? picked : []
+    return !list.length || list.includes(String(value))
+  })
 }
 
 export function CatalogSample({ embedded = false }: { embedded?: boolean } = {}) {
@@ -188,11 +237,12 @@ export function CatalogSample({ embedded = false }: { embedded?: boolean } = {})
   })
   const [search, setSearch] = React.useState('')
   const [filterValues, setFilterValues] = React.useState<CollectionFilterValues>({})
-  const [params, setParams] = React.useState<ParamValues>({})
+  const [params, setParams] = React.useState<ParametricFilterValues>({})
   const [activeId, setActiveId] = React.useState(() => getParam('record'))
   const kind = kinds.find(entry => entry.id === category)
+  const kindFields = React.useMemo(() => (kind ? buildParametricFields(kind) : []), [kind])
 
-  const narrowed = Object.values(params).some(entry => entry.some(Boolean))
+  const narrowed = kind ? countActiveParametricFilters(kindFields, params) > 0 : false
 
   const terms = searchTerms(search, 'allWords')
   const querying = terms.length > 0 || Object.values(filterValues).some(values => values.length)
@@ -239,7 +289,7 @@ export function CatalogSample({ embedded = false }: { embedded?: boolean } = {})
 
   return <>
     {!embedded && <SampleHeader title="目录集合"
-      description="左侧分类目录与右侧数据共用一个版面。搜索时目录显示各分类的命中数，选中细类后出现该类专属的参数筛选。示例为虚构的零件。" />}
+      description="左侧分类目录与右侧数据共用一个版面。搜索时目录显示各分类的命中数，选中细类后通过 ParametricFilterBar 呈现该类专属的动态参数筛选（支持折叠/展开与实时过滤）。示例为虚构的零件。" />}
     <CollectionView<Component> className="lab-ledger" label="零件" getItemId={item => item.code}
       items={records.filter(item => categoriesOf(item).includes(category) && (!kind || fits(item, kind.params, params)))}
       loading={scene === 'loading'} loadingMessage="正在读取零件…"
@@ -249,7 +299,18 @@ export function CatalogSample({ embedded = false }: { embedded?: boolean } = {})
         error={scene === 'error' && '计数读取失败'} />}
       sidebarActiveLabel={labels.get(category)} sidebarActive={category !== 'all'}
       contextKey={JSON.stringify([category, params])} onClearAllFilters={clearAll}
-      contextBar={kind && hasData && <ParamFilters kind={kind} value={params} onChange={setParams} />}
+      contextBar={kind && hasData && (
+        <ParametricFilterBar
+          key={kind.id}
+          title={`${kind.label}参数`}
+          fields={kindFields}
+          value={params}
+          onChange={setParams}
+          onReset={() => setParams({})}
+          collapsible
+          defaultExpanded
+        />
+      )}
       searchPlaceholder="搜索编号或规格，如 0402 10k" getSearchText={searchText} searchMode="allWords"
       search={search} onSearchChange={setSearch} filters={filters} filterValues={filterValues} onFilterValuesChange={setFilterValues}
       sortOptions={sortOptions} columns={columns} pageSize={12} activeId={activeId} onActiveIdChange={openRecord}
