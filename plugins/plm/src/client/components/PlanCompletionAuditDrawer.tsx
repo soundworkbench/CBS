@@ -20,8 +20,11 @@ import { errorText } from '../api/feedback';
 import {
   formatPlanRate,
   PLAN_STAGE_LABELS,
+  PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
   resolveProjectGradeLabel,
   resolveWarningLevel,
+  stageTemplateKey,
+  TREND_DEV_FLOW_TEMPLATE_KEY,
   warningLevelMeta,
 } from '../../shared/projectStages';
 
@@ -66,7 +69,7 @@ export type AuditDrawerProject = Pick<
   | 'warningLevel'
   | 'planCompletionSummary'
   | 'stageBaselines'
->;
+> & Partial<Pick<RdProject, 'templateKey' | 'tpl'>>;
 
 export interface PlanCompletionAuditDrawerProps {
   open: boolean;
@@ -135,6 +138,25 @@ export function PlanCompletionAuditDrawer({
   const changes: StageBaselineChangeRecord[] = activeData?.changes ?? [];
   const charterBaseline =
     (activeData?.stageBaselines ?? project?.stageBaselines)?.find((s) => s.stageKey === 'charter') ?? null;
+  const resolvedTemplateKey = project
+    ? stageTemplateKey({ templateKey: project.templateKey, tpl: project.tpl ?? '' })
+    : undefined;
+  const isTrendDev = resolvedTemplateKey === TREND_DEV_FLOW_TEMPLATE_KEY;
+  const isProductImprovement = resolvedTemplateKey === PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY;
+  const showCharterRow = !isTrendDev && !isProductImprovement;
+  const visibleItems = summary
+    ? (isProductImprovement ? summary.items.filter((item) => item.stageKey !== 'concept') : summary.items)
+    : [];
+  const auditTableLabel = isTrendDev
+    ? '5个正式评审核算明细'
+    : isProductImprovement
+      ? '4个正式评审核算明细'
+      : '6个正式评审核算明细';
+  const scoringScopeBadge = isTrendDev
+    ? '趋势开发 · 5评审计分'
+    : isProductImprovement
+      ? '产品改进 · 4评审计分'
+      : null;
 
   return (
     <DetailDrawer
@@ -148,6 +170,11 @@ export function PlanCompletionAuditDrawer({
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
         >
           <StatusPill tone={gradeLabel === '公司级' ? 'warn' : 'quiet'}>{gradeLabel}</StatusPill>
+          {scoringScopeBadge ? (
+            <span data-plan-scoring-scope="true">
+              <StatusPill tone="info">{scoringScopeBadge}</StatusPill>
+            </span>
+          ) : null}
           {warningInfo.tone ? (
             <StatusPill tone={warningInfo.tone}>{warningInfo.label}</StatusPill>
           ) : null}
@@ -319,7 +346,7 @@ export function PlanCompletionAuditDrawer({
               <EmptyState title="暂无计划完成率核算数据" />
             ) : (
               <div style={{ overflowX: 'auto' }}>
-                <Table aria-label="6个正式评审核算明细">
+                <Table aria-label={auditTableLabel}>
                   <TableHeader>
                     <TableRow>
                       <TableHead scope="col">评审节点</TableHead>
@@ -332,32 +359,34 @@ export function PlanCompletionAuditDrawer({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {/* Charter review row: fixed non-scored origin */}
-                    <TableRow data-audit-review-row="charter">
-                      <TableCell>
-                        <div style={{ fontWeight: 500 }}>任务书评审</div>
-                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>立项</div>
-                      </TableCell>
-                      <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        {summary.t0 ?? '—'}
-                      </TableCell>
-                      <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        {charterBaseline?.plannedEnd ?? '—'}
-                      </TableCell>
-                      <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>—</TableCell>
-                      <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        {charterBaseline?.actualEnd ?? '—'}
-                      </TableCell>
-                      <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        —
-                      </TableCell>
-                      <TableCell>
-                        <StatusPill tone="quiet">仅作起点，不计分</StatusPill>
-                      </TableCell>
-                    </TableRow>
+                    {/* Charter review row: fixed non-scored origin for standard 6-stage product dev */}
+                    {showCharterRow && (
+                      <TableRow data-audit-review-row="charter">
+                        <TableCell>
+                          <div style={{ fontWeight: 500 }}>任务书评审</div>
+                          <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>立项</div>
+                        </TableCell>
+                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          {summary.t0 ?? '—'}
+                        </TableCell>
+                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          {charterBaseline?.plannedEnd ?? '—'}
+                        </TableCell>
+                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>—</TableCell>
+                        <TableCell style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          {charterBaseline?.actualEnd ?? '—'}
+                        </TableCell>
+                        <TableCell align="right" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          —
+                        </TableCell>
+                        <TableCell>
+                          <StatusPill tone="quiet">仅作起点，不计分</StatusPill>
+                        </TableCell>
+                      </TableRow>
+                    )}
 
-                    {/* 5 scored formal reviews */}
-                    {summary.items.map((item) => {
+                    {/* Scored formal reviews (5 for product dev / trend dev, 4 for product improvement) */}
+                    {visibleItems.map((item) => {
                       const reason = explainItemReason(item, summary.anomalies);
                       const hasItemAnomaly = summary.anomalies.some((a) => a.includes(item.label));
                       return (

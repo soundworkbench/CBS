@@ -1,6 +1,10 @@
 import {
   CBB_FLOW_STAGES, CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES, CUSTOMER_FLOW_TEMPLATE_KEY,
-  SOFTWARE_FLOW_STAGES, SOFTWARE_FLOW_TEMPLATE_KEY, currentProjectStage, isSixStageTemplate,
+  PRE_RESEARCH_FLOW_STAGES, PRE_RESEARCH_FLOW_TEMPLATE_KEY,
+  PRODUCT_IMPROVEMENT_FLOW_STAGES, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
+  SOFTWARE_FLOW_STAGES, SOFTWARE_FLOW_TEMPLATE_KEY,
+  TREND_DEV_FLOW_STAGES, TREND_DEV_FLOW_TEMPLATE_KEY,
+  currentProjectStage, isSixStageTemplate,
   nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, stageTemplateKey, summarizeStages, type ProjectStage, type ProjectStageKey,
 } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem, WorkflowData, WorkflowNode } from '../../shared/types';
@@ -10,11 +14,19 @@ export type ProjectTab = 'list' | 'board';
 export type DetailTab = 'overview' | 'review' | 'ai';
 export type OpenProject = (project: RdProject, tab?: DetailTab, nodeKey?: string) => void;
 export const stages = PROJECT_STAGES.map(s => s.label);
-export const projectFlows = ['全部', '产品开发', '客户定制', '软研', 'CBB'] as const;
+export const projectFlows = ['全部', '产品开发', '趋势开发', '产品改进', '预研开发', '应用开发', '软研', 'CBB'] as const;
 export type ProjectFlow = typeof projectFlows[number];
 
+const AI_PREREVIEW_FLOWS: ReadonlySet<ProjectFlow> = new Set(['全部', '产品开发', '趋势开发', '产品改进']);
+export function supportsAiPrereviewFlow(flow: ProjectFlow): boolean {
+  return AI_PREREVIEW_FLOWS.has(flow);
+}
+
 const templates = [
-  { flow: '客户定制', key: CUSTOMER_FLOW_TEMPLATE_KEY, stages: CUSTOMER_FLOW_STAGES },
+  { flow: '趋势开发', key: TREND_DEV_FLOW_TEMPLATE_KEY, stages: TREND_DEV_FLOW_STAGES },
+  { flow: '产品改进', key: PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY, stages: PRODUCT_IMPROVEMENT_FLOW_STAGES },
+  { flow: '预研开发', key: PRE_RESEARCH_FLOW_TEMPLATE_KEY, stages: PRE_RESEARCH_FLOW_STAGES },
+  { flow: '应用开发', key: CUSTOMER_FLOW_TEMPLATE_KEY, stages: CUSTOMER_FLOW_STAGES },
   { flow: '软研', key: SOFTWARE_FLOW_TEMPLATE_KEY, stages: SOFTWARE_FLOW_STAGES },
   { flow: 'CBB', key: CBB_FLOW_TEMPLATE_KEY, stages: CBB_FLOW_STAGES },
 ] as const;

@@ -1,6 +1,7 @@
 import { CBB_FLOW_TEMPLATE } from '../../shared/ipd/cbbFlowTemplate';
 import { SOFTWARE_FLOW_TEMPLATE } from '../../shared/ipd/softwareFlowTemplate';
 import { CUSTOMER_FLOW_TEMPLATE } from '../../shared/ipd/customerFlowTemplate';
+import { PRE_RESEARCH_FLOW_TEMPLATE } from '../../shared/ipd/preResearchFlowTemplate';
 import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
 import {
   PRODUCT_DEV_FLOW_NODES,
@@ -9,6 +10,10 @@ import {
   PRODUCT_DEV_FLOW_TEMPLATE_NAME,
   PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
 } from '../../shared/ipd/productDevFlowTemplate';
+import {
+  PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
+  TREND_DEV_FLOW_TEMPLATE_KEY,
+} from '../../shared/projectStages';
 /**
  * Frontend domain types & canonical metadata aligned 100% with Track A (`src/shared/ipd/types.ts`).
  * Zero PII: all actor/owner fields represent organizational roles or internal user IDs only.
@@ -119,6 +124,7 @@ export interface IpdTemplateNode {
   successors: string[];
   foolproofTip?: string;
   wbsLinked?: boolean;
+  isSummary?: boolean;
 }
 
 export interface IpdTemplate {
@@ -461,6 +467,38 @@ export {
 };
 export const DEFAULT_PDP_TEMPLATE_NODES: readonly IpdTemplateNode[] = IPD_STANDARD_PDP_NODES;
 
+function buildProductDevVariantTemplate(
+  templateKey: string,
+  name: string,
+  firstPhaseKey: 'concept' | 'plan',
+): IpdTemplate {
+  const startIdx = PRODUCT_DEV_FLOW_PHASES.findIndex((p) => p.key === firstPhaseKey);
+  const phases = PRODUCT_DEV_FLOW_PHASES.slice(startIdx).map((phase, idx) => ({
+    ...phase,
+    order: idx + 1,
+  }));
+  const phaseKeys = new Set(phases.map((p) => p.key));
+  const rawNodes = PRODUCT_DEV_FLOW_NODES.filter((n) => phaseKeys.has(n.phaseKey));
+  const nodeKeys = new Set(rawNodes.map((n) => n.nodeKey));
+  const nodes: IpdTemplateNode[] = rawNodes.map((node, idx) => ({
+    ...node,
+    order: idx + 1,
+    predecessors: node.predecessors.filter((k) => nodeKeys.has(k)),
+    successors: node.successors.filter((k) => nodeKeys.has(k)),
+  }));
+  return {
+    templateKey,
+    name,
+    category: 'PDP',
+    version: PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
+    isActive: true,
+    description: `${name}（${phases.length}阶段·${nodes.length}节点）`,
+    phases,
+    lanes: [...IPD_STANDARD_LANES],
+    nodes,
+  };
+}
+
 export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
   {
     templateKey: PRODUCT_DEV_FLOW_TEMPLATE_KEY,
@@ -473,6 +511,24 @@ export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
     lanes: [...IPD_STANDARD_LANES],
     nodes: [...PRODUCT_DEV_FLOW_NODES],
   },
+  buildProductDevVariantTemplate(TREND_DEV_FLOW_TEMPLATE_KEY, '趋势开发流程', 'concept'),
+  buildProductDevVariantTemplate(PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY, '产品改进流程', 'plan'),
+  {
+    ...PRE_RESEARCH_FLOW_TEMPLATE,
+    description: `预研开发流程（${PRE_RESEARCH_FLOW_TEMPLATE.phases.length}阶段·${PRE_RESEARCH_FLOW_TEMPLATE.nodes.length}节点）`,
+  },
+  {
+    ...CUSTOMER_FLOW_TEMPLATE,
+    description: `应用开发流程（${CUSTOMER_FLOW_TEMPLATE.phases.length}阶段·${CUSTOMER_FLOW_TEMPLATE.nodes.length}节点）`,
+  },
+  {
+    ...SOFTWARE_FLOW_TEMPLATE,
+    description: `软研流程（${SOFTWARE_FLOW_TEMPLATE.phases.length}阶段·${SOFTWARE_FLOW_TEMPLATE.nodes.length}节点）`,
+  },
+  {
+    ...CBB_FLOW_TEMPLATE,
+    description: `CBB流程（${CBB_FLOW_TEMPLATE.phases.length}阶段·${CBB_FLOW_TEMPLATE.nodes.length}节点）`,
+  },
   {
     templateKey: DEFAULT_IPD_TEMPLATE_KEY,
     name: '标准研发流程（旧7阶段）',
@@ -484,9 +540,6 @@ export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
     lanes: [...IPD_STANDARD_LANES],
     nodes: [...DEFAULT_PDP_TEMPLATE_NODES],
   },
-  CUSTOMER_FLOW_TEMPLATE,
-  SOFTWARE_FLOW_TEMPLATE,
-  CBB_FLOW_TEMPLATE,
   {
     templateKey: 'tdp_v1_standard',
     name: '技术开发预研流程 TDP',

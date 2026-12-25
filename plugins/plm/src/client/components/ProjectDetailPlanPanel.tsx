@@ -42,9 +42,13 @@ import {
 } from '../access-control/AccessControlContext';
 import {
   formatPlanRate,
+  getProjectStagesForTemplate,
   PLAN_STAGE_LABELS,
+  PRODUCT_DEV_FLOW_STAGES,
+  PROJECT_STAGES,
   resolveProjectGradeLabel,
   resolveWarningLevel,
+  stageTemplateKey,
   warningLevelMeta,
 } from '../../shared/projectStages';
 
@@ -88,19 +92,18 @@ function nodeDurationDays(node: WorkflowNode): string {
   return d != null ? String(d) : '—';
 }
 
-function mapStageToSix(stageKey: string): StageKey {
-  if (stageKey === 'pilot') return 'verify';
-  if (
-    stageKey === 'charter' ||
-    stageKey === 'concept' ||
-    stageKey === 'plan' ||
-    stageKey === 'develop' ||
-    stageKey === 'verify' ||
-    stageKey === 'release'
-  ) {
-    return stageKey;
-  }
-  return 'develop';
+const PLAN_REVIEW_BY_STAGE = new Map<string, (typeof PLAN_REVIEWS)[number]>(
+  PLAN_REVIEWS.map((r) => [r.stageKey, r]),
+);
+
+const EXTRA_STAGE_REVIEW_LABELS: Readonly<Record<string, string>> = {
+  pr_charter: '预研立项评审',
+  pr_scheme: '技术方案评审',
+  pr_prototype: '原型机评审（导入决策）',
+};
+
+function isPlanReviewStageKey(stageKey: string): stageKey is StageKey {
+  return PLAN_REVIEW_BY_STAGE.has(stageKey);
 }
 
 export interface ProjectDetailPlanViewProps {
@@ -241,14 +244,30 @@ export function ProjectDetailPlanView({
     };
   }, [mergedNodes, nodeCategoryMap]);
 
-  // Group nodes into the 6 standard IPD stages and build hierarchy per stage
+  const resolvedTemplateKey = useMemo(
+    () => stageTemplateKey({
+      templateKey: templateKey ?? project.templateKey
+        ?? (ipdDetail?.project.workItemId === project.id ? ipdDetail.project.templateKey : undefined),
+      tpl: project.tpl,
+    }),
+    [templateKey, project.templateKey, project.tpl, project.id, ipdDetail],
+  );
+
+  const templateStages = useMemo(() => {
+    const raw = getProjectStagesForTemplate(resolvedTemplateKey);
+    return raw === PROJECT_STAGES ? PRODUCT_DEV_FLOW_STAGES : raw;
+  }, [resolvedTemplateKey]);
+
+  // Group nodes into the current template's actual stages and build hierarchy per stage
   const stageRows = useMemo(() => {
-    const byStage = new Map<StageKey, WorkflowNode[]>();
-    for (const review of PLAN_REVIEWS) byStage.set(review.stageKey, []);
+    const validKeys = new Set<string>(templateStages.map((s) => s.key));
+    const byStage = new Map<string, WorkflowNode[]>();
+    for (const stage of templateStages) byStage.set(stage.key, []);
     for (const node of mergedNodes) {
-      const rawStage = mapNodeToDetailStageKey(node, templateKey);
-      const stageKey = mapStageToSix(rawStage);
-      byStage.get(stageKey)!.push(node);
+      const rawStage = mapNodeToDetailStageKey(node, resolvedTemplateKey);
+      const normalized = rawStage === 'pilot' && validKeys.has('verify') ? 'verify' : rawStage;
+      const stageKey = validKeys.has(normalized) ? normalized : templateStages[0]?.key;
+      if (stageKey) byStage.get(stageKey)?.push(node);
     }
 
     const matchesScope = (node: WorkflowNode): boolean => {
@@ -256,8 +275,8 @@ export function ProjectDetailPlanView({
       return nodeCategoryMap.get(node.k) === filterScope;
     };
 
-    return PLAN_REVIEWS.map((review) => {
-      const allStageNodes = byStage.get(review.stageKey) ?? [];
+    return templateStages.map((stage) => {
+      const allStageNodes = byStage.get(stage.key) ?? [];
       const { topLevelNodes, childrenByParent } = buildNodeHierarchy(allStageNodes);
 
       const visibleTopNodes: WorkflowNode[] = [];
@@ -279,16 +298,21 @@ export function ProjectDetailPlanView({
         }
       }
 
+      const planReview = PLAN_REVIEW_BY_STAGE.get(stage.key);
+      const gateNode = allStageNodes.find((n) => n.g === 1 || n.bd === 'gate');
+      const reviewLabel = planReview?.label ?? EXTRA_STAGE_REVIEW_LABELS[stage.key] ?? gateNode?.n ?? '—';
+
       return {
-        review,
-        stageKey: review.stageKey,
-        stageLabel: PLAN_STAGE_LABELS[review.stageKey],
+        stageKey: stage.key,
+        stageLabel: isPlanReviewStageKey(stage.key) ? PLAN_STAGE_LABELS[stage.key] : stage.label,
+        reviewLabel,
+        canEditStageBaseline: isPlanReviewStageKey(stage.key),
         topLevelNodes: visibleTopNodes,
         childrenByParent: visibleChildrenByParent,
         totalCount: allStageNodes.length,
       };
     });
-  }, [mergedNodes, templateKey, filterScope, nodeCategoryMap]);
+  }, [mergedNodes, resolvedTemplateKey, templateStages, filterScope, nodeCategoryMap]);
 
   const summary: PlanCompletionSummary | null =
     baselineData?.planCompletionSummary ?? project.planCompletionSummary ?? null;
@@ -298,14 +322,15 @@ export function ProjectDetailPlanView({
     [stageBaselines],
   );
   const stageSummaryByKey = useMemo(() => {
+    const validKeys = new Set<string>(templateStages.map((s) => s.key));
     const summaries = detailStageSummaries(project, mergedNodes, ipdDetail);
-    const map = new Map<StageKey, (typeof summaries)[number]>();
+    const map = new Map<string, (typeof summaries)[number]>();
     for (const item of summaries) {
-      const key = mapStageToSix(item.key);
+      const key = item.key === 'pilot' && validKeys.has('verify') ? 'verify' : item.key;
       if (!map.has(key)) map.set(key, item);
     }
     return map;
-  }, [project, mergedNodes, ipdDetail]);
+  }, [project, mergedNodes, ipdDetail, templateStages]);
   const rate = baselineData?.planCompletionRate ?? project.planCompletionRate ?? summary?.rate ?? null;
   const warning = baselineData?.warningLevel ?? resolveWarningLevel(project);
   const warningInfo = warningLevelMeta(warning);
@@ -468,7 +493,7 @@ export function ProjectDetailPlanView({
     }
   };
 
-  const toggleStage = (stageKey: StageKey) => {
+  const toggleStage = (stageKey: string) => {
     setCollapsedStages((prev) => ({ ...prev, [stageKey]: !prev[stageKey] }));
   };
 
@@ -694,13 +719,13 @@ export function ProjectDetailPlanView({
                             ({group.topLevelNodes.length})
                           </span>
                         </button>
-                        {canMaintainBaseline && (
+                        {canMaintainBaseline && group.canEditStageBaseline && (
                           <Button
                             size="sm"
                             variant="ghost"
                             disabled={baselineData === null && typeof project.lockVersion !== 'number' && baselineLoading}
                             data-edit-stage-baseline={group.stageKey}
-                            onClick={() => openEditBaseline(group.stageKey)}
+                            onClick={() => openEditBaseline(group.stageKey as StageKey)}
                           >
                             <Edit3 size={12} aria-hidden="true" />
                             <span>维护基线</span>
@@ -709,7 +734,7 @@ export function ProjectDetailPlanView({
                       </div>
                     </TableCell>
                     <TableCell style={{ color: 'var(--muted-foreground)', fontSize: 12 }}>
-                      {group.review.label}
+                      {group.reviewLabel}
                     </TableCell>
                     <TableCell style={{ color: 'var(--muted-foreground)', fontSize: 12 }}>—</TableCell>
                     <TableCell data-plan-stage-status={group.stageKey}>
