@@ -10,13 +10,17 @@ import { useWorkbenchCapabilities } from '../access-control/AccessControlContext
 import { pages } from '../api/routeCache';
 import { errorText, canceled } from '../api/feedback';
 import {
+  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+  CollectionView, type CollectionCellValueChangeEvent, type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import {
   Alert, EmptyState, WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter, WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { TimesheetHeading } from '../components/WorkbenchPage';
 import { useDraft } from '../hooks/useDraft';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import {
   DEFAULT_TIMESHEET_DEPARTMENTS, IPD_TIMESHEET_CATEGORIES, IPD_TIMESHEET_CATEGORY_LABELS,
   IPD_TIMESHEET_ONSITE_LABELS, IPD_TIMESHEET_ONSITE_TYPES, IPD_TIMESHEET_WORK_TYPES,
@@ -37,9 +41,10 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '../ui/timesheetControls';
 import { useListPage } from '../ui/useListPage';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { TimesheetSummaryStrip } from './TimesheetSummaryStrip';
-import { TimesheetInlineTable } from './TimesheetInlineTable';
+import { canEdit } from './writeback';
 import { deferPanel } from '../deferPanel';
 import type { RdSubmoduleOverviewBoardProps } from '../components/RdSubmoduleOverviewBoard';
 
@@ -87,6 +92,23 @@ export function localTodayIsoDate(now = new Date()): string {
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+function summarizeTimesheetItems(items: IpdTimesheetRecord[]): IpdTimesheetListResponse {
+  const workHours = round2(items.reduce((s, x) => s + x.hours, 0));
+  const transitHours = round2(items.reduce((s, x) => s + x.transitHours, 0));
+  return {
+    total: items.length,
+    workHours,
+    transitHours,
+    totalHours: round2(workHours + transitHours),
+    onsiteEligibleCount: items.filter((x) => x.onsiteAllowanceEligible).length,
+    items,
+  };
+}
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const getTimesheetRowId = (row: IpdTimesheetRecord) => String(row.id);
+const MEEGLE_FIELD_MAP: Record<string, string> = { hours: 'hours', summary: 'summary' };
 
 export function TimesheetView(props: TimesheetViewProps) {
   return <UserTimesheet key={props.currentUserId ?? ''} {...props} />;
@@ -420,19 +442,7 @@ function UserTimesheet({
       });
       draft.clear({ ...draft.value, summaryText: '', taskId: '' });
       if (initialList) {
-        setListData((prev) => {
-          const items = [created, ...(prev?.items ?? [])];
-          const workHours = round2(items.reduce((s, x) => s + x.hours, 0));
-          const transit = round2(items.reduce((s, x) => s + x.transitHours, 0));
-          return {
-            total: items.length,
-            workHours,
-            transitHours: transit,
-            totalHours: round2(workHours + transit),
-            onsiteEligibleCount: items.filter((x) => x.onsiteAllowanceEligible).length,
-            items,
-          };
-        });
+        setListData((prev) => summarizeTimesheetItems([created, ...(prev?.items ?? [])]));
       } else {
         setListRevision((revision) => revision + 1);
       }
@@ -452,20 +462,7 @@ function UserTimesheet({
       await onDeleteTimesheet(entry.id);
       setConfirmDeleteId(null);
       if (initialList) {
-        setListData((prev) => {
-          if (!prev) return prev;
-          const items = prev.items.filter((i) => i.id !== entry.id);
-          const workHours = round2(items.reduce((s, x) => s + x.hours, 0));
-          const transit = round2(items.reduce((s, x) => s + x.transitHours, 0));
-          return {
-            total: items.length,
-            workHours,
-            transitHours: transit,
-            totalHours: round2(workHours + transit),
-            onsiteEligibleCount: items.filter((x) => x.onsiteAllowanceEligible).length,
-            items,
-          };
-        });
+        setListData((prev) => (prev ? summarizeTimesheetItems(prev.items.filter((i) => i.id !== entry.id)) : prev));
       } else {
         setListRevision((revision) => revision + 1);
       }
@@ -477,7 +474,7 @@ function UserTimesheet({
     }
   };
 
-  const allItems = listData?.items ?? [];
+  const allItems = useMemo(() => listData?.items ?? [], [listData?.items]);
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allItems.filter((row) => {
@@ -498,27 +495,88 @@ function UserTimesheet({
     setWorkTypeFilter([]);
     setProjectFilter([]);
   };
-  const { rows: pagedRows, pagination } = useListPage(filteredItems, '工时明细分页', filterKey, 10);
+  const { offset: pageOffset, pagination } = useListPage(filteredItems, '工时明细分页', filterKey, 10);
+  const pagedRows = useMemo(
+    () => filteredItems.slice(pageOffset, pageOffset + 10),
+    [filteredItems, pageOffset],
+  );
 
-  const handleRowSaved = (saved: IpdTimesheetRecord) => {
-    setListData((prev) => {
-      if (!prev) return prev;
-      const items = prev.items.map((item) => (item.id === saved.id ? { ...item, ...saved } : item));
-      const workHours = round2(items.reduce((s, x) => s + x.hours, 0));
-      const transit = round2(items.reduce((s, x) => s + x.transitHours, 0));
-      return {
-        ...prev,
-        total: items.length,
-        workHours,
-        transitHours: transit,
-        totalHours: round2(workHours + transit),
-        onsiteEligibleCount: items.filter((x) => x.onsiteAllowanceEligible).length,
-        items,
-      };
-    });
+  const handleRowSaved = useCallback((saved: IpdTimesheetRecord) => {
+    setListData((prev) => (prev ? summarizeTimesheetItems(prev.items.map((item) => (item.id === saved.id ? { ...item, ...saved } : item))) : prev));
     if (!initialList) setListRevision((revision) => revision + 1);
-    refreshSummary();
-  };
+    setSummary('loading');
+    setSummaryRevision((revision) => revision + 1);
+  }, [initialList]);
+
+  const canEditCell = useCallback((record: IpdTimesheetRecord, colKey: string): boolean => {
+    if (readOnly || !(isAdmin || (Boolean(currentUserId) && record.submittedByUserId === currentUserId))) return false;
+    if (record.sourceSystem === 'meegle') {
+      const mapped = MEEGLE_FIELD_MAP[colKey];
+      return Boolean(mapped && canEdit(record, mapped));
+    }
+    return true;
+  }, [currentUserId, isAdmin, readOnly]);
+
+  const handleCellValueChanged = useCallback(async (event: CollectionCellValueChangeEvent<IpdTimesheetRecord>) => {
+    const record = event.item;
+    if (!record || readOnly) return;
+    const patch: IpdTimesheetUpdateInput = { lockVersion: record.lockVersion };
+    if (event.columnKey === 'hours') {
+      const numeric = Number(event.newValue);
+      if (!Number.isFinite(numeric) || numeric < 0.5 || numeric + record.transitHours > 24) {
+        setErrorMsg('实际工时与在途时长合计不能超过 24 小时');
+        return;
+      }
+      patch.hours = numeric;
+    } else if (event.columnKey === 'summary') {
+      const text = String(event.newValue ?? '').trim();
+      if (!text || text.length > 600) {
+        setErrorMsg(text ? '工作摘要不能超过 600 字' : '工作摘要不能为空');
+        return;
+      }
+      patch.summary = text;
+    } else {
+      return;
+    }
+    setErrorMsg(null);
+    try {
+      handleRowSaved(await onUpdateTimesheet(record.id, patch));
+    } catch (err) {
+      setErrorMsg(errorText(err, '更新工时失败'));
+    }
+  }, [handleRowSaved, onUpdateTimesheet, readOnly]);
+
+  const columns = useMemo<readonly CollectionColumnOption<IpdTimesheetRecord>[]>(() => [
+    { key: 'entryDate', label: '日期', primary: true, pinned: 'left', width: 112, render: (row) => <span data-timesheet-row={row.id}>{row.entryDate}</span> },
+    { key: 'projectId', label: '所属项目', minWidth: 160, render: (row) => formatProjectDisplayName(row.projectId, row.projectName) },
+    { key: 'department', label: '部门', minWidth: 110, render: (row) => row.department || '—' },
+    { key: 'workType', label: '工作类型', width: 100, render: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType] ?? row.workType },
+    { key: 'category', label: '费用类别', width: 96, render: (row) => IPD_TIMESHEET_CATEGORY_LABELS[row.category] ?? row.category },
+    { key: 'hours', label: '实际工时', align: 'right', width: 96, editable: (row) => canEditCell(row, 'hours'), editor: 'number', render: (row) => `${row.hours} h` },
+    { key: 'onsiteType', label: '驻场状态', width: 100, render: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] ?? row.onsiteType },
+    { key: 'summary', label: '工作摘要', minWidth: 200, editable: (row) => canEditCell(row, 'summary'), editor: 'text', render: (row) => row.summary },
+    {
+      key: 'actions', label: readOnly ? '状态' : '操作', align: 'right', pinned: 'right', width: 84,
+      render: (entry) => {
+        if (readOnly || !(isAdmin || (Boolean(currentUserId) && entry.submittedByUserId === currentUserId))) {
+          return <span className="cs-muted">只读</span>;
+        }
+        if (entry.sourceSystem === 'meegle') {
+          return entry.writebackEnabled
+            ? <Button size="sm" variant="ghost" onClick={() => setEditing(entry)}>编辑</Button>
+            : <span>飞书只读</span>;
+        }
+        return (
+          <Button size="sm" variant="ghost" aria-label={`删除工时记录 ${entry.id}`}
+            data-delete-timesheet={entry.id} disabled={deleting} onClick={() => setConfirmDeleteId(entry.id)}>
+            <Trash2 size={16} aria-hidden="true" />
+          </Button>
+        );
+      },
+    },
+  ], [canEditCell, currentUserId, deleting, isAdmin, readOnly]);
+
+  const confirmDeleteEntry = confirmDeleteId != null ? allItems.find((item) => item.id === confirmDeleteId) ?? null : null;
 
   const totalFilteredHours = round2(filteredItems.reduce((acc, item) => acc + item.totalHours, 0));
 
@@ -532,6 +590,17 @@ function UserTimesheet({
           setListRevision(revision => revision + 1);
           refreshSummary();
         }} />}
+      {!readOnly && confirmDeleteEntry && (
+        <AlertDialog open onOpenChange={(open) => { if (!open && !deleting) setConfirmDeleteId(null); }}>
+          <AlertDialogContent>
+            <AlertDialogTitle>确认删除这条工时记录？</AlertDialogTitle>
+            <AlertDialogDescription>{confirmDeleteEntry.entryDate} · {confirmDeleteEntry.projectName} · {confirmDeleteEntry.totalHours} h</AlertDialogDescription>
+            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <Button variant="danger" size="sm" data-confirm-delete-timesheet={confirmDeleteEntry.id}
+              loading={deleting} onClick={() => void handleConfirmDelete(confirmDeleteEntry)}>确认删除</Button>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       {!fixedProjectId && (
         <TimesheetHeading title="研发工时" description="">{null}</TimesheetHeading>
       )}
@@ -689,23 +758,25 @@ function UserTimesheet({
                   hasActiveFilters={hasActiveFilters}
                   onReset={resetFilters}
                 />
-                <TimesheetInlineTable
-                  rows={pagedRows}
-                  loading={loading && !listData}
-                  readOnly={readOnly}
-                  isAdmin={isAdmin}
-                  currentUserId={currentUserId}
-                  fixedProjectId={fixedProjectId}
-                  derivedProjects={derivedProjects}
-                  deleting={deleting}
-                  confirmDeleteId={confirmDeleteId}
-                  onSetConfirmDeleteId={setConfirmDeleteId}
-                  onConfirmDelete={handleConfirmDelete}
-                  onEditDrawer={setEditing}
-                  onUpdateTimesheet={onUpdateTimesheet}
-                  onRowSaved={handleRowSaved}
-                  onError={setErrorMsg}
-                />
+                <div className="rd-ledger-table-wrap">
+                  <CollectionView<IpdTimesheetRecord>
+                    label="近期工时填报明细"
+                    manual
+                    items={pagedRows}
+                    getItemId={getTimesheetRowId}
+                    totalCount={filteredItems.length}
+                    columns={columns}
+                    modes={LIST_ONLY_MODES}
+                    defaultDisplayMode="list"
+                    tableEngine="grid"
+                    density="compact"
+                    searchable={false}
+                    loading={loading && !listData}
+                    loadingMessage="加载工时明细…"
+                    emptyTitle="没有匹配的工时记录"
+                    onCellValueChanged={handleCellValueChanged}
+                  />
+                </div>
                 <LedgerFooter summary={`共 ${filteredItems.length} 条记录 · 合计 ${totalFilteredHours} h`} pagination={pagination} />
               </>
             )}

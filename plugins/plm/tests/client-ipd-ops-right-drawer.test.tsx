@@ -657,7 +657,11 @@ describe('IPD Ops 6-entry DetailDrawer regression suite', () => {
     };
 
     const { container } = render(<ScheduleView initialData={weeklyLoad} />);
-    const cell = container.querySelector<HTMLButtonElement>('[data-schedule-cell="m-1:2031-W15"]')!;
+    const cell = await waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-schedule-cell="m-1:2031-W15"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
     cell.focus();
     fireEvent.click(cell);
 
