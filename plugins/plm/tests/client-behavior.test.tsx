@@ -2435,7 +2435,13 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
       await Promise.resolve();
     });
 
-    expect(container.querySelectorAll('tr[data-cbb-row]')).toHaveLength(2);
+    const cbbRowIds = () =>
+      new Set(
+        Array.from(
+          container.querySelectorAll<HTMLElement>('[data-cbb-table="true"] [role="row"][row-id]'),
+        ).map((el) => el.getAttribute('row-id')),
+      );
+    expect(cbbRowIds().size).toBe(2);
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     expect(container.textContent).toContain(sample.boardCbb);
 
@@ -2454,11 +2460,11 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     await act(async () => {
       planningOpt.click();
     });
-    expect(container.querySelectorAll('tr[data-cbb-row]')).toHaveLength(1);
+    expect(cbbRowIds().size).toBe(1);
 
     // Click row -> opens drawer -> click 1-click jump to EBOM
     act(() => {
-      container.querySelector<HTMLTableRowElement>('tr[data-cbb-row="5013000238"]')!.click();
+      container.querySelector<HTMLElement>(`[data-cbb-table="true"] [role="row"][row-id="${sample.boardKey}"]`)!.click();
     });
     const jumpBtn = container.querySelector<HTMLButtonElement>('button[data-cbb-jump-ebom="5011000010"]')!;
     expect(jumpBtn).toBeTruthy();
@@ -2572,14 +2578,19 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     });
     expect(container.querySelectorAll('[data-product-reconciliation] .sw-stat-card')).toHaveLength(5);
     expect(container.querySelector('[data-insights-panel] .sw-table-toolbar')).toBeTruthy();
-    expect(container.querySelector('[data-insights-panel] .sw-data-table table')).toBeTruthy();
-    expect(container.querySelectorAll('tr[data-insight-row]')).toHaveLength(1);
+    expect(container.querySelector('[data-insights-panel] .sw-cv-grid')).toBeTruthy();
+    const insightRowIds = new Set(
+      Array.from(
+        container.querySelectorAll<HTMLElement>('[data-insights-table="true"] [role="row"][row-id]'),
+      ).map((el) => el.getAttribute('row-id')),
+    );
+    expect(insightRowIds.size).toBe(1);
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     expect(summaries.at(-1)).toBe(1);
 
     // Click row to open Remediation Drawer
     act(() => {
-      container.querySelector<HTMLTableRowElement>('tr[data-insight-row="INS-BOM-001"]')!.click();
+      container.querySelector<HTMLElement>('[data-insights-table="true"] [role="row"][row-id="INS-BOM-001"]')!.click();
     });
     const form = container.querySelector<HTMLFormElement>(
       'form[data-insight-remediation-form="INS-BOM-001"]',

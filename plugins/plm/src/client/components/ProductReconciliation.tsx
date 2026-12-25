@@ -1,13 +1,18 @@
 import { useViewer } from '../viewer';
 import { getCached, invalidateSwr, reconciliationPage, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
-  Alert, Badge, Button, StatusPill, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
+  Alert, Badge, Button, StatusPill, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import { AlertTriangle, CheckCircle2, Layers, RefreshCw, ShieldAlert } from 'lucide-react';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type {
   InsightCategory,
   InsightIssue,
@@ -78,6 +83,10 @@ function insightStatusTone(status: InsightStatus): 'ok' | 'info' | 'warn' | 'dan
 export function ProductReconciliation({
   onOpenDrawer, onSummaryChange, onJumpToBom, onJumpToFlow, onJumpToQualityCerts, onToast,
 }: Pick<InsightsViewProps, 'onOpenDrawer' | 'onSummaryChange' | 'onJumpToBom' | 'onJumpToFlow' | 'onJumpToQualityCerts' | 'onToast'>) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const { capabilities } = useWorkbenchCapabilities();
   const canWrite = capabilities.canWriteWorkbench;
   const swrScopeKey = useSwrScopeKey();
@@ -202,6 +211,189 @@ export function ProductReconciliation({
   const summary = data?.summary;
   const liveAlerts = data?.liveAlerts ?? [];
 
+  const issueByCode = useMemo(
+    () => new Map(filteredIssues.map((item) => [item.issueCode, item])),
+    [filteredIssues],
+  );
+
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header, .sw-cv-toolbar',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const issue = issueByCode.get(rowId);
+      if (issue) openRemediationDrawer(issue);
+    },
+    [issueByCode, openRemediationDrawer],
+  );
+
+  const columns = useMemo<readonly CollectionColumnOption<InsightIssue>[]>(
+    () => [
+      {
+        key: 'issueCode',
+        label: '编号',
+        primary: true,
+        locked: true,
+        pinned: 'left',
+        width: 156,
+        minWidth: 132,
+        render: (issue) => (
+          <button
+            type="button"
+            className="rd-row-link rd-col-nowrap"
+            style={{
+              display: 'inline-block',
+              maxWidth: 144,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+            title={issue.issueCode}
+            onClick={(event) => {
+              event.stopPropagation();
+              openRemediationDrawer(issue);
+            }}
+          >
+            {issue.issueCode}
+          </button>
+        ),
+      },
+      {
+        key: 'severity',
+        label: '严重度',
+        width: 84,
+        minWidth: 72,
+        render: (issue) => (
+          <span className="rd-col-nowrap">
+            <StatusPill tone={insightSeverityTone(issue.severity)}>{issue.severity}</StatusPill>
+          </span>
+        ),
+      },
+      {
+        key: 'category',
+        label: '来源分类',
+        width: 132,
+        minWidth: 108,
+        render: (issue) => (
+          <span className="rd-col-nowrap">{INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}</span>
+        ),
+      },
+      {
+        key: 'sourceSystem',
+        label: '来源系统',
+        width: 120,
+        minWidth: 100,
+        render: (issue) => {
+          const label = formatSourceSystem(issue.sourceSystem);
+          return (
+            <span className="rd-col-nowrap" style={label === '—' ? { color: 'var(--muted-foreground)' } : undefined}>
+              {label}
+            </span>
+          );
+        },
+      },
+      {
+        key: 'productLine',
+        label: '产线',
+        width: 112,
+        minWidth: 92,
+        render: (issue) => (
+          <span className="rd-col-nowrap" style={!issue.productLine ? { color: 'var(--muted-foreground)' } : undefined}>
+            {issue.productLine || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'modelCode',
+        label: '型号',
+        width: 148,
+        minWidth: 116,
+        render: (issue) => (
+          <span
+            className="rd-col-nowrap"
+            style={{
+              display: 'inline-block',
+              maxWidth: 140,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              fontWeight: 500,
+              color: issue.modelCode ? undefined : 'var(--muted-foreground)',
+            }}
+            title={issue.modelCode || undefined}
+          >
+            {issue.modelCode || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'title',
+        label: '问题描述',
+        width: 280,
+        minWidth: 200,
+        render: (issue) => (
+          <div
+            style={{
+              minWidth: 180,
+              maxWidth: 320,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title={issue.title}
+          >
+            {issue.title}
+          </div>
+        ),
+      },
+      {
+        key: 'assigneeName',
+        label: '整改责任人',
+        width: 112,
+        minWidth: 96,
+        render: (issue) => (
+          <span className="rd-col-nowrap">{issue.assigneeName || '待分派'}</span>
+        ),
+      },
+      {
+        key: 'dueDate',
+        label: '截止日期',
+        width: 116,
+        minWidth: 100,
+        render: (issue) => (
+          <span
+            className="rd-col-nowrap"
+            style={{
+              fontVariantNumeric: 'tabular-nums',
+              color: issue.dueDate ? undefined : 'var(--muted-foreground)',
+            }}
+          >
+            {issue.dueDate || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        label: '状态',
+        width: 96,
+        minWidth: 84,
+        render: (issue) => (
+          <span className="rd-col-nowrap">
+            <StatusPill tone={insightStatusTone(issue.status)}>{INSIGHT_STATUS_LABELS[issue.status]}</StatusPill>
+          </span>
+        ),
+      },
+    ],
+    [openRemediationDrawer],
+  );
+
   return (
     <div data-product-reconciliation="true">
       <div className="rd-ph-page-actions">
@@ -257,12 +449,7 @@ export function ProductReconciliation({
       )}
 
       {errorMsg && <Alert variant="destructive" onRetry={loadIssues}>问题洞察加载失败：{errorMsg}</Alert>}
-      <section className="cs-sheet-panel border-border" data-insights-panel="true"
-        onClick={event => {
-          const code = (event.target as Element).closest('tr')?.dataset.insightRow;
-          const issue = code && filteredIssues.find(item => item.issueCode === code);
-          if (issue) openRemediationDrawer(issue);
-        }}>
+      <section className="cs-sheet-panel border-border" data-insights-panel="true">
         <WorkbenchDataTableToolbar
           search={{
             id: 'insightsSearch', 'aria-label': '搜索洞察问题', placeholder: '搜索编号、型号、料号或责任人…',
@@ -297,105 +484,25 @@ export function ProductReconciliation({
             />
           </>}
         />
-        <WorkbenchDataTable<InsightIssue>
-          label="整改问题台账" rows={filteredIssues} rowKey={issue => issue.issueCode}
-          selected={issue => issue.issueCode === selectedCode} pagination={null}
-          loading={loading && !data}
-          empty={data?.items.length ? '当前筛选条件下暂无匹配问题' : '暂无登记的洞察问题'}
-          columns={[
-            { key: 'issueCode', header: '编号', cell: issue => (
-              <button
-                type="button"
-                className="rd-row-link rd-col-nowrap"
-                style={{
-                  display: 'inline-block',
-                  maxWidth: 160,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-                title={issue.issueCode}
-                ref={button => {
-                  // Keep row activation and drawer outside-click detection on the same element.
-                  const row = button?.closest('tr');
-                  if (row) row.dataset.insightRow = issue.issueCode;
-                }}
-              >
-                {issue.issueCode}
-              </button>
-            ) },
-            { key: 'severity', header: '严重度', cell: issue => (
-              <span className="rd-col-nowrap">
-                <StatusPill tone={insightSeverityTone(issue.severity)}>{issue.severity}</StatusPill>
-              </span>
-            ) },
-            { key: 'category', header: '来源分类', cell: issue => (
-              <span className="rd-col-nowrap">{INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}</span>
-            ) },
-            { key: 'sourceSystem', header: '来源系统', cell: issue => {
-              const label = formatSourceSystem(issue.sourceSystem);
-              return (
-                <span className="rd-col-nowrap" style={label === '—' ? { color: 'var(--muted-foreground)' } : undefined}>
-                  {label}
-                </span>
-              );
-            } },
-            { key: 'productLine', header: '产线', cell: issue => (
-              <span className="rd-col-nowrap" style={!issue.productLine ? { color: 'var(--muted-foreground)' } : undefined}>
-                {issue.productLine || '—'}
-              </span>
-            ) },
-            { key: 'modelCode', header: '型号', cell: issue => (
-              <span
-                className="rd-col-nowrap"
-                style={{
-                  display: 'inline-block',
-                  maxWidth: 180,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  fontWeight: 500,
-                  color: issue.modelCode ? undefined : 'var(--muted-foreground)',
-                }}
-                title={issue.modelCode || undefined}
-              >
-                {issue.modelCode || '—'}
-              </span>
-            ) },
-            { key: 'title', header: '问题描述', cell: issue => (
-              <div
-                style={{
-                  minWidth: 180,
-                  maxWidth: 320,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-                title={issue.title}
-              >
-                {issue.title}
-              </div>
-            ) },
-            { key: 'assigneeName', header: '整改责任人', cell: issue => (
-              <span className="rd-col-nowrap">{issue.assigneeName || '待分派'}</span>
-            ) },
-            { key: 'dueDate', header: '截止日期', cell: issue => (
-              <span
-                className="rd-col-nowrap"
-                style={{
-                  fontVariantNumeric: 'tabular-nums',
-                  color: issue.dueDate ? undefined : 'var(--muted-foreground)',
-                }}
-              >
-                {issue.dueDate || '—'}
-              </span>
-            ) },
-            { key: 'status', header: '状态', cell: issue => (
-              <span className="rd-col-nowrap">
-                <StatusPill tone={insightStatusTone(issue.status)}>{INSIGHT_STATUS_LABELS[issue.status]}</StatusPill>
-              </span>
-            ) },
-          ]}
-        />
+        <div data-insights-table="true" onClick={handleDelegatedRowClick}>
+          <CollectionView<InsightIssue>
+            label="整改问题台账"
+            manual
+            items={filteredIssues}
+            getItemId={(issue) => issue.issueCode}
+            totalCount={filteredIssues.length}
+            columns={columns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
+            activeId={selectedCode}
+            loading={loading && !data}
+            loadingMessage="正在加载整改问题台账…"
+            emptyTitle={data?.items.length ? '当前筛选条件下暂无匹配问题' : '暂无登记的洞察问题'}
+          />
+        </div>
       </section>
     </div>
   );
