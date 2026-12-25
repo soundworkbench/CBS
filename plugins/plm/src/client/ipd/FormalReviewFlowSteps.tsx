@@ -64,6 +64,7 @@ function deliverableBadge(item: IpdAgentDeliverableRecord): { label: string; ton
   const verified = item.lastVerifiedStatus as IpdDeliverableStatus;
   if (verified === 'pass') return { label: IPD_DELIVERABLE_STATUS_META.pass.label, tone: 'ok' };
   if (verified === 'block' || verified === 'fail') return { label: '已退回', tone: 'danger' };
+  if (item.status === 'draft') return { label: '草稿', tone: 'quiet' };
   if (item.status === 'submitted') return { label: '已提审', tone: 'warn' };
   return { label: IPD_DELIVERABLE_STATUS_META.pending.label, tone: 'quiet' };
 }
@@ -184,7 +185,7 @@ export function Step1DeliverablesView({
                               <Eye size={12} aria-hidden="true" />预览
                             </a>
                           )}
-                          <Button size="sm" variant="ghost" onClick={() => void downloadDeliverable(att.id, att.filename).catch(() => onDownloadError('下载附件失败。'))}>
+                          <Button size="sm" variant="ghost" onClick={() => void downloadDeliverable(att.id, att.filename, projectId, item.id).catch(() => onDownloadError('下载附件失败。'))}>
                             <Download size={12} aria-hidden="true" />下载
                           </Button>
                           {!readonly && (

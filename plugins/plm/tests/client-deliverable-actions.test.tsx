@@ -101,13 +101,26 @@ it('hides upload, submit and verify actions from read-only members', async () =>
   expect(screen.queryByLabelText(/上传文件/)).toBeNull();
 });
 
-it.each(['pdf', 'docx', 'xlsx', 'pptx', 'md', 'csv', 'txt', 'png', 'jpg', 'jpeg', 'zip'])(
-  'reads .%s as a submitted attachment with 30 MB limit without deriving a deliverable name',
+it.each(['pdf', 'docx', 'xlsx', 'pptx', 'md', 'csv', 'txt', 'png', 'jpg', 'jpeg', 'zip', 'step', 'stp', 'iges', 'igs', 'stl'])(
+  'reads .%s as a submitted attachment with 200 MB limit without deriving a deliverable name',
   async (extension) => {
-    expect(maxDeliverableBytes).toBe(30 * 1024 * 1024);
+    expect(maxDeliverableBytes).toBe(200 * 1024 * 1024);
     const filename = 'test.' + extension;
     expect(await readDeliverable(new File(['test'], filename))).toEqual({
       file: { filename, contentBase64: 'dGVzdA==' }, status: 'submitted',
     });
   },
 );
+
+it('accepts exactly 200 MB, rejects one extra byte before reading and shows the saved draft badge', async () => {
+  const file = new File(['ISO-10303-21;'], '模型.STEP');
+  const size = vi.spyOn(file, 'size', 'get').mockReturnValue(209715200);
+  await expect(readDeliverable(file)).resolves.toMatchObject({ file: { filename: file.name } });
+  size.mockReturnValue(209715201);
+  await expect(readDeliverable(file)).rejects.toThrow('200 MB');
+  size.mockRestore();
+  const item = { ...preset, id: 8, status: 'draft' as const, attachments: [{ id: 'part', filename: file.name }] };
+  render(<NativeNodeDeliverablesCard {...scope} initialItems={[]} docsEditable={false}
+    api={{ loadAgentDrawer: async () => ({ ...await loadAgentDrawer(), deliverables: [item] }) }} />);
+  expect(await screen.findByText('草稿')).toBeTruthy();
+});

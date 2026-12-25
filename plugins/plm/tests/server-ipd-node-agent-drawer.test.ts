@@ -1,5 +1,8 @@
 import { attachmentBindings } from '../../workbench-shell/src/shared/server-registry';
-import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
+import { randomUUID } from 'node:crypto';
+import { MAX_ATTACHMENT_BYTES, upload } from '../../workbench-shell/src/shared/attachments';
+import { previewProjectDeliverable } from '../src/server/ipd/project-docs-actions-service';
+import { fileInput, fileDetailsByDeliverable, registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
 import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
 import { snapshotDeliverables } from '../src/server/ipd/node-deliverables';
 import type { Database } from '@nocobase/database';
@@ -292,6 +295,79 @@ describe('preset deliverable verification', () => {
       expect(await detail()).toMatchObject({ progressDone: status === 'verified' ? 1 : 0, progressTotal: 2,
         deliverables: [expect.objectContaining({ lastVerifiedStatus }), expect.anything()] });
     }
+  });
+
+  it('checks the 200 MB decoded boundary even where base64 lengths coincide', () => {
+    const filename = 'large.stp';
+    const prefix = 'A'.repeat(4 * Math.ceil(209715200 / 3) - 1);
+    expect(fileInput.safeParse({ filename, contentBase64: prefix + '=' }).success).toBe(true);
+    expect(fileInput.safeParse({ filename, contentBase64: prefix + 'A' }).success).toBe(false);
+  });
+
+  it('round-trips one large STEP via bounded objects, protects parts and compensates a failed replacement', async () => {
+    const { db, rawDb, rows } = await setupDb();
+    const scoped = forProjectViewer(db, { userId: '7', roles: ['rd_member'] });
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db);
+    const bindings = attachmentBindings(app);
+    const policy = bindings.domains.get('rd_deliverables')!;
+    const ctx = { state: { currentUser: { id: '7' } } };
+    const viewer = { source: 'session' as const, roles: ['rd_member'], userId: '7' };
+    const files = rawDb.collection({ name: 'sw_attachments', fields:
+      ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'size_bytes', 'mime_type', 'deleted_at', 'created_at']
+        .map(name => ({ name, type: 'string' })) }).model;
+    const store = new Map<string, any>();
+    let failLast = false;
+    bindings.service = {
+      async register(_, input) {
+        upload.parse(input);
+        const id = randomUUID();
+        const data = Buffer.from(input.contentBase64, 'base64');
+        expect(data.length).toBeLessThanOrEqual(MAX_ATTACHMENT_BYTES);
+        expect(await policy.canAccess({ ...viewer, action: 'register' }, input)).toBe(true);
+        if (failLast && data.length < MAX_ATTACHMENT_BYTES) throw new Error('write interrupted');
+        const record = { ...input, id, sizeBytes: data.length };
+        await files.create({ id, filename: input.filename, entity_id: input.entityId, entity_type: input.entityType,
+          domain: input.domain, visibility: input.visibility, mime_type: input.mimeType, size_bytes: data.length, deleted_at: null });
+        store.set(id, { content: data, record });
+        return store.get(id).record;
+      },
+      async get(_, { id }) {
+        expect(await policy.canAccess({ ...viewer, action: 'get' }, store.get(id).record)).toBe(true);
+        return store.get(id);
+      },
+      async delete(_, { id }) {
+        expect(await policy.canAccess({ ...viewer, action: 'delete' }, store.get(id).record)).toBe(true);
+        store.delete(id);
+        await files.destroy({ where: { id } });
+        return { id };
+      },
+      list: vi.fn(), thumbnail: vi.fn(),
+    };
+    const data = Buffer.alloc(2 * MAX_ATTACHMENT_BYTES + 17, 32);
+    data.write('ISO-10303-21;\nHEADER;');
+    data.write('END-ISO-10303-21;', data.length - 17);
+    const file = { filename: 'model.step', contentBase64: data.toString('base64') };
+    try {
+      const saved = await saveNodeDeliverableContent(scoped, { ...query, deliverableName, file }, actor, ctx);
+      const deliverableId = saved.deliverable.id!;
+      const attachmentId = saved.deliverable.attachments![0].id;
+      const details = await fileDetailsByDeliverable(scoped, rows('rd_node_deliverables'));
+      expect(details.get(String(deliverableId))).toMatchObject([{ id: attachmentId, filename: file.filename, sizeBytes: data.length }]);
+      expect(store.size).toBe(3);
+      for (const { record } of store.values()) {
+        expect(await policy.canAccess({ ...viewer, action: 'get' }, record)).toBe(false);
+      }
+      const read = () => previewProjectDeliverable(scoped, { projectId: query.projectId, deliverableId, attachmentId, download: true }, ctx);
+      expect((await read()).body.equals(data)).toBe(true);
+      failLast = true;
+      await expect(saveNodeDeliverableContent(scoped, { ...query, deliverableId, expectedLockVersion: 1, file }, actor, ctx))
+        .rejects.toThrow('write interrupted');
+      expect(store.size).toBe(3);
+      expect((await read()).body.equals(data)).toBe(true);
+      store.get(attachmentId).content[0] ^= 1;
+      await expect(read()).rejects.toMatchObject({ code: 'INVALID_ATTACHMENT' });
+    } finally { unregister(); }
   });
 
   it('associates shared files with one preset id across revisions, guards downloads and rejects stale uploads', async () => {

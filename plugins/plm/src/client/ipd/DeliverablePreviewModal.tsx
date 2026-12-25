@@ -85,7 +85,7 @@ export function DeliverablePreviewModal({
 
   const handleDownload = () => {
     if (current.attachmentId && current.attachmentFilename) {
-      void downloadDeliverable(current.attachmentId, current.attachmentFilename);
+      void downloadDeliverable(current.attachmentId, current.attachmentFilename, projectId, current.deliverableId);
     } else if (current.inlineMarkdown?.trim()) {
       downloadMarkdownDeliverable(current.deliverableName, current.inlineMarkdown);
     }

@@ -12,6 +12,6 @@ export function deliverableProgress(items: readonly Entry[]) {
   return {
     progressTotal: required.length,
     progressDone: required.filter(item => item.lastVerifiedStatus === 'pass' ||
-      (item.lastVerifiedStatus === 'pending' && (item.hasSubmittedAttachment || item.artifactRefId?.trim()))).length,
+      (item.lastVerifiedStatus === 'pending' && (item.hasSubmittedAttachment ?? item.artifactRefId?.trim()))).length,
   };
 }

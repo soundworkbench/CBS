@@ -44,7 +44,7 @@ export async function reviewMaterials(db: Database, project: Row, node: Row, nod
     const controlled = PLM_CONTROLLED_ARTIFACT_KINDS.has(spec.suggestedArtifactKind)
       && (isReleaseReview(node) || spec.suggestedArtifactKind !== 'ebom_baseline');
     const present = documents.some(d => {
-      if (slotName(String(d.deliverable_name)) !== key || d.status === 'blocked' ||
+      if (slotName(String(d.deliverable_name)) !== key || d.status === 'blocked' || d.status === 'draft' ||
           ['block', 'fail'].includes(String(d.last_verified_status))) return false;
       if (controlled) return d.artifact_kind === spec.suggestedArtifactKind && d.last_verified_status === 'pass';
       return d.last_verified_status === 'pass' || !!String(d.content_markdown ?? '').trim()

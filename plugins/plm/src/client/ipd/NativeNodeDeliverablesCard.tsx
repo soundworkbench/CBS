@@ -501,7 +501,7 @@ export function NativeNodeDeliverablesCard({
             }
             onPreviewByKey={openPreviewByKey}
             onDownloadAttachment={(id, filename) =>
-              void downloadDeliverable(id, filename).catch(() => {
+              void downloadDeliverable(id, filename, projectId, row.agentItem?.id).catch(() => {
                 if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
               })
             }

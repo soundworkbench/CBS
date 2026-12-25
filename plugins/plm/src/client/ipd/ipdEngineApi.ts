@@ -297,14 +297,18 @@ export async function fetchIpdTemplates(
   });
 }
 
-export async function downloadDeliverable(id: string, filename: string) {
-  const url = 'workbenchShell:attachmentsGet';
+export async function downloadDeliverable(id: string, filename: string, projectId?: string, deliverableId?: string | number | null) {
+  // Reference templates are standalone shell files. Node attachments may span multiple storage objects.
+  const scoped = projectId && deliverableId != null;
+  const url = scoped ? 'plmWorkbench:ipdDeliverablePreview' : 'workbenchShell:attachmentsGet';
+  const params: Record<string, string> = scoped
+    ? { projectId, deliverableId: String(deliverableId), attachmentId: id, download: '1' } : { id };
   let blob: Blob;
   if (activeIpdApiClient?.request) {
-    const response = await activeIpdApiClient.request<Blob>({ url, method: 'get', params: { id }, responseType: 'blob' });
+    const response = await activeIpdApiClient.request<Blob>({ url, method: 'get', params, responseType: 'blob' });
     blob = response.data;
   } else {
-    const response = await fetch('/api/' + url + '?' + new URLSearchParams({ id }), {
+    const response = await fetch('/api/' + url + '?' + new URLSearchParams(params), {
       credentials: 'include', headers: getAuthHeaders(),
     });
     if (!response.ok) throw new Error('附件下载失败');

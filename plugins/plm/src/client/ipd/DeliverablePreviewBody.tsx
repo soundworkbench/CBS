@@ -194,7 +194,7 @@ export function DeliverablePreviewBody({
       return;
     }
     if (attachmentId && attachmentFilename) {
-      void downloadDeliverable(attachmentId, attachmentFilename);
+      void downloadDeliverable(attachmentId, attachmentFilename, projectId, deliverableId);
       return;
     }
     if (inlineMarkdown?.trim()) {

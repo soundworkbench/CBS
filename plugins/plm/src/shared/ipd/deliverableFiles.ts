@@ -1,5 +1,5 @@
-export const deliverableAccept = '.pdf,.docx,.xlsx,.pptx,.md,.markdown,.csv,.txt,.png,.jpg,.jpeg,.zip';
-export const maxDeliverableBytes = 30 * 1024 * 1024;
+export const deliverableAccept = '.pdf,.docx,.xlsx,.pptx,.md,.markdown,.csv,.txt,.png,.jpg,.jpeg,.zip,.step,.stp,.iges,.igs,.stl';
+export const maxDeliverableBytes = 200 * 1024 * 1024;
 
 export function deliverableMime(name: string) {
   const extension = name.slice(name.lastIndexOf('.')).toLowerCase();

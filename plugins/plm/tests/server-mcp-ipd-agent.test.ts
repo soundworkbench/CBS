@@ -1082,6 +1082,73 @@ describe('IPD 节点 MCP', () => {
     expect(rows('rd_node_audit_logs')).toHaveLength(0);
   });
 
+  it('keeps a downstream draft out of required progress, while implicit and explicit submission need sign-off', async () => {
+    const { db, call, rows, model } = await setup();
+    const node_key = 'node_2_1';
+    await model('rd_workflow_nodes').create({ project_work_item_id: 'A', node_key, node_type: 'activity',
+      raw_json: { deliverables: [draft.deliverable_name] } });
+    const { deliverable_id } = await call('ipd_deliverable_upsert', { ...draft, node_key });
+    await model('rd_node_deliverables').update({ artifact_ref_id: 'previous-binding', last_verified_status: 'pass' },
+      { where: { id: deliverable_id } });
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db as unknown as Database);
+    const register = vi.fn(async (_ctx, input) => ({ ...input, id: randomUUID() }));
+    attachmentBindings(app).service = { register, delete: vi.fn(), get: vi.fn(), list: vi.fn(), thumbnail: vi.fn() };
+    const upload = 'ipd_node_attachment_upload';
+    const input = { ...node, node_key, deliverable_id, file_name: 'part.step',
+      content_base64: Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;').toString('base64') };
+    try {
+      for (const patch of [{}, { status: 'submitted' }]) {
+        await expect(call(upload, { ...input, ...patch })).rejects.toMatchObject({ code: 'UPSTREAM_REVIEW_REQUIRED', status: 409 });
+      }
+      expect(register).not.toHaveBeenCalled();
+      const saved = await call(upload, { ...input, status: 'draft', lock_version: 1 });
+      expect(saved).toMatchObject({ status: 'draft', progress_done: 0, progress_total: 1, lock_version: 2,
+        quick_precheck: { passed: true } });
+      expect(rows('rd_node_deliverables')[0]).toMatchObject({ status: 'draft', last_verified_status: 'pending',
+        last_verified_at: null, active_attachment_ids: [saved.attachment_id] });
+      expect(rows('rd_projects')[0].missing_deliverables_count).toBe(1);
+      expect(rows('rd_ipd_agent_events')).toHaveLength(0);
+      expect(rows('rd_node_audit_logs').at(-1)?.after_json).toMatchObject({ status: 'draft', progressDone: 0 });
+      await expect(call(upload, { ...input, status: 'draft', lock_version: 1 })).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect(register).toHaveBeenCalledTimes(1);
+    } finally { unregister(); }
+  });
+
+  it('accepts 3D signatures and caps decoded inline data at 3670016 bytes including data URIs', async () => {
+    const { db, call } = await setup();
+    const { deliverable_id } = await call('ipd_deliverable_upsert', draft);
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db as unknown as Database);
+    const register = vi.fn(async (_ctx, input) => ({ ...input, id: randomUUID() }));
+    attachmentBindings(app).service = { register, delete: vi.fn(), get: vi.fn(), list: vi.fn(), thumbnail: vi.fn() };
+    const upload = (ext: string, bytes: Buffer) => call('ipd_node_attachment_upload', {
+      ...node, deliverable_id, file_name: 'part.' + ext, content_base64: 'data:application/octet-stream;base64,' + bytes.toString('base64'),
+    });
+    const step = Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;');
+    const iges = Buffer.from('Example'.padEnd(72) + 'S      1\n');
+    const stl = Buffer.alloc(134);
+    stl.writeUInt32LE(1, 80);
+    const limit = Buffer.alloc(3670016, 32);
+    limit.write('%PDF-');
+    try {
+      for (const [ext, bytes] of [['step', step], ['STP', step], ['iges', iges], ['igs', iges],
+        ['stl', Buffer.from('solid example\nendsolid example\n')], ['stl', stl], ['pdf', limit]] as const) {
+        await expect(upload(ext, bytes)).resolves.toMatchObject({ status: 'submitted', size_bytes: bytes.length });
+      }
+      await expect(upload('pdf', Buffer.concat([limit, Buffer.of(0)]))).rejects.toMatchObject({
+        code: 'ATTACHMENT_TOO_LARGE', status: 413, message: expect.stringMatching(/3\.5 MB.*网页.*签名直传/),
+      });
+      for (const [ext, bytes] of [['step', iges], ['igs', step], ['stp', Buffer.from('ISO-10303-21;\n<script>')],
+        ['iges', Buffer.from('<svg>'.padEnd(72) + 'S      1')], ['stl', stl.subarray(0, 133)],
+        ['stl', Buffer.from('solid\n<html>\nendsolid')], ['stl', Buffer.from('solid fake')],
+        ['stl', Buffer.concat([Buffer.from('MZ'), stl.subarray(2)])]] as const) {
+        await expect(upload(ext, bytes)).rejects.toMatchObject({ status: 400 });
+      }
+      expect(register).toHaveBeenCalledTimes(7);
+    } finally { unregister(); }
+  });
+
   it('checks file metadata, canonical base64, size and magic bytes before writing', async () => {
     const { call, rows } = await setup();
     const { deliverable_id } = await call('ipd_deliverable_upsert', draft);

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { isUtf8 } from 'node:buffer';
+import { decodedSize, decodeDeliverable, matchesDeliverable } from '../../ipd/deliverable-validation';
 import type { Database } from '@nocobase/database';
-import { MAX_ATTACHMENT_BYTES, upload } from '../../../../../workbench-shell/src/shared/attachments';
-import { deliverableMime, maxDeliverableBytes } from '../../../shared/ipd/deliverableFiles';
+import { upload } from '../../../../../workbench-shell/src/shared/attachments';
+import { deliverableMime } from '../../../shared/ipd/deliverableFiles';
 import { verificationFields } from '../../../shared/ipd/deliverableProgress';
 import { appendAgentEvent } from '../../ipd/agent-events';
 import { attachFile, filesByDeliverable, removeFile, runQuickDeliverablePrecheck } from '../../ipd/deliverable-attachments';
@@ -22,12 +22,13 @@ interface AttachmentInput {
   deliverable_id: number | string;
   file_name: string;
   content_base64: string;
+  status?: 'submitted' | 'draft';
   mime_type?: string;
   note?: string;
   lock_version?: number;
 }
 
-const maxEncodedLength = 4 * Math.ceil(maxDeliverableBytes / 3);
+const maxInlineBytes = 3.5 * 1024 * 1024;
 const dataPrefix = /^data:(?:[\w.+-]+\/[\w.+-]+)?(?:;charset=[\w-]+)?;base64,/i;
 
 function invalid(message: string): never {
@@ -39,32 +40,19 @@ function checkedFile(input: AttachmentInput) {
   assertZeroPiiPayload({ filename, mimeType: input.mime_type, note: input.note }, '附件信息');
   // Reject path components instead of silently overwriting a file with the same basename.
   if (!upload.shape.filename.safeParse(filename).success || /[:*?"<>|]|\p{Cf}/u.test(filename) ||
-      !/^.+\.(pptx|xlsx|docx|pdf|csv|zip|md|txt|png|jpe?g)$/i.test(filename)) {
+      !/^.+\.(pptx|xlsx|docx|pdf|csv|zip|md|txt|png|jpe?g|step|stp|iges|igs|stl)$/i.test(filename)) {
     invalid('附件文件名或扩展名不合法');
   }
   const raw = input.content_base64;
   const prefix = dataPrefix.exec(raw.slice(0, 256))?.[0] ?? '';
-  if (raw.length - prefix.length > maxEncodedLength) {
-    throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件不能超过 30 MB');
-  }
   const contentBase64 = raw.slice(prefix.length);
-  if (!contentBase64 || contentBase64.length % 4 !== 0) invalid('附件 Base64 无效');
-  const buffer = Buffer.from(contentBase64, 'base64');
-  if (!buffer.byteLength || buffer.byteLength > maxDeliverableBytes || buffer.toString('base64') !== contentBase64) {
-    invalid('附件为空、超过 30 MB 或 Base64 无效');
+  if (decodedSize(contentBase64) > maxInlineBytes) {
+    throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '内联附件解码后不能超过 3.5 MB，请改用网页端上传或即将上线的签名直传接口');
   }
-  // Use the same MIME mapping as the web uploader, never a caller-supplied media type.
+  const buffer = decodeDeliverable(contentBase64);
+  if (!buffer) invalid('附件为空或 Base64 无效');
   const mime = deliverableMime(filename);
-  const head = buffer.toString('hex', 0, 8);
-  const valid = mime === 'application/pdf' ? head.startsWith('255044462d')
-    : mime === 'application/octet-stream' ? head.startsWith('504b0304') || head.startsWith('504b0506')
-    : mime === 'image/png' ? head === '89504e470d0a1a0a'
-    : mime === 'image/jpeg' ? head.startsWith('ffd8ff')
-    : mime === 'text/plain' && !buffer.includes(0) && isUtf8(buffer);
-  if (!valid) invalid('附件格式与文件名不符');
-  if (buffer.byteLength > MAX_ATTACHMENT_BYTES) {
-    throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '超过共享附件服务上限（' + MAX_ATTACHMENT_BYTES + ' 字节）');
-  }
+  if (!matchesDeliverable(filename, buffer) || buffer.toString('hex', 0, 4) === '504b0708') invalid('附件格式与文件名不符');
   return {
     file: { filename, contentBase64 }, sizeBytes: buffer.byteLength,
     sha256: createHash('sha256').update(buffer).digest('hex'),
@@ -100,7 +88,7 @@ export async function uploadNodeAttachment(
   const quickPrecheck = isLocalOrdinaryNode(project, node) ? runQuickDeliverablePrecheck({
     file, allowedExtensions: deliverableFormats(node, String(row.deliverable_name), template),
   }) : undefined;
-  const status = quickPrecheck?.passed === false ? 'draft' : 'submitted';
+  const status = input.status === 'draft' || quickPrecheck?.passed === false ? 'draft' : 'submitted';
   if (status === 'submitted') await assertUpstreamReviews(db, project_id, { nodeKey: node_key }, transaction);
 
   const entityId = String(row.id);
