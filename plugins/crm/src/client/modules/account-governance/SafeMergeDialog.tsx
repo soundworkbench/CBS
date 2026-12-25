@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -83,15 +83,34 @@ export function SafeMergeDialog({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const previewSeqRef = useRef(0);
 
   useEffect(() => {
+    previewSeqRef.current += 1;
     if (!open) {
       setTargetId('');
       setPreview(null);
       setConfirmOpen(false);
+      setBusy(false);
+      setError(null);
+    } else {
+      setPreview(null);
+      setConfirmOpen(false);
+      setBusy(false);
       setError(null);
     }
+    return () => {
+      previewSeqRef.current += 1;
+    };
   }, [open, sourceAccountId]);
+
+  const activePreview = useMemo(() => {
+    if (!preview) return null;
+    if (preview.source.id !== sourceAccountId || preview.target.id !== targetId.trim()) {
+      return null;
+    }
+    return preview;
+  }, [preview, sourceAccountId, targetId]);
 
   const candidateOptions = useMemo(
     () => [
@@ -103,18 +122,38 @@ export function SafeMergeDialog({
     [candidates, sourceAccountId],
   );
 
+  const previewTargetCandidate = useMemo(
+    () => (activePreview ? candidates.find(item => item.id === activePreview.target.id) : undefined),
+    [activePreview, candidates],
+  );
+
+  const previewTargetLabel = activePreview
+    ? previewTargetCandidate
+      ? `「${previewTargetCandidate.label}」（#${activePreview.target.id}）`
+      : `#${activePreview.target.id}`
+    : '';
+
   const diffEntries = useMemo<FieldDiffEntry[]>(() => {
-    if (!preview) return [];
-    return preview.differences.map(diff => ({
+    if (!activePreview) return [];
+    return activePreview.differences.map(diff => ({
       id: diff.field,
       field: FIELD_LABELS[diff.field] ?? diff.field,
       before: diff.sourceFilled ? '来源已填' : '来源空值',
       after: `${diff.targetFilled ? '目标已填' : '目标空值'} · ${KEEP_LABELS[diff.keep]}`,
       kind: diff.keep === 'source' ? 'added' : 'changed',
     }));
-  }, [preview]);
+  }, [activePreview]);
 
   if (readOnly || !canMerge) return null;
+
+  function handleTargetChange(nextTargetId: string) {
+    if (busy) return;
+    previewSeqRef.current += 1;
+    setTargetId(nextTargetId);
+    setPreview(null);
+    setConfirmOpen(false);
+    setError(null);
+  }
 
   async function handlePreview() {
     if (busy) return;
@@ -123,6 +162,7 @@ export function SafeMergeDialog({
       setError('请先指定目标保留客户');
       return;
     }
+    const seq = ++previewSeqRef.current;
     setBusy(true);
     setError(null);
     setPreview(null);
@@ -131,28 +171,42 @@ export function SafeMergeDialog({
         sourceId: sourceAccountId,
         targetId: trimmed,
       });
+      if (seq !== previewSeqRef.current) return;
+      if (result.source.id !== sourceAccountId || result.target.id !== trimmed) {
+        setError('合并预览目标与当前选择不一致，请重新预览');
+        return;
+      }
       setPreview(result);
     } catch (err) {
+      if (seq !== previewSeqRef.current) return;
       setError(describeGovernanceError(err, '生成合并差异预览失败'));
       if (isAuthError(err)) onRevoked?.();
     } finally {
-      setBusy(false);
+      if (seq === previewSeqRef.current) {
+        setBusy(false);
+      }
     }
   }
 
   async function handleCommit() {
-    if (!preview || busy) return;
+    if (!activePreview || busy) return;
+    if (activePreview.source.id !== sourceAccountId || activePreview.target.id !== targetId.trim()) {
+      setConfirmOpen(false);
+      setPreview(null);
+      setError('目标客户已变更，请重新预览差异后再确认合并');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const result = await commitSafeMerge({
-        sourceId: preview.source.id,
-        targetId: preview.target.id,
-        sourceVersion: preview.sourceVersion,
-        targetVersion: preview.targetVersion,
+        sourceId: activePreview.source.id,
+        targetId: activePreview.target.id,
+        sourceVersion: activePreview.sourceVersion,
+        targetVersion: activePreview.targetVersion,
         confirmed: true,
-        previewDigest: preview.previewDigest,
-        expiresAt: preview.expiresAt,
+        previewDigest: activePreview.previewDigest,
+        expiresAt: activePreview.expiresAt,
       });
       setConfirmOpen(false);
       setPreview(null);
@@ -170,14 +224,14 @@ export function SafeMergeDialog({
     }
   }
 
-  const migrationStats = preview
+  const migrationStats = activePreview
     ? [
-        { label: '联系人', count: preview.migration.contacts },
-        { label: '商机', count: preview.migration.deals },
-        { label: '线索', count: preview.migration.leads },
-        { label: '录音引用', count: preview.migration.recordings },
-        { label: '附件引用', count: preview.migration.attachments },
-        { label: '协作成员', count: preview.migration.collaborators },
+        { label: '联系人', count: activePreview.migration.contacts },
+        { label: '商机', count: activePreview.migration.deals },
+        { label: '线索', count: activePreview.migration.leads },
+        { label: '录音引用', count: activePreview.migration.recordings },
+        { label: '附件引用', count: activePreview.migration.attachments },
+        { label: '协作成员', count: activePreview.migration.collaborators },
       ].filter(item => item.count > 0)
     : [];
 
@@ -203,11 +257,8 @@ export function SafeMergeDialog({
                   <Select
                     label="目标保留客户"
                     value={targetId}
-                    onValueChange={val => {
-                      setTargetId(val);
-                      setPreview(null);
-                      setError(null);
-                    }}
+                    disabled={busy}
+                    onValueChange={handleTargetChange}
                     options={candidateOptions}
                   />
                 ) : (
@@ -223,11 +274,7 @@ export function SafeMergeDialog({
                       placeholder="输入目标客户编号"
                       value={targetId}
                       disabled={busy}
-                      onChange={event => {
-                        setTargetId(event.target.value);
-                        setPreview(null);
-                        setError(null);
-                      }}
+                      onChange={event => handleTargetChange(event.target.value)}
                     />
                   </div>
                 )}
@@ -243,7 +290,7 @@ export function SafeMergeDialog({
               </Button>
             </div>
 
-            {preview && (
+            {activePreview && (
               <div
                 data-slot="safe-merge-preview"
                 style={{
@@ -256,7 +303,7 @@ export function SafeMergeDialog({
                 }}
               >
                 <Alert variant="destructive" role="status">
-                  合并确认后，来源档案「{sourceAccountName}」将停用并指向目标档案，原件与事件键保持不可变。
+                  合并确认后，来源档案「{sourceAccountName}」将停用并指向目标档案 {previewTargetLabel}，原件与事件键保持不可变。
                 </Alert>
 
                 <FieldDiffList
@@ -283,10 +330,10 @@ export function SafeMergeDialog({
                   </div>
                 )}
 
-                {preview.teamChanges.length > 0 && (
+                {activePreview.teamChanges.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
                     <span>团队权限迁入：</span>
-                    {preview.teamChanges.map(change => (
+                    {activePreview.teamChanges.map(change => (
                       <StatusPill key={change.member} tone="info">
                         {change.member} · {TEAM_LEVEL_LABELS[change.accessLevel]}
                       </StatusPill>
@@ -300,7 +347,7 @@ export function SafeMergeDialog({
                     fontVariantNumeric: 'tabular-nums',
                   }}
                 >
-                  已绑定双端版本：来源 v{preview.sourceVersion} / 目标 v{preview.targetVersion}
+                  已绑定双端版本：来源 v{activePreview.sourceVersion} / 目标 v{activePreview.targetVersion}
                 </div>
               </div>
             )}
@@ -316,7 +363,7 @@ export function SafeMergeDialog({
             >
               取消
             </Button>
-            {preview && (
+            {activePreview && (
               <Button
                 type="button"
                 variant="destructive"
@@ -332,14 +379,14 @@ export function SafeMergeDialog({
       </Dialog>
 
       <ConfirmDangerDialog
-        open={confirmOpen}
+        open={confirmOpen && Boolean(activePreview)}
         onOpenChange={next => {
           if (!next && !busy) setConfirmOpen(false);
         }}
         title="二次确认：执行客户安全合并"
         impactSummary={
-          preview
-            ? `来源档案「${sourceAccountName}」（v${preview.sourceVersion}）将停用，关联联系人（${preview.migration.contacts}）、商机（${preview.migration.deals}）、线索（${preview.migration.leads}）及协作团队将原子迁移至目标档案（v${preview.targetVersion}），并写入不可变合并快照与审计日志。`
+          activePreview
+            ? `来源档案「${sourceAccountName}」（#${activePreview.source.id}，v${activePreview.sourceVersion}）将停用，关联联系人（${activePreview.migration.contacts}）、商机（${activePreview.migration.deals}）、线索（${activePreview.migration.leads}）及协作团队将原子迁移至目标档案 ${previewTargetLabel}（v${activePreview.targetVersion}），并写入不可变合并快照与审计日志。`
             : ''
         }
         confirmLabel="确认执行合并"

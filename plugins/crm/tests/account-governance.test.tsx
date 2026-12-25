@@ -350,6 +350,7 @@ describe('safe merge dialog with preview and ConfirmDangerDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '进入二次确认' }));
     const confirmDialog = await screen.findByRole('alertdialog');
+    expect(confirmDialog.textContent).toContain('#202');
     fireEvent.click(within(confirmDialog).getByRole('button', { name: '取消' }));
     expect(calls.filter(c => c.url.includes('mergeAccounts'))).toHaveLength(0);
 
@@ -385,6 +386,123 @@ describe('safe merge dialog with preview and ConfirmDangerDialog', () => {
       confirmed: true,
       previewDigest: preview.previewDigest,
       expiresAt: preview.expiresAt,
+    });
+  });
+
+  it('disables candidate selector during preview, rejects stale/mismatched preview target, and displays target ID in confirmation', async () => {
+    let resolvePreviewA: ((res: Response) => void) | null = null;
+    const previewA = makePreview({
+      source: { id: '201', version: 3 },
+      target: { id: '202', version: 5 },
+      previewDigest: 'digest-target-a',
+    });
+    const previewB = makePreview({
+      source: { id: '201', version: 3 },
+      target: { id: '203', version: 7 },
+      targetVersion: 7,
+      previewDigest: 'digest-target-b',
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) as { targetId?: string } : undefined;
+      if (url.includes('previewMergeAccounts')) {
+        if (body?.targetId === '202') {
+          return new Promise<Response>(resolve => {
+            resolvePreviewA = resolve;
+          });
+        }
+        return jsonResponse(previewB);
+      }
+      if (url.includes('mergeAccounts')) {
+        return jsonResponse({
+          account: { id: '203', version: 8 },
+          mergedId: '201',
+          migrated: previewB.migration,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onMerged = vi.fn();
+    const candidates = [
+      { id: '202', label: '目标客户A' },
+      { id: '203', label: '目标客户B' },
+    ];
+
+    const { rerender } = render(
+      <SafeMergeDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        sourceAccountId="201"
+        sourceAccountName="示例声学研究院"
+        candidates={candidates}
+        readOnly={false}
+        canMerge={true}
+        onMerged={onMerged}
+      />,
+    );
+
+    const trigger = screen.getByRole('combobox', { name: '目标保留客户' });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('option', { name: '目标客户A' }));
+    fireEvent.click(screen.getByRole('button', { name: '预览差异' }));
+
+    // While preview request for target A is in flight, candidate selector must be disabled
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: '目标保留客户' })).toHaveProperty('disabled', true);
+    });
+
+    // If dialog is closed and reopened while target A preview is still in flight, stale response A is ignored
+    rerender(
+      <SafeMergeDialog
+        open={false}
+        onOpenChange={vi.fn()}
+        sourceAccountId="201"
+        sourceAccountName="示例声学研究院"
+        candidates={candidates}
+        readOnly={false}
+        canMerge={true}
+        onMerged={onMerged}
+      />,
+    );
+    rerender(
+      <SafeMergeDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        sourceAccountId="201"
+        sourceAccountName="示例声学研究院"
+        candidates={candidates}
+        readOnly={false}
+        canMerge={true}
+        onMerged={onMerged}
+      />,
+    );
+
+    resolvePreviewA?.(jsonResponse(previewA));
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="safe-merge-preview"]')).toBeNull();
+    });
+
+    // Now select target B, preview, and verify target B name & ID appear in preview and ConfirmDangerDialog
+    const trigger2 = screen.getByRole('combobox', { name: '目标保留客户' });
+    fireEvent.click(trigger2);
+    fireEvent.click(await screen.findByRole('option', { name: '目标客户B' }));
+    fireEvent.click(screen.getByRole('button', { name: '预览差异' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/目标档案 「目标客户B」（#203）/)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '进入二次确认' }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    expect(confirmDialog.textContent).toContain('目标客户B');
+    expect(confirmDialog.textContent).toContain('#203');
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认执行合并' }));
+    await waitFor(() => {
+      expect(onMerged).toHaveBeenCalledWith({ mergedId: '201', targetId: '203' });
     });
   });
 
