@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DetailDrawer,
   type CollectionColumnOption,
@@ -13,6 +13,7 @@ import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
 import type { OpenProject, ProjectRow } from './projectModel';
 import {
+  minWidthForColumn,
   readWeeklyColWidths,
   readWeeklyRowHeight,
   WEEKLY_ROW_HEIGHT_OPTIONS,
@@ -150,6 +151,15 @@ export function useWeeklyBoardController({ rows, open, filterKey, canWrite, refr
     setColWidths({});
     writeWeeklyColWidths({});
   }
+  const handleColumnResized = useCallback((colKey: string, width: number) => {
+    const clamped = Math.max(minWidthForColumn(colKey), Math.round(width));
+    setColWidths(prev => {
+      if (prev[colKey] === clamped) return prev;
+      const next = { ...prev, [colKey]: clamped };
+      writeWeeklyColWidths(next);
+      return next;
+    });
+  }, []);
   const [filter, setFilter] = useState('all');
   const [panel, setPanel] = useState<{ project: RdProject; tab: string }>();
   const [updates, setUpdates] = useState<Map<string, RdProject>>(new Map());
@@ -175,27 +185,47 @@ export function useWeeklyBoardController({ rows, open, filterKey, canWrite, refr
     return () => controller.abort();
   }, [historyWeek, ids]);
   const loaded = history?.week === week && history.ids === ids ? history : undefined;
-  const pending = historyWeek && !loaded;
-  const current = rows.map(row => {
+  const pending = Boolean(historyWeek && !loaded);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const stableOpen = useCallback<OpenProject>((...args) => openRef.current(...args), []);
+
+  const current = useMemo(() => rows.map(row => {
     const saved = updates.get(row.project.id);
     return saved && (saved.lockVersion ?? 0) > (row.project.lockVersion ?? 0) ? { ...row, project: saved } : row;
-  });
+  }), [rows, updates]);
   // Only the weekly cells use the selected snapshot. Project navigation and edits always use live records.
-  const values = (project: RdProject) => historyWeek ? loaded?.items?.get(project.id) : project.weekly;
-  const reports = historyWeek ? current.filter(row => values(row.project)) : current;
-  const visible = reports.filter(({ project }) => filter === 'all' || meeting(values(project)?.required) === filter);
+  const values = useCallback(
+    (project: RdProject) => (historyWeek ? loaded?.items?.get(project.id) : project.weekly),
+    [historyWeek, loaded],
+  );
+  const reports = useMemo(
+    () => (historyWeek ? current.filter(row => values(row.project)) : current),
+    [historyWeek, current, values],
+  );
+  const visible = useMemo(
+    () => reports.filter(({ project }) => filter === 'all' || meeting(values(project)?.required) === filter),
+    [reports, filter, values],
+  );
   const page = useListPage(visible, '周会看板分页', filterKey + filter + week, 20);
   const close = () => setPanel(undefined);
-  const editable = (project: RdProject) => Boolean(canWrite && project.lockVersion && project.status !== 'archived');
+  const editable = useCallback(
+    (project: RdProject) => Boolean(canWrite && project.lockVersion && project.status !== 'archived'),
+    [canWrite],
+  );
   const compact = rowHeight === 'compact';
-  const columns: WorkbenchColumn<ProjectRow>[] = [
+
+  const columns: WorkbenchColumn<ProjectRow>[] = useMemo(() => [
     { key: 'project', header: '项目名称', cell: ({ project }) => (
       <button
         type="button"
         className={compact ? 'rd-row-link rd-cell-clamp-2' : 'rd-row-link'}
         style={compact ? undefined : { ...wrap, textAlign: 'left' }}
         title={project.n}
-        onClick={() => open(project)}
+        onClick={event => {
+          event.stopPropagation();
+          stableOpen(project);
+        }}
       >
         {project.n}
       </button>
@@ -217,10 +247,39 @@ export function useWeeklyBoardController({ rows, open, filterKey, canWrite, refr
         ) })),
     { key: 'actions', header: '操作', cell: ({ project }) => <div className="rd-inline-actions">
       {!historyWeek && editable(project) &&
-        <Button size="sm" variant="outline" onClick={() => setPanel({ project, tab: 'edit' })}>编辑周会</Button>}
-      <Button size="sm" variant="ghost" onClick={() => setPanel({ project, tab: 'history' })}>周会记录</Button>
+        <Button size="sm" variant="outline" onClick={event => { event.stopPropagation(); setPanel({ project, tab: 'edit' }); }}>编辑周会</Button>}
+      <Button size="sm" variant="ghost" onClick={event => { event.stopPropagation(); setPanel({ project, tab: 'history' }); }}>周会记录</Button>
     </div> },
-  ];
+  ], [compact, stableOpen, values, historyWeek, editable]);
+
+  const collectionColumns: CollectionColumnOption<ProjectRow>[] = useMemo(() => columns.map(col => {
+    const key = col.key;
+    const isProject = key === 'project';
+    const isActions = key === 'actions';
+    const width = colWidths[key] ?? (isProject ? 184 : isActions ? 164 : undefined);
+    const filterValueGetter: CollectionColumnOption<ProjectRow>['filterValueGetter'] = isProject
+      ? row => row.project.n
+      : key === 'owner'
+        ? row => row.owner || ''
+        : key === 'stage'
+          ? row => row.project.st || ''
+          : key === 'required'
+            ? row => choices.find(c => c.value === meeting(values(row.project)?.required))?.label ?? ''
+            : isActions
+              ? undefined
+              : row => String(values(row.project)?.[key as keyof Weekly] ?? '');
+    return {
+      key,
+      label: String(col.header),
+      primary: isProject,
+      locked: isProject,
+      pinned: isProject ? 'left' : isActions ? 'right' : undefined,
+      minWidth: minWidthForColumn(key),
+      ...(width != null ? { width } : {}),
+      ...(!isActions ? { filter: 'text' as const, filterValueGetter } : {}),
+      render: row => col.cell(row),
+    };
+  }), [columns, colWidths, values]);
 
   const toolbarActions = (
     <div className="rd-weekly-actions">
@@ -259,55 +318,75 @@ export function useWeeklyBoardController({ rows, open, filterKey, canWrite, refr
   );
 
   const visibleSet = new Set(visibleColumns);
+  const emptyTitle = historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目';
+  const historyError = historyWeek && loaded?.error ? loaded.error : undefined;
+
+  const groupedTable = (
+    <WeeklyBoardTable
+      rows={page.rows}
+      columns={columns.filter(c => c.key === 'project' || visibleSet.has(c.key))}
+      empty={emptyTitle}
+      groupBy={groupBy}
+      rowHeight={rowHeight}
+      colWidths={colWidths}
+      onColWidthsChange={setColWidths}
+    />
+  );
+
+  const drawer = panel ? (
+    <DetailDrawer
+      open
+      onOpenChange={(value) => { if (!value) close(); }}
+      size="lg"
+      code={panel.project.id}
+      title="周会详情"
+      description={`${panel.project.n} · ${panel.project.id}`}
+      className="rd-weekly-sheet"
+    >
+      <Tabs value={panel.tab} onValueChange={tab => setPanel({ ...panel, tab })}>
+        <TabsList aria-label="周会详情" data-variant="pill">
+          <TabsTrigger value="edit" disabled={!editable(panel.project)}>本周编辑</TabsTrigger>
+          <TabsTrigger value="history">历史周快照</TabsTrigger>
+        </TabsList>
+        {editable(panel.project) && <TabsContent value="edit" forceMount hidden={panel.tab !== 'edit'}>
+          <WeeklyEditor project={panel.project} close={close} saved={project => {
+            setUpdates(prev => new Map(prev).set(project.id, project));
+            close();
+            refresh?.();
+          }} />
+        </TabsContent>}
+        <TabsContent value="history"><History id={panel.project.id} /></TabsContent>
+      </Tabs>
+    </DetailDrawer>
+  ) : null;
+
   const content = (
     <>
-      {historyWeek && loaded?.error ? <p role="alert">{loaded.error}</p> : pending ?
+      {historyError ? <p role="alert">{historyError}</p> : pending ?
         <p role="status">正在加载周快照…</p> : <>
-      <WeeklyBoardTable
-        rows={page.rows}
-        columns={columns.filter(c => c.key === 'project' || visibleSet.has(c.key))}
-        empty={historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目'}
-        groupBy={groupBy}
-        rowHeight={rowHeight}
-        colWidths={colWidths}
-        onColWidthsChange={setColWidths}
-      />
+      {groupedTable}
       {page.pagination}
       </>}
-      {panel && (
-        <DetailDrawer
-          open
-          onOpenChange={(value) => { if (!value) close(); }}
-          size="lg"
-          code={panel.project.id}
-          title="周会详情"
-          description={`${panel.project.n} · ${panel.project.id}`}
-          className="rd-weekly-sheet"
-        >
-          <Tabs value={panel.tab} onValueChange={tab => setPanel({ ...panel, tab })}>
-            <TabsList aria-label="周会详情" data-variant="pill">
-              <TabsTrigger value="edit" disabled={!editable(panel.project)}>本周编辑</TabsTrigger>
-              <TabsTrigger value="history">历史周快照</TabsTrigger>
-            </TabsList>
-            {editable(panel.project) && <TabsContent value="edit" forceMount hidden={panel.tab !== 'edit'}>
-              <WeeklyEditor project={panel.project} close={close} saved={project => {
-                setUpdates(prev => new Map(prev).set(project.id, project));
-                close();
-                refresh?.();
-              }} />
-            </TabsContent>}
-            <TabsContent value="history"><History id={panel.project.id} /></TabsContent>
-          </Tabs>
-        </DetailDrawer>
-      )}
+      {drawer}
     </>
   );
 
   return {
-    columns: WEEKLY_COLLECTION_COLUMNS,
+    columns: collectionColumns,
+    rows: page.rows,
+    totalCount: visible.length,
     visibleColumns,
     onVisibleColumnsChange: setVisibleColumns,
+    onColumnResized: handleColumnResized,
     toolbarActions,
+    groupBy,
+    rowHeight,
+    loading: pending,
+    error: historyError,
+    emptyTitle,
+    groupedTable: groupBy !== 'none' ? groupedTable : undefined,
+    footer: !historyError && !pending ? page.pagination : undefined,
+    drawer,
     content,
   };
 }

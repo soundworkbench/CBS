@@ -62,8 +62,8 @@ function rename(name: string) {
 }
 
 async function choose(label: string, value: string, expected?: string[]) {
-  const button = screen.getByRole('button', { name: '编辑' + label });
-  fireEvent.click(button.closest('td')!);
+  const button = await screen.findByRole('button', { name: '编辑' + label });
+  fireEvent.click(button);
   const list = within(await screen.findByRole('listbox'));
   if (expected) expect(list.getAllByRole('option').map(o => o.textContent)).toEqual(expected);
   fireEvent.click(list.getByRole('option', { name: value }));
@@ -71,21 +71,27 @@ async function choose(label: string, value: string, expected?: string[]) {
 }
 
 describe('项目清单原地编辑', () => {
-  it('将等级与搜索叠加，支持历史等级、单选切换和全部', () => {
+  it('将等级与搜索叠加，支持历史等级、单选切换和全部', async () => {
     render(<Harness projects={[base, { ...base, id: 'b', n: '样例乙', lv: '公司级' }, { ...base, id: 'c', n: '无关' }]} />);
+    await waitFor(() => expect(document.querySelectorAll('[data-open-proj]').length).toBe(3));
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索项目' }), { target: { value: '样例' } });
     fireEvent.click(screen.getByRole('button', { name: '项目等级' }));
-    const names = () => Array.from(document.querySelectorAll('[data-open-proj]'), el => el.textContent);
+    const names = () => Array.from(document.querySelectorAll('[data-open-proj]'))
+      .sort((a, b) =>
+        Number(a.closest('[role="row"]')?.getAttribute('row-index') ?? 0)
+        - Number(b.closest('[role="row"]')?.getAttribute('row-index') ?? 0))
+      .map(el => el.textContent);
     fireEvent.click(screen.getByRole('option', { name: /部门级/ }));
-    expect(names()).toEqual(['样例甲']);
+    await waitFor(() => expect(names()).toEqual(['样例甲']));
     fireEvent.click(screen.getByRole('option', { name: /公司级/ }));
-    expect(names()).toEqual(['样例乙']);
+    await waitFor(() => expect(names()).toEqual(['样例乙']));
     fireEvent.click(screen.getByRole('option', { name: /全部/ }));
-    expect(names()).toEqual(['样例甲', '样例乙']);
+    await waitFor(() => expect(names()).toEqual(['样例甲', '样例乙']));
   });
 
   it('依次保存六列，使用返回版本，按模板列出阶段，更新公司级计数且不打开详情', async () => {
     render(<Harness />);
+    await screen.findByRole('button', { name: /编辑项目名称/ });
     expect(directory).not.toHaveBeenCalled();
     fireEvent.keyDown(rename('  更新名称  '), { key: 'Enter' });
     await screen.findByText('更新名称');
@@ -113,6 +119,7 @@ describe('项目清单原地编辑', () => {
 
   it('Esc 取消，失焦保存，冲突保留原值并提示，重试不跳过版本', async () => {
     render(<Harness />);
+    await screen.findByRole('button', { name: /编辑项目名称/ });
     fireEvent.keyDown(rename('取消修改'), { key: 'Escape' });
     expect(update).not.toHaveBeenCalled();
     update.mockRejectedValueOnce(new Error('版本冲突，请刷新'));
@@ -125,11 +132,12 @@ describe('项目清单原地编辑', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it('只读成员保留详情入口，六列均无编辑控件', () => {
+  it('只读成员保留详情入口，六列均无编辑控件', async () => {
     render(<Harness canWrite={false} />);
-    const row = screen.getByText(base.n).closest('tr')!;
+    const nameEl = await screen.findByText(base.n);
+    const row = nameEl.closest('[role="row"]')! as HTMLElement;
     expect(within(row).queryAllByLabelText(/^编辑/)).toHaveLength(0);
-    fireEvent.click(screen.getByText(base.n));
+    fireEvent.click(nameEl);
     expect(open).toHaveBeenCalledWith(base);
     expect(update).not.toHaveBeenCalled();
     expect(directory).not.toHaveBeenCalled();

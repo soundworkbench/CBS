@@ -122,6 +122,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+async function selectGridRow(container: HTMLElement, rowId: string) {
+  const checkbox = await waitFor(() => {
+    const el = container.querySelector<HTMLInputElement>(`[role="row"][row-id="${rowId}"] input[type="checkbox"]`);
+    expect(el).toBeTruthy();
+    return el!;
+  }, { timeout: 5000 });
+  fireEvent.click(checkbox);
+}
+
+async function selectAllGridRows(container: HTMLElement) {
+  const checkbox = await waitFor(() => {
+    const el = container.querySelector<HTMLInputElement>(
+      '.ag-header-select-all input[type="checkbox"], [role="columnheader"][col-id="ag-Grid-SelectionColumn"] input[type="checkbox"]',
+    );
+    expect(el).toBeTruthy();
+    return el!;
+  }, { timeout: 5000 });
+  fireEvent.click(checkbox);
+}
+
 describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
   it('shows inline delete, batch delete, and recycle bin for rd_pmo with ipd.project_delete, and hides all for rd_member', async () => {
     const { api } = createMockIpdApi({
@@ -137,19 +157,24 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
     const pmoView = renderProjectsView({ projects, profile: makeProfile('rd_pmo', true) });
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /回收站 \(3\)/ })).toBeTruthy();
-    });
-    expect(pmoView.container.querySelector('[data-delete-project-row="P-1"]')).toBeTruthy();
-    expect(pmoView.container.querySelector('[data-delete-project-row="P-2"]')).toBeTruthy();
+      expect(pmoView.container.querySelector('[data-delete-project-row="P-1"]')).toBeTruthy();
+      expect(pmoView.container.querySelector('[data-delete-project-row="P-2"]')).toBeTruthy();
+    }, { timeout: 5000 });
 
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 音频底座项目' }));
-    expect(pmoView.container.querySelector('[data-batch-delete-projects="true"]')).toBeTruthy();
+    await selectGridRow(pmoView.container, 'P-1');
+    await waitFor(() => {
+      expect(pmoView.container.querySelector('[data-batch-delete-projects="true"]')).toBeTruthy();
+    });
 
     cleanup();
 
     const memberView = renderProjectsView({ projects, profile: makeProfile('rd_member', false) });
+    await waitFor(() => {
+      expect(memberView.container.querySelector('[data-open-proj="P-1"]')).toBeTruthy();
+    }, { timeout: 5000 });
     expect(screen.queryByRole('button', { name: /回收站/ })).toBeNull();
     expect(memberView.container.querySelector('[data-delete-project-row="P-1"]')).toBeNull();
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 音频底座项目' }));
+    await selectGridRow(memberView.container, 'P-1');
     expect(memberView.container.querySelector('[data-batch-delete-projects="true"]')).toBeNull();
   });
 
@@ -164,8 +189,12 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
     );
     const { container } = renderProjectsView({ projects, profile: makeProfile('rd_pmo', true), pageSize: 30 });
 
-    fireEvent.click(screen.getByRole('checkbox', { name: '全选本页' }));
-    const batchBtn = container.querySelector<HTMLButtonElement>('[data-batch-delete-projects="true"]')!;
+    await selectAllGridRows(container);
+    const batchBtn = await waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-batch-delete-projects="true"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
     fireEvent.click(batchBtn);
 
     expect(screen.getByRole('status').textContent).toContain('单批最多删除 20 个项目');
@@ -195,9 +224,14 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
     ];
     const { container } = renderProjectsView({ projects, profile: makeProfile('rd_pmo', true), onWeeklySaved });
 
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 原生项目甲' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 飞书项目乙' }));
-    fireEvent.click(container.querySelector('[data-batch-delete-projects="true"]')!);
+    await selectGridRow(container, 'P-1');
+    await selectGridRow(container, 'P-2');
+    const batchBtn = await waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-batch-delete-projects="true"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    fireEvent.click(batchBtn);
 
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('仅在本工作台隐藏，不改动飞书项目，可随时从回收站恢复');
@@ -240,7 +274,10 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
     const projects = [makeProject({ id: 'P-M', n: '飞书整机项目', source: 'meegle', lockVersion: 3 })];
     const { container } = renderProjectsView({ projects, profile: makeProfile('rd_pmo', true), onWeeklySaved });
 
-    fireEvent.click(container.querySelector('[data-delete-project-row="P-M"]')!);
+    await waitFor(() => {
+      expect(container.querySelector('[data-delete-project-row="P-M"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-delete-project-row="P-M"]')!);
 
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog.textContent).toContain('仅在本工作台隐藏，不改动飞书项目，可随时从回收站恢复');
