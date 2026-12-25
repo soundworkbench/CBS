@@ -484,6 +484,47 @@ describe('CRM Today Focus — server RBAC, calendar boundaries, funnel/channels 
     expect(String(storedExpiring.owner_id)).toBe('4');
   });
 
+  it('requires account.read (not pool.read alone) to read protected expiring active accounts', async () => {
+    const service = createTodayFocusService(f.db, { now: () => f.state.clock });
+    f.at('2026-12-16T02:00:00.000Z');
+
+    // Prepare a protected active account expiring in 5 days within user 4's scope
+    const protectedAcct = await f.account(4, { name: '受保护临期专属客户' });
+    await f.pg.query(
+      "UPDATE crm_accounts SET last_follow_at = '2026-09-22T02:00:00.000Z', created_at = '2026-09-22T02:00:00.000Z' WHERE id = $1",
+      [protectedAcct.id],
+    );
+
+    // Case 1: role has ONLY pool.read (account.read, lead.read, deal.read all revoked) -> 403 CRM_ACTION_DENIED
+    const poolOnlyRules = todayFocusRules().map(rule => {
+      if (['account.read', 'lead.read', 'deal.read'].includes(rule.action)) {
+        return { ...rule, allowedRoles: rule.allowedRoles.filter(r => r !== 'crm_sales') };
+      }
+      return rule;
+    });
+    await f.configure('platform', 'rbac_policies', { rules: poolOnlyRules });
+    await expect(service.getTodayFocus(await f.actor(4))).rejects.toMatchObject({
+      status: 403,
+      code: 'CRM_ACTION_DENIED',
+    });
+
+    // Case 2: role has lead.read + pool.read, but account.read revoked -> no protected account leaked
+    const noAccountReadRules = todayFocusRules().map(rule =>
+      rule.action === 'account.read'
+        ? { ...rule, allowedRoles: rule.allowedRoles.filter(r => r !== 'crm_sales') }
+        : rule,
+    );
+    await f.configure('platform', 'rbac_policies', { rules: noAccountReadRules });
+
+    const res = await service.getTodayFocus(await f.actor(4));
+    expect(res.permissions.accounts).toBe(false);
+    expect(res.cards.expiringAccounts).toBe(0);
+    expect(res.priorityItems.filter(item => item.kind === 'account')).toEqual([]);
+    const serialized = JSON.stringify(res);
+    expect(serialized).not.toContain('受保护临期专属客户');
+    expect(serialized).not.toContain('/crm/accounts/' + protectedAcct.id);
+  });
+
   it('keeps the 5 frozen L4 blueprint nodes with original IDs and today-focus coverage', () => {
     const leaves = CRM_BLUEPRINT_SPEC.nodes.flatMap(d =>
       d.children!.flatMap(m => m.children!.flatMap(s => s.children!)),

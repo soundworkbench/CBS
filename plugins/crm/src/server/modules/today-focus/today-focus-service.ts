@@ -358,14 +358,12 @@ export function createTodayFocusService(db: Database, options?: { now?: () => Da
       const leadRoles = rolesPermitted(actor.roles, platform.rbac, 'lead.read');
       const dealRoles = rolesPermitted(actor.roles, platform.rbac, 'deal.read');
       const accountRoles = rolesPermitted(actor.roles, platform.rbac, 'account.read');
-      const poolRoles = rolesPermitted(actor.roles, platform.rbac, 'pool.read');
-      const reminderRoles = [...new Set<CrmRole>([...accountRoles, ...poolRoles])];
 
-      if (!leadRoles.length && !dealRoles.length && !reminderRoles.length) {
+      if (!leadRoles.length && !dealRoles.length && !accountRoles.length) {
         throw new CrmDenied('CRM_ACTION_DENIED');
       }
 
-      const canSwitchTeam = [leadRoles, dealRoles, reminderRoles].some(roles =>
+      const canSwitchTeam = [leadRoles, dealRoles, accountRoles].some(roles =>
         hasTeamSwitchCapability(roles),
       );
       const isGlobalViewerOnly =
@@ -649,12 +647,13 @@ export function createTodayFocusService(db: Database, options?: { now?: () => Da
       }
 
       // 3. Gentle reminder window accounts (default 7 days before expiry, still protected, no auto-reclaim)
+      // Protected active accounts are not in the public pool, so reading them strictly requires account.read.
       const canReadAccountsInView =
-        reminderRoles.length > 0 &&
-        (view === 'personal' || hasManagementView({ ...actor, roles: reminderRoles }));
+        accountRoles.length > 0 &&
+        (view === 'personal' || hasManagementView({ ...actor, roles: accountRoles }));
 
       if (canReadAccountsInView) {
-        const remActor: CrmActor = { ...actor, roles: reminderRoles, productLines: scopedLines };
+        const accountActor: CrmActor = { ...actor, roles: accountRoles, productLines: scopedLines };
         const rBinds = new Binds();
         const from = rBinds.add(now.toISOString()) + '::timestamptz';
         const until =
@@ -676,7 +675,7 @@ export function createTodayFocusService(db: Database, options?: { now?: () => Da
             ' <= ' +
             until +
             ' AND ' +
-            accountScope(remActor, 'read', rBinds, view) +
+            accountScope(accountActor, 'read', rBinds, view) +
             ' ORDER BY crm_accounts.id ASC',
           rBinds.values,
           tx,
