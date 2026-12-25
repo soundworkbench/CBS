@@ -12,6 +12,9 @@ import { UnifiedIssuesView } from '../src/client/ipd-ops/UnifiedIssuesView';
 import { ReviewsView } from '../src/client/ipd-ops/ReviewsView';
 import { RisksView } from '../src/client/ipd-ops/RisksView';
 import { TasksWbsView } from '../src/client/ipd-ops/TasksWbsView';
+import { ScheduleView } from '../src/client/ipd-ops/ScheduleView';
+import { TimesheetView } from '../src/client/ipd-ops/TimesheetView';
+import { TestMgmtView } from '../src/client/test-mgmt/TestMgmtView';
 
 const DEFAULT_THRESHOLDS: RdDashboardPolicy = {
   planRateOnlyInProgress: true,
@@ -444,5 +447,246 @@ describe('4 个研发子模块标准「看板」视图页签', () => {
     expect(board.textContent).toContain('TSK-102');
     expect(board.textContent).toContain('剩余 2 天');
     expect(board.textContent).toContain('成员4');
+  });
+
+  it('测试验证子模块切换到看板后展示未达准出清单与分阶段通过率', async () => {
+    const onFetchDashboard = vi.fn(async () => ({
+      asOf: '2026-12-24',
+      thresholds: DEFAULT_THRESHOLDS,
+      productLines: [],
+      projectCount: 2,
+      testing: {
+        summary: {
+          total: 8,
+          running: 3,
+          passed: 4,
+          detectedDefects: 12,
+          defectClosureRate: 75.0,
+        },
+        notReady: [
+          {
+            projectId: 'PRJ-QA1',
+            planCode: 'TP-EVT-01',
+            stage: 'EVT',
+            reviewDate: '2026-12-28',
+            passedCases: 18,
+            cases: 20,
+            passRate: 90.0,
+            openCriticalMajor: 0,
+            meetsExit: false,
+            nearReview: true,
+            status: 'running',
+          },
+          {
+            projectId: 'PRJ-QA2',
+            planCode: 'TP-DVT-02',
+            stage: 'DVT',
+            reviewDate: '2026-12-29',
+            passedCases: 19,
+            cases: 20,
+            passRate: 95.0,
+            openCriticalMajor: 2,
+            meetsExit: false,
+            nearReview: true,
+            status: 'running',
+          },
+        ],
+        stages: [
+          { stage: 'EVT', passRate: 92.5 },
+          { stage: 'DVT', passRate: 96.0 },
+          { stage: 'PVT', passRate: 100.0 },
+        ],
+      },
+    }));
+
+    const mockApi = {
+      request: vi.fn(async () => ({ data: { data: { items: [], total: 0 } } })),
+    };
+
+    render(<TestMgmtView apiClient={mockApi as any} onFetchDashboard={onFetchDashboard} />);
+
+    expect(onFetchDashboard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: '看板' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('rd-submodule-board-testing')).toBeTruthy();
+    });
+    expect(onFetchDashboard).toHaveBeenCalledWith({ module: 'testing' });
+
+    const board = screen.getByTestId('rd-submodule-board-testing');
+    expect(board.textContent).toContain('75.0%');
+    expect(board.textContent).toContain('TP-EVT-01');
+    expect(board.textContent).toContain('通过率 <95%');
+    expect(board.textContent).toContain('TP-DVT-02');
+    expect(board.textContent).toContain('存在未闭环高优缺陷');
+    expect(board.textContent).toContain('EVT');
+    expect(board.textContent).toContain('92.5%');
+    expect(board.textContent).toContain('DVT');
+    expect(board.textContent).toContain('PVT');
+    for (const th of board.querySelectorAll('th')) {
+      expect(th.textContent).not.toContain('/');
+    }
+  });
+
+  it('人员排期子模块切换到看板后展示超载冲突清单与专业组未来 4 周负载矩阵', async () => {
+    const onFetchDashboard = vi.fn(async () => ({
+      asOf: '2026-12-24',
+      thresholds: DEFAULT_THRESHOLDS,
+      productLines: [],
+      projectCount: 3,
+      capacity: {
+        summary: {
+          participants: 14,
+          averageLoadPct: 86.5,
+          overloaded: 2,
+          idle: 3,
+        },
+        overloaded: [
+          {
+            member: '成员A',
+            group: 'embedded',
+            loadPct: 125.0,
+            projects: ['PRJ-1', 'PRJ-2'],
+            overloaded: true,
+            idle: false,
+          },
+        ],
+        conflicts: [
+          {
+            member: '成员A',
+            group: 'embedded',
+            loadPct: 125.0,
+            projects: ['PRJ-1', 'PRJ-2'],
+            overloaded: true,
+            idle: false,
+          },
+          {
+            member: '成员B',
+            group: 'software',
+            loadPct: 85.0,
+            projects: ['PRJ-1', 'PRJ-3'],
+            overloaded: false,
+            idle: false,
+          },
+        ],
+        matrix: [
+          {
+            group: 'embedded',
+            loads: [
+              { week: '2026-12-21', loadPct: 118.0 },
+              { week: '2026-12-28', loadPct: 92.0 },
+              { week: '2027-01-04', loadPct: 45.0 },
+              { week: '2027-01-11', loadPct: 70.0 },
+            ],
+          },
+        ],
+      },
+    }));
+
+    render(
+      <ScheduleView
+        initialData={{
+          startDate: '2026-12-21',
+          groupBy: 'member',
+          weeks: [],
+          rows: [],
+          summary: { totalRows: 0, normalCells: 0, fullCells: 0, overloadCells: 0, peakUtilizationPct: 0 },
+        }}
+        onFetchDashboard={onFetchDashboard}
+      />,
+    );
+
+    expect(onFetchDashboard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: '看板' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('rd-submodule-board-capacity')).toBeTruthy();
+    });
+    expect(onFetchDashboard).toHaveBeenCalledWith({ module: 'capacity' });
+
+    const board = screen.getByTestId('rd-submodule-board-capacity');
+    expect(board.textContent).toContain('86.5%');
+    expect(board.textContent).toContain('成员A');
+    expect(board.textContent).toContain('超载且多项目冲突');
+    expect(board.textContent).toContain('成员B');
+    expect(board.textContent).toContain('多项目冲突');
+    expect(board.textContent).toContain('嵌入式组');
+    expect(board.querySelector('[data-capacity-cell="embedded:2026-12-21"]')?.getAttribute('data-load-band')).toBe('overload');
+    expect(board.querySelector('[data-capacity-cell="embedded:2027-01-04"]')?.getAttribute('data-load-band')).toBe('idle');
+    for (const th of board.querySelectorAll('th')) {
+      expect(th.textContent).not.toContain('/');
+    }
+  });
+
+  it('研发工时子模块切换到看板后展示覆盖率、项目与产线工时占比及连续未填报提醒', async () => {
+    const onFetchDashboard = vi.fn(async () => ({
+      asOf: '2026-12-24',
+      thresholds: DEFAULT_THRESHOLDS,
+      productLines: [],
+      projectCount: 2,
+      timesheets: {
+        scope: 'projects' as const,
+        weekStart: '2026-12-21',
+        summary: {
+          expected: 20,
+          submitted: 17,
+          coverageRate: 85.0,
+          totalHours: 612.5,
+          missingCount: 3,
+          dueDate: '2026-12-23',
+        },
+        byProject: [
+          { group: 'PRJ-A1', hours: 360, sharePct: 58.8 },
+          { group: 'PRJ-B1', hours: 252.5, sharePct: 41.2 },
+        ],
+        byProductLine: [
+          { group: '声学检测线', hours: 360, sharePct: 58.8 },
+          { group: '振动分析线', hours: 252.5, sharePct: 41.2 },
+        ],
+        reminders: [
+          { member: '成员X', department: '嵌入式组', missingDays: 3 },
+          { member: '成员Y' },
+        ],
+      },
+    }));
+
+    render(
+      <TimesheetView
+        readOnly
+        initialList={{ total: 0, workHours: 0, transitHours: 0, totalHours: 0, onsiteEligibleCount: 0, items: [] }}
+        initialSummary={{
+          period: 'week',
+          startDate: '2026-12-21',
+          endDate: '2026-12-27',
+          totalHours: 0,
+          workHours: 0,
+          transitHours: 0,
+          onsiteEligibleCount: 0,
+          onsiteEligibleDays: 0,
+          byProject: [],
+          byDepartment: [],
+        }}
+        onFetchDashboard={onFetchDashboard}
+      />,
+    );
+
+    expect(onFetchDashboard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: '看板' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('rd-submodule-board-timesheets')).toBeTruthy();
+    });
+    expect(onFetchDashboard).toHaveBeenCalledWith({ module: 'timesheets' });
+
+    const board = screen.getByTestId('rd-submodule-board-timesheets');
+    expect(board.textContent).toContain('85.0%');
+    expect(board.textContent).toContain('612.5 h');
+    expect(board.textContent).toContain('PRJ-A1');
+    expect(board.textContent).toContain('58.8%');
+    expect(board.textContent).toContain('声学检测线');
+    expect(board.textContent).toContain('成员X');
+    expect(board.textContent).toContain('连续 3 天未填');
+    expect(board.textContent).toContain('成员Y');
+    expect(board.textContent).toContain('连续未填报');
+    for (const th of board.querySelectorAll('th')) {
+      expect(th.textContent).not.toContain('/');
+    }
   });
 });

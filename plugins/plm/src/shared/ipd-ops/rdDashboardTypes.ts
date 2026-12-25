@@ -180,6 +180,92 @@ export interface RdDashboardTasksData {
   topByStage: RdDashboardDistributionItem[];
 }
 
+export interface RdDashboardTestingPlanItem {
+  projectId: string;
+  planCode: string;
+  stage: string;
+  reviewDate: string | null;
+  passedCases: number;
+  cases: number;
+  passRate: number;
+  openCriticalMajor: number;
+  meetsExit: boolean;
+  nearReview: boolean;
+  status: string;
+}
+
+export interface RdDashboardTestingData {
+  summary: {
+    total: number;
+    running: number;
+    passed: number;
+    detectedDefects: number;
+    defectClosureRate: number;
+  };
+  notReady: RdDashboardTestingPlanItem[];
+  stages: Array<{
+    stage: string;
+    passRate: number;
+  }>;
+}
+
+export interface RdDashboardCapacityLoadItem {
+  member: string;
+  group?: string;
+  loadPct: number;
+  projects: string[];
+  overloaded: boolean;
+  idle: boolean;
+}
+
+export interface RdDashboardCapacityMatrixRow {
+  group: string;
+  loads: Array<{
+    week: string;
+    loadPct: number;
+  }>;
+}
+
+export interface RdDashboardCapacityData {
+  summary: {
+    participants: number;
+    averageLoadPct: number;
+    overloaded: number;
+    idle: number;
+  };
+  overloaded: RdDashboardCapacityLoadItem[];
+  conflicts: RdDashboardCapacityLoadItem[];
+  matrix: RdDashboardCapacityMatrixRow[];
+}
+
+export interface RdDashboardTimesheetShareItem {
+  group: string;
+  hours: number;
+  sharePct: number;
+}
+
+export interface RdDashboardTimesheetReminderItem {
+  member: string;
+  department?: string;
+  missingDays?: number;
+}
+
+export interface RdDashboardTimesheetsData {
+  scope: 'self' | 'projects';
+  weekStart: string;
+  summary: {
+    expected: number;
+    submitted: number;
+    coverageRate: number;
+    totalHours: number;
+    missingCount: number;
+    dueDate: string;
+  };
+  byProject: RdDashboardTimesheetShareItem[];
+  byProductLine: RdDashboardTimesheetShareItem[];
+  reminders: RdDashboardTimesheetReminderItem[];
+}
+
 export interface RdDashboardResponse {
   asOf: string;
   thresholds: RdDashboardPolicy;
@@ -190,4 +276,7 @@ export interface RdDashboardResponse {
   reviews?: RdDashboardReviewsData;
   risks?: RdDashboardRisksData;
   tasks?: RdDashboardTasksData;
+  testing?: RdDashboardTestingData;
+  capacity?: RdDashboardCapacityData;
+  timesheets?: RdDashboardTimesheetsData;
 }

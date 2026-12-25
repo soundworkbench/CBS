@@ -9,6 +9,8 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { deferPanel } from '../deferPanel';
+import type { RdSubmoduleOverviewBoardProps } from '../components/RdSubmoduleOverviewBoard';
 import { TestCaseLibraryTab } from './TestCaseLibraryTab';
 import { TestCoverageReportTab } from './TestCoverageReportTab';
 import { TestPlanExecutionView } from './TestPlanExecutionView';
@@ -28,7 +30,11 @@ import {
   type TestSuiteListResponse,
 } from './testMgmtApi';
 
-export type TestMgmtTabKey = 'plans' | 'cases' | 'report';
+const RdSubmoduleOverviewBoard = deferPanel(() =>
+  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
+);
+
+export type TestMgmtTabKey = 'plans' | 'cases' | 'report' | 'board';
 
 export interface TestMgmtViewProps {
   apiClient?: APIClientLike | null;
@@ -40,12 +46,14 @@ export interface TestMgmtViewProps {
   onOpenProjectReview?: (projectId: string, nodeKey?: string) => void;
   onNavigateToIssues?: (projectId?: string) => void;
   onToast?: (msg: string) => void;
+  onFetchDashboard?: RdSubmoduleOverviewBoardProps['onFetchDashboard'];
 }
 
 const TAB_ITEMS: ReadonlyArray<{ key: TestMgmtTabKey; label: string }> = [
   { key: 'plans', label: '测试计划' },
   { key: 'cases', label: '用例库' },
   { key: 'report', label: '覆盖与报告' },
+  { key: 'board', label: '看板' },
 ];
 
 export function TestMgmtView({
@@ -58,6 +66,7 @@ export function TestMgmtView({
   onOpenProjectReview,
   onNavigateToIssues,
   onToast,
+  onFetchDashboard,
 }: TestMgmtViewProps) {
   useTestMgmtStyles();
   const api = useTestMgmtApi(apiClient);
@@ -76,7 +85,7 @@ export function TestMgmtView({
   const cachedReport = getCached<TestCoverageReportResponse>(swrScopeKey, reportCacheKey);
 
   const [activeTab, setActiveTab] = useState<TestMgmtTabKey>(
-    initialTab === 'cases' || initialTab === 'report' ? initialTab : 'plans',
+    initialTab === 'cases' || initialTab === 'report' || initialTab === 'board' ? initialTab : 'plans',
   );
   const [activePlan, setActivePlan] = useState<TestPlanRecord | null>(null);
 
@@ -273,7 +282,7 @@ export function TestMgmtView({
           + 新建用例
         </Button>
       ) : null
-    ) : (
+    ) : activeTab === 'report' ? (
       <Button
         type="button"
         className="cs-btn--primary"
@@ -283,7 +292,7 @@ export function TestMgmtView({
       >
         导出测试报告
       </Button>
-    );
+    ) : null;
 
   return (
     <WorkbenchPage className="rd-tm" data-test-mgmt-view="true">
@@ -356,6 +365,10 @@ export function TestMgmtView({
           onFillMissingCase={handleFillMissingCase}
           onTraceRequirement={handleTraceRequirement}
         />
+      )}
+
+      {activeTab === 'board' && (
+        <RdSubmoduleOverviewBoard module="testing" onFetchDashboard={onFetchDashboard} />
       )}
     </WorkbenchPage>
   );

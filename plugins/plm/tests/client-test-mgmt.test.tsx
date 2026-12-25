@@ -450,7 +450,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
 
     // Text-only segmented tabs (zero SVG icons inside tabs)
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['测试计划', '用例库', '覆盖与报告']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['测试计划', '用例库', '覆盖与报告', '看板']);
     for (const tab of tabs) {
       expect(tab.querySelector('svg')).toBeNull();
     }

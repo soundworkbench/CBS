@@ -27,6 +27,7 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
 import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { deferPanel } from '../deferPanel';
+import type { RdSubmoduleOverviewBoardProps } from '../components/RdSubmoduleOverviewBoard';
 import { useListPage } from '../ui/useListPage';
 import { fetchIpdScheduleWeeklyLoad } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
@@ -35,6 +36,9 @@ import { IPD_OPS_TOKENS, NEUTRAL_BORDER, RightDrawer } from './sharedStyles';
 
 const CapacityBaselinePanel = deferPanel(() =>
   import('../capacity-baseline/index').then((m) => m.CapacityBaselinePanel),
+);
+const RdSubmoduleOverviewBoard = deferPanel(() =>
+  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
 );
 
 const SCHEDULE_LOAD_TONE: Record<IpdScheduleLoadLevel, 'ok' | 'warn' | 'danger'> = {
@@ -60,6 +64,7 @@ export interface ScheduleViewProps {
   projectOptions?: IpdProjectOption[];
   initialData?: IpdScheduleWeeklyLoadResponse;
   onFetchSchedule?: (filter: IpdScheduleWeeklyLoadFilter) => Promise<IpdScheduleWeeklyLoadResponse>;
+  onFetchDashboard?: RdSubmoduleOverviewBoardProps['onFetchDashboard'];
 }
 
 export function ScheduleView({
@@ -67,11 +72,12 @@ export function ScheduleView({
   projectOptions = [],
   initialData,
   onFetchSchedule = fetchIpdScheduleWeeklyLoad,
+  onFetchDashboard,
 }: ScheduleViewProps) {
   useIpdWave2bStyles();
   const swrScopeKey = useSwrScopeKey();
   const useDefaultFetcher = onFetchSchedule === fetchIpdScheduleWeeklyLoad;
-  const [tab, setTab] = useState<'weekly' | 'baseline'>('weekly');
+  const [tab, setTab] = useState<'weekly' | 'baseline' | 'board'>('weekly');
   const [groupBy, setGroupBy] = useState<'member' | 'team'>('member');
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [loadFilter, setLoadFilter] = useState<string[]>([]);
@@ -157,13 +163,14 @@ export function ScheduleView({
       <WorkbenchPageHeader title="人员排期" />
 
       <div className="rd-seg-row">
-        <WorkbenchTabs<'weekly' | 'baseline'>
+        <WorkbenchTabs<'weekly' | 'baseline' | 'board'>
           label="排期子视图"
           value={tab}
           onChange={setTab}
           items={[
             { key: 'weekly', label: '6周负载' },
             { key: 'baseline', label: '产能基线' },
+            { key: 'board', label: '看板' },
           ]}
         />
         {tab === 'weekly' && (
@@ -179,7 +186,9 @@ export function ScheduleView({
         )}
       </div>
 
-      {tab === 'baseline' ? (
+      {tab === 'board' ? (
+        <RdSubmoduleOverviewBoard module="capacity" onFetchDashboard={onFetchDashboard} />
+      ) : tab === 'baseline' ? (
         <div data-schedule-baseline-mount="true">
           <CapacityBaselinePanel apiClient={apiClient} />
         </div>

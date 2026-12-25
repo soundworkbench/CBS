@@ -382,7 +382,7 @@ export function projectWorkbenchCases() {
       />,
     );
     expect(container.querySelector('[role="combobox"][aria-label="关联任务"]')).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['日常填报', '月度汇总']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['日常填报', '月度汇总', '看板']);
   });
 
   it('[P1-1a] resets bulk-selection state on filter, tab, and pagination changes in ProjectsView and TasksWbsView', async () => {
