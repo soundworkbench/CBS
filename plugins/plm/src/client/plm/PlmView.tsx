@@ -48,7 +48,7 @@ export const PLM_PARTS_GOVERNANCE_TAB_LABELS = {
   cleansing: '规格清洗',
   normalization: '归一优选',
   deadstock: '呆滞治理',
-  rectification: 'SAP 整改',
+  rectification: 'SAP整改',
 } as const;
 
 export type PlmPartsTopTabKey = keyof typeof PLM_PARTS_TAB_LABELS;

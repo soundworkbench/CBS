@@ -699,10 +699,10 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     const topTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[aria-label="物料视图"] [role="tab"]'));
     expect(topTabs.map((t) => t.textContent?.trim())).toEqual(['物料台账', '器件选型', '数据治理']);
 
-    // Entering 数据治理 exposes 3 secondary governance tabs with 规格清洗 active by default
+    // Entering 数据治理 exposes 4 secondary governance tabs with 规格清洗 active by default
     fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
     const govTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-plm-governance-tabs] [role="tab"]'));
-    expect(govTabs.map((t) => t.textContent?.trim())).toEqual(['规格清洗', '归一优选', '呆滞治理']);
+    expect(govTabs.map((t) => t.textContent?.trim())).toEqual(['规格清洗', '归一优选', '呆滞治理', 'SAP整改']);
     expect(govTabs[0]?.getAttribute('aria-selected')).toBe('true');
   });
 });

@@ -231,15 +231,15 @@ function makeSimpleBom(): PlmBomResponse {
 }
 
 describe('SAP Rectification governance tab & panel', () => {
-  it('registers SAP 整改 as 4th governance sub-tab with <=5 chars', () => {
-    expect(PLM_PARTS_GOVERNANCE_TAB_LABELS.rectification).toBe('SAP 整改');
+  it('registers SAP整改 as 4th governance sub-tab with <=5 chars', () => {
+    expect(PLM_PARTS_GOVERNANCE_TAB_LABELS.rectification).toBe('SAP整改');
     expect(Object.keys(PLM_PARTS_GOVERNANCE_TAB_LABELS)).toEqual([
       'cleansing',
       'normalization',
       'deadstock',
       'rectification',
     ]);
-    expect(PLM_PARTS_GOVERNANCE_TAB_LABELS.rectification.replace(/\s+/g, '').length).toBeLessThanOrEqual(5);
+    expect(PLM_PARTS_GOVERNANCE_TAB_LABELS.rectification.length).toBeLessThanOrEqual(5);
   });
 
   it('renders read-only view for rd_viewer without rescan button and supports CSV export', async () => {
