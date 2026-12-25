@@ -247,7 +247,7 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
   it('renders 3-level CategoryTreeSidebar with defaultExpandedIds=["electronics","mechanical"], mid-level query, and native collapse/expand', async () => {
     const { container } = render(<PlmPartsCatalogView />);
 
-    expect(await screen.findByText('全部物料')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('全部物料').length).toBeGreaterThanOrEqual(2));
     expect(screen.getByText('优选 CBB')).toBeTruthy();
     expect(screen.getByText('待清洗未归类')).toBeTruthy();
     expect(screen.getByText('电子元器件')).toBeTruthy();
@@ -410,6 +410,8 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     // Context bar appears inside CollectionView with 3-level active category trail and dynamic param filters
     const contextSlot = container.querySelector('[data-slot="collection-context"]');
     expect(contextSlot).toBeTruthy();
+    const contextHead = contextSlot?.querySelector<HTMLElement>('.plm-catalog-context-head');
+    expect(contextHead?.style.border).toMatch(/none|^$/);
     expect(contextSlot?.querySelector('[data-plm-active-category-label="true"]')?.textContent).toBe(
       '电子元器件 / 被动元件 / 贴片电阻',
     );
@@ -704,5 +706,66 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     const govTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-plm-governance-tabs] [role="tab"]'));
     expect(govTabs.map((t) => t.textContent?.trim())).toEqual(['规格清洗', '归一优选', '呆滞治理', 'SAP整改']);
     expect(govTabs[0]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('renders SavedViewsBar quick views and switches filters to re-query backend', async () => {
+    render(<PlmPartsCatalogView />);
+    await screen.findByText('SAP-R0402-10K');
+
+    const viewsBar = screen.getByRole('group', { name: '物料主数据视图' });
+    expect(viewsBar).toBeTruthy();
+    expect(screen.getByRole('button', { name: '全部物料' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '整机成品' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '自制半成品' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '外购元器件' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '优选件' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '整机成品' }));
+    await waitFor(() =>
+      expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+        expect.objectContaining({ productType: '9001', page: 1 }),
+        expect.any(Object),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '自制半成品' }));
+    await waitFor(() =>
+      expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+        expect.objectContaining({ productType: '9006', page: 1 }),
+        expect.any(Object),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '外购元器件' }));
+    await waitFor(() =>
+      expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+        expect.objectContaining({ productType: '9003,9004', page: 1 }),
+        expect.any(Object),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '优选件' }));
+    await waitFor(() =>
+      expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+        expect.objectContaining({ preferredGrade: '优选', page: 1 }),
+        expect.any(Object),
+      ),
+    );
+  });
+
+  it('enables AG Grid column filters and exposes the floating filter row toggle in DisplayMenu', async () => {
+    const { container } = render(<PlmPartsCatalogView />);
+    await screen.findByText('SAP-R0402-10K');
+
+    const displayBtn = screen.getByRole('button', { name: /显示/ });
+    fireEvent.keyDown(displayBtn, { key: 'Enter' });
+
+    const floatingToggle = await screen.findByRole('menuitemcheckbox', { name: /显示列筛选行/ });
+    expect(floatingToggle).toBeTruthy();
+    fireEvent.click(floatingToggle);
+
+    await waitFor(() => {
+      expect(container.querySelector('.ag-floating-filter')).toBeTruthy();
+    });
   });
 });
