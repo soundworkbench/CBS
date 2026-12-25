@@ -410,6 +410,11 @@ interface PlmBomHierarchySectionProps {
   linkedDocsStatus: BomLinkedDocsLoadStatus;
   hasActiveBom: boolean;
   rawRowCount: number;
+  searchQuery: string;
+  onSearchChange: (query: string) => void;
+  lifecycle: string[];
+  onLifecycleChange: (values: string[]) => void;
+  lifecycleOptions: Array<{ value: string; label: string }>;
 }
 
 function filterTreeByQuickFilter<T>(
@@ -444,6 +449,11 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
   linkedDocsStatus,
   hasActiveBom,
   rawRowCount,
+  searchQuery,
+  onSearchChange,
+  lifecycle,
+  onLifecycleChange,
+  lifecycleOptions,
 }: PlmBomHierarchySectionProps) {
   const [activePresetId, setActivePresetId] = useState<string>(
     () => BOM_COLUMN_PRESETS[0]?.id ?? 'engineering',
@@ -497,7 +507,7 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
       if (!target) return;
       if (
         target.closest(
-          'button, a, input, select, textarea, label, [role="button"], [role="columnheader"], .ag-header, [data-attached="true"], [data-slot="grid-tree-summary-label"], [data-slot="grid-tree-toolbar"], [data-slot="tree-focus-breadcrumb"], [data-slot="tree-column-presets"], [data-slot="tree-quick-filters"]',
+          'button, a, input, select, textarea, label, [role="button"], [role="columnheader"], .ag-header, [data-attached="true"], [data-plm-ebom-controls="true"], [data-slot="grid-tree-summary-label"], [data-slot="grid-tree-toolbar"], [data-slot="tree-focus-breadcrumb"], [data-slot="tree-column-presets"], [data-slot="tree-quick-filters"]',
         )
       ) {
         return;
@@ -518,15 +528,16 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
       data-plm-linked-docs-status={linkedDocsStatus}
       onClick={handleDelegatedRowClick}
     >
-      {nodes.length === 0 ? (
-        <div className="plm-empty">
-          {!hasActiveBom && rawRowCount === 0
-            ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
-            : '当前筛选条件下无匹配 EBOM 物料'}
-        </div>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 pb-1">
+      <div className="rd-ebom-control-bar" data-plm-ebom-controls="true">
+        <div className="rd-ebom-control-primary">
+          <EbomTreeTools query={searchQuery} onChange={onSearchChange} />
+          <WorkbenchFacetedFilter
+            title="受控状态"
+            value={lifecycle}
+            onChange={onLifecycleChange}
+            options={lifecycleOptions}
+          />
+          {nodes.length > 0 && (
             <div
               role="group"
               aria-label="列视图预设"
@@ -545,70 +556,79 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
                 </Button>
               ))}
             </div>
-            {quickFilters.length > 0 && (
-              <div
-                role="group"
-                aria-label="快速筛选"
-                className="sw-rc-tree-quick-filters"
-                data-slot="tree-quick-filters"
-              >
-                {quickFilters.map((qf) => {
-                  const pressed = activeQuickFilterId === qf.id;
-                  return (
-                    <button
-                      key={qf.id}
-                      type="button"
-                      className="sw-rc-tree-quick-filter"
-                      data-slot="tree-quick-filter"
-                      data-tone={qf.tone}
-                      aria-pressed={pressed}
-                      onClick={() =>
-                        setActiveQuickFilterId((prev) => (prev === qf.id ? null : qf.id))
-                      }
-                    >
-                      <span>{qf.label}</span>
-                      {qf.count != null && (
-                        <span className="sw-rc-tree-quick-filter-count">{qf.count}</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+          )}
+        </div>
+        {nodes.length > 0 && quickFilters.length > 0 && (
+          <div
+            role="group"
+            aria-label="快速筛选"
+            className="sw-rc-tree-quick-filters"
+            data-slot="tree-quick-filters"
+          >
+            {quickFilters.map((qf) => {
+              const pressed = activeQuickFilterId === qf.id;
+              return (
+                <button
+                  key={qf.id}
+                  type="button"
+                  className="sw-rc-tree-qf-chip"
+                  data-slot="tree-quick-filter"
+                  data-tone={qf.tone}
+                  aria-pressed={pressed}
+                  onClick={() =>
+                    setActiveQuickFilterId((prev) => (prev === qf.id ? null : qf.id))
+                  }
+                >
+                  <span>{qf.label}</span>
+                  {qf.count != null && (
+                    <span className="sw-rc-tree-qf-count">{qf.count}</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <CollectionView<BomTreeNodeData>
-            key={tableKey}
-            label="SAP EBOM 树表"
-            items={flatItems}
-            getItemId={(item) => item.rowKey}
-            modes={['tree']}
-            defaultDisplayMode="tree"
-            tableEngine="grid"
-            gridHeight="max(480px, calc(100vh - 300px))"
-            density="compact"
-            searchable={false}
-            activeId={selectedId}
-            visibleColumns={visibleColumnKeys}
-            tree={{
-              'aria-label': 'SAP EBOM 树表',
-              firstColumnLabel: 'BOM 结构与物料',
-              nodes: effectiveNodes,
-              columns: effectiveColumns,
-              density: 'compact',
-              stickyFirstColumn: true,
-              focusable: true,
-              showCounts: true,
-              expandedAttachedIds,
-              viewModes: BOM_VIEW_MODES,
-              rollupBy,
-              rollupSumKeys: BOM_ROLLUP_SUM_KEYS,
-              columnPresets: BOM_COLUMN_PRESETS,
-              quickFilters,
-              defaultExpandedLevel: Infinity,
-              summaryRow: true,
-            }}
-          />
-        </>
+        )}
+      </div>
+
+      {nodes.length === 0 ? (
+        <div className="plm-empty">
+          {!hasActiveBom && rawRowCount === 0
+            ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
+            : '当前筛选条件下无匹配 EBOM 物料'}
+        </div>
+      ) : (
+        <CollectionView<BomTreeNodeData>
+          key={tableKey}
+          label="SAP EBOM 树表"
+          items={flatItems}
+          getItemId={(item) => item.rowKey}
+          modes={['tree']}
+          defaultDisplayMode="tree"
+          tableEngine="grid"
+          gridHeight="max(480px, calc(100vh - 300px))"
+          density="compact"
+          searchable={false}
+          activeId={selectedId}
+          visibleColumns={visibleColumnKeys}
+          tree={{
+            'aria-label': 'SAP EBOM 树表',
+            firstColumnLabel: 'BOM 结构与物料',
+            nodes: effectiveNodes,
+            columns: effectiveColumns,
+            density: 'compact',
+            stickyFirstColumn: true,
+            focusable: true,
+            showCounts: true,
+            expandedAttachedIds,
+            viewModes: BOM_VIEW_MODES,
+            rollupBy,
+            rollupSumKeys: BOM_ROLLUP_SUM_KEYS,
+            columnPresets: BOM_COLUMN_PRESETS,
+            quickFilters,
+            defaultExpandedLevel: Infinity,
+            summaryRow: true,
+          }}
+        />
       )}
     </div>
   );
@@ -2006,7 +2026,7 @@ export function PlmBomTree({
 
   if (viewMode === 'tree') {
     return (
-      <div className="flex items-start gap-4" data-plm-bom-layout="split">
+      <div className="plm-bom-split-layout" data-plm-bom-layout="split">
         <PlmBomCatalogPane
           apiClient={apiClient}
           bomSelection={bomSelection}
@@ -2016,7 +2036,7 @@ export function PlmBomTree({
           onSelectBom={handleSelectFormalBom}
           onSelectDraft={handleSelectDraftBom}
         />
-        <div className="min-w-0 flex-1">
+        <div className="plm-bom-split-main">
           <PlmEbomModeBar
             ebomSourceMode={ebomSourceMode}
             onChangeMode={setEbomSourceMode}
@@ -2045,11 +2065,6 @@ export function PlmBomTree({
                     {filters}
                   </div>
                   <div className="rd-ebom-actions">
-                    <EbomTreeTools query={bomTreeQuery} onChange={setBomTreeQuery} />
-
-                    <WorkbenchFacetedFilter title="受控状态" value={lifecycle} onChange={setLifecycle}
-                      options={lifecycleOptions} />
-
                     <Button
                       size="sm"
                       variant={isSplit3dOpen ? 'secondary' : 'outline'}
@@ -2109,6 +2124,11 @@ export function PlmBomTree({
                         linkedDocsStatus={linkedDocsBySap !== undefined ? 'ready' : linkedDocsStatus}
                         hasActiveBom={hasActiveBom}
                         rawRowCount={rawBomRows.length}
+                        searchQuery={bomTreeQuery}
+                        onSearchChange={setBomTreeQuery}
+                        lifecycle={lifecycle}
+                        onLifecycleChange={setLifecycle}
+                        lifecycleOptions={lifecycleOptions}
                       />
                     </div>
                     {isSplit3dOpen && (

@@ -886,29 +886,44 @@ export const PLM_UI_CSS = `
 }
 
 /* ==================== BOM Catalog Sidebar & Parent List ==================== */
+.cry-rd-root .plm-bom-split-layout {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+}
+.cry-rd-root .plm-bom-split-main {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline-start: 16px;
+}
 .cry-rd-root .plm-bom-catalog-pane {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--card);
-  overflow: hidden;
+  border: 0;
+  border-inline-end: 1px solid var(--sw-hairline, var(--border));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: clip;
 }
 .cry-rd-root .plm-bom-catalog-section {
   display: flex;
   flex-direction: column;
   min-height: 0;
   flex: 1 1 auto;
-  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--sw-hairline, var(--border));
 }
 .cry-rd-root .plm-bom-catalog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--muted);
+  gap: 6px;
+  padding: 4px 10px 6px 12px;
+  border-bottom: 0;
+  background: transparent;
   font-size: 12px;
   color: var(--muted-foreground);
 }
@@ -916,8 +931,8 @@ export const PLM_UI_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-weight: 500;
-  color: var(--foreground);
+  font-weight: 600;
+  color: var(--muted-foreground);
 }
 .cry-rd-root .plm-bom-catalog-header-count {
   font-variant-numeric: tabular-nums;
@@ -926,6 +941,8 @@ export const PLM_UI_CSS = `
 .cry-rd-root .plm-bom-catalog-list {
   display: flex;
   flex-direction: column;
+  gap: 1px;
+  padding: 0 8px 6px 4px;
   flex: 1 1 auto;
   overflow-y: auto;
   max-height: 360px;
@@ -935,19 +952,19 @@ export const PLM_UI_CSS = `
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding: 14px 12px;
+  padding: 12px 10px;
   font-size: 12px;
   color: var(--muted-foreground);
 }
 .cry-rd-root .plm-bom-catalog-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 6px 8px;
   border: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--card);
+  border-radius: 6px;
+  background: transparent;
   color: var(--foreground);
   font: inherit;
   text-align: left;
@@ -955,15 +972,12 @@ export const PLM_UI_CSS = `
   appearance: none;
   transition: background-color 120ms ease-out;
 }
-.cry-rd-root .plm-bom-catalog-item:last-child {
-  border-bottom: 0;
-}
 .cry-rd-root .plm-bom-catalog-item:hover {
-  background: color-mix(in srgb, var(--accent) 60%, var(--card));
+  background: var(--sw-ct-hover, color-mix(in srgb, var(--foreground) 5%, transparent));
 }
 .cry-rd-root .plm-bom-catalog-item--active,
 .cry-rd-root .plm-bom-catalog-item--active:hover {
-  background: var(--accent);
+  background: var(--sw-accent-soft, color-mix(in srgb, var(--primary) 10%, transparent));
 }
 .cry-rd-root .plm-bom-catalog-item:focus-visible {
   outline: 2px solid var(--primary);
@@ -996,9 +1010,9 @@ export const PLM_UI_CSS = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 2px 6px;
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.3;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
@@ -1006,8 +1020,11 @@ export const PLM_UI_CSS = `
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: var(--foreground);
+  color: var(--muted-foreground);
   white-space: nowrap;
+}
+.cry-rd-root .plm-bom-catalog-item--active .plm-bom-catalog-code {
+  color: var(--foreground);
 }
 .cry-rd-root .plm-bom-catalog-meta-item {
   white-space: nowrap;
@@ -1017,9 +1034,9 @@ export const PLM_UI_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
-  border-top: 1px solid var(--border);
-  background: var(--muted);
+  padding: 6px 10px 4px 12px;
+  border-top: 1px solid var(--sw-hairline, var(--border));
+  background: transparent;
   font-size: 12px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
