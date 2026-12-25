@@ -147,6 +147,47 @@ const benchmarks: Record<string, DomainBenchmarks> = {
   },
 };
 
+const MCP_NODE_OVERRIDES: Record<string, {
+  coveredPaths: string[];
+  mcpEntry: string;
+  preconditionsAndSteps: string[];
+  knownPitfallsAndRedlines: string[];
+}> = {
+  'crm.copilot-mcp.mcp-registry-mount': {
+    coveredPaths: [
+      'plugins/crm/src/server/mcp/register-crm-mcp.ts',
+      'plugins/crm/src/server/mcp/mcp-policy.ts',
+      'plugins/crm/src/server/workpartner-mcp.ts',
+      'plugins/crm/src/server/index.ts',
+    ],
+    mcpEntry: 'register-crm-mcp.ts · 7+3 互斥登记（7 项只读工具 + resolve_context / prepare_followup_draft / commit_or_undo_followup）',
+    preconditionsAndSteps: [
+      '加载销售工作台插件，核对 serverMcpRegistry 仅登记 7 项只读工具与 3 项伙伴工具，且不包含旧名别名。',
+      '卸载插件后核对全部登记项已清空，且读写链路保持互斥隔离。',
+    ],
+    knownPitfallsAndRedlines: [
+      '严禁另起 /mcp 网关、自定义令牌表或重复注册旧工具名。',
+      '授权发现必须按实时身份与策略过滤，停用或未授权角色不得可见或调用。',
+    ],
+  },
+  'crm.copilot-mcp.mcp-readonly-tools': {
+    coveredPaths: [
+      'plugins/crm/src/server/mcp/readonly-tools.ts',
+      'plugins/crm/src/server/mcp/mcp-policy.ts',
+      'plugins/crm/src/server/mcp/register-crm-mcp.ts',
+    ],
+    mcpEntry: 'crm_search_leads / crm_search_accounts / crm_get_account_snapshot / crm_list_deals / crm_list_deal_blockers / crm_browse_public_pool / crm_sales_digest',
+    preconditionsAndSteps: [
+      '以不同区域、部门、团队与产线成员分别调用 7 项只读工具（含集团检索、360 快照、卡点与六步进度、国内公海与晨报计数），核对结果与分页游标限域一致。',
+      '构造匿名、停用、跨域参数、越权 ID、明文联系方式反查及公海同步中断场景，核对 401/403/400/503 拒访与不可变审计留痕。',
+    ],
+    knownPitfallsAndRedlines: [
+      'SQL 投影与 DTO 双层白名单脱敏（管理员同样脱敏），公海认领前剔除全部 PII 含尾号，禁止按明文手机号/邮箱反查且错误体不得回显原值。',
+      '只读事务硬超时取消且不返部分结果，卡点查询仅核查不补建，晨报仅返去重计数不自动收回，审计失败必须拒绝放行。',
+    ],
+  },
+};
+
 function feature(domain: string, path: string, scene: string, key: string,
   title: string, behavior: string): BlueprintFeatureNode {
   const { first, second, summaries } = benchmarks[domain];
@@ -155,28 +196,32 @@ function feature(domain: string, path: string, scene: string, key: string,
   const tool = key.startsWith('mcp-');
   const drawer = title.includes('抽屉');
   const sync = key.includes('erp') || key.endsWith('sync');
+  const nodeId = domain + '.' + key;
+  const override = MCP_NODE_OVERRIDES[nodeId];
   const entryCoverage = {
     page,
     drawer: drawer ? title : '不适用',
     detail: scene + ' / ' + title,
-    mcp: tool ? '统一工具目录 · ' + title : '不适用',
+    mcp: override ? override.mcpEntry : (tool ? '统一工具目录 · ' + title : '不适用'),
     sync: sync ? '上游只读同步' : '不适用',
   };
   return {
-    id: domain + '.' + key, title, summary: behavior,
+    id: nodeId, title, summary: behavior,
     status: 'planned', evidenceTier: 'L0',
     viewForm: tool ? '工具目录' : drawer ? '侧边抽屉' : scene,
     tabs: ['概览', '明细', '验证'],
-    coveredPaths: ['plugins/crm/src/server/catalog.ts', 'plugins/crm/src/server/blueprint.ts'],
+    coveredPaths: override
+      ? [...override.coveredPaths, 'plugins/crm/src/server/catalog.ts', 'plugins/crm/src/server/blueprint.ts']
+      : ['plugins/crm/src/server/catalog.ts', 'plugins/crm/src/server/blueprint.ts'],
     entryCoverage,
     contract: {
       observableBehaviors: [behavior],
       userEntrypoints: Object.values(entryCoverage).filter(entry => entry !== '不适用'),
-      preconditionsAndSteps: [
+      preconditionsAndSteps: override ? override.preconditionsAndSteps : [
         '准备两组归属不同的样例，以有权成员打开' + page + '，执行「' + title + '」并核对结果。',
         '切换到范围外成员，重复相同步骤并检查可见内容。',
       ],
-      knownPitfallsAndRedlines: [
+      knownPitfallsAndRedlines: override ? override.knownPitfallsAndRedlines : [
         '「' + title + '」不得沿用上一成员的数据或权限。',
         sync ? '上游不可用时不得用空值覆盖已有记录。' : '授权失败时不得回显受限明细或改变业务状态。',
       ],

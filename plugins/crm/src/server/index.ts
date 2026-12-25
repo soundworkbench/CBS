@@ -1,7 +1,7 @@
 import { Plugin } from '@nocobase/server';
 import { recoverStaleRoleHeader } from '../../../workbench-shell/src/server/roles';
 import {
-  serverBlueprintRegistry, serverMcpRegistry, serverNotifications, serverWorkbenchRegistry,
+  serverBlueprintRegistry, serverNotifications, serverWorkbenchRegistry,
 } from '../../../workbench-shell/src/shared/server-registry';
 import { CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
 import { CRM_BLUEPRINT_SPEC } from './blueprint';
@@ -9,8 +9,9 @@ import { createActorReader, createColleagueReader, readGrants, userId } from './
 import { createUnionReader, createUnionResolver } from './account-people';
 import { createAccountService } from './account-service';
 import {
-  accessAction, accountActions, crmMcpProvider, dealActions, guardResources, leadActions, partnerUiActions, poolActions, RESOURCE,
+  accessAction, accountActions, dealActions, guardResources, leadActions, partnerUiActions, poolActions, RESOURCE,
 } from './actions';
+import { registerCrmMcp } from './mcp/register-crm-mcp';
 import { createDealMonitor } from './deal-monitor';
 import { createDealService } from './deal-service';
 import { registerDealSettings } from './deal-settings';
@@ -127,7 +128,7 @@ export default class CrmServer extends Plugin {
     this.unregister();
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
-    this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read, deals, pool, partner)));
+    this.cleanup.push(registerCrmMcp(this.app, { db: this.db, read, partner }));
     this.cleanup.push(registerLeadSla(this.db), registerLeadChannels(this.db), registerDealSettings(this.db), registerPoolPolicy(this.db));
     this.cleanup.push(runMonitors(this.app as HostEvents, [
       createLeadSlaMonitor(this.db, read, { notify }), createDealMonitor(this.db, read, deals, { notify }),
