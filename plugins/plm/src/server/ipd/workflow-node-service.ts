@@ -1,3 +1,4 @@
+import { guardDelay, readRules, reviewKeys } from '../plan-change/rules';
 import { canPlmAction, plmRoles } from '../rbac-policy';
 import { projectScope } from '../project-scope';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
@@ -265,6 +266,7 @@ export async function updateWorkflowNode(
     assertZeroPiiPayload(input.ownerName, '节点责任人');
   }
 
+  const config = input.plannedEnd !== undefined && reviewKeys.includes(input.nodeKey) ? await readRules(db) : null;
   return runInTransaction(db, async (transaction) => {
     const txOpts = { transaction };
     const lockOpts = buildLockTxOpts(transaction);
@@ -374,6 +376,18 @@ export async function updateWorkflowNode(
       );
     }
 
+    if (config) {
+      const current = calendarDay(node.planned_end ?? parseJsonObject(node.raw_json)?.ef);
+      const proposed = calendarDay(input.plannedEnd);
+      guardDelay(config.rules, input.nodeKey, current, proposed);
+      // A manually scheduled baseline can predate creation of the workflow node.
+      const baseline = await auditCol.model.findOne({
+        where: { project_work_item_id: input.projectId, node_key: input.nodeKey, action: 'stage_baseline_updated' },
+        order: [['id', 'DESC']], transaction,
+      });
+      const after = parseJsonObject(toPlainRow(baseline).after_json);
+      guardDelay(config.rules, input.nodeKey, calendarDay(parseJsonObject(after?.overrides)?.plannedEnd), proposed);
+    }
     const nodeType: 'gate' | 'activity' = node.node_type === 'gate' || isReviewNodeKey(input.nodeKey) ? 'gate' : 'activity';
     const currentStatus = normalizeIpdNodeStatus(node.status);
     if (isReviewNodeKey(input.nodeKey) && (input.status !== undefined || input.isTailoredOut !== undefined)) {

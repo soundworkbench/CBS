@@ -187,3 +187,12 @@ describe('异常、时间与预警', () => {
     expect(after.warningLevel).toBe('none');
   });
 });
+
+it('按已批准变更次数折算一次并据此预警，空分数保持为空', () => {
+  const input = { nodes: fixture(), asOf: '2026-11-18', changeFactor: 0.95 };
+  expect(calculatePlanCompletionRate(input)).toMatchObject({ baseRate: 90.7, rate: 90.7, changeCount: 0 });
+  expect(calculatePlanCompletionRate({ ...input, approvedChangeCount: 2 })).toMatchObject({
+    changeFactor: 0.95, changeCount: 2, baseRate: 90.7, rate: 81.9, warningLevel: 'level3',
+  });
+  expect(calculatePlanCompletionRate({ ...input, nodes: [], approvedChangeCount: 2 }).rate).toBeNull();
+});

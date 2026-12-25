@@ -318,20 +318,7 @@ export async function resolvePresetRoleReviewers(
   const roleMap = new Map(policy.roles.map(r => [r.roleKey, r]));
   const nodeRoleKeys = policy.nodePolicies[nodeKey] ?? [];
 
-  const teamCol = db.getCollection?.(PROJECT_TEAM_COLLECTION);
-  const teamRows = teamCol?.model && typeof teamCol.model.findAll === 'function'
-    ? (await teamCol.model.findAll({
-        where: { project_id: projectId },
-        order: [['sort_order', 'ASC'], ['id', 'ASC']],
-        ...(transaction ? { transaction } : {}),
-      })).map(toPlainRow)
-    : [];
-
-  const text = (value: unknown) => String(value ?? '').trim();
-  const team = await fillAccountIds(db, teamRows.map(row => ({
-    roleKey: text(row.role_key), roleName: text(row.role_name),
-    userId: text(row.user_id) || null, memberId: text(row.member_id) || null, displayName: text(row.display_name),
-  })), transaction);
+  const team = await projectRoleMembers(db, projectId, transaction);
 
   return nodeRoleKeys.map(roleKey => {
     const def = roleMap.get(roleKey);
@@ -356,4 +343,21 @@ export async function resolvePresetRoleReviewers(
 
 export function formatTeamUpdatedAt(value: unknown): string {
   return toIsoString(value);
+}
+
+export async function projectRoleMembers(db: Database, projectId: string, transaction?: unknown) {
+  const teamCol = db.getCollection?.(PROJECT_TEAM_COLLECTION);
+  const teamRows = teamCol?.model && typeof teamCol.model.findAll === 'function'
+    ? (await teamCol.model.findAll({
+        where: { project_id: projectId },
+        order: [['sort_order', 'ASC'], ['id', 'ASC']],
+        ...(transaction ? { transaction } : {}),
+      })).map(toPlainRow)
+    : [];
+
+  const text = (value: unknown) => String(value ?? '').trim();
+  return fillAccountIds(db, teamRows.map(row => ({
+    roleKey: text(row.role_key), roleName: text(row.role_name),
+    userId: text(row.user_id) || null, memberId: text(row.member_id) || null, displayName: text(row.display_name),
+  })), transaction);
 }

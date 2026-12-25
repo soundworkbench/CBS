@@ -1,7 +1,11 @@
+import { personalPlanDecision } from './plan-change/actions';
 import { canPlmAction, plmRoles, withPlmPolicy } from './rbac-policy';
 import { createConfigActions } from './admin-config/actions';
 import { RdPolicyGateRegistry, type PolicyGateEvaluator } from './policy-gate';
 import { isSignoffSession, personalActions } from './plm/signoff-access';
+import { ensurePlanChangeTables, REQUESTS } from './plan-change/collections';
+import { registerPlanChangeRules } from './plan-change/rules';
+import { schedulePlanChangeReminders } from './plan-change/notifications';
 import { scheduleReminders } from './plm/signoff-reminders';
 import { scheduleIssueDueReminders } from './ipd-ops/issue-due-reminders';
 import { ensureSapRectificationSchema } from './plm/sap-rectification-schema';
@@ -131,6 +135,7 @@ import {
 
 const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
   ({ name }) =>
+    name !== REQUESTS &&
     !MCP_READONLY_CONFIG_TABLES.includes(name) &&
     !V2272_COLLECTION_NAMES.includes(name) &&
     !IPD_OPS_WAVE2A_COLLECTION_NAMES.includes(name) &&
@@ -163,6 +168,8 @@ export class PluginRdWorkbenchServer extends Plugin {
     return this.bootstrapStatus;
   }
 
+  private unregisterRules?: () => void;
+  private stopPlanChangeReminders?: () => void;
   private unregisterShell?: () => void;
   private unregisterBlueprint?: () => void;
   private unregisterMcp?: () => void;
@@ -177,6 +184,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     if (this.disabled || !resourceManager) return;
     this.unregisterBlueprint ??= serverBlueprintRegistry(this.app).register(buildRdBlueprintSpec());
     this.unregisterMcp ??= serverMcpRegistry({ resourceManager }).register(createRdMcpProvider(this.db, this.readCache, this.app));
+    if (this.db.sequelize) this.unregisterRules ??= registerPlanChangeRules(this.db);
     this.unregisterShell ??= registerRdShellDomain(resourceManager, this.db);
   }
 
@@ -200,6 +208,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensurePreResearchTables(this.db);
         await ensureMcpTables(this.db, this.app.log);
         await ensureTestMgmtTables(this.db, this.app.log);
+        await ensurePlanChangeTables(this.db);
         await ensureGitVaultTables(this.db, this.app.log);
         await ensureSapRectificationSchema(this.db, this.app.log);
       }
@@ -705,7 +714,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const actions = createActions(this.db);
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
-    const ipdQueries = new Set(['ipdProjectRecycleBinList', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
+    const ipdQueries = new Set(['ipdPlanChangeList', 'ipdPlanChangeGet', 'ipdProjectRecycleBinList', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
       'ipdProjectTeamGet', 'ipdReviewRolePolicyGet',
       'ipdProjectDocsList', 'ipdStageDeliverableReviews', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
@@ -736,7 +745,8 @@ export class PluginRdWorkbenchServer extends Plugin {
         }
         // Owner grants must be checked on each request, including binary responses.
         if (personalActions.has(name) || PRE_RESEARCH_ACTION_NAMES.includes(name)) return handler(ctx, next);
-        if (name.startsWith('ipd') && !ipdQueries.has(name) && !isPersonalReviewRequest(name, ctx)) {
+        if (name.startsWith('ipd') && !ipdQueries.has(name) && !isPersonalReviewRequest(name, ctx) &&
+            !personalPlanDecision(name, ctx)) {
           const projectRoles = PROJECT_DELETION_ACTIONS.includes(name) ? plmRoles('ipd.project_delete') : undefined;
           const access = await requireWorkbenchWriteAccess(ctx, this.db, name, projectRoles);
           if (!access.ok) return;
@@ -832,6 +842,8 @@ export class PluginRdWorkbenchServer extends Plugin {
     if (!this.disabled) this.stopReminders ??= scheduleReminders(this.db,
       () => this.app.log?.warn('工程变更会签每日催办失败'), this.app);
     if (!this.disabled && this.app.resourceManager) {
+      this.stopPlanChangeReminders ??= schedulePlanChangeReminders(this.db, this.app,
+        () => this.app.log?.warn('计划变更审批催办失败'));
       this.stopDueReminders ??= scheduleIssueDueReminders(this.db, this.app,
         () => this.app.log?.warn('研发问题截止提醒发送失败'));
     }
@@ -877,6 +889,10 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.unregisterMcp = undefined;
     this.stopReminders?.();
     this.stopReminders = undefined;
+    this.stopPlanChangeReminders?.();
+    this.stopPlanChangeReminders = undefined;
+    this.unregisterRules?.();
+    this.unregisterRules = undefined;
     this.stopDueReminders?.();
     this.stopDueReminders = undefined;
     this.stopSapRectificationScan?.();

@@ -1,3 +1,4 @@
+import { createPlanChangeActions, planChangeActions } from './plan-change/actions';
 import { canPlmAction, plmConstraints } from './rbac-policy';
 import { createIpdProjectActions } from './ipd-project-actions';
 import { queryCanonicalDbRoles } from './access-control/auth-resolver';
@@ -48,6 +49,7 @@ import {
 } from './plugin-action-helpers';
 
 export const IPD_LOGGED_IN_ACTION_NAMES = [
+  ...planChangeActions,
   'ipdTemplates',
   'ipdEmployeeDirectory',
   'ipdProjectCreate',
@@ -140,6 +142,7 @@ export function createIpdEngineActions(
   options: CreateIpdEngineActionsOptions = {},
 ): Record<string, ResourcerActionHandler> {
   return {
+    ...createPlanChangeActions(db, options.app),
     ...createIpdProjectActions(db, options, resolveIpdActorFromContext),
     ipdFeishuCardPreview: async (ctx, next) => {
       try {

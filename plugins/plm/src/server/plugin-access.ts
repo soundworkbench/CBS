@@ -1,3 +1,4 @@
+import { planChangeActions } from './plan-change/actions';
 import { ACCESS_CONTROL_ACTION_NAMES } from './access-control/actions';
 import { PART_SELECTOR_ACTION_NAMES } from './part-selector/actions';
 import { anonymousBomReader } from './plm-access';
@@ -155,6 +156,7 @@ export const PUBLIC_CALLBACK_ACTIONS = [
 // Only handlers with configurable role checks need a policy snapshot. In particular, static
 // blueprints and unrelated cached summaries must never depend on the platform config table.
 export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
+  ...planChangeActions,
   ...ACCESS_CONTROL_ACTION_NAMES,
   ...configActions, ...complaintActions, ...reminderActions, ...PART_SELECTOR_ACTION_NAMES,
   ...GIT_VAULT_ACTION_NAMES, ...QMS_BRIDGE_ACTION_NAMES, ...BATCH_SPEC_ACTIONS, ...ALL_TEST_MGMT_ACTION_NAMES,
@@ -207,6 +209,9 @@ export function registerReadAccess(plugin: Plugin) {
       const table = ctx.action?.resourceName;
       if (table === 'rd_ipd_formal_review_rounds' || table === 'rd_ipd_formal_review_items') {
         return sendError(ctx, 403, 'FORBIDDEN', '请通过正式评审动作访问');
+      }
+      if (table === 'rd_plan_change_requests') {
+        return sendError(ctx, 403, 'FORBIDDEN', '请通过计划变更动作访问');
       }
       if (table === 'rd_ipd_project_team_members') {
         return sendError(ctx, 403, 'FORBIDDEN', '请通过项目团队动作访问');

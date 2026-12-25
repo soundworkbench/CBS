@@ -111,6 +111,8 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     await pgPlugin.load();
     await pgPlugin.afterStart();
 
+    expect(pgDb._executedSqls.filter((sql: string) => /CREATE (UNIQUE )?INDEX IF NOT EXISTS .* ON rd_plan_change_requests/.test(sql))).toHaveLength(3);
+    expect(pgDb._executedSqls).toContainEqual(expect.stringContaining('CREATE TABLE IF NOT EXISTS "rd_plan_change_requests"'));
     // All 15 Wave 1+2 missing tables created via col.sync({ force: false, alter: false })
     expect(pgDb._syncedCollections.map((c: any) => c.name)).toEqual(
       expect.arrayContaining(wave1And2Fifteen),

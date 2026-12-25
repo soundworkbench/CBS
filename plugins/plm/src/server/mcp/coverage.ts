@@ -12,6 +12,7 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     'rd-dashboard': ['plm_get_rd_dashboard'],
     projects: [
       'ipd_projects_list', 'ipd_project_detail', 'ipd_project_update', 'ipd_node_update',
+      'ipd_plan_changes_list', 'ipd_plan_change_detail', 'ipd_plan_change_draft_create',
       'ipd_deliverables_list', 'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_project_context_get', 'ipd_project_context_upsert',
       'ipd_node_skills_list', 'ipd_node_skill_upsert', 'ipd_node_task_pack_get',
       'ipd_events_poll', 'ipd_event_ack',
@@ -39,5 +40,5 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     'eng-reuse': ['plm_reuse_list'],
     'pre-research': preResearchTools.map(tool => tool.name),
   },
-  permanentlyForbidden: ['硬删除', '项目软删除、批量删除与回收站恢复', '权限配置', '原件下载', '密钥管理'],
+  permanentlyForbidden: ['计划变更提交、审批、驳回、特批', '硬删除', '项目软删除、批量删除与回收站恢复', '权限配置', '原件下载', '密钥管理'],
 } as const;

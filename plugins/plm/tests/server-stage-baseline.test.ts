@@ -1,3 +1,4 @@
+import { defaultRules } from '../src/server/plan-change/rules';
 import type { Database } from '@nocobase/database';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import bundled from '../src/server/data/dev-meegle-snapshot.json';
@@ -24,6 +25,10 @@ const dates = ['2026-10-01', '2026-10-11', '2026-11-15', '2026-12-10', '2027-01-
 
 async function setup() {
   const mock = createSchemaEnforcingMockDb();
+  // Exercise direct edits on non-controlled stages. Controlled delays have separate rejection tests.
+  const query = mock.sequelize.query.bind(mock.sequelize);
+  mock.sequelize.query = async sql => sql.includes('wb_platform_configs')
+    ? [[{ version: 1, payload: { ...defaultRules, controlledReviews: ['node_3_22'] } }], {}] : query(sql);
   const model = (name: string) => mock.getCollection(name).model;
   for (const id of ['A', 'B']) {
     await model('rd_projects').create({

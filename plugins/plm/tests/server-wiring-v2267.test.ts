@@ -1,3 +1,4 @@
+import { planChangeDDL } from '../src/server/plan-change/collections';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -357,9 +358,9 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
     await plugin.load();
     await plugin.install();
 
-    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(118);
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(118);
-    expect(db._collections.size).toBe(118);
+    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(119);
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(119);
+    expect(db._collections.size).toBe(119);
 
     // 4 new Wave 2 collections registered
     const wave2NewTables = [...PART_MASTER_COLLECTION_NAMES, ...DRAFT_EBOM_COLLECTION_NAMES];
@@ -423,6 +424,7 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
     const plugin = new PluginRdWorkbenchServer(app as any);
     await plugin.load();
     const groups = [
+      planChangeDDL,
       LEGACY_TRUNCATED_INDEX_CLEANUP_SQL,
       IPD_OPS_WAVE2A_DDL_STATEMENTS,
       buildProductWorkbenchDdlStatements(),
@@ -519,6 +521,7 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
 
     // Also scan every raw CREATE [UNIQUE] INDEX statement in DDL arrays
     const allDdlSqls = [
+      ...planChangeDDL,
       ...RD_PLM_SCALE_INDEX_STATEMENTS,
       ...PART_MASTER_ADDITIVE_MIGRATION_SQL,
       ...DRAFT_EBOM_DDL_STATEMENTS,

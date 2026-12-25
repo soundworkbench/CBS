@@ -15,6 +15,10 @@ vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 it('permanently excludes project soft deletion, batch deletion and recycle bin restoration', () => {
   expect(MCP_DOMAIN_COVERAGE_MANIFEST.permanentlyForbidden).toContain('项目软删除、批量删除与回收站恢复');
+  expect(MCP_DOMAIN_COVERAGE_MANIFEST.permanentlyForbidden).toContain('计划变更提交、审批、驳回、特批');
+  expect(MCP_TOOLS.filter(t => t.name.startsWith('ipd_plan_change')).map(t => [t.name, t.actionKind])).toEqual([
+    ['ipd_plan_changes_list', 'read'], ['ipd_plan_change_detail', 'read'], ['ipd_plan_change_draft_create', 'write'],
+  ]);
   for (const tool of MCP_TOOLS) {
     expect(tool.name).not.toMatch(/project.*(?:delete|restore|recycle)/i);
     expect(tool.policyAction).not.toBe('ipd.project_delete');
@@ -228,8 +232,8 @@ describe('MCP coverage and access guard', () => {
     expect(Object.keys(domains)).toHaveLength(25);
     expect(Object.keys(domains).sort()).toEqual([...keys, 'pre-research'].sort());
     expect(Object.values(domains).flat().sort()).toEqual(MCP_TOOLS.map(tool => tool.name).sort());
-    expect(MCP_TOOLS).toHaveLength(69);
-    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(69);
+    expect(MCP_TOOLS).toHaveLength(72);
+    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(72);
     for (const name of Object.values(modules)) expect(getMcpToolByName(name)?.actionKind).toBe('read');
     for (const tool of MCP_TOOLS) {
       expect(tool.name).not.toMatch(/delete|drop|remove|purge|destroy|access|role|permission|allowlist|whitelist|acl|config|sunset|key|secret|baseline|freeze|download/i);
