@@ -93,7 +93,7 @@ function chunkId(meta) {
   const label = name === 'types' ? path.basename(path.dirname(source)) + '-types' : name === 'index' ? path.basename(path.dirname(source)) : name;
   const id = (meta.entryPoint ? '' : 'shared-') + label.replace(/([a-z0-9])([A-Z])/g,'$1-$2').replaceAll('.', '-').toLowerCase();
   // IDs and their .js paths must sort identically for the archive guard.
-  return ['ipd', 'shared-ipd', 'shared-access-control', 'shared-overlay'].includes(id) ? id + '-main' : id;
+  return ['ipd', 'shared-ipd', 'shared-access-control', 'shared-overlay', 'shared-vault'].includes(id) ? id + '-main' : id;
 }
 
 export function prepareGraph(result) {

@@ -210,7 +210,7 @@
     "shared-use-list-page": "src/client/compiled/shared-use-list-page.js",
     "shared-use-plm-tab-loader": "src/client/compiled/shared-use-plm-tab-loader.js",
     "shared-v3-types": "src/client/compiled/shared-v3-types.js",
-    "shared-vault": "src/client/compiled/shared-vault.js",
+    "shared-vault-main": "src/client/compiled/shared-vault-main.js",
     "shared-vault-shared": "src/client/compiled/shared-vault-shared.js",
     "shared-viewer": "src/client/compiled/shared-viewer.js",
     "shared-waist-view": "src/client/compiled/shared-waist-view.js",
