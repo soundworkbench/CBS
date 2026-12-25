@@ -428,14 +428,21 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
       </div>,
     );
 
-    // 6 top-level tabs including 团队
-    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '团队0', '文档', '执行', '质量', '工程']);
+    // 7 top-level tabs in exact order: 概览 / 计划 / 执行 / 文档 / 团队 / 质量 / 工程
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
+      '概览', '计划', '执行', '文档', '团队0', '质量', '工程',
+    ]);
 
-    // Click 执行 -> defaults to 计划, subnav order: 计划 | 研发任务 | 需求 | 工时
+    // Click 执行 -> defaults to 研发任务, subnav order: 研发任务 | 需求 | 工时 (no 计划)
     fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
-    expect(container.querySelector('[data-project-subview="plan"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
     const subtabs = Array.from(container.querySelectorAll('[data-project-subtab]')).map((el) => el.textContent?.trim());
-    expect(subtabs).toEqual(['计划', '研发任务', '需求', '工时']);
+    expect(subtabs).toEqual(['研发任务', '需求', '工时']);
+
+    // Click top-level 计划 -> directly renders ProjectDetailPlanPanel without subnav
+    fireEvent.click(container.querySelector('[data-project-tab-group="plan"]')!);
+    expect(container.querySelector('[data-project-subview="plan"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-subnav]')).toBeNull();
 
     // Summary bar rendered
     expect(container.querySelector('[data-plan-summary-bar="true"]')).toBeTruthy();
@@ -625,7 +632,7 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
       </div>,
     );
 
-    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    fireEvent.click(container.querySelector('[data-project-tab-group="plan"]')!);
     fireEvent.click(container.querySelector('[data-edit-stage-baseline="develop"]')!);
     await screen.findByText('维护「开发」阶段基线');
 
@@ -796,7 +803,7 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
       </div>,
     );
 
-    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    fireEvent.click(container.querySelector('[data-project-tab-group="plan"]')!);
     await waitFor(() => expect(getCalls).toBe(1));
 
     // Open edit dialog BEFORE initial ipdStageBaselineGet resolves -> form is bound to snapshot v3
@@ -883,7 +890,7 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
       </div>,
     );
 
-    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    fireEvent.click(container.querySelector('[data-project-tab-group="plan"]')!);
     const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-stage-baseline="develop"]')!;
     expect(editBtn.disabled).toBe(true);
 
@@ -1112,7 +1119,7 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
       </WithWorkbenchRole>,
     );
 
-    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    fireEvent.click(container.querySelector('[data-project-tab-group="plan"]')!);
     await waitFor(() => expect(container.querySelector('[data-project-subview="plan"]')).toBeTruthy());
 
     // 1. Non-PMO member sees read-only baseline hint and NO 维护基线 buttons (no 403 misclick)

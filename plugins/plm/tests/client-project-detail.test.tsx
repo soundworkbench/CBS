@@ -303,7 +303,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       </div>,
     );
 
-    // 7-stage RecordDetailStepper & 6 tab groups (all <= 5 chars)
+    // 7-stage RecordDetailStepper & 7 tab groups (all <= 5 chars)
     expect(PROJECT_DETAIL_STAGES).toHaveLength(7);
     const stepper = screen.getByRole('navigation', { name: 'IPD 7阶段推进标尺' });
     expect(stepper.getAttribute('data-slot')).toBe('record-detail-stepper');
@@ -316,18 +316,23 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     for (const tab of PROJECT_DETAIL_TABS) {
       expect(tab.label.length).toBeLessThanOrEqual(5);
     }
-    expect(PROJECT_DETAIL_TAB_GROUPS).toHaveLength(6);
+    expect(PROJECT_DETAIL_TAB_GROUPS).toHaveLength(7);
+    expect(PROJECT_DETAIL_TAB_GROUPS.map((g) => g.key)).toEqual([
+      'overview', 'plan', 'execution', 'docs', 'team', 'quality', 'engineering',
+    ]);
+    expect(PROJECT_DETAIL_TAB_GROUPS.find((g) => g.key === 'plan')?.tabs).toEqual(['plan']);
     expect(PROJECT_DETAIL_TAB_GROUPS.find((g) => g.key === 'execution')?.tabs).toEqual([
-      'plan', 'tasks', 'requirements', 'timesheet',
+      'tasks', 'requirements', 'timesheet',
     ]);
     for (const group of PROJECT_DETAIL_TAB_GROUPS) {
       expect(group.label.length).toBeLessThanOrEqual(5);
     }
     expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
       '概览',
-      '团队0',
-      '文档',
+      '计划',
       '执行',
+      '文档',
+      '团队0',
       '质量',
       '工程',
     ]);
@@ -355,6 +360,18 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       expect(container.querySelector('[data-kpi="critical-defects"]')?.textContent).toBe('1');
       expect(container.querySelector('[data-kpi="total-hours"]')?.textContent).toBe('14.5 h');
     });
+
+    // Switch to plan top-level tab -> renders ProjectDetailPlanPanel directly without subnav
+    fireEvent.click(container.querySelector('[data-project-tab-group="plan"]')!);
+    expect(container.querySelector('[data-project-subview="plan"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-subnav]')).toBeNull();
+
+    // Switch to execution top-level tab -> defaults to tasks and excludes plan from subnav
+    fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
+    expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
+    expect(
+      Array.from(container.querySelectorAll('[data-project-subtab]')).map((el) => el.textContent?.trim()),
+    ).toEqual(['研发任务', '需求', '工时']);
 
     // Switch to team tab -> renders ProjectTeamConfigCard
     fireEvent.click(container.querySelector('[data-project-tab-group="team"]')!);
@@ -477,6 +494,51 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(second.container.querySelector('[data-project-tab-group="quality"]')?.getAttribute('aria-selected')).toBe('true');
     expect(second.container.querySelector('[data-project-subtab="reviews"]')?.getAttribute('data-active')).toBe('true');
     expect(second.container.querySelector('[data-project-subview="reviews"]')).toBeTruthy();
+    second.unmount();
+
+    // Legacy execution -> plan URL params smoothly activate the promoted top-level plan tab
+    expect(resolveProjectDetailTab('execution', 'overview', 'plan')).toBe('plan');
+    expect(resolveProjectDetailTab('execution/plan')).toBe('plan');
+    expect(resolveProjectDetailTab('execution')).toBe('tasks');
+
+    window.history.replaceState(null, '', '/rd/ipd/projects/PRJ-ALPHA-1?tab=execution&subtab=plan');
+    const third = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={nativeProject.id}
+          snapshot={snapshot}
+          apiClient={apiClient as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />
+      </div>,
+    );
+    expect(third.container.querySelector('[data-project-tab-group="plan"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(third.container.querySelector('[data-project-subview="plan"]')).toBeTruthy();
+    expect(third.container.querySelector('[data-project-subnav]')).toBeNull();
+    third.unmount();
+
+    window.history.replaceState(null, '', '/rd/ipd/projects/PRJ-ALPHA-1?tab=execution/plan');
+    const fourth = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={nativeProject.id}
+          snapshot={snapshot}
+          apiClient={apiClient as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+        />
+      </div>,
+    );
+    expect(fourth.container.querySelector('[data-project-tab-group="plan"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(fourth.container.querySelector('[data-project-subview="plan"]')).toBeTruthy();
+    expect(fourth.container.querySelector('[data-project-subnav]')).toBeNull();
   });
 
   it('deep-links initialTab="tasks" and initialTab="reviews" directly into their sub-panels and fires onTabChange on sub-tab switch', async () => {
@@ -502,7 +564,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
         />
       </div>,
     );
-    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '团队0', '文档', '执行', '质量', '工程']);
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '计划', '执行', '文档', '团队0', '质量', '工程']);
     expect(first.container.querySelector('[data-project-tab-group="execution"]')?.getAttribute('aria-selected')).toBe('true');
     expect(first.container.querySelector('[data-project-subtab="tasks"]')?.getAttribute('data-active')).toBe('true');
     expect(first.container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
@@ -557,15 +619,16 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(params?.projectId).toBe(meegleProject.id);
     expect(params?.material).toBeFalsy();
 
-    click('[data-project-tab-group="execution"]');
+    click('[data-project-tab-group="plan"]');
     expect(container.querySelector('[data-project-subview="plan"]')).toBeTruthy();
+    click('[data-project-tab-group="execution"]');
+    expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
     click('[data-project-subtab="requirements"]');
     expect(container.querySelector('[data-project-subview="requirements"]')).toBeTruthy();
     click('[data-project-tab-group="quality"]');
     expect(container.querySelector('[data-project-subview="risks"]')).toBeTruthy();
 
     click('[data-project-tab-group="execution"]');
-    click('[data-project-subtab="tasks"]');
     await screen.findByRole('searchbox', { name: '搜索任务' }, { timeout: 5000 });
     expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
 

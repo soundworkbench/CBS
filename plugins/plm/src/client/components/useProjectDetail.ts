@@ -41,16 +41,20 @@ import {
   type StageChecklistItem,
 } from './projectDetailModel';
 
-function readTabQueryFromWindow(): string | null {
-  if (typeof window === 'undefined') return null;
-  const searchTab = new URLSearchParams(window.location.search).get('tab');
-  if (searchTab) return searchTab;
+function readTabQueryFromWindow(): { tab: string | null; subTab: string | null } {
+  if (typeof window === 'undefined') return { tab: null, subTab: null };
+  const searchParams = new URLSearchParams(window.location.search);
+  const searchTab = searchParams.get('tab');
+  const searchSubTab = searchParams.get('subtab') ?? searchParams.get('subTab');
+  if (searchTab) return { tab: searchTab, subTab: searchSubTab };
   const hashQuery = window.location.hash.split('?')[1];
   if (hashQuery) {
-    const hashTab = new URLSearchParams(hashQuery).get('tab');
-    if (hashTab) return hashTab;
+    const hashParams = new URLSearchParams(hashQuery);
+    const hashTab = hashParams.get('tab');
+    const hashSubTab = hashParams.get('subtab') ?? hashParams.get('subTab');
+    if (hashTab) return { tab: hashTab, subTab: hashSubTab };
   }
-  return null;
+  return { tab: null, subTab: null };
 }
 
 const apiClientCacheIds = new WeakMap<object, number>();
@@ -163,9 +167,9 @@ export function useProjectDetail({
 
   const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
   const [activeTab, setActiveTabState] = useState<ProjectDetailTabKey>(() => {
-    if (initialTab) return resolveProjectDetailTab(initialTab, 'overview');
-    const urlTab = readTabQueryFromWindow();
-    if (urlTab) return resolveProjectDetailTab(urlTab, 'overview');
+    const urlQuery = readTabQueryFromWindow();
+    if (initialTab) return resolveProjectDetailTab(initialTab, 'overview', urlQuery.subTab);
+    if (urlQuery.tab) return resolveProjectDetailTab(urlQuery.tab, 'overview', urlQuery.subTab);
     if (initialAi || initialNodeKey) return 'reviews';
     return 'overview';
   });
@@ -218,7 +222,8 @@ export function useProjectDetail({
 
   useEffect(() => {
     if (initialTab) {
-      setActiveTabState(resolveProjectDetailTab(initialTab, 'overview'));
+      const urlQuery = readTabQueryFromWindow();
+      setActiveTabState(resolveProjectDetailTab(initialTab, 'overview', urlQuery.subTab));
     }
   }, [initialTab]);
 

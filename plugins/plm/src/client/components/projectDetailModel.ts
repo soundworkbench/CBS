@@ -29,7 +29,17 @@ export type ProjectDetailTabKey =
   | 'reviews'
   | 'timesheet'
   | 'bom';
-export type ProjectDetailTabAlias = ProjectDetailTabKey | 'wbs' | 'review' | 'documents';
+export type ProjectDetailTabAlias =
+  | ProjectDetailTabKey
+  | 'wbs'
+  | 'review'
+  | 'documents'
+  | 'execution'
+  | 'execution/plan'
+  | 'execution:plan'
+  | 'execution.plan'
+  | 'execution-plan'
+  | 'execution_plan';
 
 export const PROJECT_DETAIL_TAB_ALIASES: Readonly<Record<string, ProjectDetailTabKey>> = {
   overview: 'overview',
@@ -37,6 +47,12 @@ export const PROJECT_DETAIL_TAB_ALIASES: Readonly<Record<string, ProjectDetailTa
   docs: 'docs',
   documents: 'docs',
   plan: 'plan',
+  execution: 'tasks',
+  'execution/plan': 'plan',
+  'execution:plan': 'plan',
+  'execution.plan': 'plan',
+  'execution-plan': 'plan',
+  execution_plan: 'plan',
   requirements: 'requirements',
   tasks: 'tasks',
   wbs: 'tasks',
@@ -72,9 +88,17 @@ export function formatProjectDisplayCode(
 export function resolveProjectDetailTab(
   raw?: string | null,
   fallback: ProjectDetailTabKey = 'overview',
+  subTab?: string | null,
 ): ProjectDetailTabKey {
   if (!raw) return fallback;
   const normalized = raw.trim().toLowerCase();
+  const normalizedSubTab = subTab?.trim().toLowerCase();
+  if (normalized === 'execution' && normalizedSubTab) {
+    if (normalizedSubTab === 'plan') return 'plan';
+    if (PROJECT_DETAIL_TAB_ALIASES[normalizedSubTab]) {
+      return PROJECT_DETAIL_TAB_ALIASES[normalizedSubTab]!;
+    }
+  }
   return PROJECT_DETAIL_TAB_ALIASES[normalized] ?? fallback;
 }
 
@@ -107,16 +131,17 @@ export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; labe
 ] as const;
 
 export interface ProjectDetailTabGroupMeta {
-  readonly key: 'overview' | 'team' | 'docs' | 'execution' | 'quality' | 'engineering';
+  readonly key: 'overview' | 'plan' | 'execution' | 'docs' | 'team' | 'quality' | 'engineering';
   readonly label: string;
   readonly tabs: readonly ProjectDetailTabKey[];
 }
 
 export const PROJECT_DETAIL_TAB_GROUPS: readonly ProjectDetailTabGroupMeta[] = [
   { key: 'overview', label: '概览', tabs: ['overview'] },
-  { key: 'team', label: '团队', tabs: ['team'] },
+  { key: 'plan', label: '计划', tabs: ['plan'] },
+  { key: 'execution', label: '执行', tabs: ['tasks', 'requirements', 'timesheet'] },
   { key: 'docs', label: '文档', tabs: ['docs'] },
-  { key: 'execution', label: '执行', tabs: ['plan', 'tasks', 'requirements', 'timesheet'] },
+  { key: 'team', label: '团队', tabs: ['team'] },
   { key: 'quality', label: '质量', tabs: ['risks', 'issues', 'reviews'] },
   { key: 'engineering', label: '工程', tabs: ['bom'] },
 ] as const;
