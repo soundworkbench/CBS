@@ -190,12 +190,12 @@ it('maps every registered tool once under its business module with the correct w
     const names = item.node.entryCoverage!.mcp!;
     return names === '不适用' ? [] : names.split(',').map(name => ({ ...item, name: name.trim() }));
   });
-  expect(bound).toHaveLength(67);
+  expect(bound).toHaveLength(68);
   expect(bound.map(({ name }) => name).sort()).toEqual(MCP_TOOLS.map(t => t.name).sort());
   const ownerOnlyCount = MCP_TOOLS.filter(t => t.ownerOnly).length;
   const regularCount = MCP_TOOLS.length - ownerOnlyCount;
   expect(ownerOnlyCount).toBe(4);
-  expect(regularCount).toBe(63);
+  expect(regularCount).toBe(64);
   expect(bound.filter(({ name }) => name.startsWith('rd_pre_research_'))).toHaveLength(4);
   const accessMcpLeaf = leaves.find(({ node }) => node.id === 'access-mcp-catalog-auth')?.node;
   expect(accessMcpLeaf?.contract?.observableBehaviors?.[0]).toContain(`${regularCount} 项常规工具与 ${ownerOnlyCount} 项负责人专属的预研工具`);
@@ -351,7 +351,7 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
   expect(flat.filter(item => item.depth === 1)).toHaveLength(27);
   expect(leaves).toHaveLength(41);
   expect(leaves.flatMap(({ node }) => node.entryCoverage!.mcp === '不适用' ? [] : node.entryCoverage!.mcp!.split(', ')))
-    .toHaveLength(37);
+    .toHaveLength(38);
   for (const [id, drawer] of [
     ['tests-suite-batch-plan', '用例详情'], ['tests-step-execution', '计划执行'], ['timesheet-quick-daily-log', '工时编辑'],
   ]) {
@@ -378,7 +378,7 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
   }
   expect(leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用')
     .map(({ node }) => [node.id, node.entryCoverage!.mcp])).toEqual([
-    ['projects-four-view-ledger', 'ipd_projects_list'],
+    ['projects-four-view-ledger', 'ipd_projects_list, plm_get_rd_dashboard'],
     ['projects-wizard-create', 'ipd_project_update'],
     [
       'projects-detail-cockpit',

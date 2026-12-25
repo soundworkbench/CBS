@@ -79,6 +79,8 @@ export const toolCases: Record<string, ToolCase[]> = {
       '新建课题后修订，再带旧时间戳提交并核对审计。', '不允许用请求参数冒充负责人。'),
   ],
   projects: [
+    read('plm_get_rd_dashboard', '查询研发看板聚合数据', '按模块与产品线筛选可见项目的研发看板，人员编号仅在本次结果有效。',
+      '切换模块与产品线编码或名称筛选，核对仅包含可见项目且不泄露不可见项目数据。', '不得泄露不可见项目或跨请求复用匿名人员编号。', 'server-rd-dashboard.test.ts'),
     read('ipd_projects_list', '按阶段过滤可见项目', '项目列表同时满足阶段条件与成员范围。',
       '以两个成员检索同一阶段，核对各自项目集合。', '失去成员资格后不得继续列出项目。', blueprintEvidence),
     read('ipd_project_detail', '读取项目流程快照', '按项目标识返回节点、交付物及锁版本。',
