@@ -3,7 +3,12 @@ import { CUSTOMER_FLOW_STAGES, CUSTOMER_FLOW_TEMPLATE_KEY } from '../projectStag
 import { IPD_STANDARD_LANES } from './demo';
 
 export { CUSTOMER_FLOW_TEMPLATE_KEY };
-export const CUSTOMER_FLOW_TEMPLATE_NAME = '客户定制流程';
+export const CUSTOMER_FLOW_TEMPLATE_NAME = '应用开发流程';
+export const LEGACY_CUSTOMER_FLOW_NAME = '客户定制流程';
+
+export function currentTemplateName(name: string) {
+  return name === LEGACY_CUSTOMER_FLOW_NAME ? CUSTOMER_FLOW_TEMPLATE_NAME : name;
+}
 
 const phases = CUSTOMER_FLOW_STAGES.map(({ key, label }, index) => ({ key, label, order: index + 1 }));
 const steps = [

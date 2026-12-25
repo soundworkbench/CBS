@@ -214,6 +214,9 @@ describe('正式评审', () => {
 
   it('未通过上游正式评审或有 P0 待整改时禁止送审', async () => {
     const { db, app, send, rows, model } = await fixture();
+    await model('rd_workflow_nodes').create({
+      project_work_item_id: target.projectId, node_key: 'node_2_17', node_type: 'gate', status: 'in_progress',
+    });
     rows(rounds)[1].status = 'returned';
     await expect(startFormalReview(db, input, owner, app)).rejects.toMatchObject({
       status: 409, message: '缺少上游评审正式签批：node_2_17',

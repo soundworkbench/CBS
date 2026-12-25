@@ -1,12 +1,17 @@
 import type { Database } from '@nocobase/database';
 import { buildLockTxOpts, IpdServiceError, requireCollection, runInTransaction, toPlainRow } from './ipd-error';
-import { CBB_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE, PRODUCT_DEV_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE } from './pmo-prereview-seed';
+import { currentTemplateName } from '../../shared/ipd/customerFlowTemplate';
+import {
+  CBB_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE, PRODUCT_DEV_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE,
+  PRODUCT_IMPROVEMENT_FLOW_TEMPLATE, PRE_RESEARCH_FLOW_TEMPLATE, TREND_DEV_FLOW_TEMPLATE,
+} from './pmo-prereview-seed';
 
-const allowed = [PRODUCT_DEV_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE, CBB_FLOW_TEMPLATE];
+const allowed = [PRODUCT_DEV_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE, CBB_FLOW_TEMPLATE,
+  PRODUCT_IMPROVEMENT_FLOW_TEMPLATE, PRE_RESEARCH_FLOW_TEMPLATE, TREND_DEV_FLOW_TEMPLATE];
 
 export function resolveTemplateKey(input: { targetTemplate?: string; targetTemplateKey?: string }) {
   const selector = input.targetTemplate ?? input.targetTemplateKey ?? PRODUCT_DEV_FLOW_TEMPLATE.templateKey;
-  const template = allowed.find(t => t.templateKey === selector || t.name === input.targetTemplate);
+  const template = allowed.find(t => t.templateKey === selector || t.name === currentTemplateName(selector));
   if (!template) throw new IpdServiceError('TEMPLATE_NOT_FOUND', 404, '目标模板不在重匹配白名单中');
   return template.templateKey;
 }
