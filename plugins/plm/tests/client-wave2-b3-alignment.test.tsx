@@ -255,7 +255,7 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
     expectRightTabular(firstRowTds[firstRowTds.length - 1]);
   });
 
-  it('R21 ScheduleView: right-aligns weekly load columns and 峰值负载 header and cells', () => {
+  it('R21 ScheduleView: right-aligns weekly load columns and 峰值负载 header and cells', async () => {
     const weeklyLoad: any = {
       groupBy: 'member',
       overloadedCount: 0,
@@ -277,18 +277,24 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
       ],
     };
 
-    render(<ScheduleView initialData={weeklyLoad} />);
-    const table = screen.getByRole('table', { name: '6周排期负载表' });
-    const ths = Array.from(table.querySelectorAll<HTMLTableCellElement>('thead th'));
-    expectRightTabular(ths[2]);
-    expectRightTabular(ths[3]);
-    expectRightTabular(ths[4]);
-    expect(ths[4].textContent?.trim()).toBe('峰值负载');
+    const { container } = render(<ScheduleView initialData={weeklyLoad} />);
+    const row = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>('[role="row"][row-id="u1"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const headers = Array.from(container.querySelectorAll<HTMLElement>('[role="columnheader"]'));
+    const w20Header = headers.find((h) => h.textContent?.includes('W20'));
+    const w21Header = headers.find((h) => h.textContent?.includes('W21'));
+    const peakHeader = headers.find((h) => h.textContent?.includes('峰值负载'));
+    expect(w20Header?.className).toContain('sw-cv-grid-header-right');
+    expect(w21Header?.className).toContain('sw-cv-grid-header-right');
+    expect(peakHeader?.className).toContain('sw-cv-grid-header-right');
 
-    const tds = Array.from(table.querySelectorAll<HTMLTableCellElement>('tbody tr:first-child td'));
-    expectRightTabular(tds[2]);
-    expectRightTabular(tds[3]);
-    expectRightTabular(tds[4]);
+    const cells = Array.from(row.querySelectorAll<HTMLElement>('[role="gridcell"]'));
+    expect(cells[2]?.className).toContain('sw-cv-grid-cell-right');
+    expect(cells[3]?.className).toContain('sw-cv-grid-cell-right');
+    expect(cells[4]?.className).toContain('sw-cv-grid-cell-right');
   });
 
   it('R26 PlmBaselineDiffDrawer: right-aligns 用量 header and cells and preserves filter state when toggling 仅看差异', async () => {

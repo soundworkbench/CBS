@@ -1,14 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Alert,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
@@ -47,17 +42,51 @@ const SCHEDULE_LOAD_TONE: Record<IpdScheduleLoadLevel, 'ok' | 'warn' | 'danger'>
   overload: 'danger',
 };
 
-const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
-const WEEK_HEAD_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', paddingRight: 21 } as const;
 const HEAT_CELL_NUM_STYLE = {
   alignItems: 'flex-end',
   textAlign: 'right',
   fontVariantNumeric: 'tabular-nums',
 } as const;
 
-function stopClick(event: React.MouseEvent) {
-  event.stopPropagation();
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const getScheduleRowId = (row: IpdScheduleRow) => row.rowKey;
+
+function peakLevelOf(row: IpdScheduleRow): IpdScheduleLoadLevel {
+  if (row.cells.some((c) => c.loadLevel === 'overload')) return 'overload';
+  if (row.cells.some((c) => c.loadLevel === 'full')) return 'full';
+  return 'normal';
 }
+
+const MemoScheduleGrid = React.memo(function MemoScheduleGrid({
+  items,
+  totalCount,
+  columns,
+  loading,
+}: {
+  items: readonly IpdScheduleRow[];
+  totalCount: number;
+  columns: readonly CollectionColumnOption<IpdScheduleRow>[];
+  loading: boolean;
+}) {
+  return (
+    <CollectionView<IpdScheduleRow>
+      label="6周排期负载表"
+      manual
+      items={items}
+      getItemId={getScheduleRowId}
+      totalCount={totalCount}
+      columns={columns}
+      modes={LIST_ONLY_MODES}
+      defaultDisplayMode="list"
+      tableEngine="grid"
+      density="compact"
+      searchable={false}
+      loading={loading}
+      loadingMessage="正在加载 6 周排期负载…"
+      emptyTitle="当前筛选条件下暂无排期负载记录"
+    />
+  );
+});
 
 export interface ScheduleViewProps {
   apiClient?: APIClientLike | null;
@@ -116,8 +145,8 @@ export function ScheduleView({
     if (!initialData && tab === 'weekly') void loadSchedule();
   }, [initialData, loadSchedule, tab]);
 
-  const allRows = data?.rows ?? [];
-  const weeks = data?.weeks ?? [];
+  const allRows = useMemo(() => data?.rows ?? [], [data?.rows]);
+  const weeks = useMemo(() => data?.weeks ?? [], [data?.weeks]);
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -138,11 +167,16 @@ export function ScheduleView({
     });
   }, [allRows, loadFilter, projectFilter, query]);
 
-  const { rows: pagedRows, pagination } = useListPage(
+  const filterKey = JSON.stringify({ query, loadFilter, projectFilter, groupBy });
+  const { offset: pageOffset, pagination } = useListPage(
     filteredRows,
     '排期分页',
-    JSON.stringify({ query, loadFilter, projectFilter, groupBy }),
+    filterKey,
     20,
+  );
+  const pagedRows = useMemo(
+    () => filteredRows.slice(pageOffset, pageOffset + 20),
+    [filteredRows, pageOffset],
   );
 
   const hasActiveFilters = Boolean(query.trim() || loadFilter.length || projectFilter.length);
@@ -152,11 +186,83 @@ export function ScheduleView({
     setProjectFilter([]);
   };
 
-  const peakLevelOf = (row: IpdScheduleRow): IpdScheduleLoadLevel => {
-    if (row.cells.some((c) => c.loadLevel === 'overload')) return 'overload';
-    if (row.cells.some((c) => c.loadLevel === 'full')) return 'full';
-    return 'normal';
-  };
+  const columns = useMemo<readonly CollectionColumnOption<IpdScheduleRow>[]>(
+    () => [
+      {
+        key: 'label',
+        label: groupBy === 'team' ? '专业组' : '成员',
+        primary: true,
+        pinned: 'left',
+        minWidth: 130,
+        render: (row) => (
+          <span
+            className="rd-col-nowrap"
+            data-schedule-row={row.rowKey}
+            style={{ fontWeight: 500, whiteSpace: 'nowrap' }}
+          >
+            {row.label}
+          </span>
+        ),
+      },
+      {
+        key: 'deptName',
+        label: '部门',
+        minWidth: 100,
+        render: (row) => (
+          <span style={{ color: 'var(--muted-foreground)' }}>{row.deptName || '—'}</span>
+        ),
+      },
+      ...weeks.map<CollectionColumnOption<IpdScheduleRow>>((week) => ({
+        key: `week:${week.weekKey}`,
+        label: week.label,
+        align: 'right',
+        minWidth: 124,
+        render: (row) => {
+          const cell = row.cells.find((c) => c.weekKey === week.weekKey);
+          if (!cell) return '—';
+          return (
+            <button
+              type="button"
+              className="rd-heat-cell"
+              style={HEAT_CELL_NUM_STYLE}
+              data-level={cell.loadLevel}
+              data-schedule-cell={`${row.rowKey}:${cell.weekKey}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedCell({
+                  row,
+                  cell,
+                  weekLabel: week.label,
+                });
+              }}
+            >
+              <span className="rd-heat-pct">
+                {cell.utilizationPct}% · {IPD_SCHEDULE_LOAD_LABELS[cell.loadLevel]}
+              </span>
+              <span className="rd-heat-sub">
+                {cell.allocatedHours}h / {cell.capacityHours}h · {cell.taskCount} 项
+              </span>
+            </button>
+          );
+        },
+      })),
+      {
+        key: 'peak',
+        label: '峰值负载',
+        align: 'right',
+        minWidth: 120,
+        render: (row) => {
+          const peak = peakLevelOf(row);
+          return (
+            <StatusPill tone={SCHEDULE_LOAD_TONE[peak]}>
+              {row.peakUtilizationPct}% · {IPD_SCHEDULE_LOAD_LABELS[peak]}
+            </StatusPill>
+          );
+        },
+      },
+    ],
+    [groupBy, weeks],
+  );
 
   return (
     <section className="rd-ipd-page" data-ipd-view="schedule">
@@ -236,81 +342,12 @@ export function ScheduleView({
             />
 
             <div className="rd-ledger-table-wrap">
-              <Table className="rd-ledger-table" aria-label="6周排期负载表">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{groupBy === 'team' ? '专业组' : '成员'}</TableHead>
-                    <TableHead>部门</TableHead>
-                    {weeks.map((week) => (
-                      <TableHead key={week.weekKey} title={`${week.startDate} ~ ${week.endDate}`} style={WEEK_HEAD_STYLE}>
-                        {week.label}
-                      </TableHead>
-                    ))}
-                    <TableHead style={NUM_COL_STYLE}>峰值负载</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading && !data ? (
-                    <TableRow><TableCell colSpan={3 + weeks.length} className="rd-empty-cell">正在加载 6 周排期负载…</TableCell></TableRow>
-                  ) : pagedRows.length === 0 ? (
-                    <TableRow><TableCell colSpan={3 + weeks.length} className="rd-empty-cell">当前筛选条件下暂无排期负载记录</TableCell></TableRow>
-                  ) : (
-                    pagedRows.map((row) => {
-                      const peak = peakLevelOf(row);
-                      return (
-                        <TableRow
-                          key={row.rowKey}
-                          data-schedule-row={row.rowKey}
-                          data-clickable="true"
-                          onClick={() => {
-                            const firstCell = row.cells.find((c) => c.tasks.length > 0) ?? row.cells[0];
-                            if (firstCell) {
-                              const week = weeks.find((w) => w.weekKey === firstCell.weekKey);
-                              setSelectedCell({ row, cell: firstCell, weekLabel: week?.label ?? firstCell.weekKey });
-                            }
-                          }}
-                        >
-                          <TableCell className="rd-col-nowrap" style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{row.label}</TableCell>
-                          <TableCell style={{ color: 'var(--muted-foreground)' }}>{row.deptName || '—'}</TableCell>
-                          {row.cells.map((cell) => {
-                            const week = weeks.find((w) => w.weekKey === cell.weekKey);
-                            return (
-                              <TableCell key={cell.weekKey} style={NUM_COL_STYLE} onClick={stopClick}>
-                                <button
-                                  type="button"
-                                  className="rd-heat-cell"
-                                  style={HEAT_CELL_NUM_STYLE}
-                                  data-level={cell.loadLevel}
-                                  data-schedule-cell={`${row.rowKey}:${cell.weekKey}`}
-                                  onClick={() =>
-                                    setSelectedCell({
-                                      row,
-                                      cell,
-                                      weekLabel: week?.label ?? cell.weekKey,
-                                    })
-                                  }
-                                >
-                                  <span className="rd-heat-pct">
-                                    {cell.utilizationPct}% · {IPD_SCHEDULE_LOAD_LABELS[cell.loadLevel]}
-                                  </span>
-                                  <span className="rd-heat-sub">
-                                    {cell.allocatedHours}h / {cell.capacityHours}h · {cell.taskCount} 项
-                                  </span>
-                                </button>
-                              </TableCell>
-                            );
-                          })}
-                          <TableCell style={NUM_COL_STYLE}>
-                            <StatusPill tone={SCHEDULE_LOAD_TONE[peak]}>
-                              {row.peakUtilizationPct}% · {IPD_SCHEDULE_LOAD_LABELS[peak]}
-                            </StatusPill>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
+              <MemoScheduleGrid
+                items={pagedRows}
+                totalCount={filteredRows.length}
+                columns={columns}
+                loading={loading && !data}
+              />
             </div>
 
             <LedgerFooter
