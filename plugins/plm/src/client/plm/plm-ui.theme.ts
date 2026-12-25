@@ -76,7 +76,7 @@ export const PLM_UI_CSS = `
 }
 .cry-rd-root .plm-bom-picker-section {
   padding: 6px 10px 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted-foreground);
   background: var(--muted);
@@ -132,7 +132,7 @@ export const PLM_UI_CSS = `
   white-space: nowrap;
 }
 .cry-rd-root .plm-bom-picker-item-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   display: flex;
   align-items: center;
@@ -152,7 +152,7 @@ export const PLM_UI_CSS = `
   padding: 1px 7px;
   border-radius: var(--radius);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -277,7 +277,7 @@ export const PLM_UI_CSS = `
   background: var(--muted);
   color: var(--foreground);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -298,7 +298,7 @@ export const PLM_UI_CSS = `
   border-radius: 9999px;
   background: var(--muted);
   color: var(--muted-foreground);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -437,7 +437,7 @@ export const PLM_UI_CSS = `
   min-width: 0;
 }
 .cry-rd-root .plm-compact-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -516,7 +516,7 @@ export const PLM_UI_CSS = `
 .cry-rd-root .plm-btn-xs {
   height: 24px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .cry-rd-root .plm-row-actions {
   display: inline-flex;
@@ -777,7 +777,7 @@ export const PLM_UI_CSS = `
   color: var(--foreground);
 }
 .cry-rd-root .plm-param-filters-badge {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   padding: 1px 6px;
   border-radius: var(--radius);
@@ -812,7 +812,7 @@ export const PLM_UI_CSS = `
   gap: 4px;
 }
 .cry-rd-root .plm-param-field-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--muted-foreground);
 }

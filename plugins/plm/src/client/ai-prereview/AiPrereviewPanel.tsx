@@ -404,7 +404,7 @@ export function AiPrereviewPanel({
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11, color: TEXT_MUTED }}>上会就绪分</div>
+                <div style={{ fontSize: 12, color: TEXT_MUTED }}>上会就绪分</div>
                 <div
                   data-testid="ai-prereview-score"
                   style={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: verdictTheme.text }}
@@ -414,7 +414,7 @@ export function AiPrereviewPanel({
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11, color: TEXT_MUTED }}>一票否决未过</div>
+                <div style={{ fontSize: 12, color: TEXT_MUTED }}>一票否决未过</div>
                 <div
                   data-testid="ai-prereview-veto-count"
                   style={{
@@ -428,7 +428,7 @@ export function AiPrereviewPanel({
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11, color: TEXT_MUTED }}>{isReviewNodeKey(activeRun.stage_code) ? '待核验' : '必交件缺阻'}</div>
+                <div style={{ fontSize: 12, color: TEXT_MUTED }}>{isReviewNodeKey(activeRun.stage_code) ? '待核验' : '必交件缺阻'}</div>
                 <div
                   data-testid="ai-prereview-missing-count"
                   style={{
@@ -471,7 +471,7 @@ export function AiPrereviewPanel({
                     <span style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>{dim.label}</span>
                     <span
                       style={{
-                        fontSize: 11,
+                        fontSize: 12,
                         padding: '1px 6px',
                         borderRadius: 999,
                         border: badge.border,
@@ -482,7 +482,7 @@ export function AiPrereviewPanel({
                       {badge.label}
                     </span>
                   </div>
-                  <div style={{ fontSize: 11, color: TEXT_SECONDARY, lineHeight: 1.45 }}>{dim.summary}</div>
+                  <div style={{ fontSize: 12, color: TEXT_SECONDARY, lineHeight: 1.45 }}>{dim.summary}</div>
                 </div>
               );
             })}

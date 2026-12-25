@@ -151,7 +151,7 @@ export function UnifiedDefectBoard({
         cell: (item) => (
           <span
             style={{
-              fontSize: 11,
+              fontSize: 12,
               padding: '1px 6px',
               borderRadius: 999,
               background: item.sourceOrigin === 'ipd' ? 'var(--accent)' : 'var(--cs-warning-bg)',
@@ -199,8 +199,8 @@ export function UnifiedDefectBoard({
             <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.materialCode || '—'}</div>
             {(item.linkedEcrNo || item.linkedEcnNo) && (
               <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                {item.linkedEcrNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>{item.linkedEcrNo}</span>}
-                {item.linkedEcnNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--accent)', color: 'var(--cs-brand)' }}>{item.linkedEcnNo}</span>}
+                {item.linkedEcrNo && <span style={{ fontSize: 12, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>{item.linkedEcrNo}</span>}
+                {item.linkedEcnNo && <span style={{ fontSize: 12, padding: '1px 6px', borderRadius: 4, background: 'var(--accent)', color: 'var(--cs-brand)' }}>{item.linkedEcnNo}</span>}
               </div>
             )}
           </div>
@@ -213,10 +213,10 @@ export function UnifiedDefectBoard({
           const stStyle = DEFECT_STATUS_BADGE[item.status];
           return (
             <div>
-              <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: stStyle.bg, color: stStyle.color, border: `1px solid ${stStyle.border}` }}>
+              <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: stStyle.bg, color: stStyle.color, border: `1px solid ${stStyle.border}` }}>
                 {UNIFIED_DEFECT_STATUS_LABELS[item.status]}
               </span>
-              <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 4 }}>
+              <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
                 {DEFECT_SYNC_STATUS_LABELS[item.syncStatus]} · {item.ownerName || '待指派'}
               </div>
             </div>
@@ -379,7 +379,7 @@ export function UnifiedDefectBoard({
             { label: '状态差异待对齐', value: data?.conflictCount ?? 0, testId: 'defect-kpi-conflict' },
           ].map((kpi) => (
             <div key={kpi.testId} data-testid={kpi.testId} style={KPI_BOX}>
-              <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{kpi.label}</div>
+              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{kpi.label}</div>
               <div style={{ fontSize: 20, fontWeight: 600, marginTop: 2 }}>{kpi.value}</div>
             </div>
           ))}

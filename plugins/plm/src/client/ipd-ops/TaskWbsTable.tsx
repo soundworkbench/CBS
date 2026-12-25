@@ -245,7 +245,7 @@ const taskColumns: TaskColumnSpec[] = [
                 {node.title}
               </button>
               {hasChildren || (node.rollupHint?.needsStatusSync && node.rollupHint.message) ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
                   {hasChildren ? <span>{node.children.length} 项子任务</span> : null}
                   {node.rollupHint?.needsStatusSync && node.rollupHint.message ? (
                     <span data-rollup-hint="true" style={{ color: IPD_OPS_TOKENS.warning }}>

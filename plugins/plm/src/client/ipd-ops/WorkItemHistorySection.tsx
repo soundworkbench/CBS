@@ -119,7 +119,7 @@ export function WorkItemHistorySection({
           type="button"
           data-action="toggle-history-order"
           onClick={() => setOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-          style={{ ...SECONDARY_BTN_STYLE, height: 26, fontSize: 11.5, padding: '0 8px' }}
+          style={{ ...SECONDARY_BTN_STYLE, height: 26, fontSize: 12, padding: '0 8px' }}
         >
           <Clock size={12} aria-hidden />
           {order === 'desc' ? '倒序（最新在前）' : '正序（最早在前）'}
@@ -134,7 +134,7 @@ export function WorkItemHistorySection({
           <button
             type="button"
             onClick={() => void loadPage(0, false, { current: false })}
-            style={{ ...SECONDARY_BTN_STYLE, height: 26, fontSize: 11.5 }}
+            style={{ ...SECONDARY_BTN_STYLE, height: 26, fontSize: 12 }}
           >
             重试
           </button>
@@ -175,13 +175,13 @@ export function WorkItemHistorySection({
                     <span style={{ fontWeight: 500, color: IPD_OPS_TOKENS.textPrimary }}>
                       {entry.actorName || '工作台成员'}
                     </span>
-                    <span style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>
+                    <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
                       v{entry.lockVersion}
                     </span>
                   </div>
                   <time
                     dateTime={entry.createdAt}
-                    style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}
+                    style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}
                   >
                     {formatHistoryTime(entry.createdAt)}
                   </time>

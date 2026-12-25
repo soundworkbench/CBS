@@ -218,7 +218,7 @@
 
 .rd-tm-prog-meta {
   margin-top: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
   display: flex;
@@ -323,7 +323,7 @@
 }
 
 .rd-tm-tree-cnt {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -632,7 +632,7 @@
 }
 
 .rd-tm-meta-label {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 

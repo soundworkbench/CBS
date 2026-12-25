@@ -353,7 +353,7 @@ export function FormalReviewSignoffPanel({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     {votes.length > 1 && (
-                      <span style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted }}>
+                      <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
                         多人聚合（一票否决）
                       </span>
                     )}

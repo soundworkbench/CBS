@@ -414,7 +414,7 @@ export const BomRollupPanel: React.FC<BomRollupPanelProps> = ({
                     style={{
                       padding: '1px 6px',
                       borderRadius: 999,
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 600,
                       border: `1px solid ${
                         summary.cost_variance_pct > 0

@@ -255,7 +255,7 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
       {heatmap && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           <div style={kpiTileStyle}>
-            <span style={{ fontSize: 11.5, color: CB_TOKENS.textSecondary }}>超载单元格 (&gt;105%)</span>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>超载单元格 (&gt;105%)</span>
             <span
               style={{
                 fontSize: 18,
@@ -267,18 +267,18 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
             </span>
           </div>
           <div style={kpiTileStyle}>
-            <span style={{ fontSize: 11.5, color: CB_TOKENS.textSecondary }}>峰值负荷</span>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>峰值负荷</span>
             <span style={{ fontSize: 18, fontWeight: 700, color: CB_TOKENS.textPrimary }}>
               {heatmap.summary.peakCell ? `${heatmap.summary.peakCell.utilizationPct}%` : '—'}
             </span>
             {heatmap.summary.peakCell && (
-              <span style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
+              <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>
                 {heatmap.summary.peakCell.deptName} · {heatmap.summary.peakCell.yearMonth}
               </span>
             )}
           </div>
           <div style={kpiTileStyle}>
-            <span style={{ fontSize: 11.5, color: CB_TOKENS.textSecondary }}>已配置产能池</span>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>已配置产能池</span>
             <span style={{ fontSize: 18, fontWeight: 700, color: CB_TOKENS.textPrimary }}>
               {heatmap.summary.configuredCells} / {heatmap.summary.totalCells}
             </span>

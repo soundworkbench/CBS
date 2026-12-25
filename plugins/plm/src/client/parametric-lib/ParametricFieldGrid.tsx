@@ -83,7 +83,7 @@ export const ParametricFieldGrid: React.FC<ParametricFieldGridProps> = ({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 4,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: TEXT_MUTED,
                 }}
               >
@@ -138,7 +138,7 @@ export const ParametricFieldGrid: React.FC<ParametricFieldGridProps> = ({
             <div
               data-testid={`si-preview-${tpl.param_key}`}
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 marginTop: 4,
                 color: siHint.includes('无法识别') ? 'var(--cs-danger-fg)' : TEXT_MUTED,
               }}

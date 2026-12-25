@@ -286,7 +286,7 @@ export function IntelIntakePanel({
       cell: (row) => (
         <div>
           <div style={{ fontWeight: 600, color: TEXT_PRIMARY }}>{row.signal_code}</div>
-          <div style={{ fontSize: 11.5, color: TEXT_MUTED }}>{INTEL_SOURCE_CHANNEL_LABELS[row.source_channel]}</div>
+          <div style={{ fontSize: 12, color: TEXT_MUTED }}>{INTEL_SOURCE_CHANNEL_LABELS[row.source_channel]}</div>
         </div>
       ),
     },
@@ -296,7 +296,7 @@ export function IntelIntakePanel({
       cell: (row) => (
         <div>
           <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{row.product_line}</div>
-          <div style={{ fontSize: 11.5, color: TEXT_MUTED }}>{INTEL_CATEGORY_LABELS[row.category]}</div>
+          <div style={{ fontSize: 12, color: TEXT_MUTED }}>{INTEL_CATEGORY_LABELS[row.category]}</div>
         </div>
       ),
     },
@@ -306,13 +306,13 @@ export function IntelIntakePanel({
       cell: (row) => (
         <div>
           <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{row.title}</div>
-          {row.summary && <div style={{ fontSize: 11.5, color: TEXT_MUTED, marginTop: 2 }}>{row.summary}</div>}
+          {row.summary && <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{row.summary}</div>}
           {row.source_url && (
             <a
               href={row.source_url}
               target="_blank"
               rel="noopener noreferrer"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11.5, color: 'var(--primary)', marginTop: 2, textDecoration: 'none' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, color: 'var(--primary)', marginTop: 2, textDecoration: 'none' }}
             >
               来源链接 <ArrowUpRight size={11} />
             </a>
@@ -344,7 +344,7 @@ export function IntelIntakePanel({
             <span>{INTEL_STATUS_LABELS[row.status]}</span>
           </span>
           {row.linked_requirement_id && (
-            <div style={{ fontSize: 11, color: 'var(--primary)', marginTop: 2 }}>需求 #{row.linked_requirement_id}</div>
+            <div style={{ fontSize: 12, color: 'var(--primary)', marginTop: 2 }}>需求 #{row.linked_requirement_id}</div>
           )}
         </div>
       ),

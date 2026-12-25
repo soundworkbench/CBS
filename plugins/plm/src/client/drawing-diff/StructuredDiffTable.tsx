@@ -35,7 +35,7 @@ const ECAD_DIFF_COLUMNS: readonly WorkbenchColumn<EcadDiffItem>[] = [
             display: 'inline-block',
             padding: '2px 7px',
             borderRadius: 6,
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 500,
             backgroundColor: c.bg,
             color: c.color,
@@ -144,7 +144,7 @@ export const StructuredDiffTable: React.FC<StructuredDiffTableProps> = ({ diffSu
               borderRadius: 6,
               border: BORDER_SUBTLE,
               backgroundColor: SURFACE_MUTED,
-              fontSize: 11,
+              fontSize: 12,
               color: TEXT_SECONDARY,
             }}
           >

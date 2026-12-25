@@ -334,14 +334,14 @@ export function PilotBatchTab({
                         fontFamily: 'ui-monospace, monospace', fontWeight: 600, textAlign: 'left' }}>
                       {row.batch_code}
                     </button>
-                    <div style={{ fontSize: 11, color: TEXT_SECONDARY }}>
+                    <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>
                       {PILOT_PHASE_LABELS[row.phase]}
                     </div>
                   </td>
                   <td style={TD_STYLE}>
                     <div style={{ fontFamily: 'ui-monospace, monospace' }}>{row.product_sap_code}</div>
                     {(row.project_name || row.project_id) && (
-                      <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>
                         {row.project_name || `#${row.project_id}`}
                       </div>
                     )}
@@ -361,15 +361,15 @@ export function PilotBatchTab({
                   {showBaseline && (
                     <td style={TD_STYLE}>
                       <div style={{ fontSize: 12 }}>HW: {row.hw_rev || '—'}</div>
-                      <div style={{ fontSize: 11, color: TEXT_MUTED }}>FW: {row.fw_version || '—'}</div>
+                      <div style={{ fontSize: 12, color: TEXT_MUTED }}>FW: {row.fw_version || '—'}</div>
                       {row.image_version && (
-                        <div style={{ fontSize: 11, color: TEXT_MUTED }}>镜像: {row.image_version}</div>
+                        <div style={{ fontSize: 12, color: TEXT_MUTED }}>镜像: {row.image_version}</div>
                       )}
                       {row.mech_rev && (
-                        <div style={{ fontSize: 11, color: TEXT_MUTED }}>结构: {row.mech_rev}</div>
+                        <div style={{ fontSize: 12, color: TEXT_MUTED }}>结构: {row.mech_rev}</div>
                       )}
                       {row.production_order_code && (
-                        <div style={{ fontSize: 11, color: TEXT_MUTED, fontFamily: 'ui-monospace, monospace' }}>
+                        <div style={{ fontSize: 12, color: TEXT_MUTED, fontFamily: 'ui-monospace, monospace' }}>
                           工单: {row.production_order_code}
                         </div>
                       )}
@@ -380,7 +380,7 @@ export function PilotBatchTab({
                       <StatusDot color={PILOT_STATUS_DOT_COLOR[row.status]} />
                       <span>{PILOT_BATCH_STATUS_LABELS[row.status]}</span>
                     </div>
-                    <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>{row.owner_name}</div>
+                    <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{row.owner_name}</div>
                   </td>
                 </tr>
               ))

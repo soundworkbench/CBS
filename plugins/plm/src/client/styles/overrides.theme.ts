@@ -174,7 +174,7 @@ export const SCOPED_NAV_CSS = `
   background: var(--primary);
   color: var(--primary-foreground);
   border: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   text-align: center;
   font-variant-numeric: tabular-nums;

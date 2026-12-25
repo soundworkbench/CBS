@@ -171,25 +171,25 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
               }}
             >
               <div style={SUB_CARD_STYLE}>
-                <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>受影响 成品整机</div>
+                <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>受影响 成品整机</div>
                 <div style={{ fontSize: 20, fontWeight: 700, color: ECN_IMPACT_TOKENS.textPrimary, marginTop: 2 }}>
                   {result.summary.finished_product_count}
                 </div>
               </div>
               <div style={SUB_CARD_STYLE}>
-                <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>波及上级组件</div>
+                <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>波及上级组件</div>
                 <div style={{ fontSize: 20, fontWeight: 700, color: ECN_IMPACT_TOKENS.textPrimary, marginTop: 2 }}>
                   {result.summary.assembly_count}
                 </div>
               </div>
               <div style={SUB_CARD_STYLE}>
-                <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>在研 IPD 项目</div>
+                <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>在研 IPD 项目</div>
                 <div style={{ fontSize: 20, fontWeight: 700, color: ECN_IMPACT_TOKENS.textPrimary, marginTop: 2 }}>
                   {result.summary.active_project_count}
                 </div>
               </div>
               <div style={SUB_CARD_STYLE}>
-                <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>防爆/安规证书</div>
+                <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>防爆/安规证书</div>
                 <div
                   style={{
                     fontSize: 20,
@@ -203,7 +203,7 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                 </div>
               </div>
               <div style={SUB_CARD_STYLE}>
-                <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>防爆禁替锁</div>
+                <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>防爆禁替锁</div>
                 <div
                   style={{
                     fontSize: 20,
@@ -275,7 +275,7 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                       <td style={{ ...TD_STYLE, ...MONO_CODE_STYLE }}>{node.sap_code}</td>
                       <td style={TD_STYLE}>
                         <div style={{ fontWeight: 500 }}>{node.name}</div>
-                        <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                        <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
                           路径：{node.sample_path.join(' → ')}
                         </div>
                       </td>
@@ -330,7 +330,7 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                         <span style={{ fontSize: 13, fontWeight: 600 }}>{proj.name}</span>
                         {proj.stage && <span style={makePillStyle('info')}>{proj.stage}</span>}
                       </div>
-                      <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
+                      <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
                         匹配依据：{proj.matched_by.join(' · ')}
                       </div>
                     </div>
@@ -356,7 +356,7 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                         <span style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{cert.cert_no}</span>
                         <span style={makePillStyle(cert.is_ex_cert ? 'danger' : 'amber')}>{cert.cert_type}</span>
                       </div>
-                      <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
+                      <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
                         关联料号：{cert.material}
                         {cert.authority ? ` · ${cert.authority}` : ''}
                       </div>
@@ -374,7 +374,7 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                         </span>
                       </div>
                       {lock.reason && (
-                        <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
+                        <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
                           {lock.reason}
                         </div>
                       )}

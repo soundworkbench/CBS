@@ -108,7 +108,7 @@ const VIEWER3D_PANELS_CSS = `
 }
 
 .cry-rd-root .plm-3d-tree-tri {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -148,7 +148,7 @@ const VIEWER3D_PANELS_CSS = `
   background: transparent;
   color: var(--muted-foreground);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -214,7 +214,7 @@ const VIEWER3D_PANELS_CSS = `
   border-radius: 9999px;
   background: var(--primary);
   color: var(--primary-foreground);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -246,7 +246,7 @@ const VIEWER3D_PANELS_CSS = `
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 
@@ -283,7 +283,7 @@ const VIEWER3D_PANELS_CSS = `
   background: var(--accent);
   color: var(--primary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }

@@ -65,12 +65,12 @@ export const PLM_TR_READINESS_CSS = `
 }
 .cry-rd-root .plm-tr-arrow {
   color: var(--muted-foreground);
-  font-size: 11.5px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 .cry-rd-root .plm-tr-detail {
   color: var(--muted-foreground);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.45;
   padding-left: 14px;
   white-space: normal;

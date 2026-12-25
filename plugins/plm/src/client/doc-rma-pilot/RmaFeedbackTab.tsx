@@ -332,20 +332,20 @@ export function RmaFeedbackTab({
                         fontFamily: 'ui-monospace, monospace', fontWeight: 600, textAlign: 'left' }}>
                       {row.rma_code}
                     </button>
-                    <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>
                       {formatShortDate(row.reported_at)}
                     </div>
                   </td>
                   <td style={TD_STYLE}>
                     <div style={{ fontWeight: 500 }}>{row.product_model}</div>
-                    <div style={{ fontSize: 11, color: TEXT_MUTED, fontFamily: 'ui-monospace, monospace' }}>
+                    <div style={{ fontSize: 12, color: TEXT_MUTED, fontFamily: 'ui-monospace, monospace' }}>
                       SAP {row.product_sap_code}
                       {row.batch_code ? ` · ${row.batch_code}` : ''}
                     </div>
                   </td>
                   <td style={{ ...TD_STYLE, maxWidth: 280 }}>
                     <div>{row.failure_symptom}</div>
-                    <div style={{ fontSize: 11, color: TEXT_SECONDARY, marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 2 }}>
                       根因：{RMA_ROOT_CAUSE_LABELS[row.root_cause_category]} · 责任：{row.owner_name}
                     </div>
                   </td>
@@ -354,7 +354,7 @@ export function RmaFeedbackTab({
                       <StatusDot color={RMA_SEVERITY_DOT_COLOR[row.severity]} />
                       <span>{RMA_SEVERITY_LABELS[row.severity]}</span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: TEXT_SECONDARY }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: TEXT_SECONDARY }}>
                       <StatusDot color={RMA_STATUS_DOT_COLOR[row.status]} />
                       <span>{RMA_STATUS_LABELS[row.status]}</span>
                     </div>
@@ -366,7 +366,7 @@ export function RmaFeedbackTab({
                           <span
                             data-testid={`rma-linked-issue-${row.id}`}
                             style={{
-                              fontSize: 11,
+                              fontSize: 12,
                               padding: '2px 7px',
                               borderRadius: 6,
                               border: BORDER_SUBTLE,
@@ -378,13 +378,13 @@ export function RmaFeedbackTab({
                             已转研发问题 #{row.linked_issue_id}
                           </span>
                         ) : (
-                          <span style={{ fontSize: 11, color: TEXT_MUTED }}>未转研发问题</span>
+                          <span style={{ fontSize: 12, color: TEXT_MUTED }}>未转研发问题</span>
                         )}
                         {row.linked_ecr_id && (
                           <span
                             data-testid={`rma-linked-ecr-${row.id}`}
                             style={{
-                              fontSize: 11,
+                              fontSize: 12,
                               padding: '2px 7px',
                               borderRadius: 6,
                               border: BORDER_SUBTLE,

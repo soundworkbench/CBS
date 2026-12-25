@@ -314,7 +314,7 @@ export function EntityCommentThread({
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                     <span style={avatarCircleStyle}>{item.authorName.slice(0, 1)}</span>
                     <strong style={{ fontSize: 12.5, fontWeight: 600 }}>{item.authorName}</strong>
-                    <span style={{ fontSize: 11.5, color: COLLAB_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}>
+                    <span style={{ fontSize: 12, color: COLLAB_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}>
                       {formatCollabTime(item.createdAt)}
                     </span>
                   </div>
@@ -325,7 +325,7 @@ export function EntityCommentThread({
                       data-testid={`comment-retract-${item.id}`}
                       disabled={deletingId === item.id}
                       onClick={() => void handleDelete(item.id)}
-                      style={{ ...secondaryBtnStyle(deletingId === item.id), height: 24, padding: '0 7px', fontSize: 11.5 }}
+                      style={{ ...secondaryBtnStyle(deletingId === item.id), height: 24, padding: '0 7px', fontSize: 12 }}
                     >
                       <Trash2 size={11.5} strokeWidth={1.8} />
                       <span>{deletingId === item.id ? '撤回中…' : '撤回'}</span>
@@ -446,7 +446,7 @@ export function EntityCommentThread({
               >
                 <span style={{ fontWeight: 500 }}>@{cand.displayName}</span>
                 {cand.roleTitle ? (
-                  <span style={{ fontSize: 11.5, color: COLLAB_TOKENS.textSecondary }}>{cand.roleTitle}</span>
+                  <span style={{ fontSize: 12, color: COLLAB_TOKENS.textSecondary }}>{cand.roleTitle}</span>
                 ) : null}
               </button>
             ))}
@@ -485,7 +485,7 @@ export function EntityCommentThread({
             ) : null}
             <span
               data-testid="comment-char-counter"
-              style={{ fontSize: 11.5, color: overLimit ? COLLAB_TOKENS.danger : COLLAB_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}
+              style={{ fontSize: 12, color: overLimit ? COLLAB_TOKENS.danger : COLLAB_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}
             >
               {draft.trim().length} / {COMMENT_MAX_BODY_LENGTH}
             </span>

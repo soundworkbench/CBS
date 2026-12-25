@@ -83,7 +83,7 @@ const TrlNineStepBar: React.FC<{ currentTrl: number; targetTrl: number; blocked:
         style={{
           display: 'flex',
           justifyContent: 'space-between',
-          fontSize: '11px',
+          fontSize: '12px',
           color: CTS_TOKENS.textMuted,
         }}
       >
@@ -136,7 +136,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
         <div style={cardStyle}>
           <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>纳管核心技术总数</div>
           <div style={{ fontSize: '26px', fontWeight: 700, marginTop: '6px' }}>{summary.total}</div>
-          <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
+          <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
             平均成熟度 TRL {summary.avgTrl.toFixed(1)}
           </div>
         </div>
@@ -154,7 +154,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
           >
             {summary.readyForNpi}
           </div>
-          <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
+          <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
             满足 TRL 6+ NPI 准入护栏
           </div>
         </div>
@@ -172,7 +172,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
           >
             {summary.needsPreResearch}
           </div>
-          <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
+          <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
             阶段达标但低于 TRL 6 基准
           </div>
         </div>
@@ -207,7 +207,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
           >
             {summary.blockedLowTrl}
           </div>
-          <div style={{ fontSize: '11px', color: CTS_TOKENS.textSecondary, marginTop: '4px' }}>
+          <div style={{ fontSize: '12px', color: CTS_TOKENS.textSecondary, marginTop: '4px' }}>
             严禁不成熟预研技术硬塞 NPI 项目
           </div>
         </div>
@@ -437,7 +437,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
                       {item.evidenceSummary ? (
                         <div
                           style={{
-                            fontSize: '11px',
+                            fontSize: '12px',
                             color: CTS_TOKENS.textMuted,
                             marginTop: '2px',
                             maxWidth: '260px',
@@ -468,7 +468,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
                           display: 'inline-block',
                           padding: '3px 9px',
                           borderRadius: CTS_TOKENS.radiusPill,
-                          fontSize: '11px',
+                          fontSize: '12px',
                           fontWeight: 700,
                           whiteSpace: 'nowrap',
                           backgroundColor: palette.bg,
@@ -481,7 +481,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
                       {item.currentTrl < CBB_TRL_DEFAULT_NPI_TARGET ? (
                         <div
                           style={{
-                            fontSize: '11px',
+                            fontSize: '12px',
                             color: CTS_TOKENS.danger,
                             marginTop: '3px',
                             fontWeight: 600,
@@ -500,7 +500,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
                             <span
                               key={code}
                               style={{
-                                fontSize: '11px',
+                                fontSize: '12px',
                                 padding: '1px 6px',
                                 borderRadius: '6px',
                                 backgroundColor: CTS_TOKENS.bgSubtle,

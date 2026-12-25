@@ -39,7 +39,7 @@ export function DeliverableActions({ name, disabled, onUpload, onSubmit, onVerif
   onVerify: (status: 'verified' | 'blocked') => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const button = { ...compactButtonStyle, height: '24px', fontSize: '11.5px' };
+  const button = { ...compactButtonStyle, height: '24px', fontSize: '12px' };
   return (
     <>
       <input hidden type="file" ref={input} accept={deliverableAccept} aria-label={name + ' 上传文件'}

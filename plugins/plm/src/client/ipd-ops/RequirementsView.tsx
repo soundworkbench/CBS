@@ -520,7 +520,7 @@ export function RequirementsView({
                               ) : null}
                               <div style={{ minWidth: 0 }}>
                                 <div className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</div>
-                                {childCount > 0 ? <div style={{ fontSize: 11.5, color: 'var(--muted-foreground)' }}>{childCount} 项子需求</div> : null}
+                                {childCount > 0 ? <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{childCount} 项子需求</div> : null}
                               </div>
                             </div>
                           </TableCell>

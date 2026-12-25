@@ -151,7 +151,7 @@ export function ProvenanceTag({
         border: isDiagnostic ? '1px solid var(--border)' : BORDER_SUBTLE,
         backgroundColor: isDiagnostic ? 'var(--cs-warning-bg)' : SURFACE_MUTED,
         color: isDiagnostic ? 'var(--cs-warning-fg)' : TEXT_SECONDARY,
-        fontSize: 11,
+        fontSize: 12,
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       }}
     >

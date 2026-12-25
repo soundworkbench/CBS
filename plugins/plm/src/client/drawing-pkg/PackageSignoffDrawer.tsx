@@ -506,7 +506,7 @@ export function PackageSignoffDrawer({
                           <div
                             style={{
                               marginTop: 4,
-                              fontSize: 11,
+                              fontSize: 12,
                               color: 'var(--muted-foreground)',
                               display: 'flex',
                               gap: 8,

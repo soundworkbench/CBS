@@ -269,7 +269,7 @@ export function PlmReleasePkgCreateDrawer({
                     <span>{f.fileName}</span>
                   </div>
                   <div className="plm-compact-right">
-                    <span className="plm-code" style={{ fontSize: 11 }}>
+                    <span className="plm-code" style={{ fontSize: 12 }}>
                       {f.sapCode} · {f.version}
                     </span>
                     {released ? (

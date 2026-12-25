@@ -242,7 +242,7 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
 
         {graphLayout.nodes.length > 0 && (
           <div style={{ ...mutedBoxStyle, overflowX: 'auto' }}>
-            <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary, marginBottom: 6 }}>
+            <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary, marginBottom: 6 }}>
               多代路标依赖拓扑（红线表示上游延期已向下游里程碑传导）
             </div>
             <svg
@@ -348,13 +348,13 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
                   >
                     <td style={tdStyle}>
                       <div style={{ fontWeight: 600 }}>{alert?.upstream_project_name ?? `项目#${dep.upstream_project_id}`}</div>
-                      <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>{dep.upstream_milestone}</div>
+                      <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>{dep.upstream_milestone}</div>
                     </td>
                     <td style={tdStyle}>
                       <div style={{ fontWeight: 600, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textPrimary }}>
                         {alert?.downstream_project_name ?? `项目#${dep.downstream_project_id}`}
                       </div>
-                      <div style={{ fontSize: 11.5, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textSecondary }}>
+                      <div style={{ fontSize: 12, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textSecondary }}>
                         {dep.downstream_milestone}
                       </div>
                     </td>

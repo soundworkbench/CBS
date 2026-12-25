@@ -328,7 +328,7 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
                       {rec.affected_parent_sap_code}
                     </div>
                     {rec.notes && (
-                      <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 2 }}>
                         {rec.notes}
                       </div>
                     )}
@@ -342,7 +342,7 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
                       <span style={makePillStyle(getStatusTone(rec.status))}>
                         {DISPOSITION_STATUS_LABELS[rec.status]}
                       </span>
-                      <span style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                      <span style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
                         v{rec.lock_version} · {rec.updated_by_name}
                       </span>
                     </div>

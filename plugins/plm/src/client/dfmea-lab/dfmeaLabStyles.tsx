@@ -32,7 +32,7 @@ export const INPUT_STYLE: React.CSSProperties = {
 
 export const LABEL_STYLE: React.CSSProperties = {
   display: 'block',
-  fontSize: 11,
+  fontSize: 12,
   fontWeight: 500,
   color: TEXT_SECONDARY,
   marginBottom: 4,
@@ -124,7 +124,7 @@ export function MarginBadge({ margin, passed }: { margin: string; passed: boolea
         gap: 5,
         padding: '2px 8px',
         borderRadius: 999,
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 600,
         backgroundColor: passed ? 'var(--cs-success-bg)' : 'var(--cs-danger-bg)',
         color: passed ? 'var(--cs-success-fg)' : 'var(--cs-danger-fg)',

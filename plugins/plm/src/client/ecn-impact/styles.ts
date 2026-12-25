@@ -197,7 +197,7 @@ export function makePillStyle(
     border: `1px solid ${palette.border}`,
     background: palette.bg,
     color: palette.color,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: 600,
     lineHeight: 1.4,
     whiteSpace: 'nowrap',

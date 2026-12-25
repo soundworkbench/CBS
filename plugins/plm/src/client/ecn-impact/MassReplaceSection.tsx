@@ -327,7 +327,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
                   <td style={TD_STYLE}>
                     <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{job.job_code}</div>
                     {job.ecn_no && (
-                      <div style={{ fontSize: 11, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                      <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
                         {job.ecn_no}
                       </div>
                     )}

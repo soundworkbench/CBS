@@ -192,7 +192,7 @@ export function NodeDeliverablesSection({
             value=""
             disabled={isBinding}
             onValueChange={(nextValue) => onBindArtifact(nextValue)}
-            style={{ ...fieldControlStyle, width: 'auto', maxWidth: '220px', height: '26px', fontSize: '11.5px' }}
+            style={{ ...fieldControlStyle, width: 'auto', maxWidth: '220px', height: '26px', fontSize: '12px' }}
             options={[
               { value: '', label: '+ 一键挂接 PLM 交付件...' },
               ...unboundArtifacts.map((item) => ({
@@ -228,12 +228,12 @@ export function NodeDeliverablesSection({
                   <div style={{ fontSize: '12.5px', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {item.deliverableName}
                   </div>
-                  <div style={{ fontSize: '11px', color: IPD_TOKENS.textMuted }}>
+                  <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
                     {IPD_ARTIFACT_KIND_LABELS[item.artifactKind] ?? item.artifactKind}
                     {item.note ? ` · ${item.note}` : ''}
                   </div>
                 </div>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', fontWeight: 500, color: statusColor, flexShrink: 0 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 500, color: statusColor, flexShrink: 0 }}>
                   {stMeta.label}
                 </span>
               </div>
@@ -273,7 +273,7 @@ export function NodeChecklistSection({
     <section style={sectionCardStyle}>
       <div style={sectionHeaderStyle}>
         <span style={sectionTitleStyle}>PMO 预评审自检清单</span>
-        <span data-testid="drawer-checklist-summary" style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted }}>
+        <span data-testid="drawer-checklist-summary" style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
           {passedCount} / {criteria.length} 通过
         </span>
       </div>
@@ -281,7 +281,7 @@ export function NodeChecklistSection({
       {foolproofTip && (
         <div
           data-testid="drawer-foolproof-tip"
-          style={{ ...subtleCardStyle, padding: '7px 10px', fontSize: '11.5px', color: IPD_TOKENS.textSecondary, marginBottom: '8px', lineHeight: 1.45 }}
+          style={{ ...subtleCardStyle, padding: '7px 10px', fontSize: '12px', color: IPD_TOKENS.textSecondary, marginBottom: '8px', lineHeight: 1.45 }}
         >
           防呆提示：{foolproofTip}
         </div>
@@ -328,13 +328,13 @@ export function NodeChecklistSection({
                 {isAuto ? (
                   <span
                     data-testid={`drawer-checklist-auto-${item.itemKey}`}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: 500, color: autoColor }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 500, color: autoColor }}
                   >
                     <span style={statusDotStyle(autoDotColor)} />
                     {isAutoFail ? 'PLM 自动核验 · 不通过' : effectiveChecked ? 'PLM 自动核验 · 通过' : 'PLM 自动核验 · 待检'}
                   </span>
                 ) : (
-                  <span style={{ fontSize: '11px', color: IPD_TOKENS.textMuted }}>
+                  <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
                     {item.checkMode === 'ai_doc' ? '文档预审' : '人工自检'}
                   </span>
                 )}
@@ -423,7 +423,7 @@ export function NodeCommentsSection({
     <section style={sectionCardStyle}>
       <div style={sectionHeaderStyle}>
         <span style={sectionTitleStyle}>协作评论与不可变审计轨迹</span>
-        <span style={{ fontSize: '11px', color: IPD_TOKENS.textMuted }}>按时间顺序留痕</span>
+        <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>按时间顺序留痕</span>
       </div>
 
       {!isReadonly && (
@@ -436,7 +436,7 @@ export function NodeCommentsSection({
                 className="cry-ipd-btn-secondary"
                 data-testid={`drawer-mention-${chip.label.slice(1)}`}
                 onClick={() => onInsertMention(chip.label)}
-                style={{ ...compactButtonStyle, height: '22px', padding: '0 7px', fontSize: '11px', color: IPD_TOKENS.textSecondary }}
+                style={{ ...compactButtonStyle, height: '22px', padding: '0 7px', fontSize: '12px', color: IPD_TOKENS.textSecondary }}
               >
                 {chip.label}
               </button>
@@ -485,9 +485,9 @@ export function NodeCommentsSection({
             <div
               key={entry.id}
               data-testid={`drawer-timeline-entry-${entry.kind}`}
-              style={{ padding: '7px 2px', borderBottom: `1px solid ${IPD_TOKENS.border}`, fontSize: '11.5px' }}
+              style={{ padding: '7px 2px', borderBottom: `1px solid ${IPD_TOKENS.border}`, fontSize: '12px' }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: IPD_TOKENS.textMuted, fontSize: '11px', marginBottom: '2px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: IPD_TOKENS.textMuted, fontSize: '12px', marginBottom: '2px' }}>
                 <span>
                   <strong style={{ color: IPD_TOKENS.textPrimary }}>{entry.actorRole}</strong> · {entry.sourceLabel}
                 </span>

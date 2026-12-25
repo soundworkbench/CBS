@@ -157,14 +157,14 @@ export function RecommendationCard({
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
           <StatusPill tone={getPriorityPillTone(rec.priority)}>{rec.priority}</StatusPill>
           <StatusPill tone="neutral">{INSIGHT_REC_TYPE_LABELS[rec.rec_type]}</StatusPill>
-          <span style={{ fontSize: 11.5, color: TEXT_MUTED }}>
+          <span style={{ fontSize: 12, color: TEXT_MUTED }}>
             {rec.rec_code} · {rec.product_line}
             {rec.target_model_or_sap ? ` · ${rec.target_model_or_sap}` : ''}
           </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 11.5, color: TEXT_MUTED }}>
+          <span style={{ fontSize: 12, color: TEXT_MUTED }}>
             置信度 {rec.confidence_score}% · {rec.signal_count} 条信号
           </span>
           <span data-testid={`rec-status-${rec.id}`}>
@@ -217,7 +217,7 @@ export function RecommendationCard({
                     borderRadius: 4,
                     padding: '2px 6px',
                     backgroundColor: 'var(--card)',
-                    fontSize: 11.5,
+                    fontSize: 12,
                   }}
                 >
                   {m.metric}：竞品 {m.competitor} vs 基准产品 {m.reference}

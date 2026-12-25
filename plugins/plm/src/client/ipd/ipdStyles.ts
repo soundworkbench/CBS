@@ -187,7 +187,7 @@ export const fieldGroupStyle: CSSProperties = {
 };
 
 export const fieldLabelStyle: CSSProperties = {
-  fontSize: '11.5px',
+  fontSize: '12px',
   color: IPD_TOKENS.textMuted,
 };
 
@@ -256,7 +256,7 @@ export const mutedPillStyle: CSSProperties = {
   gap: '5px',
   padding: '1px 7px',
   borderRadius: '3px',
-  fontSize: '11px',
+  fontSize: '12px',
   fontWeight: 500,
   lineHeight: '18px',
   border: '1px solid var(--border)',

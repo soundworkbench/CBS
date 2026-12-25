@@ -116,7 +116,7 @@ export function ReuseGradePill({ grade }: { grade: string }) {
         gap: 5,
         padding: '2px 8px',
         borderRadius: 999,
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 500,
         backgroundColor: bg,
         color,

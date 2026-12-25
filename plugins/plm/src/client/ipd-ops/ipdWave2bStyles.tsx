@@ -178,7 +178,7 @@ const IPD_WAVE2B_CSS = `
   border: 1px solid var(--border);
   background: var(--muted);
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -347,7 +347,7 @@ const IPD_WAVE2B_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .sw-rd-root .rd-heat-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   white-space: nowrap;
 }

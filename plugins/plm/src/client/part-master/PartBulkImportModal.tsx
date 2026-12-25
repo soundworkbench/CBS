@@ -452,7 +452,7 @@ export function PartBulkImportModal({
                     backgroundColor: SURFACE_MUTED,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: TEXT_MUTED }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: TEXT_MUTED }}>
                     <StatusDot color={stat.dot} />
                     <span>{stat.label}</span>
                   </div>

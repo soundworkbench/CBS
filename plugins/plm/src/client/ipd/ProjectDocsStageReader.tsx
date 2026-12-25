@@ -163,7 +163,7 @@ export function ProjectDocsStageReader({
                     border: '1px solid var(--border)',
                     background: st.stageKey === effectiveStage ? 'var(--primary)' : 'var(--muted)',
                     color: st.stageKey === effectiveStage ? 'var(--primary-foreground)' : 'var(--foreground)',
-                    fontSize: 11.5,
+                    fontSize: 12,
                     cursor: 'pointer',
                   }}
                 >

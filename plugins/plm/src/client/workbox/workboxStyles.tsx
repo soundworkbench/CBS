@@ -197,7 +197,7 @@ export function KpiCard({
         {value}
       </div>
       {subLabel ? (
-        <div style={{ fontSize: 11, color: WB_TOKENS.textSecondary }}>{subLabel}</div>
+        <div style={{ fontSize: 12, color: WB_TOKENS.textSecondary }}>{subLabel}</div>
       ) : null}
     </div>
   );

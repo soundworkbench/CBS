@@ -168,8 +168,8 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
               />
               <span>{item.dfmea_code}</span>
             </div>
-            <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>{item.product_sap_code}</div>
-            <div style={{ fontSize: 11, color: TEXT_SECONDARY, marginTop: 2 }}>
+            <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{item.product_sap_code}</div>
+            <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 2 }}>
               {item.project_id !== null
                 ? `项目：${projMeta ? projMeta.name : `#${item.project_id}`}`
                 : '未绑定研发项目'}
@@ -193,8 +193,8 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
       cell: (item) => (
         <div style={{ maxWidth: 260 }}>
           <div style={{ fontWeight: 600, color: TEXT_PRIMARY }}>{item.failure_mode}</div>
-          <div style={{ fontSize: 11, color: TEXT_SECONDARY, marginTop: 2 }}>后果：{item.failure_effect}</div>
-          <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>起因：{item.failure_cause}</div>
+          <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 2 }}>后果：{item.failure_effect}</div>
+          <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>起因：{item.failure_cause}</div>
         </div>
       ),
     },
@@ -212,7 +212,7 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
           >
             RPN {item.rpn_initial}
           </div>
-          <div style={{ fontSize: 11, color: TEXT_MUTED }}>
+          <div style={{ fontSize: 12, color: TEXT_MUTED }}>
             S={item.severity_s} · O={item.occurrence_o} · D={item.detection_d}
           </div>
         </div>
@@ -227,7 +227,7 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
             {item.recommended_action || <span style={{ color: TEXT_MUTED }}>未填写措施</span>}
           </div>
           {item.rpn_residual !== null && (
-            <div style={{ fontSize: 11, color: 'var(--cs-success-fg)', fontWeight: 600, marginTop: 3 }}>
+            <div style={{ fontSize: 12, color: 'var(--cs-success-fg)', fontWeight: 600, marginTop: 3 }}>
               残余 RPN {item.rpn_residual}（{item.post_s}×{item.post_o}×{item.post_d}）
             </div>
           )}
@@ -243,11 +243,11 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
             <StatusDot color={DFMEA_STATUS_DOT_COLOR[item.status]} />
             <span>{DFMEA_STATUS_LABELS[item.status]}</span>
           </div>
-          <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>{item.owner_name}</div>
+          <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{item.owner_name}</div>
           {item.linked_task_id !== null && (
             <div
               data-testid={`dfmea-linked-task-${item.id}`}
-              style={{ fontSize: 11, color: 'var(--primary)', fontWeight: 600, marginTop: 2 }}
+              style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 600, marginTop: 2 }}
             >
               已关联任务 #{item.linked_task_id}
             </div>

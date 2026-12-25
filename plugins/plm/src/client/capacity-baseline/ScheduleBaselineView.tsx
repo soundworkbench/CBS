@@ -79,7 +79,7 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
           }}
         >
           <div style={{ fontWeight: 600, color: CB_TOKENS.textPrimary }}>{node.nodeName}</div>
-          <div style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
+          <div style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>
             {node.nodeCode}
             {node.stageLabel ? ` · ${node.stageLabel}` : ''}
           </div>
@@ -305,19 +305,19 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
       {comparison && summary && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           <div style={kpiTileStyle}>
-            <span style={{ fontSize: 11.5, color: CB_TOKENS.textSecondary }}>当前生效基线</span>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>当前生效基线</span>
             <span style={{ fontSize: 16, fontWeight: 700, color: CB_TOKENS.brand }}>
               {comparison.baseline ? comparison.baseline.baselineTag : '尚未冻结'}
             </span>
             {comparison.baseline && (
-              <span style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
+              <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>
                 {comparison.baseline.frozenByName} · {formatTimestampShort(comparison.baseline.frozenAt)}
               </span>
             )}
           </div>
 
           <div style={kpiTileStyle}>
-            <span style={{ fontSize: 11.5, color: CB_TOKENS.textSecondary }}>总体承诺达成率</span>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>总体承诺达成率</span>
             <span
               data-testid="baseline-achievement-rate"
               style={{
@@ -334,13 +334,13 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
                 ? `${summary.commitmentAchievementRatePct}%`
                 : '—'}
             </span>
-            <span style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>
               按期/提前 {summary.onTimeOrAheadCount} / 可比 {summary.comparableMilestones} 节点
             </span>
           </div>
 
           <div style={kpiTileStyle}>
-            <span style={{ fontSize: 11.5, color: CB_TOKENS.textSecondary }}>最大延期节点</span>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>最大延期节点</span>
             <span
               data-testid="baseline-max-slip"
               style={{
@@ -351,7 +351,7 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
             >
               {summary.maxSlipNode ? `+${summary.maxSlipNode.slipDays}d` : '0d'}
             </span>
-            <span style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
+            <span style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>
               {summary.maxSlipNode ? summary.maxSlipNode.nodeName : '全部节点受控'}
             </span>
           </div>

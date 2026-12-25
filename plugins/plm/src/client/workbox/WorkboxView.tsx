@@ -395,7 +395,7 @@ export function WorkboxView({
               <span>{tab.label}</span>
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   fontVariantNumeric: 'tabular-nums',
                   color: isActive ? WB_TOKENS.brand : WB_TOKENS.textSecondary,
                 }}

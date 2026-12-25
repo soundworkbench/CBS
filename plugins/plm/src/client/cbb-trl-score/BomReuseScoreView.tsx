@@ -182,7 +182,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
               </span>
               <span
                 style={{
-                  fontSize: '11px',
+                  fontSize: '12px',
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: CTS_TOKENS.radiusPill,
@@ -218,7 +218,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             >
               {summary.totalUniqueParts}
             </div>
-            <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
               BOM 展开 {summary.maxDepthReached} 层 · {summary.totalBomLines} 行
             </div>
           </div>
@@ -236,7 +236,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             >
               {summary.preferredRatePct.toFixed(1)}%
             </div>
-            <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
               优选件 {summary.preferredPartCount} 种
             </div>
           </div>
@@ -254,7 +254,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             >
               {summary.cbbReuseRatePct.toFixed(1)}%
             </div>
-            <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
               CBB/复用 {summary.cbbPartCount} 种（跨 FERT 事实复用 {summary.deFactoReusedPartCount}）
             </div>
           </div>
@@ -273,7 +273,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             >
               {summary.newCustomPartCount}
             </div>
-            <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
               占比 {summary.newCustomRatePct.toFixed(1)}%
             </div>
           </div>
@@ -410,7 +410,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
                       </td>
                       <td style={tdStyle}>
                         <div>{part.name}</div>
-                        <div style={{ fontSize: '11px', color: CTS_TOKENS.textMuted }}>
+                        <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>
                           {part.category}
                           {part.cbbCode ? ` · CBB:${part.cbbCode}` : ''}
                         </div>
@@ -504,7 +504,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
                           display: 'inline-block',
                           padding: '2px 8px',
                           borderRadius: CTS_TOKENS.radiusPill,
-                          fontSize: '11px',
+                          fontSize: '12px',
                           fontWeight: 600,
                           backgroundColor: sp.bg,
                           color: sp.fg,

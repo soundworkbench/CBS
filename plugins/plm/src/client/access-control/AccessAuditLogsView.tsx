@@ -117,7 +117,7 @@ export const AccessAuditLogsView: React.FC<AccessAuditLogsViewProps> = ({
         <div className="rd-col-nowrap">
           <div>{formatAccessRoles(log.actorRoleLabel)}</div>
           {log.actorUserId && (
-            <div style={{ fontSize: '11px', color: AC_TOKENS.textMuted }}>
+            <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted }}>
               ID #{log.actorUserId}
             </div>
           )}

@@ -102,7 +102,7 @@ export const VIEWER3D_CORE_CSS = `
 }
 
 .cry-rd-root .plm-3d-ver-pill {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   padding: 1px 7px;
   border-radius: 999px;
@@ -113,7 +113,7 @@ export const VIEWER3D_CORE_CSS = `
 }
 
 .cry-rd-root .plm-3d-meta-chip {
-  font-size: 11.5px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--accent);
@@ -122,7 +122,7 @@ export const VIEWER3D_CORE_CSS = `
 }
 
 .cry-rd-root .plm-3d-dims {
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted-foreground);
   padding-left: 6px;
@@ -189,7 +189,7 @@ export const VIEWER3D_CORE_CSS = `
   border-radius: 9999px;
   background: var(--primary);
   color: var(--primary-foreground);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -350,7 +350,7 @@ export const VIEWER3D_CORE_CSS = `
   background: var(--primary);
   color: var(--primary-foreground);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
@@ -389,7 +389,7 @@ export const VIEWER3D_CORE_CSS = `
   background: var(--primary);
   color: var(--primary-foreground);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   box-shadow: var(--shadow-card);
@@ -443,7 +443,7 @@ export const VIEWER3D_CORE_CSS = `
   min-width: 56px;
   text-align: right;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--foreground);
   font-variant-numeric: tabular-nums;
@@ -465,7 +465,7 @@ export const VIEWER3D_CORE_CSS = `
   background: transparent;
   color: var(--muted-foreground);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -489,7 +489,7 @@ export const VIEWER3D_CORE_CSS = `
   background: var(--card);
   color: var(--foreground);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -519,7 +519,7 @@ export const VIEWER3D_CORE_CSS = `
   background: transparent;
   color: var(--primary);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   padding: 0;

@@ -99,7 +99,7 @@ function WorkItemImageThumb({
           <img src={src} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
         </button>
       ) : (
-        <span style={{ fontSize: 11, color: IPD_OPS_TOKENS.textSecondary, padding: 4, textAlign: 'center' }}>
+        <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary, padding: 4, textAlign: 'center' }}>
           {failed ? '加载失败' : '加载中'}
         </span>
       )}
@@ -399,7 +399,7 @@ export function WorkItemResourcesSection({
           <span>{title}</span>
         </div>
         {hint ? (
-          <span style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>{hint}</span>
+          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>{hint}</span>
         ) : null}
       </div>
 
@@ -455,7 +455,7 @@ export function WorkItemResourcesSection({
                       ...SECONDARY_BTN_STYLE,
                       height: 24,
                       padding: '0 6px',
-                      fontSize: 11.5,
+                      fontSize: 12,
                       flexShrink: 0,
                     }}
                   >
@@ -547,7 +547,7 @@ export function WorkItemResourcesSection({
             ) : null}
           </div>
           {!entityId && !readOnly && onAttachmentIdsChange ? (
-            <div style={{ fontSize: 11.5, color: IPD_OPS_TOKENS.textSecondary }}>
+            <div style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
               登记后可在详情抽屉中上传并预览图片附件。
             </div>
           ) : null}

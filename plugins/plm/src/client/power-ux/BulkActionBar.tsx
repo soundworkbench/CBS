@@ -231,7 +231,7 @@ export function BulkActionBar({
         <span
           data-testid="bulk-limit-warning"
           style={{
-            fontSize: 11,
+            fontSize: 12,
             padding: '2px 8px',
             borderRadius: 6,
             background: DANGER_BG,
@@ -247,7 +247,7 @@ export function BulkActionBar({
         <span
           data-testid="bulk-feedback"
           style={{
-            fontSize: 11,
+            fontSize: 12,
             padding: '2px 8px',
             borderRadius: 6,
             background: feedback.tone === 'danger' ? DANGER_BG : SURFACE,

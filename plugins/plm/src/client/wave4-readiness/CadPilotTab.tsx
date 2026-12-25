@@ -232,7 +232,7 @@ export function CadPilotTab({
           ) : (
             <span
               data-testid={`cad-verify-locked-${agent.id}`}
-              style={{ fontSize: 11, color: TEXT_MUTED }}
+              style={{ fontSize: 12, color: TEXT_MUTED }}
             >
               仅系统管理员或平台管理员可验收
             </span>
@@ -304,7 +304,7 @@ export function CadPilotTab({
               <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 6 }}>
                 已验收实机：{item.verifiedAgents} 台 · 在线：{item.onlineAgents} 台 · 登记总数：{item.totalAgents} 台
               </div>
-              <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 4 }}>
+              <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 4 }}>
                 验收项目：{item.integrationMode === 'ecad_sql_view' ? '只读访问元器件库' : '文件检入测试'}
               </div>
             </div>

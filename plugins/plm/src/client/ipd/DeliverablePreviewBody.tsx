@@ -379,7 +379,7 @@ export function DeliverablePreviewBody({
           <div style={{ padding: 16, fontSize: 12, color: 'var(--muted-foreground)' }}>空 CSV 文件</div>
         )}
         {csvData.truncated && (
-          <div style={{ padding: '8px 12px', fontSize: 11.5, color: 'var(--muted-foreground)', background: 'var(--muted)' }}>
+          <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--muted-foreground)', background: 'var(--muted)' }}>
             仅展示前 200 行数据，如需完整内容请下载原文件。
           </div>
         )}

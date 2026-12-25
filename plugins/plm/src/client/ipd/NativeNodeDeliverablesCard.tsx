@@ -443,7 +443,7 @@ export function NativeNodeDeliverablesCard({
             value=""
             disabled={plmBind.disabled}
             onValueChange={(nextValue) => plmBind.onBindArtifact(nextValue)}
-            style={{ ...fieldControlStyle, width: 'auto', maxWidth: '220px', height: '26px', fontSize: '11.5px' }}
+            style={{ ...fieldControlStyle, width: 'auto', maxWidth: '220px', height: '26px', fontSize: '12px' }}
             options={[
               { value: '', label: '+ 一键挂接 PLM 交付件...' },
               ...plmBind.unboundArtifacts.map((item) => ({

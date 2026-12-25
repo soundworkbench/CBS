@@ -114,7 +114,7 @@ export function DraftEbomCsvModal({
         <>
           <div style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.refDes || '-'}</div>
           {r.refDesWarning ? (
-            <div style={{ fontSize: 11, color: DRAFT_EBOM_TOKENS.amber }}>
+            <div style={{ fontSize: 12, color: DRAFT_EBOM_TOKENS.amber }}>
               {r.refDesWarning}
             </div>
           ) : null}

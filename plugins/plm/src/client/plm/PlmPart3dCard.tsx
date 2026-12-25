@@ -322,7 +322,7 @@ export function PlmPart3dCard({
                   <span className="plm-drawer-3d-extra-name" title={vf.fileName}>
                     {vf.fileName}
                   </span>
-                  <span className="plm-code" style={{ fontSize: 11 }}>
+                  <span className="plm-code" style={{ fontSize: 12 }}>
                     {vf.version}
                   </span>
                   <button

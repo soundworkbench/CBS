@@ -120,7 +120,7 @@ export function ModelAnnotations({
         >
           <div className="plm-3d-draft-head">
             <strong>新建 3D 批注</strong>
-            <span className="plm-code" style={{ fontSize: 10.5 }}>
+            <span className="plm-code" style={{ fontSize: 12 }}>
               ({pendingDraft.anchor.x}, {pendingDraft.anchor.y}, {pendingDraft.anchor.z})
             </span>
           </div>
