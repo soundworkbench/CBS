@@ -107,8 +107,8 @@ function nodeWriteMode(
   const templateKey = String(project.template_key ?? '').trim();
   if (project.source === 'meegle' && project.status !== 'archived') {
     if (isReviewNodeKey(String(node.node_key))) return 'native';
-    // Rematching or local node creation keeps the project source but owns native workflow nodes.
-    if (node.source === 'native' || (isLocalFlowTemplate(templateKey) && node.source === 'native')) return 'native';
+    // Rematching keeps the project source but creates native workflow nodes.
+    if (isLocalFlowTemplate(templateKey) && node.source === 'native') return 'native';
     if (project.data_source === 'live' && !/^NAT-/i.test(projectId)) return 'synced';
   }
   throw new IpdServiceError(
