@@ -63,7 +63,7 @@ export function BatchDeleteProjectsDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={next => { if (!busy) onOpenChange(next); }}>
-      <AlertDialogContent style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 520 }}>
+      <AlertDialogContent style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', padding: 20, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 520 }}>
         <AlertDialogTitle style={{ margin: 0 }}>
           {result ? '批量移入回收站结果' : `确认移入回收站（${projects.length} 个项目）`}
         </AlertDialogTitle>
@@ -225,7 +225,7 @@ export function RowDeleteProjectButton({
       <Trash2 size={14} aria-hidden="true" />
     </Button>
     <AlertDialog open={open} onOpenChange={value => { if (!busy) setOpen(value); }}>
-      <AlertDialogContent style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <AlertDialogContent style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <AlertDialogTitle style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
           <span>确认移入回收站？</span>
           <StatusPill tone={isMeegle ? 'info' : 'quiet'}>{isMeegle ? '飞书同步' : '原生项目'}</StatusPill>

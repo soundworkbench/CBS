@@ -369,16 +369,21 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'plmWorkbench:accessAuditLogsList' }));
   });
 
-  it('allows PMO governance without granting member or audit data', async () => {
-    const request = mockGovernanceUser('rd_pmo');
+  it.each(['rd_pmo', 'pmo'])('allows %s governance without granting member or audit data', async role => {
+    const request = mockGovernanceUser(role);
     window.history.replaceState(null, '', '/rd/admin');
     render(<RdWorkbenchApp />);
     expect(await screen.findByTestId('feishu-sunset-score')).toBeTruthy();
-    for (const name of ['成员权限', '配置中心', '审计日志']) {
+    for (const name of ['成员权限', '审计日志']) {
       fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
       expect(screen.getByText('仅权限管理员可访问。')).toBeTruthy();
     }
     expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/accessMembersList|accessAuditLogsList|adminConfig/) }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: '配置中心' }), { button: 0 });
+    expect(await screen.findByRole('tab', { name: '研发治理', selected: true })).toBeTruthy();
+    expect(window.location.search).toBe('?tab=config');
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'plmWorkbench:adminConfigList' }));
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/accessMembersList|accessAuditLogsList/) }));
   });
 
   it('blocks rd_member on the unified page and all five legacy paths with a safe return button', async () => {

@@ -4,10 +4,12 @@ import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
 import { isLocalFlowTemplate } from '../../shared/projectStages';
 import type { IpdNodeDeliverable, IpdTemplate, IpdTemplateNode } from '../../shared/ipd/types';
-import { currentReviewText } from '../../shared/ipd/reviewRenames';
+import { retiredSlots, slotName } from './deliverable-slots';
 import type { DeliverableItem } from '../../shared/types';
 import { parseJsonObject } from './ipd-error';
 import { BUILTIN_IPD_TEMPLATES } from './pmo-prereview-seed';
+
+export { slotName };
 
 type Row = Record<string, unknown>;
 
@@ -38,20 +40,6 @@ export function projectTemplateKey(project: Row) {
   return String(raw?.templateKey ?? base?.templateKey ?? '').trim() ||
     BUILTIN_IPD_TEMPLATES.find(t => t.name === currentTemplateName(String(project.template_name || base?.tpl)))?.templateKey;
 }
-
-// Former decision titles share the slot of the current one, so pending rounds still archive in place.
-export function slotName(name: string) {
-  return currentReviewText(name.normalize('NFKC').replace(/[\s\u200b]+/g, '')).toLowerCase();
-}
-
-// Old node snapshots and stored templates can still request these slots.
-// Match by node as well as name: other reviews still require 新增物料清单.
-const retiredSlots = new Map([
-  ['node_3_22', new Set(['研发沟通要素表', '财经沟通要素表', '计划资源沟通要素表', '决策评审要素表', '内部项目合同书'])],
-  ['node_4_17', new Set([slotName('研发决策评审（原型机评审）报告')])],
-  ['node_5_24', new Set(['研发交付评审报告'])],
-  ['node_6_15', new Set(['新增物料清单', '转量产评审报告'])],
-]);
 
 function names(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -116,20 +104,29 @@ export function templateOutputs(template: IpdTemplate, node: IpdTemplateNode) {
   const deliverables = templateDeliverables(template, node);
   const optional = template.deliverables.filter(d => !d.isRequired && d.description?.startsWith(node.code + ' '));
   const optionalDeliverables = deliverables.filter(name => optional.some(spec => spec.name === name));
-  return { deliverables, optionalDeliverables };
+  // Keep the full slot list for signing, but persist only the initial visible workload.
+  const initial = resolveNodeDeliverables(template.templateKey, {
+    node_key: node.nodeKey, node_type: node.nodeType, code: node.code,
+    raw_json: { deliverables, optionalDeliverables, preReviewStage: node.preReviewStage },
+  }, [], template);
+  return { deliverables, optionalDeliverables, progressTotal: initial.progressTotal ?? 0 };
 }
 
 // The node owns the list. The catalog only supplies metadata, even when
 // several activities and reviews in one stage share the same output name.
-export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
+export function reviewDeliverables(template: IpdTemplate | null, row: Row, slots?: string[]) {
   const raw = parseJsonObject(row.raw_json);
-  const node = template?.nodes.find(n => n.nodeKey === row.node_key);
-  const outputs = Array.isArray(raw?.deliverables) ? names(raw.deliverables)
-    : template && node ? templateDeliverables(template, node) : [];
-  const stage = raw?.preReviewStage ?? node?.preReviewStage ?? node?.phaseLabel;
+  const nodeKey = String(row.node_key ?? raw?.k ?? '');
+  const node = template?.nodes.find(n => n.nodeKey === nodeKey);
+  // Some old rows carry a catalog but no node blueprint. Recover its owner metadata only.
+  const owner = node ?? BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === template?.templateKey)
+    ?.nodes.find(n => n.nodeKey === nodeKey);
+  const outputs = slots ?? (Array.isArray(raw?.deliverables) ? names(raw.deliverables)
+    : template && node ? templateDeliverables(template, node) : []);
+  const stage = raw?.preReviewStage ?? owner?.preReviewStage ?? owner?.phaseLabel;
   const catalog = template?.deliverables.filter(spec => spec.stage === stage) ?? [];
-  const code = String(row.code || node?.code || '');
-  const retired = retiredSlots.get(String(row.node_key ?? raw?.k));
+  const code = String(row.code || owner?.code || '');
+  const retired = retiredSlots.get(nodeKey);
   return outputs.flatMap((name, i) => {
     const key = slotName(name);
     if (retired?.has(key)) return [];
@@ -198,8 +195,21 @@ export function resolveNodeDeliverables(
   }
   const optional = new Set(names(raw?.optionalDeliverables));
   for (const name of expected) addDocument(name, !optional.has(name));
+  const catalog = template ?? BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey);
+  const review = isGate || isReviewNodeKey(nodeKey) ||
+    (row.node_type == null && catalog?.nodes.some(n => n.nodeKey === nodeKey && n.nodeType === 'gate'));
+  const hadSlots = byName.size > 0 || expected.length > 0;
+  if (review && catalog && byName.size) {
+    const slots = [...byName.values()].map(item => item.deliverableName);
+    for (const spec of reviewDeliverables(catalog, row, slots)) {
+      if (spec.deliveryTiming !== 'post_review_auto_archive') continue;
+      const key = slotName(spec.name);
+      const item = byName.get(key);
+      if (!item?.id && !item?.artifactRefId) byName.delete(key);
+    }
+  }
   const deliverables = [...byName.values()];
-  return { deliverables, ...(deliverables.length ? deliverableProgress(deliverables) : {}) };
+  return { deliverables, ...(hadSlots ? deliverableProgress(deliverables) : {}) };
 }
 
 export function snapshotDeliverables(items: IpdNodeDeliverable[], legacy: DeliverableItem[]): DeliverableItem[] {

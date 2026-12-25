@@ -37,9 +37,8 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from './ipd-mappers';
-import { applyReviewReferences, isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables, reviewDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
+import { applyReviewReferences, isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
 import { loadIpdTemplate } from './pmo-prereview-seed';
-import { archiveSlots } from './review-archive';
 
 export type AgentDeliverableStatus = (typeof deliverableStatuses)[number];
 export type ReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
@@ -267,11 +266,7 @@ export async function loadNodeAgentDrawer(
   const items: NodeAgentDeliverableDto[] = savedRows.map(mapAgentDeliverableRow);
   const files = await filesByDeliverable(db, savedRows);
   for (const item of items) item.attachments = files.get(String(item.id)) ?? [];
-  // Only suppress placeholders. A signed decision is already in savedRows with its attachments.
   const skipPlaceholders = new Set(items.map(item => slotName(item.deliverableName)));
-  if (template) {
-    for (const slot of archiveSlots(reviewDeliverables(template, node))) skipPlaceholders.add(slotName(slot.name));
-  }
   for (const item of resolved) {
     if (item.id == null && !skipPlaceholders.has(slotName(item.deliverableName))) {
       items.push({

@@ -289,7 +289,7 @@ async function readProjectDocs(
     const { deliverables: resolved } = resolveNodeDeliverables(
       templateKey,
       nodeRow,
-      savedForNode.map(mapDeliverableRow),
+      savedForNode.map(mapDeliverableRow), template,
     );
 
     const nodeDocs: ProjectDocItemDto[] = [];

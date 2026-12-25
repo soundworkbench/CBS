@@ -128,7 +128,7 @@ export async function createNativeProject(
       if (node.phaseKey === lastPhase && milestoneEnds.has(node.nodeKey)) releaseDate = milestoneEnds.get(node.nodeKey);
     }
     const activeDeliverablesTotal = tailoredNodes.reduce(
-      (sum, n, i) => sum + (n.isTailoredOut ? 0 : outputs[i].deliverables.length - outputs[i].optionalDeliverables.length), 0,
+      (sum, n, i) => sum + (n.isTailoredOut ? 0 : outputs[i].progressTotal), 0,
     );
 
     const nowDate = new Date();

@@ -48,6 +48,7 @@ export {
   PRODUCT_DEV_FLOW_DELIVERABLES,
 };
 
+import { slotName } from './deliverable-slots';
 import { upgradeReviewTemplate } from './review-stage-upgrade';
 
 export const defaultInitiators = {
@@ -55,19 +56,33 @@ export const defaultInitiators = {
 };
 
 // Apply defaults to old seed rows without overwriting a manager's explicit timing.
-export function reviewDefaults(template: IpdTemplate): IpdTemplate {
+export function reviewDefaults(template: IpdTemplate, builtin?: IpdTemplate): IpdTemplate {
+  const timings = new Map(builtin?.deliverables.map(d => [d.key, d.deliveryTiming]));
   const productFlow = [PRODUCT_DEV_FLOW_TEMPLATE_KEY, TREND_DEV_FLOW_TEMPLATE_KEY,
     PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY].includes(template.templateKey);
   const decisions = new Set(productFlow
     ? template.nodes.filter(n => n.nodeType === 'gate').flatMap(n =>
       (n.deliverables ?? []).filter(name => /评审(?:决议|(?:通过)?结论)$/.test(name)))
     : []);
+  function defaultTiming(spec: IpdTemplate['deliverables'][number]) {
+    const timing = timings.get(spec.key);
+    if (timing) return timing;
+    // A managed catalog can re-key a slot. Match the owner before comparing names.
+    if (builtin) {
+      const owner = template.nodes.find(n => spec.description?.startsWith(n.code + ' '));
+      const original = owner && builtin.nodes.find(n => n.nodeKey === owner.nodeKey);
+      const match = original && builtin.deliverables.find(d =>
+        d.description?.startsWith(original.code + ' ') && slotName(d.name) === slotName(spec.name));
+      if (match?.deliveryTiming) return match.deliveryTiming;
+    }
+    return decisions.has(spec.name) ? 'post_review_auto_archive' : 'pre_review_required';
+  }
   return {
     ...template,
     ...templateMetadata(template.templateKey),
     reviewInitiatorPolicy: template.reviewInitiatorPolicy ?? { ...defaultInitiators },
     deliverables: template.deliverables.map(d => ({
-      ...d, deliveryTiming: d.deliveryTiming ?? (decisions.has(d.name) ? 'post_review_auto_archive' : 'pre_review_required'),
+      ...d, deliveryTiming: d.deliveryTiming || defaultTiming(d),
     })),
   };
 }
@@ -355,7 +370,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...defaults.criteria],
     guardrails: (Array.isArray(rules) ? rules : managed?.guardrails) ?? [...defaults.guardrails],
     ...(managed && { maxRegularFailBeforeBlock: managed.maxRegularFailBeforeBlock, lockVersion: managed.lockVersion }),
-  }));
+  }), defaults.templateKey === templateKey ? defaults : undefined);
 }
 
 export async function loadIpdTemplate(

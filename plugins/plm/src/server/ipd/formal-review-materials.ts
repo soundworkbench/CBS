@@ -1,3 +1,4 @@
+import type { IpdTemplate } from '../../shared/ipd/types';
 import type { Database } from '@nocobase/database';
 import { serverNotifications } from '../../../../workbench-shell/src/shared/notifications';
 import { AI_PREREVIEW_STAGE_LABELS, AI_PREREVIEW_VERDICT_LABELS, type ReviewNodeKey } from '../../shared/ai-prereview';
@@ -14,7 +15,7 @@ type Row = Record<string, unknown>;
 export type NotificationApp = Parameters<typeof serverNotifications>[0];
 
 export async function reviewMaterials(db: Database, project: Row, node: Row, nodeKey: ReviewNodeKey,
-  documents: Row[], transaction: unknown, specs: ReturnType<typeof reviewDeliverables>) {
+  documents: Row[], transaction: unknown, template: IpdTemplate, specs: ReturnType<typeof reviewDeliverables>) {
   const [latest] = await requireCollection(db, 'rd_ai_prereview_runs').model.findAll({
     where: { project_code: project.work_item_id, stage_code: nodeKey },
     order: [['created_at', 'DESC'], ['id', 'DESC']], limit: 1, transaction,
@@ -52,7 +53,7 @@ export async function reviewMaterials(db: Database, project: Row, node: Row, nod
     if (!present) throw new IpdServiceError('DELIVERABLE_REQUIRED', 409, '请先补齐评审交付件「' + spec.name + '」');
   }
   const versions = new Map(documents.map(d => [d.id, Number(d.lock_version ?? 1)]));
-  const resolved = resolveNodeDeliverables(projectTemplateKey(project), node, documents.map(mapDeliverableRow));
+  const resolved = resolveNodeDeliverables(projectTemplateKey(project), node, documents.map(mapDeliverableRow), template);
   const deliverables = resolved.deliverables.filter(d => !deferred.has(slotName(d.deliverableName))).map(d => ({
     name: d.deliverableName, version: versions.get(d.id) ?? 0, id: d.id ?? null,
     fileIds: (files.get(String(d.id)) ?? []).map(f => f.id),

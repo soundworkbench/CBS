@@ -5,6 +5,7 @@ import ecns from '../src/server/collections/rd_plm_ecns';
 import {
   createNativeProject, evaluateTrGateReadiness, PRODUCT_DEV_FLOW_DELIVERABLES, PRODUCT_DEV_FLOW_NODES, seedIpdTemplatesAndPreReview,
 } from '../src/server/ipd';
+import { auditDeliverablesDimension, STAGE_MAPPING } from '../src/server/ai-prereview/audit-ipd-dimensions';
 import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
 import { createPlmVaultAndP3Actions } from '../src/server/plugin-vault-p3-actions';
 import { createSchemaEnforcingMockDb, PDT_ACTOR } from './server-ipd-engine-test-helpers';
@@ -57,7 +58,9 @@ describe('IPD review scope', () => {
     expect(ready.canPass).toBe(true);
     expect(ready.summary.failedChecks).toBe(0);
     const detail = await loadIpdProjectDetail(db, projectId);
-    expect(detail.nodes.find(n => n.nodeKey === key)?.deliverables.map(d => d.deliverableName)).toEqual(names);
+    const review = detail.nodes.find(n => n.nodeKey === key)!;
+    expect(review.deliverables.map(d => d.deliverableName)).toEqual([names[0]]);
+    expect(review).toMatchObject({ progressDone: 1, progressTotal: 1 });
     expect(detail.nodes.find(n => n.nodeKey === 'node_1_1')?.progressDone).toBe(0);
   });
 
@@ -102,6 +105,24 @@ describe('IPD review scope', () => {
     const result = await card(key);
     expect(result.checks.map(c => c.key)).toEqual(['openEcnsCleared', 'criticalDefectsCleared']);
     expect(result).toMatchObject({ overallStatus: 'pass', passedCount: 2, totalCount: 2 });
+  });
+
+  it('ignores the retired release slot in stored catalogs and audit rows only at release', () => {
+    const product = PRODUCT_DEV_FLOW_DELIVERABLES.find(d => d.name.startsWith('产品资料（'))!;
+    expect(product.description).toMatch(/^5\.24 /);
+    const release = { ...product, stage: 'MP' as const, key: 'pdf26_6_15_5', description: '6.15 发布评审' };
+    const audit = (node: string, stage: 'GA' | 'TR5') => auditDeliverablesDimension(
+      { numericId: 1, canonicalKey: 'id:1', projectCode: projectId, projectName: '评审样机',
+        productCode: material, templateKey: '', source: 'native' },
+      stage, STAGE_MAPPING[stage],
+      { state: 'ok', isEmptyTable: false, rows: [
+        { ...scope(node), deliverable_name: product.name, last_verified_status: 'pending' },
+        { ...scope(node), deliverable_name: '补充材料', last_verified_status: 'pass' },
+      ] },
+      { status: 'loaded', gateNodeKeysOverride: [node], deliverables: [product, release] },
+    );
+    expect(audit('node_6_15', 'GA')).toMatchObject({ mandatoryMissingCount: 0, dimension: { totalChecked: 1 } });
+    expect(audit('node_5_24', 'TR5')).toMatchObject({ mandatoryMissingCount: 1, dimension: { totalChecked: 2 } });
   });
 
   it('requires an MP baseline on the project SAP BOM for both release views', async () => {

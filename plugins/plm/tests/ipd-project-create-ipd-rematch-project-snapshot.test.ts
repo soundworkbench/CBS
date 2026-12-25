@@ -20,7 +20,14 @@ describe('node deliverables', () => {
       workItemId: id, grade: 'S', name: '合成项目', lineName: '示例线',
     }, PDT_ACTOR);
     expect(created.nodes.find(n => n.code === '1.4')).toMatchObject({ progressTotal: 1, progressDone: 0 });
-    expect(created.nodes.find(n => n.code === '1.13')).toMatchObject({ progressTotal: 2 });
+    for (const code of ['1.13', '3.22']) {
+      expect(created.nodes.find(n => n.code === code)).toMatchObject({ progressTotal: 1, progressDone: 0 });
+    }
+    // Summary progress counts children, so use the catalog for the project's document total.
+    const required = PRODUCT_DEV_FLOW_TEMPLATE.deliverables
+      .filter(d => d.isRequired && d.deliveryTiming === 'pre_review_required').length;
+    expect(required).toBe(173);
+    expect(mock._tables.get('rd_projects')![0].missing_deliverables_count).toBe(required);
     const stored = mock._tables.get('rd_workflow_nodes')!;
     const task = stored.find(n => n.node_key === 'node_1_4')!;
     expect(task.progress_total).toBe(1);
@@ -53,7 +60,10 @@ describe('node deliverables', () => {
     'recovers every defined output of $name without borrowing from another template', template => {
       for (const node of template.nodes) {
         const result = resolveNodeDeliverables(template.templateKey, { node_key: node.nodeKey, raw_json: {} }, []);
-        expect(result.deliverables.map(d => d.deliverableName)).toEqual([...new Set(node.deliverables)]);
+        const deferred = new Set(template.deliverables.filter(d => d.deliveryTiming === 'post_review_auto_archive' &&
+          d.description?.startsWith(node.code + ' ')).map(d => d.name));
+        expect(result.deliverables.map(d => d.deliverableName)).toEqual(
+          [...new Set(node.deliverables)].filter(name => !deferred.has(name)));
         expect(result.deliverables.every(d => d.isRequired && !d.artifactRefId)).toBe(true);
 
         const empty = resolveNodeDeliverables(template.templateKey,

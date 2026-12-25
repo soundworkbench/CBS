@@ -9,6 +9,7 @@ import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, Workflow
 import { currentReviewName } from '../shared/ipd/reviewRenames';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
 import { PROJECT_STAGES, reviewEvidence, stageTemplateKey, summarizeStages, workflowStatus } from '../shared/projectStages';
+import { mapTemplateRow } from './ipd/pmo-prereview-seed';
 import { projectTemplateKey, resolveNodeDeliverables, snapshotDeliverables } from './ipd/node-deliverables';
 import { mapDeliverableRow, normalizeProjectCategory } from './ipd/ipd-mappers';
 
@@ -345,17 +346,26 @@ async function loadNodeEvidence(db: Database, projects: Record<string, any>[]) {
     return index;
   }
 
-  const [criteria, deliverables] = await Promise.all([
+  const keys = [...new Set(templateKeys.values())].filter((key): key is string => !!key);
+  const [criteria, deliverables, templateRows] = await Promise.all([
     byNode('rd_prereview_checklists', ['verdict', 'is_veto'], nativeIds),
-    byNode('rd_node_deliverables', ['deliverable_name', 'artifact_ref_id', 'is_required', 'last_verified_status', 'status', 'active_attachment_ids'],
+    byNode('rd_node_deliverables', ['id', 'deliverable_name', 'artifact_ref_id', 'is_required', 'last_verified_status', 'status', 'active_attachment_ids'],
       [...templateKeys.keys()]),
+    keys.length ? db.getCollection('rd_ipd_templates')?.model.findAll({
+      where: { template_key: keys }, raw: true,
+    }) : [],
   ]);
+  const templates = new Map((templateRows ?? []).map(row => {
+    const template = mapTemplateRow(toPlain(row));
+    return [template.templateKey, template] as const;
+  }));
   const native = new Set(nativeIds);
   return (id: string, node: WorkflowNode, row: Record<string, any>) => {
     const key = JSON.stringify([id, node.k]);
     const records = (deliverables.get(key) ?? []).map(mapDeliverableRow);
-    const merged = resolveNodeDeliverables(templateKeys.get(id), row, records);
-    if (merged.deliverables.length) {
+    const templateKey = templateKeys.get(id);
+    const merged = resolveNodeDeliverables(templateKey, row, records, templateKey ? templates.get(templateKey) : null);
+    if (merged.progressTotal != null) {
       node.dv = snapshotDeliverables(merged.deliverables, node.dv);
       node.rc = merged.progressTotal ?? node.rc;
       node.rf = merged.progressDone ?? node.rf;
