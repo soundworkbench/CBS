@@ -259,6 +259,52 @@ async function invokeAction(
 }
 
 describe('Native Test Management: PG16 Idempotent DDL & Plugin Wiring', () => {
+  it('backfills rounds twice after db.sync() creates required timestamps without defaults', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE rd_test_plan_rounds (
+          id BIGSERIAL PRIMARY KEY, plan_id BIGINT NOT NULL, round_no INTEGER NOT NULL,
+          name VARCHAR(64), scope VARCHAR(32), hw_version VARCHAR(64), fw_version VARCHAR(64),
+          sw_version VARCHAR(64), change_note TEXT, started_at TIMESTAMPTZ, created_by VARCHAR(128),
+          created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL
+        );
+        CREATE TABLE rd_test_plans (
+          id BIGSERIAL PRIMARY KEY, plan_code VARCHAR(64) NOT NULL, project_id VARCHAR(128),
+          status VARCHAR(24), review_gate_key VARCHAR(128), hw_version VARCHAR(64),
+          fw_version VARCHAR(64), sw_version VARCHAR(64), created_by VARCHAR(128),
+          created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ
+        );
+        INSERT INTO rd_test_plans (plan_code, hw_version, created_at, updated_at) VALUES
+          ('TP-A', 'HW-A', '2025-01-01T00:00:00Z', '2025-01-02T00:00:00Z'),
+          ('TP-B', NULL, '2025-01-01T00:00:00Z', NULL),
+          ('TP-C', NULL, NULL, NULL);
+      `);
+      const db = createTestMgmtDb(pg);
+      const readRounds = async () => (await pg.query('SELECT * FROM rd_test_plan_rounds ORDER BY plan_id')).rows;
+      await ensureTestMgmtTables(db);
+      const first = await readRounds();
+      const created = new Date('2025-01-01T00:00:00Z');
+      expect(first).toMatchObject([
+        { plan_id: 1, hw_version: 'HW-A', created_at: created, updated_at: new Date('2025-01-02T00:00:00Z') },
+        { plan_id: 2, created_at: created, updated_at: created },
+        {
+          plan_id: 3, round_no: 1, name: '第 1 轮', scope: 'all',
+          hw_version: '', fw_version: '', sw_version: '', created_by: '',
+          started_at: expect.any(Date), created_at: expect.any(Date), updated_at: expect.any(Date),
+        },
+      ]);
+      await ensureTestMgmtTables(db);
+      expect(await readRounds()).toEqual(first);
+
+      const next = await pg.query(`INSERT INTO rd_test_plan_rounds (plan_id, round_no)
+        VALUES (1, 2) RETURNING created_at, updated_at`);
+      expect(next.rows).toEqual([{ created_at: expect.any(Date), updated_at: expect.any(Date) }]);
+    } finally {
+      await pg.close();
+    }
+  });
+
   it('creates all 5 rd_test_* tables & <=60B indexes idempotently on real PGlite PG16 and enforces unique (plan_id, round_no, case_id)', async () => {
     for (const idx of TEST_MGMT_INDEX_NAMES) {
       expect(Buffer.byteLength(idx, 'utf8')).toBeLessThanOrEqual(60);

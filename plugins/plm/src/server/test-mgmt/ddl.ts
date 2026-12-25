@@ -127,9 +127,17 @@ export const TEST_MGMT_DDL_STATEMENTS: readonly string[] = [
     "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_test_round_plan_no" ON "rd_test_plan_rounds" ("plan_id", "round_no")`,
+  // db.sync() can create both NOT NULL timestamps without SQL defaults.
+  `ALTER TABLE "rd_test_plan_rounds"
+    ALTER COLUMN "created_at" SET DEFAULT NOW(),
+    ALTER COLUMN "updated_at" SET DEFAULT NOW()`,
   `INSERT INTO "rd_test_plan_rounds"
-    (plan_id, round_no, name, scope, hw_version, fw_version, sw_version, started_at, created_by, created_at)
-    SELECT id, 1, '第 1 轮', 'all', hw_version, fw_version, sw_version, created_at, created_by, created_at
+    ("plan_id", "round_no", "name", "scope", "hw_version", "fw_version", "sw_version",
+     "change_note", "started_at", "created_by", "created_at", "updated_at")
+    SELECT p."id", 1, '第 1 轮', 'all',
+      COALESCE(p."hw_version", ''), COALESCE(p."fw_version", ''), COALESCE(p."sw_version", ''),
+      '', COALESCE(p."created_at", NOW()), COALESCE(p."created_by", ''),
+      COALESCE(p."created_at", NOW()), COALESCE(p."updated_at", p."created_at", NOW())
     FROM "rd_test_plans" p WHERE NOT EXISTS
       (SELECT 1 FROM "rd_test_plan_rounds" r WHERE r.plan_id = p.id AND r.round_no = 1)
     ON CONFLICT (plan_id, round_no) DO NOTHING`,
