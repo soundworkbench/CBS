@@ -166,11 +166,14 @@ export async function readCollectionRowsSafe(
   if (!col?.model || typeof col.model.findAll !== 'function') return [];
   try {
     const opts: Record<string, unknown> = {};
-    if (collectionName === 'rd_test_cases') opts.where = { ...where, deleted_at: null };
+    const isTestCase = collectionName === 'rd_test_cases';
+    // Keep SQL filtering on Sequelize. In-memory rows can omit the nullable column.
+    if (isTestCase && col.model.rawAttributes?.deleted_at) opts.where = { ...where, deleted_at: null };
     else if (where) opts.where = where;
     if (tx) opts.transaction = tx;
     const rows = await col.model.findAll(opts);
-    return Array.isArray(rows) ? rows.map((r: unknown) => toPlainRow(r)) : [];
+    const records = Array.isArray(rows) ? rows.map(toPlainRow) : [];
+    return isTestCase ? records.filter(row => !row.deleted_at) : records;
   } catch {
     return [];
   }

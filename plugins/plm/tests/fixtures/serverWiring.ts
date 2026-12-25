@@ -272,8 +272,8 @@ export function createWiringMockApp(db: any) {
 }
 
 export function expectRegisteredCollections(db: ReturnType<typeof createWiringMockDb>, app: ReturnType<typeof createWiringMockApp>) {
-  expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(117);
-  expect(db._collections.size).toBe(117);
+  expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(118);
+  expect(db._collections.size).toBe(118);
 
   const projFields = db.getCollection('rd_projects').def.fields.map((f: any) => f.name);
   expect(projFields).toEqual(
@@ -312,9 +312,9 @@ export function expectRegisteredCollections(db: ReturnType<typeof createWiringMo
     ]),
   );
 
-  // Only 25 collections allow loggedIn list/get. rd_ipd_issues now holds complaint
+  // Only 26 collections allow loggedIn list/get. rd_ipd_issues now holds complaint
   // details and collaborators, so even governed reads must use workbench actions.
-  expect(READONLY_REST_COLLECTION_NAMES).toHaveLength(25);
+  expect(READONLY_REST_COLLECTION_NAMES).toHaveLength(26);
   expect(RESTRICTED_REST_COLLECTION_NAMES).toEqual(
     expect.arrayContaining([
       'rd_ipd_issues',

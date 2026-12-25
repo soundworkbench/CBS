@@ -845,10 +845,11 @@ describe('@soundworkbench/plugin-plm Server CJS Runtime', () => {
       'rd_commercial_simulations',
       'rd_metric_gap_actions',
       'rd_data_gap_registry',
-      // Native Test Management (4 additive read-only REST collections)
+      // Native Test Management (5 additive read-only REST collections)
       'rd_test_suites',
       'rd_test_cases',
       'rd_test_plans',
+      'rd_test_plan_rounds',
       'rd_test_plan_runs',
       // Wave 1 SSOT Product Tree, Controlled Product Images & Tech Tree (7 additive governed collections)
       'rd_product_families',
@@ -870,7 +871,7 @@ describe('@soundworkbench/plugin-plm Server CJS Runtime', () => {
       'rd_ipd_agent_events',
       'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items', 'rd_ipd_project_team_members',
     ];
-    expect(expectedCollections).toHaveLength(117);
+    expect(expectedCollections).toHaveLength(118);
     expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
     expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
@@ -1815,8 +1816,8 @@ describe('@soundworkbench/plugin-plm Server CJS Runtime', () => {
     process.env.RD_GOVERNED_READS = 'true';
     app = createMockNocoBaseApp(db);
     await new serverMod.default(app).load();
-    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(117);
-    expect(db._collections.size).toBe(117);
+    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(118);
+    expect(db._collections.size).toBe(118);
 
     // 1. All tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
     for (const col of serverMod.RD_WORKBENCH_COLLECTIONS) {
@@ -1940,6 +1941,7 @@ describe('@soundworkbench/plugin-plm Server CJS Runtime', () => {
       'rd_test_suites',
       'rd_test_cases',
       'rd_test_plans',
+      'rd_test_plan_rounds',
       'rd_test_plan_runs',
     ];
     for (const colName of readonlyTables) {
