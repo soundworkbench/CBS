@@ -1,12 +1,9 @@
 import {
   CollectionView,
-  SavedViewsBar,
   type CollectionFilterValues,
   type CollectionSort,
   type CollectionViewPreset,
-  type SavedView,
 } from '@soundworkbench/workbench-kit';
-import { deferPanel } from '../deferPanel';
 import {
   Button,
   WorkbenchPageHeader,
@@ -76,15 +73,12 @@ import {
   sortIssueItems,
 } from './issueGridColumns';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
+import { UnifiedIssuesOverviewSection } from './UnifiedIssuesOverviewSection';
 import { extractUnclosedLinksError } from './workItemLinkHelpers';
 
 
 export type { IssueProjectOption };
 export type IssuesHubSubTab = 'ALL' | 'software_bug' | 'hardware_dvt' | 'customer_complaint';
-
-const RdSubmoduleOverviewBoard = deferPanel(() =>
-  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
-);
 
 export interface UnifiedIssuesViewProps {
   projectId?: string;
@@ -430,13 +424,6 @@ export function UnifiedIssuesView({
       .map((o) => ({ id: o.value as IssuesHubSubTab, label: o.label })),
     { id: 'board', label: '看板' },
   ], [sources]);
-  const boardPresets = useMemo<readonly [SavedView<Record<string, never>>, ...SavedView<Record<string, never>>[]]>(
-    () => issueViews.map((v) => ({ id: v.id, label: v.label, value: {} })) as [
-      SavedView<Record<string, never>>,
-      ...SavedView<Record<string, never>>[],
-    ],
-    [issueViews],
-  );
 
   const collectionFilters = useMemo(
     () => buildIssueCollectionFilters({
@@ -598,24 +585,15 @@ export function UnifiedIssuesView({
       )}
 
       {boardActive ? (
-        <div className="sw-cv">
-          <div className="sw-cv-main">
-            <SavedViewsBar<Record<string, never>>
-              label="问题视图"
-              density="compact"
-              presets={boardPresets}
-              activeId="board"
-              currentValue={{}}
-              readOnly
-              onChange={(view) => {
-                if (view.id === 'board') return;
-                setBoardActive(false);
-                selectSourceTab(view.id as IssuesHubSubTab);
-              }}
-            />
-            <RdSubmoduleOverviewBoard module="issues" onFetchDashboard={onFetchDashboard} />
-          </div>
-        </div>
+        <UnifiedIssuesOverviewSection
+          issueViews={issueViews}
+          onFetchDashboard={onFetchDashboard}
+          onSwitchView={(viewId) => {
+            if (viewId === 'board') return;
+            setBoardActive(false);
+            selectSourceTab(viewId as IssuesHubSubTab);
+          }}
+        />
       ) : (
       <CollectionView<IpdIssueRecord>
         key={viewSyncKey}

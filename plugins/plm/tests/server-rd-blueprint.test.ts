@@ -30,7 +30,7 @@ const planned = new Set([
   'ai-orchestration-blind', 'ai-orchestration-feedback', 'ai-orchestration-approval', 'ai-orchestration-cancel',
 ]);
 
-it('aligns all 28 modules with the owner menu and platform and keeps every view compliant', () => {
+it('aligns all 29 modules with the owner menu and platform and keeps every view compliant', () => {
   const spec = buildRdBlueprintSpec();
   expect(spec).toMatchObject({ version: 'v7.0', updatedAt: '2026-12-23', gatePolicy: 'pstack-v2' });
   expect(spec.nodes.map(node => node.title)).toEqual(['经营增长', '产品规划', '研发项目', '工程数据', '平台底座']);
@@ -52,9 +52,9 @@ it('aligns all 28 modules with the owner menu and platform and keeps every view 
   }
   const flat = flattenBlueprintTree(spec.nodes);
   expect(flat.filter(item => item.depth === 0)).toHaveLength(5);
-  expect(flat.filter(item => item.depth === 1)).toHaveLength(28);
-  expect(flat.filter(item => item.depth === 2)).toHaveLength(91);
-  expect(flat.filter(item => item.isLeaf)).toHaveLength(199);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(29);
+  expect(flat.filter(item => item.depth === 2)).toHaveLength(94);
+  expect(flat.filter(item => item.isLeaf)).toHaveLength(202);
   expect(flat.filter(({ node }) => node.id.endsWith('-area-mcp'))).toHaveLength(0);
   expect(flat.filter(({ node, isLeaf }) => isLeaf && node.viewForm === '个人 MCP')).toHaveLength(0);
   expect(flat.filter(({ node, isLeaf }) => isLeaf && node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
@@ -298,8 +298,13 @@ it('retains the original planning checks without promoting partial coverage to l
 
 it('keeps the projects hierarchy, tool evidence and benchmark slots stable for overlays', () => {
   const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'dev')!.children!;
-  expect(modules.map(module => module.id)).toEqual(['projects', 'weekly', 'tasks', 'risks', 'issues', 'tests', 'reviews', 'schedule', 'timesheet']);
+  expect(modules.map(module => module.id)).toEqual(['rd-dashboard', 'projects', 'weekly', 'tasks', 'risks', 'issues', 'tests', 'reviews', 'schedule', 'timesheet']);
   expect(modules.map(module => module.children!.map(group => [group.id, group.children!.map(node => node.id)]))).toEqual([
+    [
+      ['rd-dashboard-overview', ['rd-dashboard-line-overview']],
+      ['rd-dashboard-warnings', ['rd-dashboard-plan-warning']],
+      ['rd-dashboard-quality', ['rd-dashboard-issue-summary']],
+    ],
     [
       ['projects-portfolio-views', ['projects-four-view-ledger', 'projects-wizard-create']],
       ['projects-delivery-cockpit', ['projects-detail-cockpit']],
@@ -348,8 +353,8 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
   ]);
   const flat = flattenBlueprintTree(modules);
   const leaves = flat.filter(item => item.isLeaf);
-  expect(flat.filter(item => item.depth === 1)).toHaveLength(27);
-  expect(leaves).toHaveLength(41);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(30);
+  expect(leaves).toHaveLength(44);
   expect(leaves.flatMap(({ node }) => node.entryCoverage!.mcp === '不适用' ? [] : node.entryCoverage!.mcp!.split(', ')))
     .toHaveLength(38);
   for (const [id, drawer] of [
@@ -378,7 +383,8 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
   }
   expect(leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用')
     .map(({ node }) => [node.id, node.entryCoverage!.mcp])).toEqual([
-    ['projects-four-view-ledger', 'ipd_projects_list, plm_get_rd_dashboard'],
+    ['rd-dashboard-line-overview', 'plm_get_rd_dashboard'],
+    ['projects-four-view-ledger', 'ipd_projects_list'],
     ['projects-wizard-create', 'ipd_project_update'],
     [
       'projects-detail-cockpit',
@@ -666,11 +672,11 @@ const projectsBatch3bPartial = [
   'tests-rtm-gap-fill', 'tests-coverage-csv-export', 'reviews-ai-precheck', 'timesheet-quick-daily-log',
 ];
 
-it('keeps all 160 implemented v7.0 actions at L1 until live re-verification and leaves zero standalone MCP leaves', () => {
+it('keeps all 163 implemented v7.0 actions at L1 until live re-verification and leaves zero standalone MCP leaves', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(199);
+  expect(count).toBe(202);
   expect(leaves.filter(({ node }) => node.viewForm === '个人 MCP')).toHaveLength(0);
   expect(leaves.filter(({ node }) => node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
   expect(leaves.filter(({ node }) => node.entryCoverage!.page === '仅通过 MCP 调用')).toHaveLength(0);
@@ -730,13 +736,13 @@ it('keeps all 160 implemented v7.0 actions at L1 until live re-verification and 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: 160,
+    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: 163,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(160);
+  expect(metrics.l1UnitOnlyCount).toBe(163);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 0, needsEvidenceCount: 160, tabCompliantModules: count,
+    verifiedCount: 0, needsEvidenceCount: 163, tabCompliantModules: count,
   })]);
 });
