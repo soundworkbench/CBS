@@ -1,14 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Button,
-  Checkbox,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -142,19 +136,147 @@ export function TestPlansTab({
     setStatusFilter([]);
   };
 
-  const allPageChecked = pagedPlans.length > 0 && pagedPlans.every((p) => selectedIds.has(String(p.id)));
+  const selectedIdList = useMemo(() => Array.from(selectedIds), [selectedIds]);
+  const handleSelectedIdsChange = useCallback((ids: readonly string[]) => {
+    setSelectedIds(new Set(ids));
+  }, []);
 
-  const toggleSelect = (targets: TestPlanRecord[], checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const p of targets) {
-        const key = String(p.id);
-        if (checked) next.add(key);
-        else next.delete(key);
+  const planById = useMemo(() => new Map(pagedPlans.map((p) => [String(p.id), p])), [pagedPlans]);
+
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header, .ag-selection-checkbox, .sw-cv-toolbar',
+        )
+      ) {
+        return;
       }
-      return next;
-    });
-  };
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const matched = planById.get(rowId);
+      if (matched) onOpenPlan(matched);
+    },
+    [planById, onOpenPlan],
+  );
+
+  const columns = useMemo<readonly CollectionColumnOption<TestPlanRecord>[]>(
+    () => [
+      {
+        key: 'name',
+        label: '计划名称',
+        primary: true,
+        minWidth: 220,
+        render: (plan) => (
+          <div data-test-plan-row={String(plan.id)}>
+            <div className="rd-tm-cell-title rd-cell-clamp-2" title={plan.name}>
+              {plan.name}
+            </div>
+            <div className="rd-tm-cell-sub">
+              {plan.planCode}
+              {plan.targetReviewNode ? ` · ${plan.reviewNodeName || plan.targetReviewNode}` : ''}
+              {plan.reviewBound ? ' · 已关联准出' : ''}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'project',
+        label: '所属项目',
+        width: 150,
+        minWidth: 120,
+        render: (plan) => {
+          const projectDisplay = formatProjectDisplayName(
+            plan.projectId,
+            plan.projectName || projectMap.get(plan.projectId),
+          );
+          return (
+            <div className="rd-cell-clamp-2" title={projectDisplay}>
+              {projectDisplay}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'stage',
+        label: '阶段',
+        width: 90,
+        minWidth: 80,
+        render: (plan) => <span className="rd-col-nowrap">{plan.stage} 阶段</span>,
+      },
+      {
+        key: 'testType',
+        label: '测试类型',
+        width: 112,
+        minWidth: 100,
+        render: (plan) => (
+          <StatusPill tone="neutral">{formatTestPlanTypeLabel(plan.testType)}</StatusPill>
+        ),
+      },
+      {
+        key: 'ownerName',
+        label: '负责人',
+        width: 108,
+        minWidth: 96,
+        render: (plan) => <span className="rd-col-nowrap">{plan.ownerName || '—'}</span>,
+      },
+      {
+        key: 'progress',
+        label: '执行进度',
+        width: 196,
+        minWidth: 172,
+        render: (plan) => {
+          const { stats } = plan;
+          const passPct = stats.total > 0 ? (stats.pass / stats.total) * 100 : 0;
+          const failPct = stats.total > 0 ? (stats.fail / stats.total) * 100 : 0;
+          const blockPct = stats.total > 0 ? (stats.block / stats.total) * 100 : 0;
+          return (
+            <div className="rd-tm-prog-cell">
+              <div className="rd-tm-prog-track" aria-label={`通过率 ${stats.passRate}%`}>
+                <div className="rd-tm-prog-seg rd-tm-prog-seg--pass" style={{ width: `${passPct}%` }} />
+                <div className="rd-tm-prog-seg rd-tm-prog-seg--fail" style={{ width: `${failPct}%` }} />
+                <div className="rd-tm-prog-seg rd-tm-prog-seg--block" style={{ width: `${blockPct}%` }} />
+              </div>
+              <div className="rd-tm-prog-meta rd-col-nowrap">
+                <span className="rd-tm-t-ok">通过 {stats.pass}</span>
+                <span className="rd-tm-t-err">失败 {stats.fail}</span>
+                <span className="rd-tm-t-warn">阻塞 {stats.block}</span>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'passRate',
+        label: '通过率',
+        width: 84,
+        minWidth: 76,
+        align: 'right',
+        render: (plan) => {
+          const rateTone =
+            plan.stats.passRate >= 85 ? 'ok' : plan.stats.passRate >= 60 ? 'neutral' : 'danger';
+          return (
+            <span className="rd-tm-pass-rate rd-align-right" data-tone={rateTone}>
+              {plan.stats.passRate}%
+            </span>
+          );
+        },
+      },
+      {
+        key: 'status',
+        label: '状态',
+        width: 96,
+        minWidth: 88,
+        render: (plan) => {
+          const statusMeta = PLAN_STATUS_LABELS[plan.status];
+          return <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>;
+        },
+      },
+    ],
+    [projectMap],
+  );
 
   const handleBatchBindReview = async () => {
     if (!canWrite || selectedIds.size === 0) return;
@@ -267,139 +389,47 @@ export function TestPlansTab({
           onReset={resetFilters}
         />
 
-        {selectedIds.size > 0 && (
-          <div className="rd-tm-batch-bar" role="toolbar" aria-label="测试计划批量操作">
-            <span>
-              已选 <strong>{selectedIds.size}</strong> 条测试计划
-            </span>
-            {canWrite && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={batchBusy}
-                data-batch-bind-review="true"
-                onClick={() => void handleBatchBindReview()}
-              >
-                {batchBusy ? '关联中…' : '批量关联评审'}
-              </Button>
-            )}
-            <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-              取消选择
-            </Button>
-          </div>
-        )}
-
-        <div className="rd-tm-table-wrap">
-          <Table className="rd-tm-table" aria-label="测试计划列表">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="rd-tm-col-check">
-                  <Checkbox
-                    aria-label="全选测试计划"
-                    disabled={pagedPlans.length === 0}
-                    checked={allPageChecked}
-                    onCheckedChange={(checked) => toggleSelect(pagedPlans, checked === true)}
-                  />
-                </TableHead>
-                <TableHead>计划名称</TableHead>
-                <TableHead>所属项目</TableHead>
-                <TableHead>阶段</TableHead>
-                <TableHead>测试类型</TableHead>
-                <TableHead>负责人</TableHead>
-                <TableHead>执行进度</TableHead>
-                <TableHead><span className="rd-align-right">通过率</span></TableHead>
-                <TableHead>状态</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading && plans.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={9} className="rd-tm-empty-cell">
-                    正在加载测试计划…
-                  </TableCell>
-                </TableRow>
-              ) : pagedPlans.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={9} className="rd-tm-empty-cell">
-                    {hasFilters
-                      ? '当前筛选条件下暂无测试计划'
-                      : canWrite
-                        ? '暂无测试计划，点击右上角「+ 新建计划」创建'
-                        : '暂无测试计划'}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                pagedPlans.map((plan) => {
-                  const { stats } = plan;
-                  const passPct = stats.total > 0 ? (stats.pass / stats.total) * 100 : 0;
-                  const failPct = stats.total > 0 ? (stats.fail / stats.total) * 100 : 0;
-                  const blockPct = stats.total > 0 ? (stats.block / stats.total) * 100 : 0;
-                  const isChecked = selectedIds.has(String(plan.id));
-                  const statusMeta = PLAN_STATUS_LABELS[plan.status];
-                  const rateTone = stats.passRate >= 85 ? 'ok' : stats.passRate >= 60 ? 'neutral' : 'danger';
-                  const projectDisplay = formatProjectDisplayName(
-                    plan.projectId,
-                    plan.projectName || projectMap.get(plan.projectId),
-                  );
-
-                  return (
-                    <TableRow
-                      key={String(plan.id)}
-                      data-test-plan-row={String(plan.id)}
-                      data-clickable="true"
-                      data-selected={isChecked ? 'true' : undefined}
-                      onClick={() => onOpenPlan(plan)}
+        <div className="rd-tm-table-wrap" onClick={handleDelegatedRowClick}>
+          <CollectionView<TestPlanRecord>
+            label="测试计划列表"
+            manual
+            items={pagedPlans}
+            getItemId={(plan) => String(plan.id)}
+            totalCount={filtered.length}
+            columns={columns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
+            selectedIds={canWrite ? selectedIdList : undefined}
+            onSelectedIdsChange={canWrite ? handleSelectedIdsChange : undefined}
+            bulkActions={
+              canWrite
+                ? () => (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={batchBusy}
+                      data-batch-bind-review="true"
+                      onClick={() => void handleBatchBindReview()}
                     >
-                      <TableCell className="rd-tm-col-check" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          aria-label={`选择 ${plan.name}`}
-                          checked={isChecked}
-                          onCheckedChange={(checked) => toggleSelect([plan], checked === true)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="rd-tm-cell-title rd-cell-clamp-2" title={plan.name}>{plan.name}</div>
-                        <div className="rd-tm-cell-sub">
-                          {plan.planCode}
-                          {plan.targetReviewNode ? ` · ${plan.reviewNodeName || plan.targetReviewNode}` : ''}
-                          {plan.reviewBound ? ' · 已关联准出' : ''}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="rd-cell-clamp-2" title={projectDisplay}>{projectDisplay}</div>
-                      </TableCell>
-                      <TableCell className="rd-col-nowrap">{plan.stage} 阶段</TableCell>
-                      <TableCell className="rd-col-nowrap">
-                        <StatusPill tone="neutral">{formatTestPlanTypeLabel(plan.testType)}</StatusPill>
-                      </TableCell>
-                      <TableCell className="rd-col-nowrap">{plan.ownerName || '—'}</TableCell>
-                      <TableCell className="rd-tm-prog-cell">
-                        <div className="rd-tm-prog-track" aria-label={`通过率 ${stats.passRate}%`}>
-                          <div className="rd-tm-prog-seg rd-tm-prog-seg--pass" style={{ width: `${passPct}%` }} />
-                          <div className="rd-tm-prog-seg rd-tm-prog-seg--fail" style={{ width: `${failPct}%` }} />
-                          <div className="rd-tm-prog-seg rd-tm-prog-seg--block" style={{ width: `${blockPct}%` }} />
-                        </div>
-                        <div className="rd-tm-prog-meta rd-col-nowrap">
-                          <span className="rd-tm-t-ok">通过 {stats.pass}</span>
-                          <span className="rd-tm-t-err">失败 {stats.fail}</span>
-                          <span className="rd-tm-t-warn">阻塞 {stats.block}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="rd-col-nowrap">
-                        <span className="rd-tm-pass-rate rd-align-right" data-tone={rateTone}>
-                          {stats.passRate}%
-                        </span>
-                      </TableCell>
-                      <TableCell className="rd-col-nowrap">
-                        <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+                      {batchBusy ? '关联中…' : '批量关联评审'}
+                    </Button>
+                  )
+                : undefined
+            }
+            loading={loading && plans.length === 0}
+            loadingMessage="正在加载测试计划…"
+            emptyTitle={
+              hasFilters
+                ? '当前筛选条件下暂无测试计划'
+                : canWrite
+                  ? '暂无测试计划，点击右上角「+ 新建计划」创建'
+                  : '暂无测试计划'
+            }
+          />
         </div>
 
         <div className="rd-tm-footer" data-ledger-footer="true">
