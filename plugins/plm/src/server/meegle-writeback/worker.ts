@@ -86,6 +86,11 @@ async function audit(query: Query, row: Row, status: string, duration: number) {
     status, duration);
 }
 
+function activeTarget(table: string, prefix = '') {
+  return ['rd_projects', 'rd_workflow_nodes', 'rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_risks'].includes(table)
+    ? `AND ${prefix}deleted_at IS NULL` : '';
+}
+
 // Reconcile only the failed snapshot. A newer edit can return to the same value.
 async function releaseFailedFields(query: Query, job: Row) {
   if (job.operation !== 'update' || job.entity_type === 'risk') return;
@@ -94,7 +99,7 @@ async function releaseFailedFields(query: Query, job: Row) {
   const project = kind === 'project';
   const target = project ? 'rd_projects' : item?.table ?? 'rd_ipd_tasks';
   const key = project ? 'work_item_id' : 'id';
-  const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 FOR UPDATE`, job.local_id);
+  const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 ${activeTarget(target)} FOR UPDATE`, job.local_id);
   if (!row || (project ? row.source !== 'meegle' || row.data_source !== 'live' :
     row.source_system !== 'meegle' || row.external_work_item_id !== job.external_id ||
     row.external_item_type !== (item?.code ?? (kind === 'task' ? '04' : '12')) ||
@@ -114,7 +119,7 @@ async function releaseFailedFields(query: Query, job: Row) {
   }
   if (changed) {
     await query(`UPDATE ${target} SET local_edited_fields=$2::jsonb, last_pushed_fields_json=$3::jsonb,
-      last_echo_fingerprint=$4 WHERE ${key}=$1`, job.local_id, JSON.stringify([...dirty].sort()),
+      last_echo_fingerprint=$4 WHERE ${key}=$1 ${activeTarget(target)}`, job.local_id, JSON.stringify([...dirty].sort()),
       JSON.stringify(pending), Object.keys(pending).length ? fingerprint(pending) : null);
   }
 }
@@ -139,26 +144,26 @@ function bindingCheck(route: WritebackRoute, extended: boolean) {
     const source = 'source' in spec ? `AND t.source_type='${spec.source}'` : '';
     const project = kind === 'risk' ? "AND NOT coalesce(jsonb_exists(t.local_edited_fields,'project_id'),false)" : '';
     return `(o.entity_type='${kind}' AND EXISTS (SELECT 1 FROM ${spec.table} t
-      WHERE t.id::text=o.local_id AND t.project_id=o.project_id ${source} ${project} AND (
+      WHERE t.id::text=o.local_id AND t.project_id=o.project_id ${activeTarget(spec.table, 't.')} ${source} ${project} AND (
         (o.operation='update' AND t.source_system='meegle' AND t.external_item_type='${spec.code}'
           AND t.external_work_item_id=o.external_id)
         OR (${route.items[kind].create ? 'TRUE' : 'FALSE'} AND o.operation='create'
           AND t.source_system='native' AND t.external_work_item_id IS NULL))))`;
   });
   const live = `EXISTS (SELECT 1 FROM rd_projects p WHERE p.work_item_id=o.project_id
-  AND p.source='meegle' AND p.data_source='live')`;
+  AND p.deleted_at IS NULL AND p.source='meegle' AND p.data_source='live')`;
   if (extended) return items.length ? `${live} AND (${items.join(' OR ')})` : 'FALSE';
   return `${live} AND (o.entity_type='project' OR
     (o.entity_type='node' AND EXISTS (SELECT 1 FROM rd_workflow_nodes n
-      WHERE n.id::text=o.local_id AND n.project_work_item_id=o.project_id AND n.source='meegle'
+      WHERE n.id::text=o.local_id AND n.project_work_item_id=o.project_id AND n.source='meegle' AND n.deleted_at IS NULL
         AND n.node_key=o.external_id AND n.lock_version>=o.local_version))
     OR (o.entity_type IN ('task','subtask') AND EXISTS (SELECT 1 FROM rd_ipd_tasks t
-    WHERE t.id::text=o.local_id AND t.project_id=o.project_id AND (
+    WHERE t.id::text=o.local_id AND t.project_id=o.project_id AND t.deleted_at IS NULL AND (
       (o.operation='update' AND t.source_system='meegle' AND t.external_work_item_id=o.external_id
         AND t.external_item_type=CASE WHEN o.entity_type='task' THEN '04' ELSE '12' END)
       OR (o.operation='create_subtask' AND t.source_system='native' AND t.external_work_item_id IS NULL
         AND EXISTS (SELECT 1 FROM rd_ipd_tasks parent WHERE parent.id=t.parent_task_id
-          AND parent.source_system='meegle' AND parent.external_item_type='04'
+          AND parent.deleted_at IS NULL AND parent.source_system='meegle' AND parent.external_item_type='04'
           AND parent.project_id=t.project_id AND parent.external_work_item_id=o.parent_external_id))))))`;
 }
 
@@ -241,7 +246,7 @@ async function recordPush(query: Query, job: Row, externalId: string) {
   const node = job.entity_type === 'node';
   const target = node ? 'rd_workflow_nodes' : project ? 'rd_projects' : item?.table ?? 'rd_ipd_tasks';
   const key = project ? 'work_item_id' : 'id';
-  const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 FOR UPDATE`, job.local_id);
+  const [row] = await query(`SELECT * FROM ${target} WHERE ${key}=$1 ${activeTarget(target)} FOR UPDATE`, job.local_id);
   if (!row || (node ? row.source !== 'meegle' || row.node_key !== externalId ||
     row.project_work_item_id !== job.project_id || row.lock_version < job.local_version
     : project ? row.source !== 'meegle' || row.data_source !== 'live'
@@ -269,7 +274,7 @@ async function recordPush(query: Query, job: Row, externalId: string) {
     bind.push(externalId, job.parent_external_id, JSON.stringify(dirty));
   }
   await query(`UPDATE ${target} SET last_pushed_fields_json=$2::jsonb,last_pushed_at=now(),
-    last_echo_fingerprint=$3${binding} WHERE ${key}=$1`, ...bind);
+    last_echo_fingerprint=$3${binding} WHERE ${key}=$1 ${activeTarget(target)}`, ...bind);
 }
 
 // A completed external attempt still needs accounting when dispatch has been switched off.

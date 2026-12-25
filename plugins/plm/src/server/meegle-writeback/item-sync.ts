@@ -109,12 +109,14 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
 }
 
 // An inbound sheet can only update an ID already bound to a local submitter. The wire never sets ownership.
-export async function syncTimesheets(db: Database, transaction: unknown, items: MeegleTimesheetSyncItem[], syncedAt: Date) {
+export async function syncTimesheets(db: Database, transaction: unknown, items: MeegleTimesheetSyncItem[],
+  syncedAt: Date, protectedProjects: ReadonlySet<string>) {
   const counts: MeegleStreamSyncCounts = { inserted: 0, updated: 0, skipped: 0 };
   const model = db.getCollection('rd_ipd_timesheets')!.model;
   for (const item of items) {
     const where = { source_system: 'meegle', external_item_type: '05', external_work_item_id: item.externalWorkItemId };
     const initial = toPlain(await model.findOne({ where, transaction }));
+    if (protectedProjects.has(initial.project_id)) { counts.skipped++; continue; }
     if (!initial.submitted_by_user_id) {
       deferRead(counts, item.externalWorkItemId);
       counts.skipped++;

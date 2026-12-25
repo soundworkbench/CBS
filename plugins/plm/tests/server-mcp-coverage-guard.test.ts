@@ -13,6 +13,14 @@ import { RdReadCache } from '../src/server/read-cache';
 vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => value }));
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
+it('permanently excludes project soft deletion, batch deletion and recycle bin restoration', () => {
+  expect(MCP_DOMAIN_COVERAGE_MANIFEST.permanentlyForbidden).toContain('项目软删除、批量删除与回收站恢复');
+  for (const tool of MCP_TOOLS) {
+    expect(tool.name).not.toMatch(/project.*(?:delete|restore|recycle)/i);
+    expect(tool.policyAction).not.toBe('ipd.project_delete');
+  }
+});
+
 const modules = {
   'biz-overview': 'biz_overview_summary',
   'biz-products': 'product_catalog_list',

@@ -7,6 +7,7 @@ import {
   type AccessMemberRolesUpdateInput,
   type AccessProfileMeResponse,
 } from '../../shared/access-control/index';
+import { projectDeletionRole } from '../rbac-policy';
 import { safeDisplayName } from '../pii-guard';
 import { getActorFromContext, getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import {
@@ -91,7 +92,7 @@ export function createAccessControlActions(
           primaryRoleLabel: computed.primaryRoleLabel,
           isAdmin: computed.isAdmin,
           accessAdminEnabled: process.env.RD_ACCESS_ADMIN_ENABLED === 'true',
-          capabilities: computed.capabilities,
+          capabilities: { ...computed.capabilities, canDeleteProject: !!projectDeletionRole(actor.effectiveRoles) },
         };
         sendJson(ctx, payload);
       } catch (err) {

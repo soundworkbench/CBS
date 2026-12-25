@@ -1,4 +1,4 @@
-import { invalidateMembership } from './project-scope';
+import { invalidateMembership, projectScope } from './project-scope';
 import { captureWeekly, weeklyColumns, weeklyObservation } from './weekly';
 import { isNodeSpace } from './meegle-writeback/node-space';
 import { localFields, type Row } from './meegle-writeback/contract';
@@ -279,6 +279,7 @@ export async function syncMeegleToDb(
   projectsCount: number;
   workflowNodesCount: number;
   archivedCount?: number;
+  skippedDeleted: number;
 }> {
   const piiViolations = scanMeegleSyncPii(body);
   if (piiViolations.length > 0) {
@@ -303,6 +304,8 @@ export async function syncMeegleToDb(
   const payload = parsed.data;
   const projModel = db.getCollection('rd_projects')!.model;
   const nodeModel = db.getCollection('rd_workflow_nodes')!.model;
+  const allProjects: typeof projModel = projModel.unscoped?.() ?? projModel;
+  const skippedDeleted = new Set<string>();
 
   if (payload.mode === 'workflow_patch') {
     let workflowNodesCount = 0;
@@ -312,12 +315,16 @@ export async function syncMeegleToDb(
 
     await db.sequelize.transaction(async (transaction: unknown) => {
       const txOpts = { transaction };
-      const existingRaw = await projModel.findOne({
+      const existingRaw = await allProjects.findOne({
         where: { work_item_id: payload.workItemId },
         lock: true,
         ...txOpts,
       });
       const existing = existingRaw ? toPlain(existingRaw) : null;
+      if (existing?.deleted_at != null) {
+        skippedDeleted.add(payload.workItemId);
+        return;
+      }
       // P1-3 Protection: NEVER overwrite or wipe workflow nodes of a native IPD project via Meegle workflow_patch
       if (
         (existing && (existing.source === 'native' || existing.data_source === 'native')) ||
@@ -417,7 +424,8 @@ export async function syncMeegleToDb(
       ok: true,
       mode: 'workflow_patch',
       fetchedAt: payload.fetchedAt,
-      projectsCount: 1,
+      projectsCount: 1 - skippedDeleted.size,
+      skippedDeleted: skippedDeleted.size,
       workflowNodesCount,
     };
   }
@@ -433,7 +441,7 @@ export async function syncMeegleToDb(
     const txOpts = { transaction };
     const route = await activeRoute(db, transaction);
     const writeback = !!route;
-    const existingRowsRaw = await projModel.findAll({ ...txOpts, lock: true, order: [['work_item_id', 'ASC']] });
+    const existingRowsRaw = await allProjects.findAll({ ...txOpts, lock: true, order: [['work_item_id', 'ASC']] });
     const existingById = new Map<string, Record<string, any>>();
     for (const r of existingRowsRaw) {
       const plain = toPlain(r);
@@ -459,6 +467,7 @@ export async function syncMeegleToDb(
     // Remove stale seed/Meegle records not in full snapshot (NEVER delete native IPD projects
     // or projects referenced by frozen baselines / business cases / PLR / roadmap deps / AI runs / pilot / DFMEA!)
     for (const [oldId, oldRow] of existingById.entries()) {
+      if (oldRow.deleted_at != null) continue;
       if (oldRow?.source === 'native' || oldRow?.data_source === 'native' || hasLocalWorkflow(oldRow)) continue;
       if (!incomingIds.has(oldId)) {
         const keepHistory = parseLocalEditedFields(oldRow?.local_edited_fields).size > 0 || !!oldRow.weekly_synced_at
@@ -483,6 +492,10 @@ export async function syncMeegleToDb(
 
     for (const item of toProcess) {
       const existingRow = existingById.get(item.id);
+      if (existingRow?.deleted_at != null) {
+        skippedDeleted.add(item.id);
+        continue;
+      }
       if (existingRow?.source === 'native' || existingRow?.data_source === 'native') {
         continue;
       }
@@ -535,6 +548,10 @@ export async function syncMeegleToDb(
 
     for (const [projId, wf] of Object.entries(payload.workflows)) {
       const existingRow = existingById.get(projId);
+      if (existingRow?.deleted_at != null) {
+        skippedDeleted.add(projId);
+        continue;
+      }
       if (existingRow?.source === 'native' || existingRow?.data_source === 'native' || hasLocalWorkflow(existingRow)) continue;
       await mergeWorkflow(db, transaction, projId, wf.nodes, !!route && isNodeSpace(route.space));
       totalNodes += wf.nodes.length;
@@ -546,7 +563,8 @@ export async function syncMeegleToDb(
     ok: true,
     mode: 'full',
     fetchedAt: payload.fetchedAt,
-    projectsCount: payload.projects.length,
+    projectsCount: payload.projects.filter(project => !skippedDeleted.has(project.id)).length,
+    skippedDeleted: skippedDeleted.size,
     workflowNodesCount: totalNodes,
     archivedCount,
   };
@@ -559,6 +577,7 @@ export async function enqueueProjectRefresh(
   workItemId: string,
   requestedBy: string,
   nowMs = Date.now(),
+  afterRestore = false,
 ): Promise<RefreshRequestRecord> {
   const cleanId = workItemId.trim();
   if (!cleanId) {
@@ -575,47 +594,56 @@ export async function enqueueProjectRefresh(
       { workItemId: cleanId },
     );
   }
-  if (projCol) {
-    const existingProjRaw = await projCol.model.findOne({ where: { work_item_id: cleanId } });
-    const existingProj = existingProjRaw ? toPlain(existingProjRaw) : null;
-    if (existingProj && (existingProj.source === 'native' || existingProj.data_source === 'native')) {
-      throw new RdServiceError(
-        'NATIVE_PROJECT_PROTECTED',
-        409,
-        `项目 ${cleanId} 为原生 IPD 项目，无需加入飞书刷新队列`,
-        { workItemId: cleanId },
-      );
+  await projectScope(db)?.requireProject(cleanId);
+  return db.sequelize.transaction(async transaction => {
+    if (projCol) {
+      const projects = (projectScope(db)?.source ?? db).getCollection('rd_projects')!.model;
+      const model = projects.unscoped?.() ?? projects;
+      const existingProjRaw = await model.findOne({ where: { work_item_id: cleanId }, transaction, lock: true });
+      const existingProj = existingProjRaw ? toPlain(existingProjRaw) : null;
+      if (existingProj?.deleted_at != null) {
+        throw new RdServiceError('PROJECT_DELETED', 409, '该项目已删除，无法刷新');
+      }
+      if (existingProj && (existingProj.source === 'native' || existingProj.data_source === 'native')) {
+        throw new RdServiceError(
+          'NATIVE_PROJECT_PROTECTED',
+          409,
+          `项目 ${cleanId} 为原生 IPD 项目，无需加入飞书刷新队列`,
+          { workItemId: cleanId },
+        );
+      }
     }
-  }
 
-  const refreshModel = db.getCollection('rd_refresh_requests')!.model;
-  const recentRows = await refreshModel.findAll({
-    where: { work_item_id: cleanId },
-    order: [['requested_at', 'DESC']],
-    limit: 5,
-  });
+    const refreshModel = db.getCollection('rd_refresh_requests')!.model;
+    const recentRows = await refreshModel.findAll({
+      where: { work_item_id: cleanId },
+      order: [['requested_at', 'DESC']],
+      limit: 5, transaction,
+    });
 
-  const cutoffMs = nowMs - REFRESH_DEBOUNCE_SECONDS * 1000;
-  for (const r of recentRows) {
-    const plain = toPlain(r);
-    const reqTs = Date.parse(toIso(plain.requested_at));
-    if (!Number.isNaN(reqTs) && reqTs >= cutoffMs) {
-      return { ...mapRefreshRow(plain), debounced: true };
+    const cutoffMs = nowMs - REFRESH_DEBOUNCE_SECONDS * 1000;
+    for (const r of recentRows) {
+      const plain = toPlain(r);
+      const reqTs = Date.parse(toIso(plain.requested_at));
+      if (afterRestore && plain.status !== 'pending') continue;
+      if (!Number.isNaN(reqTs) && reqTs >= cutoffMs) {
+        return { ...mapRefreshRow(plain), debounced: true };
+      }
     }
-  }
 
-  const requestId = `ref_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
-  const created = await refreshModel.create({
-    request_id: requestId,
-    work_item_id: cleanId,
-    status: 'pending',
-    requested_by: requestedBy,
-    requested_at: new Date(nowMs),
-    completed_at: null,
-    error_message: null,
+    const requestId = `ref_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const created = await refreshModel.create({
+      request_id: requestId,
+      work_item_id: cleanId,
+      status: 'pending',
+      requested_by: requestedBy,
+      requested_at: new Date(nowMs),
+      completed_at: null,
+      error_message: null,
+    }, { transaction });
+
+    return { ...mapRefreshRow(toPlain(created)), debounced: false };
   });
-
-  return { ...mapRefreshRow(toPlain(created)), debounced: false };
 }
 
 export async function getLatestProjectRefreshStatus(

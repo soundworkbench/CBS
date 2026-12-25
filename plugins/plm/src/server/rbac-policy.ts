@@ -82,6 +82,7 @@ export const plmDefaults = {
   'ipd.timesheet.edit': writers,
   'ipd.write': ['rd_member', 'rd_pmo', 'rd_builder', 'admin', 'root'],
   'ipd.admin': admins,
+  'ipd.project_delete': [...admins, 'rd_pmo'],
   'ipd.node.write': [...writers, 'rd_line_owner'],
   'ipd.node.operate': ['rd_line_owner', 'rd_pmo', 'rd_admin', 'rd_member', 'admin', 'root'],
   'ipd.node.manage': ['产线负责人', '产品线负责人', '研发经理', 'rd_line_owner', 'rd_pm', 'pdt_manager'],
@@ -172,4 +173,9 @@ export function canPlmAction(action: PlmPolicyAction, roles: readonly string[]):
   // Ignore unrelated legacy labels and duplicate bindings without changing case or expanding grants.
   const named = [...new Set(roles.filter(role => rule.allowedRoles.includes(role)))];
   return canPerformPolicyAction(named, { rules: [rule] }, PLM_POLICY_DOMAIN, action);
+}
+
+export function projectDeletionRole(roles: readonly string[]) {
+  return roles.find(role => !plmConstraints.readonly.has(role) && !plmConstraints.guest.has(role)
+    && canPlmAction('ipd.project_delete', [role]));
 }

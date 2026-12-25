@@ -2,10 +2,13 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
-import { getRequestBody, WORKBENCH_WRITE_ALLOWED_ROLES } from '../auth-helpers';
+import { getQueryString, getRequestBody, WORKBENCH_WRITE_ALLOWED_ROLES } from '../auth-helpers';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { IpdOpsServiceError } from './errors';
-import { deleteIpdIssue, deleteIpdProject, deleteIpdRisk, deleteIpdTask } from './soft-delete';
+import {
+  batchDeleteIpdProjects, deleteIpdIssue, deleteIpdProject, deleteIpdRisk, deleteIpdTask,
+  listIpdProjectRecycleBin, restoreIpdProject,
+} from './soft-delete';
 
 const positive = z.union([z.number(), z.string().regex(/^[1-9]\d*$/).transform(Number)])
   .pipe(z.number().int().positive().safe());
@@ -15,21 +18,36 @@ const task = item.extend({ cascade: z.boolean().optional() });
 export function createDeleteActions(db: Database, handle: (ctx: ActionContext, error: unknown) => void) {
   const actions: Record<string, ResourcerActionHandler> = {};
   const operations = { ipdTasksDelete: deleteIpdTask, ipdIssuesDelete: deleteIpdIssue, ipdRisksDelete: deleteIpdRisk };
-  for (const name of [...Object.keys(operations), 'ipdProjectDelete']) {
+  const projects = {
+    ipdProjectDelete: deleteIpdProject, ipdProjectBatchDelete: batchDeleteIpdProjects,
+    ipdProjectRecycleBinList: listIpdProjectRecycleBin, ipdProjectRestore: restoreIpdProject,
+  };
+  for (const name of [...Object.keys(operations), ...Object.keys(projects)]) {
     actions[name] = async (ctx, next) => {
       try {
-        if (ctx.request.method?.toUpperCase() !== 'POST') {
-          throw new IpdOpsServiceError('METHOD_NOT_ALLOWED', 405, '删除仅支持 POST');
+        const method = ctx.request.method?.toUpperCase();
+        const list = name === 'ipdProjectRecycleBinList';
+        if (method !== 'POST' && !(list && method === 'GET')) {
+          throw new IpdOpsServiceError('METHOD_NOT_ALLOWED', 405, '该操作不支持此请求方式');
+        }
+        const projectOperation = Object.hasOwn(projects, name)
+          ? projects[name as keyof typeof projects] : undefined;
+        if (projectOperation && (ctx.state.sourceChannel === 'mcp' || ctx.state.isApiKey)) {
+          throw new IpdOpsServiceError('FORBIDDEN', 403, '仅允许通过工作台管理回收站');
         }
         const actor = await resolveTrustedAccessActor(ctx, db);
-        if (!actor.rolesVerifiedFromDb || !actor.effectiveRoles.some(r =>
-          (WORKBENCH_WRITE_ALLOWED_ROLES as readonly string[]).includes(r))) {
+        if (!actor.rolesVerifiedFromDb || (!projectOperation && !actor.effectiveRoles.some(r =>
+          (WORKBENCH_WRITE_ALLOWED_ROLES as readonly string[]).includes(r)))) {
           throw new IpdOpsServiceError('FORBIDDEN', 403, '无权删除');
         }
         const opts = { actorId: String(actor.userId), actorRoles: actor.effectiveRoles };
         const body = getRequestBody(ctx);
-        if (name === 'ipdProjectDelete') {
-          sendJson(ctx, await deleteIpdProject(db, body, opts));
+        if (projectOperation) {
+          const input = list ? {
+            page: getQueryString(ctx, 'page'), pageSize: getQueryString(ctx, 'pageSize'),
+            ...(method === 'POST' ? body : {}),
+          } : body;
+          sendJson(ctx, await projectOperation(db, input, opts));
         } else {
           const parsed = (name === 'ipdTasksDelete' ? task : item).safeParse(body);
           if (!parsed.success) throw new IpdOpsServiceError('INVALID_LOCK_VERSION', 400, '请提交有效记录 ID 和版本');

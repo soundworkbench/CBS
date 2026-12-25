@@ -319,6 +319,7 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
       canManageMcpKeys: false,
       canViewBlueprint: true,
       canViewBusinessFinancials: false,
+      canDeleteProject: false,
       canFreezeBaseline: true,
       canManageCapacity: true,
       canManageTrl: true,

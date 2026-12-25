@@ -126,7 +126,7 @@ import { registerRdShellDomain } from './shell-registration';
 
 import {
   LOGGED_IN_ACTIONS, STATIC_BLUEPRINT_ACTIONS, TOKEN_OR_ROLE_ACTIONS, PUBLIC_CALLBACK_ACTIONS,
-  viewerDatabase, registerReadAccess, WORKBENCH_RESOURCES, PLM_POLICY_ACTIONS,
+  viewerDatabase, registerReadAccess, WORKBENCH_RESOURCES, PLM_POLICY_ACTIONS, PROJECT_DELETION_ACTIONS,
 } from './plugin-access';
 
 const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
@@ -705,7 +705,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const actions = createActions(this.db);
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
-    const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
+    const ipdQueries = new Set(['ipdProjectRecycleBinList', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
       'ipdProjectTeamGet', 'ipdReviewRolePolicyGet',
       'ipdProjectDocsList', 'ipdStageDeliverableReviews', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
@@ -737,7 +737,8 @@ export class PluginRdWorkbenchServer extends Plugin {
         // Owner grants must be checked on each request, including binary responses.
         if (personalActions.has(name) || PRE_RESEARCH_ACTION_NAMES.includes(name)) return handler(ctx, next);
         if (name.startsWith('ipd') && !ipdQueries.has(name) && !isPersonalReviewRequest(name, ctx)) {
-          const access = await requireWorkbenchWriteAccess(ctx, this.db, name);
+          const projectRoles = PROJECT_DELETION_ACTIONS.includes(name) ? plmRoles('ipd.project_delete') : undefined;
+          const access = await requireWorkbenchWriteAccess(ctx, this.db, name, projectRoles);
           if (!access.ok) return;
           const assigned = await loadUserRolesFromDb(ctx, user.id);
           const verified = access.roles.filter(role => assigned.includes(role));
@@ -757,7 +758,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);
             if (!ctx.state.scheduleRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '需要项目基线管理权限');
           }
-          const writers: readonly string[] = IPD_NODE_ACTIONS.has(name) ? plmRoles('ipd.node.write') : WORKBENCH_WRITE_ALLOWED_ROLES;
+          const writers: readonly string[] = IPD_NODE_ACTIONS.has(name) ? plmRoles('ipd.node.write') : projectRoles ?? WORKBENCH_WRITE_ALLOWED_ROLES;
           if (!verified.some(role => writers.includes(role))) {
             return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '无法核验当前角色');
           }
