@@ -362,7 +362,7 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
     expect(issueDrawer?.textContent).not.toContain('未关联项目');
   });
 
-  it('RisksView and RequirementsView hide codes in tables and expose them in drawers', () => {
+  it('RisksView and RequirementsView hide codes in tables and expose them in drawers', async () => {
     const risk: IpdRiskRecord = {
       id: 3,
       riskCode: 'RISK-MEEGLE-303',
@@ -393,7 +393,8 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
         }}
       />,
     );
-    const riskTable = riskContainer.querySelector('table[aria-label="风险列表"]')!;
+    await vi.waitFor(() => expect(riskContainer.querySelector('[data-slot="collection-grid-list"] [data-risk-row="RISK-MEEGLE-303"]')).toBeTruthy(), { timeout: 5000 });
+    const riskTable = riskContainer.querySelector('[data-slot="collection-grid-list"]')!;
     expect(riskTable.textContent).toContain('主控芯片交期延长');
     expect(riskTable.textContent).toContain('未关联项目');
     expect(riskTable.textContent).not.toContain('RISK-MEEGLE-303');
@@ -435,7 +436,8 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
         }}
       />,
     );
-    const reqTable = reqContainer.querySelector('table')!;
+    await vi.waitFor(() => expect(reqContainer.querySelector('[data-slot="collection-grid-tree"] [data-req-row="REQ-MEEGLE-404"]')).toBeTruthy(), { timeout: 5000 });
+    const reqTable = reqContainer.querySelector('[data-slot="collection-grid-tree"]')!;
     expect(reqTable.textContent).toContain('支持防爆本安认证');
     expect(reqTable.textContent).toContain('未关联项目');
     expect(reqTable.textContent).not.toContain('REQ-MEEGLE-404');
