@@ -383,6 +383,9 @@ describe('IPD Project Docs Center, Preview, Batch Submit & Stage ZIP', () => {
         event_type: 'deliverable_submitted',
       });
 
+      await model('rd_workflow_nodes').create({
+        project_work_item_id: 'PRJ-1', node_key: 'node_1_13', node_type: 'gate', status: 'in_progress',
+      });
       // Stage 2 batch submit blocked by missing upstream formal review (node_1_13) -> 409
       await expect(
         batchSubmitStageDeliverables(scoped7, { projectId: 'PRJ-1', stage: 'concept' }, actor),

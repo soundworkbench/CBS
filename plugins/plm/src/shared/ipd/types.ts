@@ -1,5 +1,4 @@
 import type { ProjectPlanFields } from './planCompletionRate';
-import { PROJECT_MILESTONES } from './projectMilestones';
 import { weeklySchema } from '../weekly-schema';
 import { z } from 'zod';
 import { projectLineNames } from '../product-lines';
@@ -30,6 +29,7 @@ export const IpdPhaseKeySchema = z.enum([
   'pilot',
   'release',
   'design', 'detail_design', 'result1', 'result2', 'result3', 'result4', 'delivery',
+  'pr_charter', 'pr_scheme', 'pr_prototype',
   'presales', 'custom_develop', 'custom_verify', 'commercial', 'shipment', 'acceptance', 'closed',
 ]);
 export type IpdPhaseKey = z.infer<typeof IpdPhaseKeySchema>;
@@ -62,6 +62,9 @@ export const IpdPreReviewStageSchema = z.enum([
   'MP',
 ]);
 export type IpdPreReviewStage = z.infer<typeof IpdPreReviewStageSchema>;
+
+export const IpdDeliverableStageSchema = IpdPreReviewStageSchema.or(z.enum(['方案', '原型']));
+export type IpdDeliverableStage = z.infer<typeof IpdDeliverableStageSchema>;
 
 export const IpdDeliverableArtifactKindSchema = z.enum([
   'ebom_baseline',
@@ -408,7 +411,7 @@ export const CreateNativeProjectInputSchema = z
     projectCategory: IpdProjectCategorySchema.optional(),
     plannedReleaseDate: IsoDateStringSchema.nullable().optional(),
     milestonePlannedEnds: z.record(
-      z.string().refine(key => Object.hasOwn(PROJECT_MILESTONES, key), '里程碑节点无效'),
+      z.string().min(1).max(80).regex(/^[\p{L}\d_.:-]+$/u, '里程碑节点无效').refine(key => key !== '__proto__'),
       z.string().date('里程碑日期须为 YYYY-MM-DD'),
     ).optional(),
     tailoredOutNodeKeys: z.array(z.string().trim().min(1).max(64)).max(200).optional(),

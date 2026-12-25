@@ -38,13 +38,14 @@ function planInput(project: Row, asOf: string, evidence: Evidence): PlanInput {
   const snapshot = parseJsonObject(raw?.project);
   const stage = String(project.stage || snapshot?.st || '');
   const category = project.project_category || snapshot?.category || raw?.projectCategory;
-  const flow = [project.template_key, project.template_name, snapshot?.tpl, category, snapshot?.projectType];
+  const templateKey = String(project.template_key || raw?.templateKey || snapshot?.templateKey || '');
+  const templateName = [project.template_name, snapshot?.tpl, category, snapshot?.projectType].filter(Boolean).join(' ');
   const start = calendarDay(parseJsonObject(raw?.roadmap)?.start);
   const { earliestStart, nodes, baselines, unapprovedChangeAnomaly, recordAnomalies } = evidence;
   return {
     asOf, nodes, baselines, unapprovedChangeAnomaly, recordAnomalies,
     scheduledStart: earliestStart && (!start || earliestStart < start) ? earliestStart : start,
-    mergedReview: flow.some(value => /趋势|老产品改进|\btrend\b|legacy_improvement/i.test(String(value))),
+    templateKey, templateName,
     terminated: [project.status, stage, category].some(value => /^(?:terminated|cancell?ed|已?终止|已?取消)$/i.test(String(value))),
     stage: stage && normalizeProjectStage(stage, '', '', PRODUCT_DEV_FLOW_TEMPLATE_KEY).key,
   };

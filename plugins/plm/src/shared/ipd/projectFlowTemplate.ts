@@ -5,13 +5,14 @@ export type Step = [code: string, phaseKey: IpdPhaseKey, name: string, previous:
 
 export function projectFlowTemplate(
   templateKey: string, name: string, stages: readonly { key: IpdPhaseKey; label: string }[], steps: Step[],
+  nodePrefix = templateKey,
 ): IpdTemplate {
   const phases = stages.map(({ key, label }, index) => ({ key, label, order: index + 1 }));
   const nodes = new Map<string, IpdTemplateNode>();
   for (const [code, phaseKey, title, previous, ownerRole, deliverables] of steps) {
     const phase = phases.find(p => p.key === phaseKey);
     if (!phase || nodes.has(code)) throw new Error(`Invalid step ${templateKey}/${code}`);
-    const nodeKey = templateKey + '_' + code.replace('.', '_');
+    const nodeKey = nodePrefix + '_' + code.replace('.', '_');
     const gate = title.includes('评审');
     const predecessors = previous.map(id => {
       const parent = nodes.get(id);

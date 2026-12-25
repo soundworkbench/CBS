@@ -20,6 +20,17 @@ export const PRODUCT_DEV_FLOW_STAGES = [
   { key: 'release', label: '发布', shortLabel: '发布' },
 ] as const;
 
+export const TREND_DEV_FLOW_TEMPLATE_KEY = 'ipd_trend_dev_v1';
+export const PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY = 'ipd_product_improvement_v1';
+export const PRE_RESEARCH_FLOW_TEMPLATE_KEY = 'ipd_pre_research_v1';
+export const TREND_DEV_FLOW_STAGES = PRODUCT_DEV_FLOW_STAGES.slice(1);
+export const PRODUCT_IMPROVEMENT_FLOW_STAGES = PRODUCT_DEV_FLOW_STAGES.slice(2);
+export const PRE_RESEARCH_FLOW_STAGES = [
+  { key: 'pr_charter', label: '立项', shortLabel: '立项' },
+  { key: 'pr_scheme', label: '方案', shortLabel: '方案' },
+  { key: 'pr_prototype', label: '原型', shortLabel: '原型' },
+] as const;
+
 export const CUSTOMER_FLOW_TEMPLATE_KEY = 'ipd_customer_custom_v1';
 export const CUSTOMER_FLOW_STAGES = [
   { key: 'presales', label: '需求确认', shortLabel: '需求确认' },
@@ -49,7 +60,8 @@ export const CBB_FLOW_STAGES = [
   PRODUCT_DEV_FLOW_STAGES[5],
 ] as const;
 
-export type ProjectStage = (typeof SOFTWARE_FLOW_STAGES)[number] | (typeof CBB_FLOW_STAGES)[number]
+export type ProjectStage = (typeof PRE_RESEARCH_FLOW_STAGES)[number]
+  | (typeof SOFTWARE_FLOW_STAGES)[number] | (typeof CBB_FLOW_STAGES)[number]
   | (typeof CUSTOMER_FLOW_STAGES)[number] | (typeof PROJECT_STAGES)[number] | (typeof PRODUCT_DEV_FLOW_STAGES)[number];
 export type ProjectStageKey = ProjectStage['key'];
 
@@ -62,15 +74,24 @@ export function isLocalFlowTemplate(templateKey?: string | null): boolean {
 }
 
 // Historical imports may identify the flow only by its display name.
-export function stageTemplateKey({ templateKey, tpl }: RdProject) {
-  if (isLocalFlowTemplate(templateKey) || templateKey === 'pdp_demo_v1') return templateKey;
+export function flowKeyFromName(tpl: string) {
   if (/软研/.test(tpl)) return SOFTWARE_FLOW_TEMPLATE_KEY;
   if (/CBB/i.test(tpl)) return CBB_FLOW_TEMPLATE_KEY;
-  if (/客户定制/.test(tpl)) return CUSTOMER_FLOW_TEMPLATE_KEY;
-  return templateKey;
+  if (/客户定制|应用开发/.test(tpl)) return CUSTOMER_FLOW_TEMPLATE_KEY;
+  if (/预研/.test(tpl)) return PRE_RESEARCH_FLOW_TEMPLATE_KEY;
+  if (/趋势|\btrend\b/i.test(tpl)) return TREND_DEV_FLOW_TEMPLATE_KEY;
+  if (/产品改进|legacy_improvement/i.test(tpl)) return PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY;
+}
+
+export function stageTemplateKey({ templateKey, tpl }: Pick<RdProject, 'templateKey' | 'tpl'>) {
+  if (isLocalFlowTemplate(templateKey) || templateKey === 'pdp_demo_v1') return templateKey;
+  return flowKeyFromName(tpl) ?? templateKey;
 }
 
 export function getProjectStagesForTemplate(templateKey?: string | null): readonly ProjectStage[] {
+  if (templateKey === TREND_DEV_FLOW_TEMPLATE_KEY) return TREND_DEV_FLOW_STAGES;
+  if (templateKey === PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY) return PRODUCT_IMPROVEMENT_FLOW_STAGES;
+  if (templateKey === PRE_RESEARCH_FLOW_TEMPLATE_KEY) return PRE_RESEARCH_FLOW_STAGES;
   if (templateKey === SOFTWARE_FLOW_TEMPLATE_KEY) return SOFTWARE_FLOW_STAGES;
   if (templateKey === CBB_FLOW_TEMPLATE_KEY) return CBB_FLOW_STAGES;
   if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) return CUSTOMER_FLOW_STAGES;
@@ -108,6 +129,15 @@ function matchStage(raw: string, sixStage = false) {
 export function normalizeProjectStage(raw: string, code?: string, name?: string): (typeof PROJECT_STAGES)[number];
 export function normalizeProjectStage(raw: string, code: string, name: string, templateKey?: string | null): ProjectStage;
 export function normalizeProjectStage(raw: string, code = '', name = '', templateKey?: string | null): ProjectStage {
+  if (templateKey === PRE_RESEARCH_FLOW_TEMPLATE_KEY) {
+    return PRE_RESEARCH_FLOW_STAGES.find(stage => stage.key === raw || raw.includes(stage.label))
+      ?? PRE_RESEARCH_FLOW_STAGES[Number(code.split('.')[0]) - 1] ?? PRE_RESEARCH_FLOW_STAGES[0];
+  }
+  if (templateKey === TREND_DEV_FLOW_TEMPLATE_KEY || templateKey === PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY) {
+    const stages = getProjectStagesForTemplate(templateKey);
+    const stage = matchStage(raw, true) ?? matchStage(code, true) ?? matchStage(name, true);
+    return stages.find(s => s.key === stage?.key) ?? stages[0];
+  }
   if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) {
     if (raw === '售前') return CUSTOMER_FLOW_STAGES[0];
     return CUSTOMER_FLOW_STAGES.find(stage => stage.key === raw || stage.label === raw)
@@ -129,7 +159,7 @@ export function nodeStage(node: Pick<WorkflowNode, 'st' | 't' | 'n'>, templateKe
   return normalizeProjectStage(node.st, node.t, node.n, templateKey);
 }
 
-export function currentProjectStage(project: RdProject, nodes: WorkflowNode[], templateKey = project.templateKey): ProjectStage {
+export function currentProjectStage(project: RdProject, nodes: WorkflowNode[], templateKey = stageTemplateKey(project)): ProjectStage {
   if (project.fin) return getProjectStagesForTemplate(templateKey).at(-1)!;
   const active = nodes.find(node => node.s === 'doing');
   return active && !project.localEditedFields?.includes('stage')

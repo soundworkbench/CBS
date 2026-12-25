@@ -1,3 +1,7 @@
+import {
+  CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, PRE_RESEARCH_FLOW_TEMPLATE_KEY, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
+  SOFTWARE_FLOW_TEMPLATE_KEY, stageTemplateKey, TREND_DEV_FLOW_TEMPLATE_KEY,
+} from '../projectStages';
 import { calendarDay } from './calendarDay';
 import { PRODUCT_DEV_FLOW_NODES } from './productDevFlowTemplate';
 
@@ -68,6 +72,8 @@ export interface PlanInput {
   nodes: readonly PlanNode[];
   asOf: string;
   scheduledStart?: string | null;
+  templateKey?: string;
+  templateName?: string;
   mergedReview?: boolean;
   terminated?: boolean;
   stage?: string;
@@ -80,7 +86,11 @@ export interface PlanInput {
 // still occupies its place in the sequence, unlike an approved exclusion.
 export function calculatePlanCompletionRate(input: PlanInput) {
   const asOf = calendarDay(input.asOf);
-  const merged = !!input.mergedReview;
+  const flow = stageTemplateKey({ templateKey: input.templateKey, tpl: input.templateName ?? '' });
+  const skip = [PRE_RESEARCH_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY,
+    CBB_FLOW_TEMPLATE_KEY].includes(flow ?? '');
+  const firstReview = skip ? PLAN_REVIEWS.length : flow === TREND_DEV_FLOW_TEMPLATE_KEY ? 1
+    : flow === PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY || input.mergedReview ? 2 : 0;
   const anomalies: string[] = [...input.recordAnomalies ?? []];
   if (input.unapprovedChangeAnomaly) anomalies.push('公司级项目存在未经审批的基线改期');
   const nodes = new Map(input.nodes.map(node => [node.nodeKey, node]));
@@ -92,7 +102,7 @@ export function calculatePlanCompletionRate(input: PlanInput) {
   const reviews = PLAN_REVIEWS.map((review, index) => {
     const node = nodes.get(review.nodeKey);
     const override = input.baselines?.[review.stageKey];
-    const applicable = !(merged && index < 2) && !node?.isTailoredOut;
+    const applicable = index >= firstReview && !node?.isTailoredOut;
     const passed = !!node && ['passed', 'done', 'finished', 'completed', '已通过'].includes(node.status);
     const rawPassedAt = passed ? calendarDay(node?.actualEnd) : null;
     const overrideActualEnd = override?.actualEnd === undefined ? undefined : calendarDay(override.actualEnd);
@@ -104,14 +114,14 @@ export function calculatePlanCompletionRate(input: PlanInput) {
     return { ...review, applicable, missing: !node, passed, rawPassedAt, passedAt, plannedEnd, actualEnd };
   });
   const charter = reviews[0];
-  const t0 = merged ? start : charter.plannedEnd ?? charter.passedAt ?? start;
+  const t0 = firstReview > 0 ? start : charter.plannedEnd ?? charter.passedAt ?? start;
   const entered = !charter.applicable || charter.passed;
   const current = reviews.find(review => review.applicable && !review.passed);
   const expectedStage = current?.stageKey ?? 'release';
-  if (input.stage && input.stage !== expectedStage) anomalies.push('项目阶段与评审记录不一致，请核对');
+  if (!skip && input.stage && input.stage !== expectedStage) anomalies.push('项目阶段与评审记录不一致，请核对');
   let sum = 0, scoredCount = 0, placeholderCount = 0;
   const items = reviews.slice(1).map((review, offset) => {
-    const base = offset === 0 || (merged && offset === 1) ? t0 : reviews[offset].plannedEnd;
+    const base = offset === 0 || offset + 1 === firstReview ? t0 : reviews[offset].plannedEnd;
     const isCurrent = current === review;
     const end = review.passed ? review.passedAt : isCurrent && !review.missing && entered ? asOf : null;
     const plan = review.plannedEnd;
