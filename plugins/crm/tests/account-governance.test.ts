@@ -181,6 +181,40 @@ async function confirm(pair: Row) {
 }
 
 describe('verified merge', () => {
+  it('installs append-only snapshots without invoking Sequelize bind parsing', async () => {
+    const ddl: string[] = [];
+    const sequelize = {
+      transaction: (work: (tx: object) => Promise<unknown>): Promise<unknown> =>
+        f.pg.transaction(tx => work({ sequelize, tx })),
+      async query(statement: string, options: {
+        transaction: { sequelize: object; tx: Pick<typeof f.pg, 'query'> };
+        bind?: unknown[];
+      }) {
+        if ('bind' in options && statement.includes('$$')) {
+          throw Object.assign(new Error('syntax error at or near "$"'), { code: '42601' });
+        }
+        expect(options).not.toHaveProperty('bind');
+        expect(options.transaction.sequelize).toBe(sequelize);
+        if (/^CREATE\b/i.test(statement)) {
+          expect(statement).not.toContain('$');
+          ddl.push(statement);
+        }
+        const result = await options.transaction.tx.query(statement);
+        return [result.rows, result];
+      },
+    };
+    const store = createAccountStore({ sequelize } as unknown as typeof f.db);
+    await expect(ensureSnapshots(store)).resolves.toBeUndefined();
+    expect(ddl).toEqual([
+      expect.stringContaining('CREATE TABLE'), expect.stringContaining('CREATE INDEX'),
+      expect.stringContaining('FUNCTION crm_ag_append_only()'), expect.stringContaining('TRIGGER trg_crm_ag_append_only'),
+    ]);
+    for (const statement of ['UPDATE crm_account_merge_snapshots SET snapshot = snapshot',
+      'DELETE FROM crm_account_merge_snapshots', 'TRUNCATE crm_account_merge_snapshots']) {
+      await expect(f.pg.exec(statement)).rejects.toMatchObject({ code: '42501', message: 'CRM_MERGE_IMMUTABLE' });
+    }
+  });
+
   it('rejects unverified names and independent, isolated or conflicting entities in both phases', async () => {
     const pair = await twins();
     const refuse = async (code: string) => {
