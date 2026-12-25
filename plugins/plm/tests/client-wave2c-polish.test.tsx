@@ -139,9 +139,10 @@ it('hides empty pilot baselines, opens notes on row click and restores populated
   const props: PilotBatchTabProps = {
     ...filters, trend: null, phaseFilter: 'ALL', onPhaseChange: vi.fn(), onCreateBatch: vi.fn(),
     summary: { totalPlanned: 5, totalBuilt: 5, totalPassed: 4, avgFirstPassYield: 80, passedBatchCount: 0, holdBatchCount: 0 },
-    rows: [{ ...audit, batch_code: 'EVT-1', product_sap_code: 'LAB-1', project_id: 2, phase: 'EVT',
+    rows: [{ ...audit, batch_code: 'EVT-1', product_sap_code: 'LAB-1', project_id: 2, project_name: null, phase: 'EVT',
       planned_qty: 5, built_qty: 5, passed_qty: 4, first_pass_yield: 80, status: 'testing',
-      hw_rev: '', fw_version: '', owner_name: '试制', summary_notes: '复测温漂' }],
+      hw_rev: '', fw_version: '', image_version: '', mech_rev: '', production_order_code: '',
+      owner_name: '试制', summary_notes: '复测温漂' }],
   };
   const { rerender } = render(<PilotBatchTab {...props} />);
   expect(screen.queryByText('软硬件基线')).toBeNull();

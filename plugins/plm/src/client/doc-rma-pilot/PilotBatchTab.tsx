@@ -1,4 +1,4 @@
-import { DetailDrawer } from '@soundworkbench/workbench-kit';
+import { DetailDrawer, WorkbenchFacetFilterBar } from '@soundworkbench/workbench-kit';
 import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
@@ -17,6 +17,7 @@ import {
   type PilotBatchSummary,
   type PilotBatchUpsertInput,
   type PilotPhase,
+  type PilotProjectOption,
   type PilotYieldTrendResponse,
 } from '../../shared/doc-rma-pilot/index';
 import {
@@ -43,6 +44,7 @@ import {
 
 export interface PilotBatchTabProps {
   rows: PilotBatchRecord[];
+  projects?: PilotProjectOption[];
   summary: PilotBatchSummary;
   trend: PilotYieldTrendResponse | null;
   loading: boolean;
@@ -68,6 +70,7 @@ interface PilotBatchEdit {
 
 export function PilotBatchTab({
   rows,
+  projects,
   summary,
   trend,
   loading,
@@ -86,7 +89,14 @@ export function PilotBatchTab({
     ensureKitRecordsStyles();
   }, []);
   const [opened, setOpened] = useState<PilotBatchRecord | null>(null);
-  const showBaseline = rows.some(item => item.hw_rev?.trim() || item.fw_version?.trim());
+  const showBaseline = rows.some(
+    item =>
+      item.hw_rev?.trim() ||
+      item.fw_version?.trim() ||
+      item.image_version?.trim() ||
+      item.mech_rev?.trim() ||
+      item.production_order_code?.trim(),
+  );
   const [showCreate, setShowCreate] = useState(false);
   const [createDraft, setCreateDraft] = useState(NEW_PILOT_BATCH_DRAFT);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -233,37 +243,16 @@ export function PilotBatchTab({
       )}
 
       <div style={CARD_STYLE}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: 1 }}>
-            <input
-              aria-label="搜索试制批次"
-              placeholder="搜索批次号、SAP 料号、硬件 Rev 或固件版本..."
-              value={searchQ}
-              onChange={(e) => onSearchChange(e.target.value)}
-              style={{ ...INPUT_STYLE, maxWidth: 270 }}
-            />
-            <RdSelect
-              aria-label="试制阶段筛选"
-              value={phaseFilter}
-              onValueChange={(nextValue) => onPhaseChange(nextValue as PilotPhase | 'ALL')}
-              style={{ ...INPUT_STYLE, width: 'auto', minWidth: 130 }}
-              options={[
-                { value: 'ALL', label: '全部阶段' },
-                ...PILOT_PHASES.map((p) => ({ value: p, label: PILOT_PHASE_LABELS[p] })),
-              ]}
-            />
-            <RdSelect
-              aria-label="试制状态筛选"
-              value={statusFilter}
-              onValueChange={(nextValue) => onStatusChange(nextValue as PilotBatchStatus | 'ALL')}
-              style={{ ...INPUT_STYLE, width: 'auto', minWidth: 130 }}
-              options={[
-                { value: 'ALL', label: '全部状态' },
-                ...PILOT_BATCH_STATUSES.map((s) => ({ value: s, label: PILOT_BATCH_STATUS_LABELS[s] })),
-              ]}
-            />
-          </div>
-          {canWrite && (
+        <WorkbenchFacetFilterBar
+          aria-label="试制批次筛选"
+          search={{
+            'aria-label': '搜索试制批次',
+            placeholder: '搜索批次号、SAP 料号、生产订单编码、软硬件版本...',
+            value: searchQ,
+            onChange: (e) => onSearchChange(e.target.value),
+            style: { ...INPUT_STYLE, maxWidth: 310 },
+          }}
+          actions={canWrite ? (
             <button
               type="button"
               style={BTN_PRIMARY_STYLE}
@@ -275,13 +264,35 @@ export function PilotBatchTab({
               <Plus size={13} />
               {showCreate ? '收起新建' : '新建试制批次'}
             </button>
-          )}
-        </div>
+          ) : undefined}
+        >
+          <RdSelect
+            aria-label="试制阶段筛选"
+            value={phaseFilter}
+            onValueChange={(nextValue) => onPhaseChange(nextValue as PilotPhase | 'ALL')}
+            style={{ ...INPUT_STYLE, width: 'auto', minWidth: 130 }}
+            options={[
+              { value: 'ALL', label: '全部阶段' },
+              ...PILOT_PHASES.map((p) => ({ value: p, label: PILOT_PHASE_LABELS[p] })),
+            ]}
+          />
+          <RdSelect
+            aria-label="试制状态筛选"
+            value={statusFilter}
+            onValueChange={(nextValue) => onStatusChange(nextValue as PilotBatchStatus | 'ALL')}
+            style={{ ...INPUT_STYLE, width: 'auto', minWidth: 130 }}
+            options={[
+              { value: 'ALL', label: '全部状态' },
+              ...PILOT_BATCH_STATUSES.map((s) => ({ value: s, label: PILOT_BATCH_STATUS_LABELS[s] })),
+            ]}
+          />
+        </WorkbenchFacetFilterBar>
 
         {canWrite && showCreate && (
           <PilotBatchForm
             testId="pilot-batch-create-form"
             draft={createDraft}
+            projects={projects}
             error={createError}
             busy={busy}
             onChange={setCreateDraft}
@@ -327,8 +338,13 @@ export function PilotBatchTab({
                       {PILOT_PHASE_LABELS[row.phase]}
                     </div>
                   </td>
-                  <td style={{ ...TD_STYLE, fontFamily: 'ui-monospace, monospace' }}>
-                    {row.product_sap_code}
+                  <td style={TD_STYLE}>
+                    <div style={{ fontFamily: 'ui-monospace, monospace' }}>{row.product_sap_code}</div>
+                    {(row.project_name || row.project_id) && (
+                      <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
+                        {row.project_name || `#${row.project_id}`}
+                      </div>
+                    )}
                   </td>
                   <td style={TD_STYLE}>
                     {row.planned_qty} / {row.built_qty} / <strong>{row.passed_qty}</strong>
@@ -346,6 +362,17 @@ export function PilotBatchTab({
                     <td style={TD_STYLE}>
                       <div style={{ fontSize: 12 }}>HW: {row.hw_rev || '—'}</div>
                       <div style={{ fontSize: 11, color: TEXT_MUTED }}>FW: {row.fw_version || '—'}</div>
+                      {row.image_version && (
+                        <div style={{ fontSize: 11, color: TEXT_MUTED }}>镜像: {row.image_version}</div>
+                      )}
+                      {row.mech_rev && (
+                        <div style={{ fontSize: 11, color: TEXT_MUTED }}>结构: {row.mech_rev}</div>
+                      )}
+                      {row.production_order_code && (
+                        <div style={{ fontSize: 11, color: TEXT_MUTED, fontFamily: 'ui-monospace, monospace' }}>
+                          工单: {row.production_order_code}
+                        </div>
+                      )}
                     </td>
                   )}
                   <td style={TD_STYLE}>
@@ -394,6 +421,8 @@ export function PilotBatchTab({
               testId="pilot-batch-edit-form"
               autoFocus
               draft={edit.draft}
+              projects={projects}
+              currentProjectName={edit.record.project_name}
               error={edit.error}
               busy={busy}
               onChange={(draft) => setEdit((current) => current && { ...current, draft })}
@@ -404,11 +433,14 @@ export function PilotBatchTab({
             <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
               {[
                 ['产品 SAP 料号', selected.product_sap_code],
-                ['关联项目', selected.project_id ? `#${selected.project_id}` : null],
+                ['关联研发项目', selected.project_name || (selected.project_id ? `#${selected.project_id}` : null)],
                 ['计划 / 实制 / 通过', `${selected.planned_qty} / ${selected.built_qty} / ${selected.passed_qty}`],
                 ['一次直通率', `${selected.first_pass_yield.toFixed(1)}%`],
                 ['硬件版本', selected.hw_rev],
                 ['固件版本', selected.fw_version],
+                ['镜像版本', selected.image_version],
+                ['结构版本', selected.mech_rev],
+                ['生产订单编码', selected.production_order_code],
                 ['试制总结', selected.summary_notes],
               ].map(([label, value]) => value ? (
                 <div key={label} className="cs-node-row">

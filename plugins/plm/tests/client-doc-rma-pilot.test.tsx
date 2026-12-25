@@ -188,6 +188,7 @@ function makeFixtures(): {
         id: 21,
         batch_code: 'EVT-1500-01',
         project_id: 101,
+        project_name: 'LAB1500 声学项目',
         product_sap_code: '7019991500',
         phase: 'EVT',
         planned_qty: 20,
@@ -196,6 +197,9 @@ function makeFixtures(): {
         first_pass_yield: 85,
         hw_rev: 'V1.0',
         fw_version: 'v1.0.0',
+        image_version: 'img-v1.0.0',
+        mech_rev: 'MECH-V1.0',
+        production_order_code: 'MO-202612-001',
         status: 'passed',
         summary_notes: 'EVT 首轮摸底通过',
         owner_name: '试产负责人',
@@ -208,6 +212,7 @@ function makeFixtures(): {
         id: 22,
         batch_code: 'DVT-1500-01',
         project_id: 101,
+        project_name: 'LAB1500 声学项目',
         product_sap_code: '7019991500',
         phase: 'DVT',
         planned_qty: 30,
@@ -216,9 +221,12 @@ function makeFixtures(): {
         first_pass_yield: 96.67,
         hw_rev: 'V1.2',
         fw_version: 'v1.4.0',
+        image_version: '',
+        mech_rev: '',
+        production_order_code: '',
         status: 'passed',
         summary_notes: 'DVT 良率爬坡达标',
-        owner_name: '试产负责人',
+        owner_name: '声学测试组长',
         lock_version: 1,
         created_by_name: '试产负责人',
         created_at: '2026-12-08T00:00:00.000Z',
@@ -234,6 +242,10 @@ function makeFixtures(): {
       passedBatchCount: 2,
       holdBatchCount: 0,
     },
+    projects: [
+      { id: 101, work_item_id: 'PRJ-LAB1500', name: 'LAB1500 声学项目', status: 'open' },
+      { id: 102, work_item_id: 'PRJ-LAB2000', name: 'LAB2000 旗舰项目', status: 'open' },
+    ],
   };
 
   const pilotTrend: PilotYieldTrendResponse = {
@@ -433,14 +445,21 @@ describe('Client DocRmaPilotPanel & API Client', () => {
 
     expect(field('试制批次号').value).toBe('EVT-1500-01');
     expect(field('试制产品 SAP 料号').value).toBe('7019991500');
-    expect(field('关联项目 ID').value).toBe('101');
+    expect(field('关联研发项目').textContent).toContain('LAB1500 声学项目');
+    expect(field('关联研发项目').getAttribute('data-value')).toBe('101');
     expect(field('计划试制数').value).toBe('20');
     expect(field('硬件版本').value).toBe('V1.0');
     expect(field('固件版本').value).toBe('v1.0.0');
-    expect(field('试制责任角色').value).toBe('试产负责人');
+    expect(field('镜像版本').value).toBe('img-v1.0.0');
+    expect(field('结构版本').value).toBe('MECH-V1.0');
+    expect(field('生产订单编码').value).toBe('MO-202612-001');
+    expect(field('试制责任角色').textContent).toContain('试产负责人');
     expect(field('试制总结备注').value).toBe('EVT 首轮摸底通过');
     expect(field('试制阶段').textContent).toContain('EVT');
     expect(field('批次状态').textContent).toContain('通过');
+    expect(field('关联研发项目').hasAttribute('data-rd-select-trigger')).toBe(true);
+    expect(field('试制责任角色').hasAttribute('data-rd-select-trigger')).toBe(true);
+    expect(document.querySelectorAll('select:not([aria-hidden="true"])')).toHaveLength(0);
 
     setNativeValue(field('一次通过数'), '21');
     await submitEdit();
@@ -448,12 +467,22 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     expect(api.upsertPilotBatch).not.toHaveBeenCalled();
 
     setNativeValue(field('一次通过数'), '19');
+    setNativeValue(field('镜像版本'), 'img-v1.1.0');
+    setNativeValue(field('结构版本'), 'MECH-V1.1');
+    setNativeValue(field('生产订单编码'), 'MO-202612-009');
     setNativeValue(field('试制总结备注'), '返修后复测通过');
     expect(document.querySelector('[data-testid="pilot-preview-fpy"]')?.textContent).toBe('95.0%');
 
     const { pilotList, pilotTrend } = makeFixtures();
     const saved = {
-      ...pilotList.rows[0]!, passed_qty: 19, first_pass_yield: 95, summary_notes: '返修后复测通过', lock_version: 2,
+      ...pilotList.rows[0]!,
+      passed_qty: 19,
+      first_pass_yield: 95,
+      image_version: 'img-v1.1.0',
+      mech_rev: 'MECH-V1.1',
+      production_order_code: 'MO-202612-009',
+      summary_notes: '返修后复测通过',
+      lock_version: 2,
     };
     vi.mocked(api.upsertPilotBatch).mockResolvedValueOnce(saved);
     vi.mocked(api.listPilotBatches).mockResolvedValueOnce({
@@ -479,17 +508,55 @@ describe('Client DocRmaPilotPanel & API Client', () => {
       passed_qty: 19,
       hw_rev: 'V1.0',
       fw_version: 'v1.0.0',
+      image_version: 'img-v1.1.0',
+      mech_rev: 'MECH-V1.1',
+      production_order_code: 'MO-202612-009',
       status: 'passed',
       owner_name: '试产负责人',
       summary_notes: '返修后复测通过',
     });
     expect(document.querySelector('[data-testid="pilot-batch-edit-form"]')).toBeNull();
+    expect(drawer()?.textContent).toContain('LAB1500 声学项目');
+    expect(drawer()?.textContent).toContain('img-v1.1.0');
+    expect(drawer()?.textContent).toContain('MECH-V1.1');
+    expect(drawer()?.textContent).toContain('MO-202612-009');
     expect(drawer()?.textContent).toContain('20 / 20 / 19');
     expect(drawer()?.textContent).toContain('返修后复测通过');
     expect(container.querySelector('tbody tr')?.textContent).toContain('95.0%');
+    expect(container.querySelector('tbody tr')?.textContent).toContain('LAB1500 声学项目');
+    expect(container.querySelector('tbody tr')?.textContent).toContain('MO-202612-009');
     expect(container.querySelector('[data-testid="pilot-avg-fpy"]')?.textContent).toBe('96.0%');
     expect(container.querySelector('[data-testid="pilot-yield-trend-card"]')?.textContent).toContain('19/20');
     expect(onToast).toHaveBeenCalledWith('已保存试制批次 EVT-1500-01（FPY 95.0%）');
+  });
+
+  it('supports legacy custom owner role compatibility, empty project list friendly hint, and production order search placeholder', async () => {
+    const { api, fixtures } = makeMockApi();
+    vi.mocked(api.listPilotBatches).mockResolvedValue({ ...fixtures.pilotList, projects: [] });
+    const roles = ['rd_member'];
+    const profile = { userId: '12', roles, ...computeWorkbenchCapabilities(roles, { rolesVerifiedFromDb: true }) };
+    await act(async () => {
+      root.render(
+        <AccessControlProvider initialProfile={profile} skipInitialFetch>
+          <DocRmaPilotPanel api={api} initialTab="pilot_batches" />
+        </AccessControlProvider>,
+      );
+    });
+
+    const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="搜索试制批次"]');
+    expect(searchInput?.placeholder).toContain('生产订单编码');
+
+    // Empty project options show friendly hint without falling back to a numeric input
+    await click(buttonByText('新建试制批次'));
+    expect(container.querySelector('[data-testid="pilot-projects-empty-hint"]')?.textContent).toContain('暂无可选研发项目');
+    expect(container.querySelector('input[aria-label="关联项目 ID"]')).toBeNull();
+    expect(container.querySelectorAll('select:not([aria-hidden="true"])')).toHaveLength(0);
+
+    // Legacy custom owner role ("声学测试组长") opens in custom mode with preserved value
+    await click(buttonByText('DVT-1500-01'));
+    await click(buttonByText('编辑'));
+    expect(field('试制责任角色').textContent).toContain('其他（自定义）');
+    expect(field('自定义试制责任角色').value).toBe('声学测试组长');
   });
 
   it('keeps the edit input and original lock version when another member saved first', async () => {
