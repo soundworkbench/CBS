@@ -334,6 +334,8 @@ export function AnnotationProvider({
   const [activeEditor, setActiveEditor] = React.useState<ActiveEditor | null>(null)
   const [lastAuthor, setLastAuthor] = React.useState<string>(() => loadLastAuthor())
 
+  const annotationsRef = React.useRef(annotations)
+  annotationsRef.current = annotations
   const openPageRef = React.useRef<(next: PageKey, link?: LinkOptions) => void>(() => {})
   const highlightTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -454,13 +456,10 @@ export function AnnotationProvider({
   }, [])
 
   const importAnnotations = React.useCallback((payload: unknown) => {
-    let summary = { added: 0, skipped: 0 }
-    setAnnotations(prev => {
-      const result = mergeImportedAnnotations(prev, payload)
-      summary = { added: result.added, skipped: result.skipped }
-      return result.merged
-    })
-    return summary
+    const result = mergeImportedAnnotations(annotationsRef.current, payload)
+    annotationsRef.current = result.merged
+    setAnnotations(result.merged)
+    return { added: result.added, skipped: result.skipped }
   }, [])
 
   const focusAnnotation = React.useCallback((item: ShowcaseAnnotation) => {

@@ -280,6 +280,20 @@ describe('DesignShowcaseView annotations', () => {
     expect(stored).toHaveLength(2)
     expect(stored.map(item => item.id)).toEqual(['ann-existing', 'ann-imported'])
     expect(stored[1]?.seq).toBe(2)
+
+    // Importing a valid JSON object without an annotations array (e.g. {}) must show an error instead of crashing
+    const emptyObjectFile = {
+      name: 'empty.json',
+      text: async () => '{}',
+    } as unknown as File
+    fireEvent.change(input, { target: { files: [emptyObjectFile] } })
+
+    await waitFor(() => {
+      const feedback = within(drawer).getByText('导入失败：请选择有效的批注 JSON 文件。')
+      expect(feedback.dataset.tone).toBe('error')
+    })
+    expect(within(drawer).getByText('保留已有批注')).toBeTruthy()
+    expect(within(drawer).getByText('新导入的批注')).toBeTruthy()
   })
 
   it('merges imported annotations safely and handles corrupted localStorage without throwing', () => {
