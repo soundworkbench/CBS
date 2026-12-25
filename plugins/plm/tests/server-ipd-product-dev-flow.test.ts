@@ -40,7 +40,7 @@ import {
 const ADMIN_ACTOR = { userId: 'u_admin_01', role: 'admin' };
 const PROJECT_MANAGER_ACTOR = { userId: 'u_proj_mgr_01', role: '项目经理' };
 
-describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 180 deliverables)', () => {
+describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 179 deliverables)', () => {
   let mock: ReturnType<typeof createSchemaEnforcingMockDb>;
   let db: Database;
 
@@ -91,14 +91,14 @@ describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 180 delivera
   });
 
   describe('1. New Standard Template Definition & Cleanups', () => {
-    it('loads 6 stages (13/17/24/25/43/22), 144 nodes, 13 summaries, 17 reviews, 180 deliverables, 14 roles', () => {
+    it('loads 6 stages (13/17/24/25/43/22), 144 nodes, 13 summaries, 17 reviews, 179 deliverables, 14 roles', () => {
       expect(PRODUCT_DEV_FLOW_TEMPLATE.templateKey).toBe('ipd_product_dev_flow_20260923');
       expect(PRODUCT_DEV_FLOW_TEMPLATE.name).toBe('产品开发流程');
       expect(PRODUCT_DEV_FLOW_PHASES).toHaveLength(6);
       expect(PRODUCT_DEV_FLOW_NODES).toHaveLength(144);
       expect(PRODUCT_DEV_FLOW_NODES.filter((n) => n.isSummary)).toHaveLength(13);
       expect(PRODUCT_DEV_FLOW_NODES.filter((n) => n.nodeType === 'gate')).toHaveLength(17);
-      expect(PRODUCT_DEV_FLOW_DELIVERABLES).toHaveLength(180);
+      expect(PRODUCT_DEV_FLOW_DELIVERABLES).toHaveLength(179);
       expect(PRODUCT_DEV_FLOW_ROLES).toHaveLength(14);
 
       const stageCounts = PRODUCT_DEV_FLOW_PHASES.map(

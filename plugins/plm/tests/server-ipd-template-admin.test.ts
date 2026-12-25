@@ -37,6 +37,21 @@ describe('IPD 模板管理', () => {
     expect(saved.deliverables.find(d => d.name === '任务书评审决议')?.deliveryTiming).toBe('pre_review_required');
   });
 
+  it.each([undefined, null, ''])('旧模板按目录编号及节点槽位继承时序（%s）', async deliveryTiming => {
+    const { db, mock } = fixture();
+    const template = BUILTIN_IPD_TEMPLATES[0];
+    await seedIpdTemplatesAndPreReview(db, [template]);
+    const row = mock._tables.get('rd_ipd_templates')![0];
+    row.nodes_schema_json = template.nodes.map(n => ({ ...n, deliverables: [] }));
+    row.deliverables_schema_json = template.deliverables.map(d =>
+      d.key === 'pdf26_1_13_2' ? { ...d, deliveryTiming, name: '任务书决定' } :
+      d.key === 'pdf26_3_22_7' ? { ...d, deliveryTiming, key: 'legacy_3_22', name: '研发 评审决议' } : d);
+    const loaded = await loadIpdTemplate(db, template.templateKey);
+    for (const key of ['pdf26_1_13_2', 'legacy_3_22']) {
+      expect(loaded?.deliverables.find(d => d.key === key)?.deliveryTiming).toBe('post_review_auto_archive');
+    }
+  });
+
   it('round-trips all built-in templates on a cold database', async () => {
     const { db } = fixture();
     const initial = await listIpdTemplatesAdmin(db);

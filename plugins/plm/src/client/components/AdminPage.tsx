@@ -32,8 +32,10 @@ interface AdminPageProps {
 }
 
 export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPageProps) {
-  const { loading, roles, capabilities, userId } = useWorkbenchCapabilities();
+  const { loading, roles, standardRoles, capabilities, userId } = useWorkbenchCapabilities();
   const canManageAccess = capabilities.canManageAccess === true;
+  const isPmo = standardRoles.includes('rd_pmo') || roles.some(role => /^(rd_)?pmo$/i.test(role.trim()));
+  const canConfigure = canManageAccess || isPmo;
   const active = isAdminTab(tab) ? tab : canManageAccess ? 'access' : 'sunset';
   const restricted = active === 'access' || active === 'audit';
 
@@ -43,7 +45,7 @@ export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPagePr
         <section className="rd-overview-loading" aria-busy="true" aria-label="正在核验治理访问权限">
           <Skeleton /><Skeleton />
         </section>
-      ) : !hasRdGovernanceRole(roles) && !canManageAccess ? (
+      ) : !hasRdGovernanceRole(roles) && !canConfigure ? (
         <section className="rd-forbidden-card" role="alert" data-governance-forbidden="admin">
           <h2 className="text-base font-semibold">无权限访问（403）</h2>
           <p className="text-[13px] text-muted-foreground">仅管理员与治理角色可访问工作台管理。</p>
@@ -69,7 +71,7 @@ export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPagePr
             {restricted && (canManageAccess
               ? <AccessControlPanel apiClient={apiClient} section={active} />
               : <p role="status">仅权限管理员可访问。</p>)}
-            {active === 'config' && (canManageAccess
+            {active === 'config' && (canConfigure
               ? <ConfigCenter key={userId} />
               : <p role="status">仅权限管理员可访问。</p>)}
             {active === 'sunset' && <SunsetCommand key={userId} apiClient={apiClient} />}

@@ -234,6 +234,8 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
     fireEvent.click(batchBtn);
 
     const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.style.whiteSpace).toBe('normal');
+    expect(dialog.style.overflowWrap).toBe('anywhere');
     expect(dialog.textContent).toContain('仅在本工作台隐藏，不改动飞书项目，可随时从回收站恢复');
     const confirmBtn = dialog.querySelector<HTMLButtonElement>('[data-confirm-batch-delete="true"]')!;
     expect(confirmBtn.disabled).toBe(true);
@@ -280,6 +282,8 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-delete-project-row="P-M"]')!);
 
     const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.style.whiteSpace).toBe('normal');
+    expect(dialog.style.overflowWrap).toBe('anywhere');
     expect(dialog.textContent).toContain('仅在本工作台隐藏，不改动飞书项目，可随时从回收站恢复');
     const confirmBtn = dialog.querySelector<HTMLButtonElement>('[data-confirm-delete-project="true"]')!;
     expect(confirmBtn.disabled).toBe(true);
@@ -375,7 +379,7 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
     );
   });
 
-  it('allows deleting a Feishu project from ProjectEditDrawer only when canDeleteProject is true', () => {
+  it('allows deleting a Feishu project from ProjectEditDrawer only when canDeleteProject is true', async () => {
     const meegleProj = makeProject({ id: 'MEEGLE-1', n: '飞书详情项目', source: 'meegle', lockVersion: 3 });
 
     const allowed = render(
@@ -392,6 +396,10 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
       </AccessControlProvider>,
     );
     expect(document.querySelector('[data-delete-project-trigger="MEEGLE-1"]')).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-delete-project-trigger="MEEGLE-1"]')!);
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.style.whiteSpace).toBe('normal');
+    expect(dialog.style.overflowWrap).toBe('anywhere');
     allowed.unmount();
 
     render(

@@ -122,6 +122,17 @@ describe('project recycle bin', () => {
     });
   });
 
+  it('ignores cancelled tasks alone and preserves them when the project is hidden', async () => {
+    const { db, model } = await setup();
+    const tasks = model('rd_ipd_tasks');
+    await tasks.create({ project_id: 'A', status: 'cancelled' });
+    const active = await tasks.create({ project_id: 'A', status: 'done' });
+    await expect(deleteIpdProject(db, project, pmo)).rejects.toMatchObject({ code: 'PROJECT_NOT_EMPTY' });
+    await tasks.update({ deleted_at: new Date() }, { where: { id: active.id } });
+    await expect(deleteIpdProject(db, project, pmo)).resolves.toMatchObject({ projectId: 'A' });
+    expect(await tasks.findOne({ where: { status: 'cancelled' } })).toMatchObject({ project_id: 'A', status: 'cancelled' });
+  });
+
   it.each(blockers)('blocks a project with data in %s', async table => {
     const { db, row, model } = await setup();
     await model(table).create({ project_id: table.startsWith('rd_gtm_') ? row.id : 'A' });

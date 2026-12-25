@@ -5,6 +5,7 @@ import {
   type AiPrereviewStageCode,
 } from '../../shared/ai-prereview/index';
 import type { IpdTemplateDeliverableSpec } from '../../shared/ipd/index';
+import { retiredSlots, slotName } from '../ipd/deliverable-slots';
 import { PLM_CONTROLLED_ARTIFACT_KINDS } from '../ipd/plm-link-verifier';
 import { PMO_PREREVIEW_DELIVERABLES } from '../ipd/pmo-prereview-data';
 import type { TableQueryOutcome } from './db-query';
@@ -97,7 +98,14 @@ export function auditDeliverablesDimension(
       ? templateCtx.gateNodeKeysOverride
       : stageCfg.gateNodeKeys;
   const validNodeKeys = new Set<string>(effectiveGateNodes);
-  const stageSpecs = templateCtx.deliverables.filter(spec => stageCfg.pmoStages.includes(spec.stage));
+  const stageSpecs = templateCtx.deliverables.filter(spec => {
+    if (!stageCfg.pmoStages.includes(spec.stage)) return false;
+    // Stage catalogs can contain the same output for different nodes.
+    const owner = /^pdf26_(\d+_\d+)_/.exec(spec.key)?.[1] ??
+      /^(\d+\.\d+)\s/.exec(spec.description ?? '')?.[1].replace('.', '_');
+    const node = owner ? 'node_' + owner : effectiveGateNodes.length === 1 ? effectiveGateNodes[0] : '';
+    return !retiredSlots.get(node)?.has(slotName(spec.name));
+  });
   const deferred = new Set(stageSpecs.filter(s => s.deliveryTiming === 'post_review_auto_archive').map(s => s.name));
   const requiredSpecs = stageSpecs.filter(s => s.isRequired && s.deliveryTiming !== 'post_review_auto_archive');
 
@@ -150,7 +158,8 @@ export function auditDeliverablesDimension(
   const stageDelivs = delivTable.rows.filter(
     (r) =>
       String(r.project_work_item_id ?? '').trim() === project.projectCode &&
-      validNodeKeys.has(String(r.node_key ?? '').trim()),
+      validNodeKeys.has(String(r.node_key ?? '').trim()) &&
+      !retiredSlots.get(String(r.node_key).trim())?.has(slotName(String(r.deliverable_name ?? ''))),
   );
 
   for (const d of stageDelivs) {

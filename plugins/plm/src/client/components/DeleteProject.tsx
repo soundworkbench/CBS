@@ -83,7 +83,7 @@ export function DeleteProject({
       </Button>
     )}
     <AlertDialog open={open} onOpenChange={value => { if (!busy) setOpen(value); }}>
-      <AlertDialogContent style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <AlertDialogContent style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <AlertDialogTitle style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
           <span>确认移入回收站？</span>
           <StatusPill tone={isMeegle ? 'info' : 'quiet'}>{isMeegle ? '飞书同步' : '原生项目'}</StatusPill>

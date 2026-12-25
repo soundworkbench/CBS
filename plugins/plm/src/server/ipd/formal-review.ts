@@ -577,7 +577,7 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
       return { itemKey, title, isVeto };
     });
     const specs = reviewDeliverables(template, node);
-    const materials = await reviewMaterials(db, project, node, input.nodeKey, documents, transaction, specs);
+    const materials = await reviewMaterials(db, project, node, input.nodeKey, documents, transaction, template, specs);
     const snapshot = {
       ...materials,
       criteria,

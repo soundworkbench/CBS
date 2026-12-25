@@ -4,6 +4,7 @@ import {
   type AiPrereviewDimensionSummary, type AiPrereviewFinding, type AiPrereviewVerdict,
   type AiPrereviewVetoItem, type ReviewNodeKey,
 } from '../../shared/ai-prereview';
+import { retiredSlots, slotName } from '../ipd/deliverable-slots';
 import { queryTableRows } from './db-query';
 import { AiPrereviewServiceError, redactFreeTextPii, sanitizeOwnerRole } from './errors';
 
@@ -135,11 +136,12 @@ export async function auditReviewNode(
   // Treat non-empty content_markdown deliverables as valid evidence so fallback checks never score 0.
   const delivRes = await queryTableRows(db, 'rd_node_deliverables', {
     where: { project_work_item_id: projectCode, node_key: node },
-    attributes: ['id', 'project_work_item_id', 'node_key', 'status', 'content_markdown', 'last_verified_status'],
+    attributes: ['id', 'project_work_item_id', 'node_key', 'deliverable_name', 'status', 'content_markdown', 'last_verified_status'],
   });
   if (delivRes.state === 'ok') {
     const nodeDelivs = delivRes.rows.filter(
-      row => String(row.project_work_item_id) === projectCode && String(row.node_key) === node,
+      row => String(row.project_work_item_id) === projectCode && String(row.node_key) === node &&
+        !retiredSlots.get(node)?.has(slotName(String(row.deliverable_name ?? ''))),
     );
     const validDelivs = nodeDelivs.filter(row => {
       const verified = String(row.last_verified_status ?? '').trim();

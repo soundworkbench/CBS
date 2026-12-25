@@ -285,7 +285,7 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
       if (status === 'pending' || status === 'claimed') base.syncState = 'queued';
     }
     const rawMeta = parseJsonObject<Record<string, unknown>>(plain.raw_json);
-    const resolved = resolveNodeDeliverables(templateKey, plain, delivsByNode.get(base.nodeKey) ?? []);
+    const resolved = resolveNodeDeliverables(templateKey, plain, delivsByNode.get(base.nodeKey) ?? [], template);
     applyReviewReferences(template, plain, resolved.deliverables);
     return {
       ...base,

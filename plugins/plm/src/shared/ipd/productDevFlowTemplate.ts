@@ -1,4 +1,4 @@
-// Auto-generated neutral standard IPD template (产品开发流程, 6 stages / 144 nodes / 17 reviews / 180 deliverables).
+// Auto-generated neutral standard IPD template (产品开发流程, 6 stages / 144 nodes / 17 reviews / 179 deliverables).
 import type { IpdTemplateDeliverableSpec, IpdTemplateNode, IpdTemplatePhase } from './types';
 
 export const PRODUCT_DEV_FLOW_TEMPLATE_KEY = 'ipd_product_dev_flow_20260923';
@@ -4596,7 +4596,6 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "质量问题履历表",
       "认证资料",
       "材质证明",
-      "产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）",
       "稳定性测试报告",
       "中英文官网Blog",
       "BOM清单及成本核算",
@@ -6170,15 +6169,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "stage": "MP",
     "sortOrder": 185,
     "name": "材质证明",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "6.15 发布评审"
-  },
-  {
-    "key": "pdf26_6_15_5",
-    "stage": "MP",
-    "sortOrder": 186,
-    "name": "产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）",
     "isRequired": true,
     "suggestedArtifactKind": "document",
     "description": "6.15 发布评审"

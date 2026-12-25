@@ -14,7 +14,9 @@ import { getFormalReview, signFormalReview, startFormalReview, summarizeReview }
 import { rounds, signatures } from '../src/server/ipd/formal-review-state';
 import { getReviewRolePolicy, saveReviewRolePolicy } from '../src/server/ipd/review-role-policy-service';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
-import { previewProjectDeliverable } from '../src/server/ipd/project-docs-service';
+import { buildSnapshotFromDb } from '../src/server/project-snapshot';
+import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
+import { listProjectDocs, previewProjectDeliverable } from '../src/server/ipd/project-docs-service';
 import { approveTrGate, evaluateTrGateReadiness } from '../src/server/ipd/tr-gate-service';
 import { createIpdEngineActions } from '../src/server/plugin-ipd-actions';
 import { configCollections } from '../src/server/admin-config/collections';
@@ -113,7 +115,8 @@ describe('正式评审', () => {
     { nodeKey: 'node_3_22', retired: ['研发沟通要素表', '财经沟通要素表', '计划资源沟通要素表', '决策评审要素表', '内部项目合同书'], decision: '研发评审决议' },
     { nodeKey: 'node_4_17', retired: ['研发决策评审（原型机评审）报告'] },
     { nodeKey: 'node_5_24', retired: ['研发交付评审报告'] },
-    { nodeKey: 'node_6_15', retired: ['新增物料清单', '转量产评审报告'] },
+    { nodeKey: 'node_6_15', retired: ['新增物料清单', '转量产评审报告',
+      '产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）'] },
   ])('$nodeKey 存量节点不再要求退役材料，抽屉隐藏会后空槽并保留全部历史附件', async ({ nodeKey, retired, decision }) => {
     const { db, rows, model, template, unregister } = await decisionFixture();
     const node = template.nodes.find(n => n.nodeKey === nodeKey)!;
@@ -122,6 +125,7 @@ describe('正式评审', () => {
     expect(catalog).toEqual(current);
     for (const name of retired) expect(current).not.toContain(name);
     if (decision) expect(current).toContain(decision);
+    if (nodeKey === 'node_5_24') expect(current).toContain('产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）');
     if (nodeKey === 'node_4_17' || nodeKey === 'node_5_24') expect(current).toContain('新增物料清单');
 
     const row = rows('rd_workflow_nodes')[0];
@@ -129,7 +133,8 @@ describe('正式评审', () => {
     Object.assign(row, { node_key: nodeKey, name: node.name, code: node.code,
       raw_json: { preReviewStage: node.preReviewStage, deliverables: legacy } });
     expect(reviewDeliverables(template, row).map(d => d.name)).toEqual(current);
-    expect(resolveNodeDeliverables(template.templateKey, row, []).deliverables.map(d => d.deliverableName)).toEqual(current);
+    expect(resolveNodeDeliverables(template.templateKey, row, []).deliverables.map(d => d.deliverableName))
+      .toEqual(current.filter(name => name !== decision));
     const drawer = async () => (await loadNodeAgentDrawer(db, { ...target, nodeKey })).deliverables;
     expect((await drawer()).map(d => d.deliverableName)).toEqual(current.filter(name => name !== decision));
 
@@ -166,6 +171,44 @@ describe('正式评审', () => {
     unregister();
   });
 
+  it.each([
+    ['node_1_13', 'pdf26_1_13_2', '产品开发项目任务书'],
+    ['node_3_22', 'pdf26_3_22_7', '研发评审报告'],
+  ])('%s 存量模板缺省时序，签批前仅列会前材料，归档后计入决议', async (nodeKey, key, report) => {
+    const { db, rows, model, template, start, vote, name, app, unregister } = await decisionFixture(nodeKey);
+    const { projectId } = start;
+    const deliverables = template.deliverables.map(({ deliveryTiming, ...spec }) =>
+      spec.key === key ? spec : { ...spec, deliveryTiming });
+    await model('rd_ipd_templates').create({ template_key: template.templateKey, deliverables_schema_json: deliverables });
+    const row = rows('rd_workflow_nodes')[0];
+    Object.assign(row, { progress_total: 2, raw_json: {
+      deliverables: [report, name], dv: [{ n: report, r: 1, f: [] }, { n: name, r: 1, f: [] }],
+    } });
+    const detail = async () => (await loadIpdProjectDetail(db, projectId)).nodes[0];
+    const drawer = async () => (await loadNodeAgentDrawer(db, { projectId, nodeKey })).deliverables;
+    const docs = async () => (await listProjectDocs(db, { projectId })).items.map(d => d.deliverableName);
+    const snapshot = async () => (await buildSnapshotFromDb(db)).workflows[projectId].nodes[0];
+    expect(await detail()).toMatchObject({ progressTotal: 1, progressDone: 0, deliverables: [{ deliverableName: report }] });
+    expect(await drawer()).toMatchObject([{ id: null, deliverableName: report }]);
+    expect(await docs()).toEqual([report]);
+    expect(await snapshot()).toMatchObject({ rc: 1, rf: 0, dv: [{ n: report }] });
+    await model('rd_node_deliverables').create({
+      project_work_item_id: projectId, node_key: nodeKey, deliverable_name: report,
+      artifact_kind: 'document', artifact_ref_id: 'report', is_required: true, last_verified_status: 'pass',
+    });
+    const initiated = await startFormalReview(db, start, owner, app);
+    expect(initiated.snapshot.deliverables).toMatchObject([{ name: report }]);
+    await signFormalReview(db, vote, first);
+    await signFormalReview(db, vote, second);
+    expect(await detail()).toMatchObject({ progressTotal: 1, progressDone: 1 });
+    await signFormalReview(db, { ...vote, itemKey: 'r' }, first);
+    expect(await detail()).toMatchObject({ progressTotal: 2, progressDone: 2 });
+    expect((await drawer()).map(d => d.deliverableName)).toEqual([report, name]);
+    expect(await docs()).toEqual([report, name]);
+    expect(await snapshot()).toMatchObject({ rc: 2, rf: 2, dv: [{ n: report }, { n: name }] });
+    unregister();
+  });
+
   it('决议会后归档，显式切回会前必交时同时拦截两条发起路径', async () => {
     const { db, nodeKey, name, template, start, app, unregister } = await decisionFixture();
     const ready = () => evaluateTrGateReadiness(db, start.projectId, nodeKey);
@@ -174,6 +217,13 @@ describe('正式评审', () => {
     await saveIpdTemplateAdmin(db, template, '7');
     expect((await loadNodeAgentDrawer(db, { ...target, nodeKey })).deliverables).toMatchObject([{ id: null, deliverableName: name }]);
     expect((await ready()).blockers).toMatchObject([{ source: 'deliverable' }]);
+    expect((await loadIpdProjectDetail(db, start.projectId)).nodes[0]).toMatchObject({
+      progressTotal: 1, progressDone: 0, deliverables: [{ deliverableName: name }],
+    });
+    const load = vi.spyOn(db.getCollection('rd_ipd_templates')!.model, 'findAll');
+    const snapshot = await buildSnapshotFromDb(db);
+    expect(snapshot.workflows[start.projectId].nodes[0]).toMatchObject({ rc: 1, rf: 0, dv: [{ n: name }] });
+    expect(load).toHaveBeenCalledTimes(1);
     await expect(startFormalReview(db, start, owner, app)).rejects.toMatchObject({ code: 'DELIVERABLE_REQUIRED' });
     unregister();
   });

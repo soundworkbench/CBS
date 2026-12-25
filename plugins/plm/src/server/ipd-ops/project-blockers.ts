@@ -41,8 +41,10 @@ export async function projectBlockers(db: Database, project: Row, nodes: Row[], 
     const model = db.getCollection(table)?.model;
     if (!model || found.has(label)) continue;
     if (softDeletable.has(table)) {
-      const rows = await model.findAll({ where, transaction, attributes: ['id', 'deleted_at'] });
-      if (rows.some((r: unknown) => !toPlain(r).deleted_at)) found.add(label);
+      const tasks = table === 'rd_ipd_tasks';
+      const attributes = tasks ? ['id', 'deleted_at', 'status'] : ['id', 'deleted_at'];
+      const rows = await model.findAll({ where, transaction, attributes });
+      if (rows.map(toPlain).some(row => !row.deleted_at && !(tasks && row.status === 'cancelled'))) found.add(label);
     } else if (await model.findOne({ where, transaction, attributes: ['id'] })) {
       found.add(label);
     }
