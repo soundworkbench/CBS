@@ -119,44 +119,44 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     });
 
     // PR #184 fields present on Step 1
-    expect(container.querySelector('[data-testid="wizard-select-line"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="wizard-select-lpdt"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="wizard-select-level"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="wizard-select-category"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="wizard-select-line"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="wizard-select-lpdt"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="wizard-select-level"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="wizard-select-category"]')).not.toBeNull();
     // Zero bare <select>
-    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(document.querySelectorAll('select')).toHaveLength(0);
 
     // Fill name and advance to Step 2
-    const nameInput = container.querySelector('[data-testid="wizard-input-name"]') as HTMLInputElement;
+    const nameInput = document.querySelector('[data-testid="wizard-input-name"]') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     await act(async () => {
       setter?.call(nameInput, '合成新模板项目');
       nameInput.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => {
-      (container.querySelector('[data-testid="wizard-btn-next"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="wizard-btn-next"]') as HTMLButtonElement).click();
     });
 
-    const newTplBtn = container.querySelector(`[data-testid="wizard-template-${PRODUCT_DEV_FLOW_TEMPLATE_KEY}"]`);
-    const legacyTplBtn = container.querySelector('[data-testid="wizard-template-pdp_demo_v1"]');
+    const newTplBtn = document.querySelector(`[data-testid="wizard-template-${PRODUCT_DEV_FLOW_TEMPLATE_KEY}"]`);
+    const legacyTplBtn = document.querySelector('[data-testid="wizard-template-pdp_demo_v1"]');
     expect(newTplBtn?.getAttribute('aria-pressed')).toBe('true');
     expect(newTplBtn?.textContent).toContain('产品开发流程（6阶段·144节点）');
     expect(legacyTplBtn).not.toBeNull();
     expect(legacyTplBtn?.textContent).toContain('7阶段');
-    expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('144 / 144');
-    const customer = container.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${CUSTOMER_FLOW_TEMPLATE_KEY}"]`)!;
+    expect(document.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('144 / 144');
+    const customer = document.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${CUSTOMER_FLOW_TEMPLATE_KEY}"]`)!;
     expect(customer.textContent).toContain('客户定制流程');
     await act(async () => customer.click());
     expect(customer.getAttribute('aria-pressed')).toBe('true');
-    expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('8 / 8');
-    expect(container.textContent).toContain('商务沟通');
+    expect(document.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('8 / 8');
+    expect(document.body.textContent).toContain('商务沟通');
     for (const [key, label, count] of [
       [SOFTWARE_FLOW_TEMPLATE_KEY, '软研项目流程', 8], [CBB_FLOW_TEMPLATE_KEY, 'CBB项目流程', 51],
     ] as const) {
-      const button = container.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${key}"]`)!;
+      const button = document.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${key}"]`)!;
       expect(button.textContent).toContain(label);
       await act(async () => button.click());
-      expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain(`${count} / ${count}`);
+      expect(document.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain(`${count} / ${count}`);
     }
   });
 

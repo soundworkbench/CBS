@@ -1,7 +1,7 @@
 import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
-import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlayStack';
+import { DetailDrawer } from '@soundworkbench/workbench-kit/patterns';
 /**
  * Workflow node drawer with local deliverables for synchronized projects.
  * Hardened against stale closures, concurrent lock-version races, mid-flight node switches,
@@ -10,7 +10,7 @@ import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlaySt
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { RefreshCw, X } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import { FormalReviewFlowPanel, type FormalReviewFlowApi } from './FormalReviewFlowPanel.js';
 import {
@@ -50,16 +50,13 @@ import {
 import {
   alertRowStyle,
   compactButtonStyle,
-  drawerBackdropStyle,
-  drawerPanelStyle,
-  iconCloseButtonStyle,
+  injectIpdScopedStyles,
   IPD_TOKENS,
   mutedPillStyle,
   panelBodyScrollStyle,
   panelHeaderStyle,
   statusDotStyle,
   subtleCardStyle,
-  useIpdDialogLayer,
 } from './ipdStyles.js';
 
 export interface EditableNodeDrawerApi extends NodeAgentSectionsApi, FormalReviewFlowApi {
@@ -122,12 +119,15 @@ export function EditableNodeDrawer({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const drawerRef = useRef<HTMLElement | null>(null);
   const isMountedRef = useRef(true);
   const latestNodeRef = useRef<IpdWorkflowNodeDetail | null>(node);
   const writeInFlightRef = useRef(false);
   const postingCommentRef = useRef(false);
   latestNodeRef.current = localNode;
+
+  useEffect(() => {
+    injectIpdScopedStyles();
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -153,8 +153,14 @@ export function EditableNodeDrawer({
   const isCoreReview = Boolean(localNode && isReviewNodeKey(localNode.nodeKey));
   const docsReadonly = checklistReadonly || !(canEditDeliverables ?? (!isReadonly || isCoreReview)) ||
     localNode?.isTailoredOut || localNode?.status === 'done' || localNode?.status === 'skipped';
-  useIpdDialogLayer(open && !embedded, drawerRef, onClose, undefined, !isReadonly);
   const isReviewGate = localNode?.nodeType === 'gate';
+  const isDirty = Boolean(
+    !isReadonly &&
+    localNode &&
+    (plannedEndDraft !== (localNode.plannedEnd ?? '') ||
+      actualEndDraft !== (localNode.actualEnd ?? '') ||
+      commentText.trim().length > 0),
+  );
 
   const applyForSameNode = useCallback(
     (
@@ -449,31 +455,16 @@ export function EditableNodeDrawer({
     [localNode],
   );
 
-  if (!open || !localNode) return null;
-
-  const content = <>
-        <div style={panelHeaderStyle}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h2 id="ipd-drawer-title" style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>
-                {localNode.name}
-              </h2>
-              <span data-testid="drawer-source-badge" style={mutedPillStyle}>
-                <span style={statusDotStyle(isReadonly ? IPD_TOKENS.neutralDot : IPD_TOKENS.okDot)} />
-                {isReadonly ? '飞书只读同步' : '原生运行'}
-              </span>
-            </div>
-            <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted, marginTop: '3px' }}>
-              {localNode.stageLabel} · {localNode.laneLabel ?? IPD_SWIMLANE_LABELS[localNode.laneKey] ?? localNode.laneKey}
-              {isReviewGate ? ' · 阶段评审' : ''} · 乐观锁 v{localNode.lockVersion}
-            </div>
-          </div>
-          {!embedded && <button type="button" aria-label="关闭抽屉" onClick={dismissOverlayFromButton} style={iconCloseButtonStyle}>
-            <X size={16} />
-          </button>}
-        </div>
-
-        <div style={panelBodyScrollStyle}>
+  if (!localNode) return null;
+  const sourceBadge = (
+    <span data-testid="drawer-source-badge" style={mutedPillStyle}>
+      <span style={statusDotStyle(isReadonly ? IPD_TOKENS.neutralDot : IPD_TOKENS.okDot)} />
+      {isReadonly ? '飞书只读同步' : '原生运行'}
+    </span>
+  );
+  const metaDescription = `${localNode.stageLabel} · ${localNode.laneLabel ?? IPD_SWIMLANE_LABELS[localNode.laneKey] ?? localNode.laneKey}${isReviewGate ? ' · 阶段评审' : ''} · 乐观锁 v${localNode.lockVersion}`;
+  const bodyContent = (
+    <>
           {isReadonly && (
             <div data-testid="drawer-readonly-banner" style={{ ...subtleCardStyle, padding: '9px 12px', fontSize: '12px', color: IPD_TOKENS.textSecondary, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={statusDotStyle(IPD_TOKENS.neutralDot)} />
@@ -489,14 +480,11 @@ export function EditableNodeDrawer({
               </span>
               <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                 {conflictState.latestNode && (
-                  <button type="button" data-testid="drawer-conflict-apply" onClick={handleApplyConflictSnapshot} style={compactButtonStyle}>
-                    同步最新状态
-                  </button>
+                  <button type="button" data-testid="drawer-conflict-apply" onClick={handleApplyConflictSnapshot} style={compactButtonStyle}>同步最新状态</button>
                 )}
                 {onRefreshNode && (
                   <button type="button" data-testid="drawer-conflict-refresh" disabled={isRefreshing} onClick={handleRefresh} style={compactButtonStyle}>
-                    <RefreshCw size={12} />
-                    {isRefreshing ? '刷新中...' : '刷新最新节点'}
+                    <RefreshCw size={12} />{isRefreshing ? '刷新中...' : '刷新最新节点'}
                   </button>
                 )}
               </div>
@@ -505,29 +493,19 @@ export function EditableNodeDrawer({
 
           {errorBanner && (
             <div role="alert" data-testid="drawer-error-banner" style={{ ...alertRowStyle, color: IPD_TOKENS.errText }}>
-              <span style={statusDotStyle(IPD_TOKENS.errDot)} />
-              <span>{errorBanner}</span>
+              <span style={statusDotStyle(IPD_TOKENS.errDot)} /><span>{errorBanner}</span>
             </div>
           )}
 
           <NodePropertiesSection
-            nodeKey={localNode.nodeKey}
-            status={localNode.status}
-            ownerRole={localNode.ownerRole}
-            isReviewGate={isReviewGate}
-            isReadonly={isReadonly}
-            isWritingField={isWritingNode}
-            plannedEndDraft={plannedEndDraft}
-            actualEndDraft={actualEndDraft}
-            onChangeStatus={(nextStatus: IpdNodeStatus) =>
-              void handleFieldPatch({ status: nextStatus })
-            }
+            nodeKey={localNode.nodeKey} status={localNode.status} ownerRole={localNode.ownerRole}
+            isReviewGate={isReviewGate} isReadonly={isReadonly} isWritingField={isWritingNode}
+            plannedEndDraft={plannedEndDraft} actualEndDraft={actualEndDraft}
+            onChangeStatus={(nextStatus: IpdNodeStatus) => void handleFieldPatch({ status: nextStatus })}
             onChangeRole={(nextRole) => void handleFieldPatch({ ownerRole: nextRole })}
             onChangePlannedEndDraft={plannedEndDraft => dates.update({ plannedEndDraft })}
             onChangeActualEndDraft={actualEndDraft => dates.update({ actualEndDraft })}
-            onCommitDate={commitDateDraft}
-            onOpenTrGate={onOpenTrGate}
-            onOpenFeishuCard={onOpenFeishuCard}
+            onCommitDate={commitDateDraft} onOpenTrGate={onOpenTrGate} onOpenFeishuCard={onOpenFeishuCard}
           />
 
           {isCoreReview && isReviewNodeKey(localNode.nodeKey) && (
@@ -544,19 +522,10 @@ export function EditableNodeDrawer({
 
           {!(isCoreReview && isReviewNodeKey(localNode.nodeKey)) && (
             <NativeNodeDeliverablesCard
-              open={open}
-              projectId={localNode.projectWorkItemId}
-              nodeKey={localNode.nodeKey}
+              open={open} projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey}
               initialItems={mapNodeDeliverablesToDisplayItems(localNode.deliverables)}
-              docsEditable={!docsReadonly}
-              api={api}
-              onDeliverableSaved={handleRefresh}
-              plmBind={{
-                unboundArtifacts,
-                disabled: isWritingNode,
-                onBindArtifact: handleBindArtifact,
-                testId: 'drawer-bind-plm-select',
-              }}
+              docsEditable={!docsReadonly} api={api} onDeliverableSaved={handleRefresh}
+              plmBind={{ unboundArtifacts, disabled: isWritingNode, onBindArtifact: handleBindArtifact, testId: 'drawer-bind-plm-select' }}
             />
           )}
 
@@ -567,30 +536,39 @@ export function EditableNodeDrawer({
             isPosting={isPostingComment} onChangeComment={commentText => comment.update({ commentText })}
             onInsertMention={(chipLabel) => comment.update({ commentText: `${chipLabel} ${commentText}`.trimStart() })}
             onPostComment={handlePostComment} />
+    </>
+  );
+
+  if (embedded) {
+    if (!open) return null;
+    return (
+      <section className="cry-ipd-root">
+        <div style={panelHeaderStyle}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <h2 id="ipd-drawer-title" style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>{localNode.name}</h2>
+              {sourceBadge}
+            </div>
+            <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted, marginTop: '3px' }}>{metaDescription}</div>
+          </div>
         </div>
-  </>;
-  if (embedded) return <section className="cry-ipd-root">{content}</section>;
+        <div style={panelBodyScrollStyle}>{bodyContent}</div>
+      </section>
+    );
+  }
+
   return (
-    <div
-      className="cry-rd-root cry-ipd-root"
-      data-rd-overlay-layer
-      data-testid="ipd-node-drawer-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) requestOverlayDismiss(e.currentTarget);
-      }}
-      style={drawerBackdropStyle}
+    <DetailDrawer
+      open={open} onOpenChange={(next) => { if (!next) onClose(); }}
+      className="cry-rd-root cry-ipd-root" size="sm"
+      code={localNode.code || localNode.nodeKey} status={sourceBadge}
+      title={<span id="ipd-drawer-title">{localNode.name}</span>} description={metaDescription}
+      closeLabel="关闭抽屉" dirty={isDirty} busy={isWritingNode || isPostingComment}
+      recordKey={`${localNode.projectWorkItemId}:${localNode.nodeKey}`}
     >
-      <aside
-        ref={drawerRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ipd-drawer-title"
-        data-testid="ipd-node-drawer"
-        style={drawerPanelStyle}
-      >
-        {content}
-      </aside>
-    </div>
+      <div data-testid="ipd-node-drawer" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {bodyContent}
+      </div>
+    </DetailDrawer>
   );
 }

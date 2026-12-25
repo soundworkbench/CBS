@@ -293,8 +293,8 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
       );
     });
 
-    expect(container.textContent).toContain('硬件原理图设计');
-    expect(container.textContent).toContain('只读');
+    expect(document.body.textContent).toContain('硬件原理图设计');
+    expect(document.body.textContent).toContain('只读');
   });
 
   it('enforces UI engineering guardrails (zero antd, zero colored border-left bars, zero forbidden terms) across all wired client components', () => {
@@ -465,7 +465,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
         />,
       );
     });
-    const uidInput = container.querySelector<HTMLInputElement>(
+    const uidInput = document.querySelector<HTMLInputElement>(
       '[data-testid="feishu-target-user-id-input"]',
     );
     expect(uidInput).toBeTruthy();
@@ -479,7 +479,7 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
       uidInput!.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(uidInput!.value).toBe('u-approver-99');
-    const sendBtn = container.querySelector<HTMLButtonElement>('[data-testid="feishu-btn-send"]');
+    const sendBtn = document.querySelector<HTMLButtonElement>('[data-testid="feishu-btn-send"]');
     await act(async () => {
       sendBtn!.click();
     });

@@ -2,9 +2,8 @@ import { PROJECT_MILESTONES } from '../../shared/ipd/projectMilestones';
 import { projectLineNames } from '../../shared/product-lines';
 import { useDictionary, useEnabledDefault, usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
-import { Checkbox, Input } from '@soundworkbench/workbench-kit/patterns';
+import { Checkbox, DetailDrawer, Input } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
-import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlayStack';
 /**
  * 3-step Native IPD Project Creation Wizard Modal.
  * Aligned 100% with Track A `CreateNativeProjectInputSchema` (.strict()).
@@ -13,7 +12,7 @@ import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlaySt
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { Check, ChevronLeft, ChevronRight, Lock, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import {
   computeRecommendedNodeKeys,
   DEFAULT_IPD_TEMPLATE_KEY,
@@ -33,10 +32,10 @@ import { createIpdProject, fetchIpdTemplates } from './ipdEngineApi.js';
 import { extractSnapshotMemberNames, ProjectManagerCombobox } from './ProjectManagerCombobox.js';
 import { useNocoBaseIpdAuth } from './useNocoBaseIpdAuth.js';
 import {
-  alertRowStyle, cardSurfaceStyle, fieldControlStyle, fieldGroupStyle, fieldLabelStyle, footerBarStyle,
-  iconCloseButtonStyle, IPD_TOKENS, modalBackdropStyle, modalDialogStyle, mutedPillStyle, panelHeaderStyle,
+  alertRowStyle, cardSurfaceStyle, fieldControlStyle, fieldGroupStyle, fieldLabelStyle,
+  injectIpdScopedStyles, IPD_TOKENS, mutedPillStyle,
   primaryButtonStyle, secondaryButtonStyle, selectableCardStyle, statusDotStyle, subtleCardStyle,
-  twoColGridStyle, useIpdDialogLayer,
+  twoColGridStyle,
 } from './ipdStyles.js';
 
 export interface PlanningProductOption {
@@ -110,11 +109,12 @@ export function CreateProjectWizard({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const submittingRef = useRef(false);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const gradeRef = useRef<IpdProjectGrade>(grade);
   gradeRef.current = grade;
 
-  useIpdDialogLayer(open, dialogRef, onClose, () => !submittingRef.current, true);
+  useEffect(() => {
+    injectIpdScopedStyles();
+  }, []);
 
   const resolvedFallbackMembers = useMemo(() => fallbackMembers ?? extractSnapshotMemberNames(snapshot), [fallbackMembers, snapshot]);
   const templates = useMemo(
@@ -287,58 +287,84 @@ export function CreateProjectWizard({
     name, lineName, planningProductCode, lpdtRoleCode, projectTier, projectCategory, onSubmit, onCreated, onClose,
   ]);
 
-  if (!open) return null;
-
   const selectedProductLabel = planningProductCode
     ? planningProducts.find((p) => p.code === planningProductCode)?.label ?? planningProductCode
     : '不关联规划产品';
 
-  return (
-    <div
-      className="cry-rd-root cry-ipd-root"
-      data-rd-overlay-layer
-      data-testid="ipd-create-wizard-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) requestOverlayDismiss(e.currentTarget);
-      }}
-      style={modalBackdropStyle}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ipd-wizard-title"
-        data-testid="ipd-create-wizard-modal"
-        style={modalDialogStyle}
+  const stepHeader = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '10px 12px', marginTop: '8px', backgroundColor: IPD_TOKENS.surfaceSubtle, border: `1px solid ${IPD_TOKENS.border}`, borderRadius: IPD_TOKENS.radius }}>
+      {STEP_LABELS.map((item, idx) => {
+        const isActive = step === item.step;
+        const isDone = step > item.step;
+        return (
+          <React.Fragment key={item.step}>
+            <div data-testid={`wizard-step-indicator-${item.step}`} data-active={isActive ? 'true' : 'false'}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: isActive ? 600 : 500, color: isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
+              <span style={{ width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 600, border: `1px solid ${isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okDot : IPD_TOKENS.borderStrong}`, backgroundColor: isActive ? IPD_TOKENS.brand : 'var(--card)', color: isActive ? 'var(--primary-foreground)' : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
+                {isDone ? <Check size={11} /> : item.step}
+              </span>
+              <span>{item.title}</span>
+            </div>
+            {idx < STEP_LABELS.length - 1 && <span style={{ color: IPD_TOKENS.borderStrong }}>/</span>}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+
+  const wizardFooter = (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', width: '100%' }}>
+      <button
+        type="button"
+        className="cry-ipd-btn-secondary"
+        data-testid="wizard-btn-prev"
+        disabled={isSubmitting}
+        onClick={() => {
+          setValidationError(null);
+          if (step === 1) onClose();
+          else setStep((prev) => (prev === 3 ? 2 : 1));
+        }}
+        style={secondaryButtonStyle}
       >
-        <div style={{ ...panelHeaderStyle, alignItems: 'center', padding: '14px 20px' }}>
-          <h2 id="ipd-wizard-title" style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>新建原生 IPD 项目</h2>
-          <button type="button" aria-label="关闭向导" disabled={isSubmitting} onClick={dismissOverlayFromButton} style={iconCloseButtonStyle}>
-            <X size={16} />
-          </button>
-        </div>
+        {step > 1 && <ChevronLeft size={14} />}
+        {step === 1 ? '取消' : '上一步'}
+      </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '10px 20px', backgroundColor: IPD_TOKENS.surfaceSubtle, borderBottom: `1px solid ${IPD_TOKENS.border}` }}>
-          {STEP_LABELS.map((item, idx) => {
-            const isActive = step === item.step;
-            const isDone = step > item.step;
-            return (
-              <React.Fragment key={item.step}>
-                <div data-testid={`wizard-step-indicator-${item.step}`} data-active={isActive ? 'true' : 'false'}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: isActive ? 600 : 500, color: isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
-                  <span style={{ width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 600, border: `1px solid ${isActive ? IPD_TOKENS.brand : isDone ? IPD_TOKENS.okDot : IPD_TOKENS.borderStrong}`, backgroundColor: isActive ? IPD_TOKENS.brand : 'var(--card)', color: isActive ? 'var(--primary-foreground)' : isDone ? IPD_TOKENS.okText : IPD_TOKENS.textMuted }}>
-                    {isDone ? <Check size={11} /> : item.step}
-                  </span>
-                  <span>{item.title}</span>
-                </div>
-                {idx < STEP_LABELS.length - 1 && <span style={{ color: IPD_TOKENS.borderStrong }}>/</span>}
-              </React.Fragment>
-            );
-          })}
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
+          {step === 1 ? '新建项目默认启用原生引擎，不占用飞书项目席位' : step === 2 ? `已启用 ${enabledNodeKeys.length} / ${activeTemplate.nodes.length} 个管控节点` : '确认后生成原生项目与管控节点'}
+        </span>
+        <button
+          type="button"
+          className="cry-ipd-btn-primary"
+          data-testid="wizard-btn-next"
+          disabled={isSubmitting}
+          onClick={handleNext}
+          style={{ ...primaryButtonStyle, opacity: isSubmitting ? 0.6 : 1 }}
+        >
+          {step === 1 && (<>下一步：模板与裁剪<ChevronRight size={14} /></>)}
+          {step === 2 && (<>下一步：里程碑排期<ChevronRight size={14} /></>)}
+          {step === 3 && (isSubmitting ? '提交立项中...' : '确认立项并进入流程')}
+        </button>
+      </div>
+    </div>
+  );
 
-        <div style={{ padding: '18px 20px', overflowY: 'auto', flex: 1 }}>
+  return (
+    <DetailDrawer
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !submittingRef.current) onClose();
+      }}
+      className="cry-rd-root cry-ipd-root"
+      size="lg"
+      title={<span id="ipd-wizard-title">新建原生 IPD 项目</span>}
+      closeLabel="关闭向导"
+      busy={isSubmitting}
+      headerExtra={stepHeader}
+      footer={wizardFooter}
+    >
+      <div data-testid="ipd-create-wizard-modal">
           {(validationError || submitError) && (
             <div role="alert" data-testid={validationError ? 'wizard-validation-error' : 'wizard-submit-error'} style={{ ...alertRowStyle, marginBottom: '12px', color: IPD_TOKENS.errText }}>
               <span style={statusDotStyle(IPD_TOKENS.errDot)} />
@@ -515,44 +541,7 @@ export function CreateProjectWizard({
               </div>
             </div>
           )}
-        </div>
-
-        <div style={footerBarStyle}>
-          <button
-            type="button"
-            className="cry-ipd-btn-secondary"
-            data-testid="wizard-btn-prev"
-            disabled={isSubmitting}
-            onClick={() => {
-              setValidationError(null);
-              if (step === 1) onClose();
-              else setStep((prev) => (prev === 3 ? 2 : 1));
-            }}
-            style={secondaryButtonStyle}
-          >
-            {step > 1 && <ChevronLeft size={14} />}
-            {step === 1 ? '取消' : '上一步'}
-          </button>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>
-              {step === 1 ? '新建项目默认启用原生引擎，不占用飞书项目席位' : step === 2 ? `已启用 ${enabledNodeKeys.length} / ${activeTemplate.nodes.length} 个管控节点` : '确认后生成原生项目与管控节点'}
-            </span>
-            <button
-              type="button"
-              className="cry-ipd-btn-primary"
-              data-testid="wizard-btn-next"
-              disabled={isSubmitting}
-              onClick={handleNext}
-              style={{ ...primaryButtonStyle, opacity: isSubmitting ? 0.6 : 1 }}
-            >
-              {step === 1 && (<>下一步：模板与裁剪<ChevronRight size={14} /></>)}
-              {step === 2 && (<>下一步：里程碑排期<ChevronRight size={14} /></>)}
-              {step === 3 && (isSubmitting ? '提交立项中...' : '确认立项并进入流程')}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </DetailDrawer>
   );
 }
