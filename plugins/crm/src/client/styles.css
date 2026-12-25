@@ -1706,3 +1706,22 @@
   flex: 1 1 auto;
   overflow-wrap: anywhere;
 }
+
+.sw-crm-milestone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sw-crm-milestone-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-border, var(--border));
+  background: var(--background, var(--sw-surface));
+}

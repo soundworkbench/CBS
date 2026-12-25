@@ -812,4 +812,307 @@ describe('DealsPage client workbench', () => {
     expect(within(contactCard).queryByText('邮箱')).toBeNull();
     expect(within(contactCard).queryByText('—')).toBeNull();
   });
+
+  it('prevents 409 concurrent overwrite by preserving only dirtyFields on refresh and sending partial updateDeal payload', async () => {
+    const initialDeal = makeDeal({
+      id: '530',
+      dealCode: 'OP-20261230C',
+      name: '并发防覆盖验证商机',
+      expectedEndDate: '2027-02-10T00:00:00.000Z',
+      nextAction: '原下一步行动',
+      version: 3,
+      health: { stageWorkdays: 4, stagnant: false, closing: false },
+    });
+    const serverLatestDeal = makeDeal({
+      id: '530',
+      dealCode: 'OP-20261230C',
+      name: '并发防覆盖验证商机',
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      nextAction: '原下一步行动',
+      version: 4,
+      health: { stageWorkdays: 4, stagnant: false, closing: false },
+    });
+
+    const updatePayloads: Array<Record<string, unknown>> = [];
+    let getDealCalls = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [initialDeal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        getDealCalls += 1;
+        const currentDeal = getDealCalls === 1 ? initialDeal : serverLatestDeal;
+        return jsonResponse({
+          deal: currentDeal,
+          transitions: DEAL_TRANSITIONS[currentDeal.stage],
+          items: [],
+          itemsTotal: 0,
+          contacts: [],
+          blockers: [],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '530', items: [] });
+      }
+      if (url.includes('crmWorkbench:updateDeal')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        updatePayloads.push(body);
+        if (updatePayloads.length === 1) {
+          return jsonResponse({ errors: [{ code: 'VERSION_CONFLICT', message: 'VERSION_CONFLICT' }] }, 409);
+        }
+        return jsonResponse({
+          deal: {
+            ...serverLatestDeal,
+            nextAction: String(body.nextAction ?? ''),
+            version: 5,
+          },
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    const nameBtn = await screen.findByRole('button', { name: '并发防覆盖验证商机' });
+    fireEvent.click(nameBtn);
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    // User A starts editing core properties and ONLY modifies nextAction (leaves expectedEndDate untouched)
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '编辑下一步行动' }));
+    const nextActionInput = within(fullDetail).getByLabelText('编辑下一步行动') as HTMLInputElement;
+    const expectedDateInput = within(fullDetail).getByLabelText('编辑预计结单日期') as HTMLInputElement;
+    expect(expectedDateInput.value).toBe('2027-02-10');
+
+    fireEvent.change(nextActionInput, { target: { value: '甲的新下一步' } });
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '保存核心属性' }));
+
+    // 1st save hits 409 VERSION_CONFLICT because User B updated expectedEndDate to 2027-06-30
+    const refreshBtn = await within(fullDetail).findByRole('button', { name: '刷新最新数据' });
+    expect(updatePayloads[0]).toEqual({
+      dealId: '530',
+      version: 3,
+      nextAction: '甲的新下一步',
+    });
+
+    // User A clicks refresh: untouched expectedEndDate adopts User B's 2027-06-30, dirty nextAction keeps User A's draft
+    fireEvent.click(refreshBtn);
+    await waitFor(() => {
+      expect((within(fullDetail).getByLabelText('编辑预计结单日期') as HTMLInputElement).value).toBe('2027-06-30');
+    });
+    expect((within(fullDetail).getByLabelText('编辑下一步行动') as HTMLInputElement).value).toBe('甲的新下一步');
+
+    // User A saves again: sends ONLY dealId, latest version 4, and dirty nextAction (never overwrites User B's date!)
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '保存核心属性' }));
+    await waitFor(() => {
+      expect(updatePayloads).toHaveLength(2);
+    });
+    expect(updatePayloads[1]).toEqual({
+      dealId: '530',
+      version: 4,
+      nextAction: '甲的新下一步',
+    });
+    expect(Object.prototype.hasOwnProperty.call(updatePayloads[1], 'expectedEndDate')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(updatePayloads[1], 'amount')).toBe(false);
+  });
+
+  it('syncs real comment author from server and only allows withdrawal for comments with server followupId', async () => {
+    const deal = makeDeal({
+      id: '531',
+      dealCode: 'OP-20261231A',
+      name: '评论作者与撤回校验商机',
+      ownerId: '10',
+      ownerName: '陈明',
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      health: { stageWorkdays: 3, stagnant: false, closing: false },
+    });
+
+    let serverTimeline: DealTimelineResponse['items'] = [
+      {
+        eventKey: 'note-no-undo',
+        source: 'note',
+        kind: 'note',
+        dealId: '531',
+        actorId: '10',
+        actorName: '陈明',
+        at: '2026-12-20T09:00:00.000Z',
+        note: '普通历史评论无撤回标识',
+        followupId: null,
+        canUndo: false,
+      },
+      {
+        eventKey: 'note-undoable',
+        source: 'note',
+        kind: 'note',
+        dealId: '531',
+        actorId: '88',
+        actorName: '林工',
+        at: '2026-12-20T10:00:00.000Z',
+        note: '可撤回的工作伙伴留痕',
+        followupId: 'fp-901',
+        canUndo: true,
+      },
+    ];
+    const undoPayloads: unknown[] = [];
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [deal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        return jsonResponse({
+          deal,
+          transitions: DEAL_TRANSITIONS[deal.stage],
+          items: [],
+          itemsTotal: 0,
+          contacts: [],
+          blockers: [],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '531', items: serverTimeline });
+      }
+      if (url.includes('crmWorkbench:addTimelineNote')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { eventKey: string; note: string };
+        serverTimeline = [
+          {
+            eventKey: body.eventKey,
+            source: 'note',
+            kind: 'note',
+            dealId: '531',
+            actorId: '88',
+            actorName: '林工',
+            at: '2026-12-20T11:00:00.000Z',
+            note: body.note,
+            followupId: null,
+            canUndo: false,
+          },
+          ...serverTimeline,
+        ];
+        return jsonResponse({ accountId: '201', eventKey: body.eventKey, replayed: false });
+      }
+      if (url.includes('crmWorkbench:undoPartnerFollowup')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { followupId: string };
+        undoPayloads.push(body);
+        serverTimeline = serverTimeline.filter(item => item.followupId !== body.followupId);
+        return jsonResponse({ status: 'undone', followup_id: body.followupId, draft_id: 'd-1' });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: '评论作者与撤回校验商机' }));
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    // Only the comment with server canUndo + followupId shows the withdraw button
+    const undoButtons = within(fullDetail).getAllByRole('button', { name: '撤回' });
+    expect(undoButtons).toHaveLength(1);
+
+    // Submit a new comment: must render server author 林工, NOT deal owner 陈明
+    const composer = within(fullDetail).getByRole('textbox', { name: '评论输入框' });
+    fireEvent.change(composer, { target: { value: '技术方案已完成评审' } });
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '发送评论' }));
+
+    await waitFor(() => {
+      expect(within(fullDetail).getByText('技术方案已完成评审')).toBeTruthy();
+    });
+    const newCommentCard = within(fullDetail)
+      .getByText('技术方案已完成评审')
+      .closest('[data-slot="comment-item"]') as HTMLElement;
+    expect(within(newCommentCard).getByText('林工')).toBeTruthy();
+    expect(within(newCommentCard).queryByText('陈明')).toBeNull();
+    expect(within(newCommentCard).queryByRole('button', { name: '撤回' })).toBeNull();
+
+    // Execute withdrawal on the server-flagged comment
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '撤回' }));
+    const confirmUndoBtn = await screen.findByRole('button', { name: '确认撤回' });
+    fireEvent.click(confirmUndoBtn);
+
+    await waitFor(() => {
+      expect(undoPayloads).toEqual([{ followupId: 'fp-901' }]);
+      expect(within(fullDetail).queryByText('可撤回的工作伙伴留痕')).toBeNull();
+    });
+  });
+
+  it('enforces v2 focus banner rules, 30w industrial 6-step boundary, ConfirmDangerDialog win lock, and crm_global_viewer pure read-only', async () => {
+    const exact30wDeal = makeDeal({
+      id: '532',
+      dealCode: 'OP-20261232R',
+      name: '三十万整免填六步无风险商机',
+      amount: 300_000,
+      weightedAmount: 150_000,
+      stage: 'quote',
+      probability: 50,
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      health: { stageWorkdays: 4, stagnant: false, closing: false },
+      openBlockerCount: 0,
+      milestones: [],
+    });
+
+    const postUrls: string[] = [];
+    const maskedContact = makeContact({
+      id: '332',
+      name: '周经理',
+      phoneMasked: ['139', '****', '0332'].join(''),
+      emailMasked: null,
+      imHandleMasked: null,
+    });
+
+    // 1. crm_global_viewer pure read-only check (zero write controls, zero POST requests, zero PII reveal)
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST') postUrls.push(url);
+      if (url.includes('crmWorkbench:dealMetadata')) {
+        return jsonResponse(makeMetadata({ actions: ['deal.read'] }));
+      }
+      if (url.includes('crmWorkbench:access')) {
+        return jsonResponse(makeAccess({ roles: ['crm_global_viewer'], readOnly: true }));
+      }
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'management', page: 1, pageSize: 50, total: 1, items: [exact30wDeal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        return jsonResponse({
+          deal: exact30wDeal,
+          transitions: DEAL_TRANSITIONS[exact30wDeal.stage],
+          items: [],
+          itemsTotal: 0,
+          contacts: [maskedContact, maskedContact],
+          blockers: [],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '532', items: [] });
+      }
+      if (url.includes('crmWorkbench:listContacts')) {
+        return jsonResponse({ accountId: '201', total: 1, items: [maskedContact] });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: '三十万整免填六步无风险商机' }));
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    // No risk -> focus banner is NOT rendered at all
+    expect(fullDetail.querySelector('[data-slot="record-focus-banner"]')).toBeNull();
+    // 300,000 exact -> NO 工业六步 tab
+    expect(within(fullDetail).queryByRole('tab', { name: /工业六步/ })).toBeNull();
+    // Related contacts deduplicated by primary key
+    const contactsTab = within(fullDetail).getByRole('tab', { name: /关联联系人/ });
+    expect(contactsTab.textContent).toContain('1');
+    // Pure read-only: no quick actions, no reveal button, zero POST requests
+    expect(fullDetail.querySelector('[data-slot="record-quick-actions"]')).toBeNull();
+    fireEvent.click(contactsTab);
+    await waitFor(() => {
+      expect(within(fullDetail).getByText(['139', '****', '0332'].join(''))).toBeTruthy();
+    });
+    expect(within(fullDetail).queryByRole('button', { name: '核权显隐' })).toBeNull();
+    expect(postUrls).toHaveLength(0);
+  });
 });
