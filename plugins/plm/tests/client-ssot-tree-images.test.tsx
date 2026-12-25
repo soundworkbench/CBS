@@ -1121,8 +1121,13 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
 
     await waitFor(() => {
       expect(screen.getByText('产品线投资组合矩阵')).toBeTruthy();
+      expect(
+        container.querySelectorAll('[data-slot="collection-grid-list"] [role="row"][row-id]').length,
+      ).toBe(5);
     });
-    const rows = container.querySelectorAll('tbody tr');
+    const rows = container.querySelectorAll(
+      '[data-slot="collection-grid-list"] [role="row"][row-id]',
+    );
     expect(rows.length).toBe(5);
     expect(screen.getAllByText('合并口径')).toHaveLength(2);
     expect(screen.getAllByText('已接入线级实绩')).toHaveLength(1);
