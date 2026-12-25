@@ -487,7 +487,18 @@ export function IpdGovernanceConfigPanel({
         </div>
       </section>
 
-      <ReviewRolePolicyConfigSection busy={busy} />
+      <ReviewRolePolicyConfigSection
+        busy={busy}
+        autoCompleteNonGateNode={aiDraft.autoCompleteNonGateNodeOnDeliverablePass !== false}
+        onToggleAutoCompleteNonGateNode={async (checked) => {
+          const next: IpdAiPrereviewPolicy = {
+            ...aiDraft,
+            autoCompleteNonGateNodeOnDeliverablePass: checked,
+          };
+          setAiDraft(next);
+          await onSavePolicy('ipd_ai_prereview_policy', 'save', next);
+        }}
+      />
     </div>
   );
 }

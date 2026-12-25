@@ -20,6 +20,8 @@ import { RdSelect } from '../ui/RdSelect';
 export interface ReviewRolePolicyConfigSectionProps {
   busy: boolean;
   readOnly?: boolean;
+  autoCompleteNonGateNode?: boolean;
+  onToggleAutoCompleteNonGateNode?: (checked: boolean) => Promise<void> | void;
 }
 
 interface CoreReviewNodeMeta {
@@ -180,7 +182,12 @@ const MATRIX_STYLES = `
 }
 `;
 
-export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: ReviewRolePolicyConfigSectionProps) {
+export function ReviewRolePolicyConfigSection({
+  busy,
+  readOnly = false,
+  autoCompleteNonGateNode,
+  onToggleAutoCompleteNonGateNode,
+}: ReviewRolePolicyConfigSectionProps) {
   const hasAccessProvider = useHasAccessControlProvider();
   const { roles: capRoles, standardRoles, isAdmin: capIsAdmin } = useWorkbenchCapabilities();
   const normalizedRoles = capRoles.map((r) => String(r ?? '').trim().toLowerCase());
@@ -201,6 +208,38 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
   const [newRoleName, setNewRoleName] = useState('');
   const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
   const [hoveredColKey, setHoveredColKey] = useState<ReviewNodeKey | null>(null);
+  const [localAutoComplete, setLocalAutoComplete] = useState<boolean>(autoCompleteNonGateNode ?? true);
+  const [savingAutoComplete, setSavingAutoComplete] = useState(false);
+
+  useEffect(() => {
+    if (autoCompleteNonGateNode !== undefined) {
+      setLocalAutoComplete(autoCompleteNonGateNode);
+    }
+  }, [autoCompleteNonGateNode]);
+
+  const effectiveAutoComplete = autoCompleteNonGateNode ?? localAutoComplete;
+
+  async function handleToggleAutoComplete(checked: boolean) {
+    if (isDisabled || savingAutoComplete) return;
+    setLocalAutoComplete(checked);
+    if (!onToggleAutoCompleteNonGateNode) return;
+    setSavingAutoComplete(true);
+    setError('');
+    setMessage('');
+    try {
+      await onToggleAutoCompleteNonGateNode(checked);
+      setMessage(
+        checked
+          ? '已开启非评审小节点上传预检达标自动核验并完成'
+          : '已关闭非评审小节点上传预检达标自动核验并完成',
+      );
+    } catch (e) {
+      setLocalAutoComplete(!checked);
+      setError(e instanceof Error ? e.message : '保存非评审小节点自动完成开关失败');
+    } finally {
+      setSavingAutoComplete(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -436,6 +475,20 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
           </span>
         </div>
       )}
+
+      <div className="rd-config-row" data-testid="non-gate-auto-complete-row">
+        <span className="text-[13px] font-medium">非评审小节点上传预检达标自动核验并完成</span>
+        <Switch
+          aria-label="非评审小节点上传预检达标自动核验并完成"
+          data-testid="non-gate-auto-complete-switch"
+          checked={effectiveAutoComplete}
+          disabled={isDisabled || savingAutoComplete}
+          onCheckedChange={(checked) => void handleToggleAutoComplete(checked)}
+        />
+        <span className="text-[13px] text-muted-foreground">
+          默认开启；非评审普通任务节点上传交付件通过快速预检后自动核验，全部必交件达标时自动完成节点（不影响正式阶段评审会签）。
+        </span>
+      </div>
 
       {loading ? (
         <p className="text-[13px] text-muted-foreground">正在加载评审角色配置…</p>

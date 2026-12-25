@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowRight, Check, Link2, Lock, Send, Sparkles } from 'l
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { ProjectDetailTimeline } from './ProjectDetailTimeline';
 import { ProjectDetailPlanView } from './ProjectDetailPlanPanel';
+import { updateIpdNode } from '../ipd/ipdEngineApi';
 import { deferPanel } from '../deferPanel';
 
 const AiPrereviewPanel = deferPanel(() => import('../ai-prereview/index').then(m => m.AiPrereviewPanel));
@@ -359,6 +360,21 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             initialStageKey={activeStageMeta.key}
             initialDocTarget={docTarget}
             canEdit={canEditProject}
+            onCompleteNode={async (nodeKey) => {
+              const target = model.ipdDetail?.nodes.find((n) => n.nodeKey === nodeKey);
+              if (!target || target.status === 'done' || target.nodeType === 'gate') return false;
+              try {
+                await updateIpdNode({
+                  projectId: project.id,
+                  nodeKey,
+                  expectedLockVersion: target.lockVersion,
+                  status: 'done',
+                });
+                return true;
+              } catch {
+                return false;
+              }
+            }}
             onDataChanged={async () => {
               await loadProjectDetailData(undefined, true);
               await onDataChanged?.();
