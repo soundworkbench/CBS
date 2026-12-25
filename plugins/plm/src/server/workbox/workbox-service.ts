@@ -20,6 +20,8 @@ import {
 import {
   buildDelegationFields,
   buildIdentityMatchTokens,
+  CLOSED_ISSUE_STATUSES,
+  CLOSED_TASK_STATUSES,
   computeDueMeta,
   dedupeWorkboxApprovals,
   dedupeWorkboxTasks,
@@ -38,8 +40,6 @@ import {
 } from './workbox-query-helpers.js';
 
 const DEFAULT_DUE_SOON_DAYS = 3;
-const CLOSED_TASK_STATUSES = new Set(['done', 'cancelled', 'closed', 'finished', '已完成', '已取消']);
-const CLOSED_ISSUE_STATUSES = new Set(['closed', 'resolved', 'cancelled', '已闭环', '已关闭']);
 
 const WORKBOX_TABLES = {
   rd_projects: ['rd_projects'],
@@ -124,8 +124,8 @@ export async function getWorkboxSummary(
   ] = await Promise.all([
     readWorkboxDelegations(db, actor, now).catch(() => null),
     options.pendingOnly ? [] : safeReadTable(db, 'rd_projects', WORKBOX_TABLES['rd_projects'], degradedSources),
-    safeReadTable(db, 'rd_tasks', WORKBOX_TABLES['rd_tasks'], degradedSources),
-    safeReadTable(db, 'rd_issues', WORKBOX_TABLES['rd_issues'], degradedSources),
+    safeReadTable(db, 'rd_tasks', WORKBOX_TABLES['rd_tasks'], degradedSources, false, options.pendingOnly),
+    safeReadTable(db, 'rd_issues', WORKBOX_TABLES['rd_issues'], degradedSources, false, options.pendingOnly),
     safeReadTable(db, 'rd_workflow_nodes', WORKBOX_TABLES['rd_workflow_nodes'], degradedSources, false, options.pendingOnly),
     options.pendingOnly ? [] : safeReadTable(db, 'rd_node_deliverables', WORKBOX_TABLES['rd_node_deliverables'], degradedSources),
     safeReadTable(db, 'rd_plm_drawing_packages', WORKBOX_TABLES['rd_plm_drawing_packages'], degradedSources),
@@ -185,7 +185,7 @@ export async function getWorkboxSummary(
   const myTasksRaw: WorkboxTaskItem[] = [];
   for (const row of taskRows) {
     const status = normalizeStr(row.status) || 'todo';
-    if (CLOSED_TASK_STATUSES.has(status.toLowerCase()) || CLOSED_TASK_STATUSES.has(status)) {
+    if (CLOSED_TASK_STATUSES.includes(status.toLowerCase())) {
       continue;
     }
     // P1-3: `rd_ipd_tasks` defaults `assignee_name` to `''`; fall back cleanly to `owner_role`
@@ -228,7 +228,7 @@ export async function getWorkboxSummary(
 
   for (const row of issueRows) {
     const status = normalizeStr(row.status) || 'open';
-    if (CLOSED_ISSUE_STATUSES.has(status.toLowerCase()) || CLOSED_ISSUE_STATUSES.has(status)) {
+    if (CLOSED_ISSUE_STATUSES.includes(status.toLowerCase())) {
       continue;
     }
     const effectiveIssueOwner = normalizeStr(row.owner_name) || normalizeStr(row.assignee_name);

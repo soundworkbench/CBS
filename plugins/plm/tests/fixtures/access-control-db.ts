@@ -101,8 +101,23 @@ export function createMockAccessDb(
     }),
   };
 
+  type AuditQuery = { where?: Record<PropertyKey, any>; order?: string[][]; limit?: number; offset?: number };
+  function auditRows({ where = {} }: AuditQuery) {
+    const conditions = where[Symbol.for('or')] ?? [where];
+    return state.auditLogs.filter(row => conditions.some(({ event_type }: Record<string, any>) => {
+      const excluded = event_type?.[Symbol.for('notIn')];
+      if (excluded) return row.event_type != null && !excluded.includes(row.event_type);
+      return event_type === undefined || (row.event_type ?? null) === event_type;
+    }));
+  }
   const auditModel = {
-    findAll: vi.fn(async () => state.auditLogs.map((r) => ({ ...r }))),
+    count: vi.fn(async (opts: AuditQuery) => auditRows(opts).length),
+    findAll: vi.fn(async (opts: AuditQuery = {}) => {
+      const rows = auditRows(opts);
+      if (opts.order) rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+      const start = opts.offset ?? 0;
+      return rows.slice(start, opts.limit == null ? undefined : start + opts.limit).map(r => ({ ...r }));
+    }),
     create: vi.fn(async (values: Record<string, any>) => {
       const row = { id: ++nextAuditId, ...values };
       state.auditLogs.push(row);

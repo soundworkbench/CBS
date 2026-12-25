@@ -31,11 +31,47 @@ import { CACHED_READ_ACTION_SPECS, RdReadCache } from '../src/server/read-cache'
 import type { WorkbenchActor } from '../src/server/auth-helpers';
 
 import { createMockDb } from './ipd-ops-fixture';
+import { createIpdRequirement } from '../src/server/ipd-ops/requirements-service';
+import { createIpdRisk } from '../src/server/ipd-ops/risks-service';
+import { forProjectViewer } from '../src/server/project-scope';
 const HW_ACTOR: WorkbenchActor = { userId: 'user-hw-01', name: '硬件工程师' };
 const SW_ACTOR: WorkbenchActor = { userId: 'user-sw-02', name: '软件工程师' };
 const ADMIN_ACTOR: WorkbenchActor = { userId: 'user-admin-00', name: 'PDT经理' };
 
 describe('IPD Ops Collections Schema', () => {
+  it('projects only creation fields and reserves codes from hidden projects', async () => {
+    const source = createMockDb(['rd_ipd_requirements', 'rd_ipd_risks', 'rd_projects']);
+    const model = (name: string): {
+      create(values: Record<string, string>): Promise<unknown>;
+      findAll(options: { attributes: string[] }): Promise<unknown[]>;
+    } => source.getCollection(name).model;
+    await model('rd_projects').create({ work_item_id: 'A', project_owner_user_id: '17' });
+    await model('rd_projects').create({ work_item_id: 'B' });
+    const db = forProjectViewer(source, { userId: '17', roles: ['rd_member'] });
+    const actor = { userId: '17', name: '成员甲' };
+    const input = { projectId: 'A', title: '测试条目' };
+    const now = Date.UTC(2026, 0, 1);
+    for (const [table, column, prefix, fields, create, key] of [
+      ['rd_ipd_requirements', 'req_code', 'REQ', ['id', 'parent_req_id', 'project_id'], createIpdRequirement, 'reqCode'],
+      ['rd_ipd_tasks', 'task_code', 'TSK', ['id', 'parent_task_id', 'project_id', 'source_system',
+        'external_item_type', 'external_work_item_id'], createIpdTask, 'taskCode'],
+      ['rd_ipd_risks', 'risk_code', 'RSK', ['project_id'], createIpdRisk, 'riskCode'],
+    ] as const) {
+      const target = model(table);
+      await target.create({ project_id: 'B', [column]: prefix + '-2026-099' });
+      const reads = vi.spyOn(target, 'findAll');
+      expect(await create(db, input, actor, now)).toMatchObject({ [key]: prefix + '-2026-100' });
+      expect(reads).toHaveBeenCalledWith(expect.objectContaining({
+        raw: true, transaction: expect.anything(), attributes: expect.arrayContaining([column, ...fields]),
+      }));
+      expect(reads).toHaveBeenCalledWith(expect.objectContaining({ raw: true, attributes: [column] }));
+      for (const [options] of reads.mock.calls) {
+        expect(options.attributes).not.toContain('description');
+        expect(options.attributes).not.toContain('title');
+      }
+    }
+  });
+
   it('registers rd_ipd_tasks, rd_ipd_issues, and rd_ipd_timesheets', () => {
     expect(IPD_OPS_COLLECTION_NAMES).toEqual([
       'rd_ipd_tasks',
