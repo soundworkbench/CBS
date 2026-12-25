@@ -1,4 +1,4 @@
-:where(.sw-shell-root, .cry-ont-root, .sw-bootstrap) {
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) {
   & [data-slot="separator"] { background: var(--sw-border); flex: none; }
   & [data-slot="separator"][data-orientation="horizontal"] { width: 100%; height: 1px; }
   & [data-slot="separator"][data-orientation="vertical"] { align-self: stretch; width: 1px; }
