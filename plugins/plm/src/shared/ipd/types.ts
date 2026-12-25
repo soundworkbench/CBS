@@ -202,6 +202,7 @@ export interface IpdWorkflowNodeRecord {
 }
 
 export interface IpdNodeDeliverable {
+  hasSubmittedAttachment?: boolean;
   id?: number | string;
   projectWorkItemId: string;
   nodeKey: string;

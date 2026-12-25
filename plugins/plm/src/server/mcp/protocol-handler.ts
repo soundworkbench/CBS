@@ -503,7 +503,9 @@ export async function handleMcpProtocolRequest(
     }
 
     const kind = tool.actionKind === 'write' ? 'write' : 'read';
-    if (!admitCall(db, auth.keyId, kind, callStartMs, options.rateLimits)) {
+    if (!admitCall(db, auth.keyId, kind, callStartMs, options.rateLimits) ||
+        (toolName === 'ipd_node_attachment_upload' &&
+          !admitCall(db, 'attachment-upload:' + auth.userId, kind, callStartMs, { write: 20 }))) {
       await safeAppendAudit(db, {
         keyId: auth.keyId, userId: auth.userId, toolName, actionKind: kind,
         targetEntity: tool.targetEntity, targetId: '', status: 'denied',
@@ -596,6 +598,12 @@ export async function handleMcpProtocolRequest(
         return;
       }
 
+      if (tool.name === 'ipd_node_attachment_upload' && classified.status >= 400 && classified.status < 500) {
+        sendJsonRpcError(ctx, reqId, -32000, classified.message, classified.status, {
+          code: classified.code, status: 'error', toolName: tool.name,
+        });
+        return;
+      }
       if ((err instanceof IpdServiceError && err.code === 'UPSTREAM_REVIEW_REQUIRED') ||
           (err instanceof McpServiceError && ['NODE_NOT_FOUND', 'DELIVERABLE_NOT_FOUND', 'VERSION_CONFLICT'].includes(err.code))) {
         sendJsonRpcError(ctx, reqId, -32000, err.message, err.status, {

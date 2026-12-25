@@ -1,3 +1,4 @@
+import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
 import { assertReviewEditable, assertUpstreamReviews } from './formal-review-state';
 import { isReleaseReview } from './release-bom';
 import { projectTemplateKey, resolveNodeDeliverables, supportsLocalDeliverables } from './node-deliverables';
@@ -9,6 +10,7 @@ import {
   type AddNodeCommentInput,
   type BindNodeDeliverableInput,
   type IpdActor,
+  type IpdTemplate,
   type IpdNodeAuditLog,
   type IpdNodeComment,
   type IpdNodeDeliverable,
@@ -239,60 +241,7 @@ export async function bindNodeDeliverable(
       );
     }
 
-    const allNodeDeliverables = (
-      await delivCol.model.findAll({
-        where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
-        order: [['id', 'ASC']],
-        ...txOpts,
-      })
-    ).map(toPlainRow);
-
-    const progress = resolveNodeDeliverables(projectTemplateKey(project), node, allNodeDeliverables.map(mapDeliverableRow));
-    const progressDone = progress.progressDone ?? 0;
-    const progressTotal = progress.progressTotal ?? Number(node.progress_total ?? 0);
-
-    const nextLockVersion = currentLockVersion + 1;
-    const nodeUpd = await nodeCol.model.update(
-      {
-        // Summary columns belong to the child-status rollup.
-        ...(!node.is_summary && { progress_done: progressDone, progress_total: progressTotal }),
-        lock_version: nextLockVersion,
-      },
-      {
-        where: {
-          project_work_item_id: input.projectId,
-          node_key: input.nodeKey,
-          lock_version: currentLockVersion,
-        },
-        ...txOpts,
-      },
-    );
-    const affected = Array.isArray(nodeUpd) ? Number(nodeUpd[0] ?? 0) : Number(nodeUpd ?? 0);
-    if (affected !== 1) {
-      throw new IpdServiceError(
-        'VERSION_CONFLICT',
-        409,
-        `节点 ${input.nodeKey} 并发更新冲突，请刷新后重试`,
-        { projectId: input.projectId, nodeKey: input.nodeKey },
-      );
-    }
-
-    const allProjectNodes = (
-      await nodeCol.model.findAll({
-        where: { project_work_item_id: input.projectId },
-        ...txOpts,
-      })
-    ).map(toPlainRow);
-    const missingTotal = allProjectNodes
-      .filter((n) => !Boolean(n.is_tailored_out))
-      .reduce(
-        (sum, n) => sum + Math.max(0, Number(n.progress_total ?? 0) - Number(n.progress_done ?? 0)),
-        0,
-      );
-    await projCol.model.update(
-      { missing_deliverables_count: missingTotal },
-      { where: { work_item_id: input.projectId }, ...txOpts },
-    );
+    const { progressDone, nextLockVersion } = await refreshDeliverableProgress(db, project, node, transaction);
 
     const savedRow = await delivCol.model.findOne({
       where: {
@@ -334,6 +283,83 @@ export async function bindNodeDeliverable(
       auditLog: mapAuditRow(toPlainRow(createdAudit)),
     };
   });
+}
+
+// Called under the node lock. Local counters never enter the upstream writeback queue.
+export async function refreshDeliverableProgress(
+  db: Database, project: Record<string, unknown>, node: Record<string, unknown>,
+  transaction: unknown, template?: IpdTemplate | null,
+) {
+  const input = { projectId: String(project.work_item_id), nodeKey: String(node.node_key) };
+  const txOpts = { transaction };
+  const synced = project.source === 'meegle';
+  const currentLockVersion = Number(node.lock_version ?? 1);
+  const projCol = requireCollection(db, 'rd_projects');
+  const nodeCol = requireCollection(db, 'rd_workflow_nodes');
+  const delivCol = requireCollection(db, 'rd_node_deliverables');
+  const allNodeDeliverables = (
+    await delivCol.model.findAll({
+      where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
+      order: [['id', 'ASC']],
+      ...txOpts,
+    })
+  ).map(toPlainRow);
+
+  const progress = resolveNodeDeliverables(projectTemplateKey(project), node, allNodeDeliverables.map(mapDeliverableRow), template);
+  const progressDone = progress.progressDone ?? 0;
+  const progressTotal = progress.progressTotal ?? Number(node.progress_total ?? 0);
+
+  const nextLockVersion = currentLockVersion + 1;
+  const nodeUpd = await nodeCol.model.update(
+    {
+      // Summary columns belong to the child-status rollup.
+      ...(!node.is_summary && { progress_done: progressDone, progress_total: progressTotal }),
+      ...(synced && !node.is_summary && {
+        local_edited_fields: mergeLocalEditedFields(node.local_edited_fields, ['progress_done', 'progress_total']),
+      }),
+      lock_version: nextLockVersion,
+    },
+    {
+      where: {
+        project_work_item_id: input.projectId,
+        node_key: input.nodeKey,
+        lock_version: currentLockVersion,
+      },
+      ...txOpts,
+    },
+  );
+  const affected = Array.isArray(nodeUpd) ? Number(nodeUpd[0] ?? 0) : Number(nodeUpd ?? 0);
+  if (affected !== 1) {
+    throw new IpdServiceError(
+      'VERSION_CONFLICT',
+      409,
+      `节点 ${input.nodeKey} 并发更新冲突，请刷新后重试`,
+      { projectId: input.projectId, nodeKey: input.nodeKey },
+    );
+  }
+
+  const allProjectNodes = (
+    await nodeCol.model.findAll({
+      where: { project_work_item_id: input.projectId },
+      ...txOpts,
+    })
+  ).map(toPlainRow);
+  const missingTotal = allProjectNodes
+    .filter((n) => !Boolean(n.is_tailored_out))
+    .reduce(
+      (sum, n) => sum + Math.max(0, Number(n.progress_total ?? 0) - Number(n.progress_done ?? 0)),
+      0,
+    );
+  await projCol.model.update(
+    {
+      missing_deliverables_count: missingTotal,
+      ...(synced && {
+        local_edited_fields: mergeLocalEditedFields(project.local_edited_fields, ['missing_deliverables_count']),
+      }),
+    },
+    { where: { work_item_id: input.projectId }, ...txOpts },
+  );
+  return { progressDone, progressTotal, nextLockVersion };
 }
 
 export interface AddNodeCommentResult {

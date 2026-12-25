@@ -95,6 +95,8 @@ export const toolCases: Record<string, ToolCase[]> = {
       '分别按项目和节点读取，核对项目归属。', '不得列出不可见项目的文档。'),
     saveNode('ipd_deliverable_upsert', '提交节点交付件', '提交时同步记录交付事件。',
       '先起草再提交，重放旧版本后核对事件。', '写入冲突不得产生新事件。'),
+    saveNode('ipd_node_attachment_upload', '上传节点交付件附件', '个人密钥按项目写权限向已有交付件上传附件，登记摘要并更新必交计数。',
+      '上传 PDF 与演示文稿，由评审角色读回核对，再试跨项目和伪造文件头。', '禁止上传受控图档、越权写入或代替人工核验。'),
     readNode('ipd_project_context_get', '读取项目定稿基线', '按项目和槽位读取定稿内容。',
       '分别查询全部和单个槽位。', '同名槽位不得跨项目混用。'),
     saveNode('ipd_project_context_upsert', '修订项目定稿基线', '定稿按槽位递增版本。',
