@@ -385,6 +385,25 @@ export function ProjectDetailNodeSheet({
   const scheduleEditable = canEditSchedule ?? (nodeEditable || (!isReadOnly && (!synced || isCoreReview)));
   const showScheduleEditor = open && !showSyncedEditor && scheduleEditable;
 
+  const isGateNode = isCoreReview || nodeDetail?.nodeType === 'gate';
+  const requiredDeliverableRecords = records?.filter((d) => d.isRequired);
+  const hasRequiredDeliverables = requiredDeliverableRecords
+    ? requiredDeliverableRecords.length > 0
+    : node.dv.some((d) => d.r === 1) || node.rc > 0;
+  const hasUnverifiedRequiredDeliverables = requiredDeliverableRecords
+    ? requiredDeliverableRecords.some((d) => d.lastVerifiedStatus !== 'pass')
+    : node.dv.some((d) => d.r === 1)
+      ? node.dv.some((d) => d.r === 1 && d.lastVerifiedStatus !== 'pass')
+      : node.rf < node.rc;
+  const blockOrdinaryComplete =
+    !isGateNode &&
+    hasRequiredDeliverables &&
+    hasUnverifiedRequiredDeliverables &&
+    nodeDetail?.status !== 'done';
+  const canSpotCheck = Boolean(
+    canEditDeliverables && !isGateNode && !synced && nodeDetail?.status !== 'skipped',
+  );
+
   const handleStatusChange = async (nextStatus: IpdNodeStatus) => {
     if (!nodeEditable || !nodeDetail || saving) return;
     setSaving(true);
@@ -495,33 +514,46 @@ export function ProjectDetailNodeSheet({
             />
           )}
           {nodeEditable && nodeDetail && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <Button
-                size="sm"
-                variant={nodeDetail.status === 'in_progress' ? 'default' : 'outline'}
-                disabled={saving}
-                onClick={() => void handleStatusChange('in_progress')}
-              >
-                标记进行中
-              </Button>
-              <Button
-                size="sm"
-                variant={nodeDetail.status === 'done' ? 'default' : 'outline'}
-                disabled={saving}
-                onClick={() => void handleStatusChange('done')}
-              >
-                标记已完成
-              </Button>
-              {!node.isSummary && nodeDetail.status !== 'done' && current !== 'finished' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <Button
                   size="sm"
-                  variant={nodeDetail.status === 'skipped' ? 'default' : 'outline'}
-                  data-node-sheet-skip="true"
+                  variant={nodeDetail.status === 'in_progress' ? 'default' : 'outline'}
                   disabled={saving}
-                  onClick={() => void handleStatusChange(nodeDetail.status === 'skipped' ? 'not_started' : 'skipped')}
+                  onClick={() => void handleStatusChange('in_progress')}
                 >
-                  {nodeDetail.status === 'skipped' ? '恢复待开始' : '不适用（跳过）'}
+                  标记进行中
                 </Button>
+                <Button
+                  size="sm"
+                  variant={nodeDetail.status === 'done' ? 'default' : 'outline'}
+                  disabled={saving || blockOrdinaryComplete}
+                  title={blockOrdinaryComplete ? '尚有必交交付件未上传或未通过核验' : undefined}
+                  aria-describedby={blockOrdinaryComplete ? 'node-complete-deliverable-hint' : undefined}
+                  onClick={() => void handleStatusChange('done')}
+                >
+                  标记已完成
+                </Button>
+                {!node.isSummary && nodeDetail.status !== 'done' && current !== 'finished' && (
+                  <Button
+                    size="sm"
+                    variant={nodeDetail.status === 'skipped' ? 'default' : 'outline'}
+                    data-node-sheet-skip="true"
+                    disabled={saving}
+                    onClick={() => void handleStatusChange(nodeDetail.status === 'skipped' ? 'not_started' : 'skipped')}
+                  >
+                    {nodeDetail.status === 'skipped' ? '恢复待开始' : '不适用（跳过）'}
+                  </Button>
+                )}
+              </div>
+              {blockOrdinaryComplete && (
+                <div
+                  id="node-complete-deliverable-hint"
+                  data-testid="node-complete-deliverable-hint"
+                  style={{ fontSize: 12, color: 'var(--muted-foreground)' }}
+                >
+                  尚有必交交付件未上传或未通过核验
+                </div>
               )}
             </div>
           )}
@@ -533,8 +565,10 @@ export function ProjectDetailNodeSheet({
               nodeKey={effectiveNodeKey}
               initialItems={deliverables}
               docsEditable={docsEditable}
+              canSpotCheck={canSpotCheck}
               api={agentApi}
               onDeliverableSaved={onUpdated}
+              onToast={onToast}
               onOpenInDocsTab={
                 onOpenInDocsTab
                   ? (target) => {

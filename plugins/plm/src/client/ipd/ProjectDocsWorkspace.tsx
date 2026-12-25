@@ -21,6 +21,7 @@ import { downloadMarkdownDeliverable } from './DeliverableActions.js';
 import { DeliverablePreviewBody, resolveDocStatusPill } from './DeliverablePreviewBody.js';
 import { docItemKey, ProjectDocsTreeNav } from './ProjectDocsSidebar.js';
 import { ProjectDocsStageReader } from './ProjectDocsStageReader.js';
+import { ProjectDocsSpotCheckView } from './ProjectDocsSpotCheckPanel.js';
 import { errorText } from '../api/feedback.js';
 
 export {
@@ -32,19 +33,23 @@ export {
 export interface ProjectDocsWorkspaceProps {
   projectId: string;
   initialStageKey?: string;
+  initialMode?: 'single' | 'stage' | 'spot_check';
   initialDocTarget?: { deliverableId?: number | string | null; nodeKey?: string; deliverableName?: string } | null;
   canEdit?: boolean;
+  onCompleteNode?: (nodeKey: string) => Promise<boolean>;
   onDataChanged?: () => Promise<void> | void;
   onToast?: (msg: string) => void;
 }
 
-type ReadingMode = 'single' | 'stage';
+type ReadingMode = 'single' | 'stage' | 'spot_check';
 
 export function ProjectDocsWorkspace({
   projectId,
   initialStageKey = '',
+  initialMode = 'single',
   initialDocTarget,
   canEdit = false,
+  onCompleteNode,
   onDataChanged,
   onToast,
 }: ProjectDocsWorkspaceProps) {
@@ -54,7 +59,7 @@ export function ProjectDocsWorkspace({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStage, setSelectedStage] = useState('');
   const [onlyUploaded, setOnlyUploaded] = useState(false);
-  const [readingMode, setReadingMode] = useState<ReadingMode>('single');
+  const [readingMode, setReadingMode] = useState<ReadingMode>(initialMode);
   const [selectedDocKey, setSelectedDocKey] = useState<string | null>(null);
   const [selectedAttachmentId, setSelectedAttachmentId] = useState<string | undefined>(undefined);
   const [savingAction, setSavingAction] = useState(false);
@@ -330,6 +335,25 @@ export function ProjectDocsWorkspace({
             >
               整阶段连读
             </button>
+            <button
+              type="button"
+              data-docs-mode="spot_check"
+              aria-pressed={readingMode === 'spot_check'}
+              onClick={() => setReadingMode('spot_check')}
+              style={{
+                height: 28,
+                padding: '0 12px',
+                border: 0,
+                borderRadius: 'calc(var(--radius-md) - 2px)',
+                background: readingMode === 'spot_check' ? 'var(--card)' : 'transparent',
+                color: readingMode === 'spot_check' ? 'var(--foreground)' : 'var(--muted-foreground)',
+                fontWeight: readingMode === 'spot_check' ? 600 : 500,
+                fontSize: 12.5,
+                cursor: 'pointer',
+              }}
+            >
+              待核验与抽查
+            </button>
           </div>
 
           {readingMode === 'single' && filteredItems.length > 0 && (
@@ -361,7 +385,20 @@ export function ProjectDocsWorkspace({
           )}
         </div>
 
-        {readingMode === 'stage' ? (
+        {readingMode === 'spot_check' ? (
+          <ProjectDocsSpotCheckView
+            projectId={projectId}
+            stages={stages}
+            initialStageKey={selectedStage}
+            canEdit={canEdit}
+            onCompleteNode={onCompleteNode}
+            onDataChanged={async () => {
+              await loadDocs();
+              await onDataChanged?.();
+            }}
+            onToast={onToast}
+          />
+        ) : readingMode === 'stage' ? (
           <ProjectDocsStageReader
             projectId={projectId}
             stages={stages}

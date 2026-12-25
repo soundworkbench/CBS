@@ -13,6 +13,8 @@ import type {
   BatchSubmitStageResultDto,
   DeliverablePreviewResult,
   ProjectDocsListResultDto,
+  StageDeliverableReviewFilter,
+  StageDeliverableReviewsResultDto,
 } from './ipdClientTypes.js';
 
 export interface FetchProjectDocsListParams {
@@ -34,6 +36,27 @@ export async function fetchIpdProjectDocsList(
   if (params.includeContent !== undefined) query.includeContent = String(params.includeContent);
   return requestIpdAction<ProjectDocsListResultDto>({
     action: 'ipdProjectDocsList',
+    method: 'GET',
+    params: query,
+    signal,
+  });
+}
+
+export interface FetchStageDeliverableReviewsParams {
+  projectId: string;
+  stageKey?: string;
+  filter?: StageDeliverableReviewFilter;
+}
+
+export async function fetchIpdStageDeliverableReviews(
+  params: FetchStageDeliverableReviewsParams,
+  signal?: AbortSignal,
+): Promise<StageDeliverableReviewsResultDto> {
+  const query: Record<string, unknown> = { projectId: params.projectId };
+  if (params.stageKey) query.stageKey = params.stageKey;
+  if (params.filter) query.filter = params.filter;
+  return requestIpdAction<StageDeliverableReviewsResultDto>({
+    action: 'ipdStageDeliverableReviews',
     method: 'GET',
     params: query,
     signal,

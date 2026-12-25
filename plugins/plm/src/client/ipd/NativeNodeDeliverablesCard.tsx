@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Input } from '@soundworkbench/workbench-kit/patterns';
 import { Download, Eye, FileText } from 'lucide-react';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import { errorText } from '../api/feedback';
@@ -68,9 +69,11 @@ export interface NativeNodeDeliverablesCardProps {
   nodeKey: string;
   initialItems: readonly NativeDeliverableDisplayItem[];
   docsEditable: boolean;
+  canSpotCheck?: boolean;
   api?: Pick<NodeAgentSectionsApi, 'loadAgentDrawer' | 'saveDeliverableContent'>;
   onDeliverableSaved?: () => Promise<void> | void;
   onOpenInDocsTab?: (target: { deliverableId?: number | string | null; nodeKey: string; deliverableName: string }) => void;
+  onToast?: (msg: string) => void;
   plmBind?: {
     unboundArtifacts: readonly IpdPlmCandidateArtifact[];
     disabled: boolean;
@@ -88,9 +91,14 @@ function formatMergedStatus(
   }
   const verifiedStatus = agentItem.lastVerifiedStatus as IpdDeliverableStatus;
   if (verifiedStatus === 'pass' || verifiedStatus === 'fail' || verifiedStatus === 'block') {
-    const label = IPD_DELIVERABLE_STATUS_META[verifiedStatus]?.label ?? '待核验';
+    const label =
+      verifiedStatus === 'pass' && agentItem.verificationSource === 'auto_precheck'
+        ? '自动核验通过'
+        : IPD_DELIVERABLE_STATUS_META[verifiedStatus]?.label ?? '待核验';
     return {
-      status: baseStatus && baseStatus.includes('·') ? baseStatus : label,
+      status: baseStatus && baseStatus.includes('·') && verifiedStatus !== 'fail' && agentItem.verificationSource !== 'auto_precheck'
+        ? baseStatus
+        : label,
       blocked: verifiedStatus === 'fail' || verifiedStatus === 'block',
     };
   }
@@ -109,15 +117,20 @@ export function NativeNodeDeliverablesCard({
   nodeKey,
   initialItems,
   docsEditable,
+  canSpotCheck = false,
   api,
   onDeliverableSaved,
   onOpenInDocsTab,
+  onToast,
   plmBind,
 }: NativeNodeDeliverablesCardProps) {
   const [drawerData, setDrawerData] = useState<IpdNodeAgentDrawerResponse | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [precheckFailure, setPrecheckFailure] = useState<{ name: string; summary: string; issues: string[] } | null>(null);
+  const [rejectingKey, setRejectingKey] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewIndex, setPreviewIndex] = useState(0);
 
@@ -159,6 +172,9 @@ export function NativeNodeDeliverablesCard({
     setSavingKey(null);
     setErrorMsg(null);
     setNoticeMsg(null);
+    setPrecheckFailure(null);
+    setRejectingKey(null);
+    setRejectionReason('');
     if (!open || !projectId || !nodeKey) return;
     const ctrl = new AbortController();
     void loadData(ctrl.signal);
@@ -276,10 +292,18 @@ export function NativeNodeDeliverablesCard({
 
   const handleAction = async (
     item: IpdAgentDeliverableRecord,
-    action: 'submitted' | 'verified' | 'blocked' | File | { deleteAttachmentId: string },
+    action:
+      | 'submitted'
+      | 'verified'
+      | 'blocked'
+      | File
+      | { deleteAttachmentId: string }
+      | { status: 'blocked'; rejectionReason: string },
   ) => {
+    const isSpotReject = typeof action === 'object' && 'rejectionReason' in action;
     if (
-      effectiveReadonly ||
+      (!isSpotReject && effectiveReadonly) ||
+      (isSpotReject && !canSpotCheck && effectiveReadonly) ||
       savingKey ||
       !scopedDrawerData ||
       scopedDrawerData.projectId !== projectId ||
@@ -291,17 +315,20 @@ export function NativeNodeDeliverablesCard({
     const scopeAtStart = activeScope;
     const key = String(item.id ?? item.deliverableName);
     const deleting = Boolean(typeof action === 'object' && 'deleteAttachmentId' in action);
-    const isFileUpload = typeof action === 'object' && !('deleteAttachmentId' in action);
+    const isFileUpload = typeof action === 'object' && !('deleteAttachmentId' in action) && !('rejectionReason' in action);
     if (deleting && !isReviewNodeKey(nodeKey)) return;
     setSavingKey(key);
     setErrorMsg(null);
     setNoticeMsg(null);
+    setPrecheckFailure(null);
     try {
       let changes: Partial<SaveDeliverableContentInput>;
       if (typeof action === 'string') {
         changes = { status: action };
       } else if ('deleteAttachmentId' in action) {
         changes = action;
+      } else if ('rejectionReason' in action) {
+        changes = { status: 'blocked', rejectionReason: action.rejectionReason };
       } else {
         changes = await readDeliverable(action);
       }
@@ -336,28 +363,60 @@ export function NativeNodeDeliverablesCard({
         }
       }
       if (activeScopeRef.current !== scopeAtStart) return;
+      const nextDeliverables = scopedDrawerData.deliverables.map((entry) =>
+        String(entry.id ?? entry.deliverableName) === key ? res.deliverable : entry,
+      );
       setDrawerData((prev) =>
         prev && prev.projectId === scopedDrawerData.projectId && prev.nodeKey === scopedDrawerData.nodeKey
           ? {
               ...prev,
-              deliverables: prev.deliverables.map((entry) =>
-                String(entry.id ?? entry.deliverableName) === key ? res.deliverable : entry,
-              ),
+              deliverables: nextDeliverables,
             }
           : prev,
       );
-      setNoticeMsg(
-        fallbackDraftMessage ??
+      if (isSpotReject) {
+        setRejectingKey(null);
+        setRejectionReason('');
+      }
+      if (res.quickPrecheck) {
+        if (res.quickPrecheck.passed) {
+          const autoVerified =
+            res.deliverable.status === 'verified' && res.deliverable.verificationSource === 'auto_precheck';
+          const requiredItems = nextDeliverables.filter((entry) => entry.isRequired);
+          const allRequiredPassed =
+            requiredItems.length > 0 &&
+            requiredItems.every((entry) => entry.status === 'verified' && entry.lastVerifiedStatus === 'pass');
+          const msg = autoVerified
+            ? allRequiredPassed
+              ? '资料预检通过，交付件已自动核验，节点已自动完成'
+              : '资料预检通过，交付件已自动核验'
+            : '资料预检通过，等待人工核验';
+          setNoticeMsg(msg);
+          onToast?.(msg);
+        } else {
+          setPrecheckFailure({
+            name: item.deliverableName,
+            summary: res.quickPrecheck.summary,
+            issues: res.quickPrecheck.issues,
+          });
+        }
+      } else {
+        const msg =
+          fallbackDraftMessage ??
           (deleting
             ? '附件已删除。'
-            : res.eventEmitted
-              ? '交付件已提审。'
-              : action === 'verified'
-                ? '交付件已核验通过。'
-                : action === 'blocked'
-                  ? '交付件已退回。'
-                  : '交付件已更新。'),
-      );
+            : isSpotReject
+              ? '交付件已抽查退回，节点已回退为进行中。'
+              : res.eventEmitted
+                ? '交付件已提审。'
+                : action === 'verified'
+                  ? '交付件已核验通过。'
+                  : action === 'blocked'
+                    ? '交付件已退回。'
+                    : '交付件已更新。');
+        setNoticeMsg(msg);
+        if (isSpotReject) onToast?.(msg);
+      }
       await onDeliverableSaved?.();
     } catch (err) {
       if (activeScopeRef.current === scopeAtStart) {
@@ -408,6 +467,36 @@ export function NativeNodeDeliverablesCard({
       {errorMsg && (
         <div role="alert" data-testid="native-deliverable-error" style={{ fontSize: 12, color: IPD_TOKENS.errText }}>
           {errorMsg}
+        </div>
+      )}
+      {precheckFailure && (
+        <div
+          role="alert"
+          data-testid="native-deliverable-precheck-issues"
+          style={{
+            fontSize: 12,
+            color: IPD_TOKENS.errText,
+            padding: '8px 10px',
+            borderRadius: 'var(--radius-sm)',
+            border: '1px solid var(--destructive)',
+            background: 'var(--card)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+          }}
+        >
+          <div style={{ fontWeight: 600 }}>
+            「{precheckFailure.name}」资料预检未达标，请补全后重新上传
+          </div>
+          {precheckFailure.issues.length > 0 ? (
+            <ul style={{ margin: 0, paddingLeft: 16 }}>
+              {precheckFailure.issues.map((issue, i) => (
+                <li key={i}>{issue}</li>
+              ))}
+            </ul>
+          ) : (
+            <div>{precheckFailure.summary}</div>
+          )}
         </div>
       )}
       {noticeMsg && (
@@ -461,8 +550,107 @@ export function NativeNodeDeliverablesCard({
                     disabled={savingKey !== null}
                     onUpload={(file) => void handleAction(agentItem, file)}
                     onSubmit={() => void handleAction(agentItem, 'submitted')}
-                    onVerify={(status) => void handleAction(agentItem, status)}
+                    onVerify={(status) => {
+                      if (status === 'blocked' && !isReviewNodeKey(nodeKey)) {
+                        setRejectingKey(row.key);
+                        setRejectionReason('');
+                      } else {
+                        void handleAction(agentItem, status);
+                      }
+                    }}
                   />
+                </div>
+              )}
+
+              {effectiveReadonly &&
+                canSpotCheck &&
+                !isReviewNodeKey(nodeKey) &&
+                agentItem &&
+                agentItem.status === 'verified' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      data-testid={`native-deliverable-spot-reject-${row.key}`}
+                      disabled={savingKey !== null}
+                      style={{ ...compactButtonStyle, height: '24px', fontSize: '11.5px', color: 'var(--destructive)' }}
+                      onClick={() => {
+                        setRejectingKey(row.key);
+                        setRejectionReason('');
+                      }}
+                    >
+                      抽查退回
+                    </button>
+                  </div>
+                )}
+
+              {rejectingKey === row.key && agentItem && (
+                <div
+                  data-testid={`native-deliverable-reject-form-${row.key}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                    padding: '6px 8px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                    background: 'var(--muted)',
+                  }}
+                >
+                  <Input
+                    type="text"
+                    aria-label="整改意见"
+                    placeholder="填写整改意见（必填）"
+                    value={rejectionReason}
+                    maxLength={1000}
+                    disabled={savingKey !== null}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                    style={{
+                      flex: '1 1 180px',
+                      height: '26px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid={`native-deliverable-reject-confirm-${row.key}`}
+                    disabled={savingKey !== null || !rejectionReason.trim()}
+                    style={{ ...compactButtonStyle, height: '26px', fontSize: '11.5px', color: 'var(--destructive)' }}
+                    onClick={() =>
+                      void handleAction(agentItem, {
+                        status: 'blocked',
+                        rejectionReason: rejectionReason.trim(),
+                      })
+                    }
+                  >
+                    确认退回
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingKey !== null}
+                    style={{ ...compactButtonStyle, height: '26px', fontSize: '11.5px' }}
+                    onClick={() => {
+                      setRejectingKey(null);
+                      setRejectionReason('');
+                    }}
+                  >
+                    取消
+                  </button>
+                </div>
+              )}
+
+              {agentItem && (agentItem.status === 'blocked' || agentItem.lastVerifiedStatus === 'fail') && (
+                <div
+                  data-testid="native-deliverable-rejection-reason"
+                  style={{ fontSize: 11.5, color: 'var(--destructive)', fontWeight: 500 }}
+                >
+                  已退回，请整改重传{agentItem.rejectionReason ? `：${agentItem.rejectionReason}` : ''}
+                </div>
+              )}
+
+              {agentItem?.quickPrecheck && !agentItem.quickPrecheck.passed && (
+                <div style={{ fontSize: 11.5, color: IPD_TOKENS.errText }}>
+                  预检未达标：{agentItem.quickPrecheck.issues.join('；') || agentItem.quickPrecheck.summary}
                 </div>
               )}
 
