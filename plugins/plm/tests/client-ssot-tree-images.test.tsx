@@ -480,18 +480,12 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     });
 
     // Defaults to level-2 (lines + families) with internal codes hidden
-    expect(container.querySelector('[data-slot="hierarchy-tree-table"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy();
     expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeNull();
     expect(container.textContent).not.toContain('EL.1');
     expect(container.textContent).not.toContain('SER-EL-FREEFIELD');
 
-    // Expand all levels via HierarchyTreeTable built-in depth control (`展开全部`)
-    fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
-    await waitFor(() => {
-      expect(screen.getByText('自由场标准传声器 A1')).toBeTruthy();
-    });
-
-    // Strict 5 canonical line groups rendered; ZERO department groups!
+    // Strict 5 canonical line groups rendered at level-2; ZERO department groups!
     const lineGroups = Array.from(container.querySelectorAll('[data-product-line-group]')).map(
       (el) => el.getAttribute('data-product-line-group'),
     );
@@ -499,6 +493,12 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(container.textContent).not.toContain('电声销售部');
     expect(container.textContent).not.toContain('工业销售部');
     expect(container.textContent).not.toContain('公研中心');
+
+    // Expand all levels via CollectionView grid tree built-in depth control (`展开全部`)
+    fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
+    await waitFor(() => {
+      expect(screen.getByText('自由场标准传声器 A1')).toBeTruthy();
+    });
 
     // Text-only 4 Segmented Tabs: 列表 | 卡片 | 生命周期 | 数据对账
     const tabLabels = Array.from(container.querySelectorAll('[data-products-tab]')).map((el) =>
@@ -522,11 +522,20 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(container.textContent).toContain('SAP 10010101');
     expect(container.querySelector('[data-product-maturity="M4"]')).toBeTruthy();
     expect(container.querySelector('[data-product-maturity="M3"]')).toBeTruthy();
-    expect(container.querySelector('[data-product-maturity="M1"]')).toBeTruthy();
     expect(container.textContent).toContain('20Hz–20kHz · 灵敏度 50mV/Pa');
+    fireEvent.click(screen.getByRole('button', { name: '平铺' }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-product-maturity="M1"]')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '层级' }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeTruthy();
+    });
 
     // Tree row renders 32px thumb via authenticated proxy (plmWorkbench:productImageServe)
-    const micRow = container.querySelector('[data-product-card="EL-MIC-01"]')?.closest('tr');
+    const micRow = container
+      .querySelector('[data-product-card="EL-MIC-01"]')
+      ?.closest('[role="row"][row-id]');
     await waitFor(() => {
       const thumbBox = micRow?.querySelector('[data-product-image-box="thumb"]');
       expect(thumbBox?.getAttribute('data-loaded')).toBe('true');
@@ -539,13 +548,29 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     ).toBe(true);
 
     // Collapsing Series hides its model row
-    const seriesRow = container.querySelector('[data-product-series-group="SER-EL-FREEFIELD"]')?.closest('tr');
-    const seriesToggle = seriesRow?.querySelector<HTMLButtonElement>('button.sw-tree-toggle');
-    expect(seriesRow?.getAttribute('aria-expanded')).toBe('true');
+    const seriesRowId = container
+      .querySelector('[data-product-series-group="SER-EL-FREEFIELD"]')
+      ?.closest('[role="row"][row-id]')
+      ?.getAttribute('row-id');
+    const seriesToggle = seriesRowId
+      ? container.querySelector<HTMLButtonElement>(
+          `[role="row"][row-id="${seriesRowId}"] button[data-slot="grid-tree-toggle"]`,
+        )
+      : null;
+    expect(seriesToggle?.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(seriesToggle!);
-    expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeNull();
-    fireEvent.click(seriesToggle!);
-    expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeNull();
+    });
+    const seriesToggleAfter = seriesRowId
+      ? container.querySelector<HTMLButtonElement>(
+          `[role="row"][row-id="${seriesRowId}"] button[data-slot="grid-tree-toggle"]`,
+        )
+      : null;
+    fireEvent.click(seriesToggleAfter!);
+    await waitFor(() => {
+      expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeTruthy();
+    });
 
     // Switch to Card View (`卡片`) — uses shared VisualThumbnailGrid / VisualThumbnailCard on frameless surface
     const cardsTab = screen.getByRole('tab', { name: '卡片' });

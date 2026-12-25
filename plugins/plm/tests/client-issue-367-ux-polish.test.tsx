@@ -191,7 +191,8 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
     );
 
     await waitFor(() => {
-      expect(container.querySelector('[data-slot="hierarchy-tree-table"]')).toBeTruthy();
+      expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy();
+      expect(container.querySelector('[role="row"][row-id]')).toBeTruthy();
     });
 
     // 4 tabs: 列表 | 卡片 | 生命周期 | 数据对账
@@ -213,22 +214,30 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
     expect(container.textContent).toContain('电声产品线');
     expect(container.textContent).toContain('传感产品线');
 
-    // Defaults to level-2 expansion (`收至二级`)
-    expect(screen.getByRole('button', { name: '收至二级' }).getAttribute('aria-pressed')).toBe('true');
+    // Defaults to level-2 expansion (lines + families visible, products collapsed)
     expect(container.querySelector('[data-product-card="EL-MIC-100"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-product-card="EL-MIC-100"]')).toBeTruthy();
+    });
     expect(container.textContent).toContain('待归类');
 
     // Empty series visible by default; toggling `隐藏空分组` hides then reveals it
     expect(container.querySelector('[data-empty-series-row="SER-EL-EMPTY"]')).toBeTruthy();
     const hideSwitch = screen.getByLabelText('隐藏空分组');
     fireEvent.click(hideSwitch);
-    expect(container.querySelector('[data-empty-series-row="SER-EL-EMPTY"]')).toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-empty-series-row="SER-EL-EMPTY"]')).toBeNull();
+    });
     fireEvent.click(hideSwitch);
-    expect(container.querySelector('[data-empty-series-row="SER-EL-EMPTY"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('[data-empty-series-row="SER-EL-EMPTY"]')).toBeTruthy();
+    });
 
     // Clicking product row opens Plan B right drawer; clicking detail button enters fullscreen detail
-    const productRow = container.querySelector('[data-product-card="EL-MIC-100"]')?.closest('tr') as HTMLElement;
+    const productRow = container
+      .querySelector('[data-product-card="EL-MIC-100"]')
+      ?.closest('[role="row"][row-id]') as HTMLElement;
     fireEvent.click(productRow);
     expect(container.querySelector('[data-product-preview-drawer="true"]')).toBeTruthy();
     expect(onOpenProduct).not.toHaveBeenCalled();
@@ -237,9 +246,13 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
     fireEvent.click(detailBtn);
     expect(onOpenProduct).toHaveBeenCalledWith('101');
 
-    // Toggle to flat table mode via HierarchyTreeTable built-in toggle
+    // Toggle to flat table mode via CollectionView grid tree built-in toggle
     fireEvent.click(screen.getByRole('button', { name: '平铺' }));
-    expect(container.querySelector('[data-slot="hierarchy-tree-table"] [role="grid"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="collection-grid-tree"]')?.getAttribute('data-view-mode')).toBe(
+        'flat',
+      );
+    });
     expect(container.textContent).toContain('待归类');
   });
 

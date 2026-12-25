@@ -2,7 +2,8 @@ import { useProductHubStyles } from './productHubStyles';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
-  HierarchyTreeTable,
+  CollectionView,
+  DetailDrawer,
   type HierarchyTreeColumn,
   type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
@@ -75,7 +76,6 @@ import {
 } from './ProductThumbImage';
 import { ProductTreeSsotDrawer, type TreeSsotDrawerTarget } from './ProductTreeSsotDrawer';
 
-import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { ProductReconciliation } from '../components/ProductReconciliation';
 
 export type ProductsDirectoryViewMode = 'tree' | 'list' | 'cards' | 'lifecycle' | 'issues';
@@ -173,6 +173,15 @@ function matchesStageFilter(stage: ProductLifecycleStage, selected: string[]): b
 
 function resolveProductKey(p: RdProductItem): string {
   return p.id !== null ? String(p.id) : p.product_code;
+}
+
+function getProductTreeItemId(item: ProductTreeNodeData): string {
+  if (item.kind === 'line') return `line:${item.lineNode.lineCode}`;
+  if (item.kind === 'family') return `family:${item.parentLineCode}:${item.familyNode.familyCode}`;
+  if (item.kind === 'series') {
+    return `series:${item.parentLineCode}:${item.parentFamilyCode}:${item.seriesNode.seriesKey}`;
+  }
+  return `product:${resolveProductKey(item.product)}`;
 }
 
 function resolvePrimaryImageId(p: RdProductItem): number | null {
@@ -1229,6 +1238,49 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     [allFamilies, allSeries, canWrite, onOpenProduct, versionTrackStats],
   );
 
+  const hierarchyFlatItems = useMemo<ProductTreeNodeData[]>(() => {
+    const items: ProductTreeNodeData[] = [];
+    const visit = (nodes: readonly HierarchyTreeNode<ProductTreeNodeData>[]) => {
+      for (const node of nodes) {
+        items.push(node.data);
+        if (node.children && node.children.length > 0) {
+          visit(node.children);
+        }
+      }
+    };
+    visit(hierarchyNodes);
+    return items;
+  }, [hierarchyNodes]);
+
+  const productByTreeRowId = useMemo(() => {
+    const map = new Map<string, RdProductItem>();
+    for (const product of filteredProducts) {
+      map.set(`product:${resolveProductKey(product)}`, product);
+    }
+    return map;
+  }, [filteredProducts]);
+
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="columnheader"], .ag-header, [data-slot="grid-tree-toolbar"]',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const product = productByTreeRowId.get(rowId);
+      if (product) {
+        setPreviewProduct(product);
+      }
+    },
+    [productByTreeRowId],
+  );
+
   const cardsContainerRef = useRef<HTMLDivElement | null>(null);
 
   const cardImageSources = useMemo<ProductImageSource[]>(
@@ -1485,30 +1537,40 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
             <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadData()} />
           ) : (
             <>
-              {/* 1. Shared HierarchyTreeTable (Hierarchy + Flat Mode Toggle + Level Collapse + Empty Filter) */}
+              {/* 1. Shared CollectionView Tree Grid (AG Grid v37 + Hierarchy/Flat Toggle + Empty Filter) */}
               <TabsContent value="list">
                 <div data-products-view="list">
                   {hasActiveFilters && filteredProducts.length === 0 ? (
                     <WorkbenchEmpty message="当前筛选条件下暂无产品记录" />
                   ) : (
-                    <HierarchyTreeTable
-                      key={hasActiveFilters ? 'filtered' : 'browse'}
-                      aria-label="产品目录树表"
-                      firstColumnLabel="产品目录"
-                      nodes={hierarchyNodes}
-                      columns={hierarchyColumns}
-                      density="comfortable"
-                      showCounts
-                      showModeToggle
-                      showEmptyFilter
-                      defaultExpandedLevel={hasActiveFilters ? Infinity : 2}
-                      selectedId={previewProduct ? `product:${resolveProductKey(previewProduct)}` : null}
-                      onSelect={(node) => {
-                        if (node.data.kind === 'product') {
-                          setPreviewProduct(node.data.product);
-                        }
-                      }}
-                    />
+                    <div onClick={handleDelegatedRowClick}>
+                      <CollectionView<ProductTreeNodeData>
+                        key={hasActiveFilters ? 'filtered' : 'browse'}
+                        label="产品目录树表"
+                        manual
+                        items={hierarchyFlatItems}
+                        getItemId={getProductTreeItemId}
+                        totalCount={filteredProducts.length}
+                        modes={['tree']}
+                        defaultDisplayMode="tree"
+                        tableEngine="grid"
+                        density="compact"
+                        searchable={false}
+                        activeId={previewProduct ? `product:${resolveProductKey(previewProduct)}` : null}
+                        tree={{
+                          'aria-label': '产品目录树表',
+                          firstColumnLabel: '产品目录',
+                          nodes: hierarchyNodes,
+                          columns: hierarchyColumns,
+                          density: 'compact',
+                          stickyFirstColumn: true,
+                          showCounts: true,
+                          showModeToggle: true,
+                          showEmptyFilter: true,
+                          defaultExpandedLevel: hasActiveFilters ? Infinity : 2,
+                        }}
+                      />
+                    </div>
                   )}
 
                   {catalog && catalog.unlinkedProjects.length > 0 && (
