@@ -1,16 +1,15 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
-import React from 'react';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type {
   ParamTemplateRecord,
   ParametricSearchHit,
 } from '../../shared/parametric-lib/index';
 import {
-  BORDER_SUBTLE,
-  CARD_STYLE,
   ReuseGradePill,
-  SURFACE_BASE,
-  SURFACE_MUTED,
-  TEXT_MUTED,
   TEXT_SECONDARY,
 } from './parametricLibStyles';
 
@@ -22,82 +21,120 @@ export interface ParametricResultsTableProps {
   onSelectPart?: (hit: ParametricSearchHit) => void;
 }
 
+const LIST_ONLY_MODES = ['list'] as const;
+const getParamHitId = (hit: ParametricSearchHit) => hit.sap_code;
+
 export const ParametricResultsTable: React.FC<ParametricResultsTableProps> = ({
   rows,
   total,
   searching,
   visibleColumns,
   onSelectPart,
-}) => (
-  <section style={{ ...CARD_STYLE, padding: 0, overflow: 'hidden' }}>
-    <div
-      style={{
-        padding: '10px 14px',
-        borderBottom: BORDER_SUBTLE,
-        backgroundColor: SURFACE_MUTED,
-        fontSize: 12,
-        color: TEXT_SECONDARY,
-        display: 'flex',
-        justifyContent: 'space-between',
-      }}
-    >
-      <span>匹配物料列表</span>
-      <span data-testid="parametric-search-total">共 {total} 条</span>
-    </div>
+}) => {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
 
-    <Table
-      data-testid="parametric-results-table"
-      style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}
-    >
-      <thead>
-        <tr style={{ backgroundColor: SURFACE_BASE, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
-          <th style={{ padding: '8px 10px', fontWeight: 600 }}>SAP 料号</th>
-          <th style={{ padding: '8px 10px', fontWeight: 600 }}>物料名称</th>
-          <th style={{ padding: '8px 10px', fontWeight: 600 }}>优选等级</th>
-          {visibleColumns.map((col) => (
-            <th key={col.param_key} style={{ padding: '8px 10px', fontWeight: 600 }}>
-              {col.param_label}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.length === 0 ? (
-          <tr>
-            <td
-              colSpan={3 + visibleColumns.length}
-              style={{ padding: 20, textAlign: 'center', color: TEXT_MUTED }}
-            >
-              {searching ? '正在按 SI 参数检索…' : '当前筛选条件下暂无匹配物料'}
-            </td>
-          </tr>
-        ) : (
-          rows.map((hit) => (
-            <tr
-              key={hit.sap_code}
-              data-testid={`search-hit-${hit.sap_code}`}
-              onClick={() => onSelectPart?.(hit)}
-              style={{
-                borderBottom: BORDER_SUBTLE,
-                cursor: onSelectPart ? 'pointer' : 'default',
-              }}
-            >
-              <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontWeight: 500 }}>
-                {hit.sap_code}
-              </td>
-              <td style={{ padding: '8px 10px' }}>{hit.name}</td>
-              <td style={{ padding: '8px 10px' }}>
-                <ReuseGradePill grade={hit.reuse_grade} />
-              </td>
-              {visibleColumns.map((col) => (
-                <td key={col.param_key} style={{ padding: '8px 10px', color: TEXT_SECONDARY }}>
-                  {hit.params[col.param_key]?.raw_display_value ?? '—'}
-                </td>
-              ))}
-            </tr>
-          ))
-        )}
-      </tbody>
-    </Table>
-  </section>
-);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const onSelectRef = useRef(onSelectPart);
+  onSelectRef.current = onSelectPart;
+
+  const handleActiveIdChange = useCallback((id: string | null) => {
+    if (!id || !onSelectRef.current) return;
+    const hit = rowsRef.current.find((r) => r.sap_code === id);
+    if (hit) onSelectRef.current(hit);
+  }, []);
+
+  const columns = useMemo<readonly CollectionColumnOption<ParametricSearchHit>[]>(() => {
+    const cols: CollectionColumnOption<ParametricSearchHit>[] = [
+      {
+        key: 'sap_code',
+        label: 'SAP 料号',
+        primary: true,
+        pinned: 'left',
+        width: 164,
+        minWidth: 136,
+        filter: true,
+        render: (hit) => (
+          <span
+            data-testid={`search-hit-${hit.sap_code}`}
+            style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 500 }}
+          >
+            {hit.sap_code}
+          </span>
+        ),
+      },
+      {
+        key: 'name',
+        label: '物料名称',
+        minWidth: 200,
+        filter: true,
+        render: (hit) => <span>{hit.name}</span>,
+      },
+      {
+        key: 'reuse_grade',
+        label: '优选等级',
+        width: 128,
+        minWidth: 108,
+        filter: true,
+        filterValueGetter: (hit) => hit.reuse_grade ?? '',
+        render: (hit) => <ReuseGradePill grade={hit.reuse_grade} />,
+      },
+    ];
+
+    for (const col of visibleColumns) {
+      cols.push({
+        key: `param_${col.param_key}`,
+        label: col.param_label,
+        minWidth: 112,
+        filter: true,
+        filterValueGetter: (hit) => hit.params[col.param_key]?.raw_display_value ?? '',
+        render: (hit) => (
+          <span style={{ color: TEXT_SECONDARY }}>
+            {hit.params[col.param_key]?.raw_display_value ?? '—'}
+          </span>
+        ),
+      });
+    }
+
+    return cols;
+  }, [visibleColumns]);
+
+  return (
+    <section data-testid="parametric-results-table" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div
+        style={{
+          fontSize: 12,
+          color: TEXT_SECONDARY,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: '2px 2px',
+        }}
+      >
+        <span>匹配物料列表</span>
+        <span data-testid="parametric-search-total">共 {total} 条</span>
+      </div>
+
+      <CollectionView<ParametricSearchHit>
+        label="参数检索结果"
+        manual
+        items={rows}
+        getItemId={getParamHitId}
+        totalCount={total}
+        columns={columns}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        exportable
+        searchable={false}
+        loading={searching}
+        loadingMessage="正在按 SI 参数检索…"
+        emptyTitle="当前筛选条件下暂无匹配物料"
+        onActiveIdChange={onSelectPart ? handleActiveIdChange : undefined}
+      />
+    </section>
+  );
+};

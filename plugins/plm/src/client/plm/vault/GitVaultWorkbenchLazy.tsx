@@ -1,7 +1,12 @@
-import { Button, StatusPill, Table } from '@soundworkbench/workbench-kit/patterns';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { Box, ChevronDown, ChevronRight, Cpu, FileText, Layers, type LucideIcon } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
+import { ensureKitRecordsStyles } from '../../ui/WorkbenchDensity';
 import { RdSelect } from '../../ui/RdSelect';
 import { Overlay } from '../../ui/Overlay';
 import { encryptedUpload, readBlobAsBase64 } from './vaultShared.js';
@@ -87,6 +92,81 @@ export interface TreeFileRow {
 }
 
 const DEFAULT_SPACE_KEY = 'product-main';
+const LIST_ONLY_MODES = ['list'] as const;
+
+interface DlpAuditRow {
+  event: string;
+  count: number;
+  result: string;
+}
+
+interface TagEntryRow {
+  path: string;
+  oid: string;
+}
+
+const DLP_AUDIT_COLUMNS: readonly CollectionColumnOption<DlpAuditRow>[] = [
+  {
+    key: 'event',
+    label: '审计项目',
+    primary: true,
+    pinned: 'left',
+    minWidth: 180,
+    filter: true,
+    render: (row) => <span>{row.event}</span>,
+  },
+  {
+    key: 'count',
+    label: '统计次数',
+    align: 'right',
+    width: 112,
+    minWidth: 96,
+    filter: true,
+    filterValueGetter: (row) => row.count,
+    render: (row) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{row.count}</span>,
+  },
+  {
+    key: 'result',
+    label: '安全态势说明',
+    minWidth: 200,
+    filter: true,
+    render: (row) => <span>{row.result}</span>,
+  },
+];
+
+const TAG_ENTRY_COLUMNS: readonly CollectionColumnOption<TagEntryRow>[] = [
+  {
+    key: 'domain',
+    label: '专业域',
+    width: 112,
+    minWidth: 96,
+    filter: true,
+    filterValueGetter: (entry) =>
+      VAULT_DOMAIN_META.find((d) => d.key === classifyVaultDomain(entry.path))?.label ?? '结构',
+    render: (entry) => {
+      const domain = VAULT_DOMAIN_META.find((d) => d.key === classifyVaultDomain(entry.path));
+      return <StatusPill tone="quiet">{domain?.label ?? '结构'}</StatusPill>;
+    },
+  },
+  {
+    key: 'path',
+    label: '受控文件路径',
+    primary: true,
+    pinned: 'left',
+    minWidth: 220,
+    filter: true,
+    render: (entry) => <span>{entry.path}</span>,
+  },
+  {
+    key: 'oid',
+    label: '快照标识',
+    width: 148,
+    minWidth: 120,
+    filter: true,
+    filterValueGetter: (entry) => shortSnapshotCode(entry.oid),
+    render: (entry) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{shortSnapshotCode(entry.oid)}</span>,
+  },
+];
 
 function formatIsoShort(iso?: string | null): string {
   if (!iso) return '—';
@@ -163,6 +243,9 @@ export function GitVaultWorkbenchLazy({
   defaultPackageCode,
   onToast,
 }: GitVaultWorkbenchLazyProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
   const capCtx = useWorkbenchCapabilities();
   const roles = capCtx?.roles ?? [];
   const isAdmin = Boolean(capCtx?.isAdmin);
@@ -932,6 +1015,112 @@ export function GitVaultWorkbenchLazy({
       </div>
     ) : null;
 
+  const visibleDomainRows = useMemo<TreeFileRow[]>(() => {
+    const out: TreeFileRow[] = [];
+    for (const domain of VAULT_DOMAIN_META) {
+      if (!collapsedDomains[domain.key]) {
+        out.push(...groupedDomainFiles[domain.key]);
+      }
+    }
+    return out;
+  }, [collapsedDomains, groupedDomainFiles]);
+
+  const versionSpaceColumns = useMemo<readonly CollectionColumnOption<TreeFileRow>[]>(() => {
+    const cols: CollectionColumnOption<TreeFileRow>[] = [
+      {
+        key: 'path',
+        label: '同源工程文件（四域分类）',
+        primary: true,
+        pinned: 'left',
+        minWidth: 260,
+        filter: true,
+        filterValueGetter: (row) => {
+          const domainLabel = VAULT_DOMAIN_META.find((d) => d.key === row.domain)?.label ?? '结构';
+          return `${domainLabel} ${row.path}`;
+        },
+        render: (row) => {
+          const domain = VAULT_DOMAIN_META.find((d) => d.key === row.domain);
+          return (
+            <div
+              data-vault-file-row={row.path}
+              style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+            >
+              <StatusPill tone="quiet">{domain?.label ?? '结构'}</StatusPill>
+              <span>{row.path}</span>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'versionLabel',
+        label: '当前版本',
+        width: 148,
+        minWidth: 120,
+        filter: true,
+        render: (row) => <span>{row.versionLabel}</span>,
+      },
+      {
+        key: 'lock',
+        label: '独占检出状态',
+        width: 220,
+        minWidth: 168,
+        filter: true,
+        filterValueGetter: (row) =>
+          row.lock
+            ? `成员 #${row.lock.owner_user_id}（${formatRoleChineseLabel(row.lock.owner_role)}）独占检出`
+            : '可检出',
+        render: (row) =>
+          row.lock ? (
+            <StatusPill tone="warn">
+              成员 #{row.lock.owner_user_id}（{formatRoleChineseLabel(row.lock.owner_role)}）独占检出
+            </StatusPill>
+          ) : (
+            <StatusPill tone="ok">可检出</StatusPill>
+          ),
+      },
+    ];
+
+    if (canWrite) {
+      cols.push({
+        key: 'actions',
+        label: '操作',
+        align: 'right',
+        width: 196,
+        minWidth: 172,
+        render: (row) => {
+          const isLocked = Boolean(row.lock);
+          const isBusy = busyKey === `lock:${row.path}`;
+          return (
+            <div
+              style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isBusy}
+                data-vault-lock-toggle={row.path}
+                onClick={() => void handleToggleLock(row)}
+              >
+                {isBusy ? '处理中…' : isLocked ? '释放锁定' : '检出锁定'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                data-vault-upload-for={row.path}
+                onClick={() => handleOpenUploadForPath(row.path)}
+              >
+                上传新版
+              </Button>
+            </div>
+          );
+        },
+      });
+    }
+
+    return cols;
+  }, [canWrite, busyKey]);
+
   // View 4: 防泄密 (role-gated)
   if (mode === 'dlp_guard') {
     if (!canViewDlp) {
@@ -1091,24 +1280,21 @@ export function GitVaultWorkbenchLazy({
 
           <div style={flatBoxStyle}>
             <strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>最近防泄密审计流水</strong>
-            <Table>
-              <thead>
-                <tr>
-                  <th>审计项目</th>
-                  <th>统计次数</th>
-                  <th>安全态势说明</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditRows.map((row) => (
-                  <tr key={row.event}>
-                    <td>{row.event}</td>
-                    <td>{row.count}</td>
-                    <td>{row.result}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+            <CollectionView<DlpAuditRow>
+              label="防泄密审计流水"
+              manual
+              items={auditRows}
+              getItemId={(row) => row.event}
+              totalCount={auditRows.length}
+              columns={DLP_AUDIT_COLUMNS}
+              modes={LIST_ONLY_MODES}
+              defaultDisplayMode="list"
+              tableEngine="grid"
+              density="compact"
+              exportable
+              searchable={false}
+              emptyTitle="暂无防泄密审计流水"
+            />
           </div>
         </div>
       </div>
@@ -1223,29 +1409,21 @@ export function GitVaultWorkbenchLazy({
                   点击左侧任意正式基线查看该同源快照下的全部配套文件。
                 </div>
               ) : (
-                <Table>
-                  <thead>
-                    <tr>
-                      <th>专业域</th>
-                      <th>受控文件路径</th>
-                      <th>快照标识</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tagEntries.map((entry) => {
-                      const domain = VAULT_DOMAIN_META.find((d) => d.key === classifyVaultDomain(entry.path));
-                      return (
-                        <tr key={entry.path}>
-                          <td>
-                            <StatusPill tone="quiet">{domain?.label ?? '结构'}</StatusPill>
-                          </td>
-                          <td>{entry.path}</td>
-                          <td>{shortSnapshotCode(entry.oid)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </Table>
+                <CollectionView<TagEntryRow>
+                  label="同源配套文件清单"
+                  manual
+                  items={tagEntries}
+                  getItemId={(entry) => entry.path}
+                  totalCount={tagEntries.length}
+                  columns={TAG_ENTRY_COLUMNS}
+                  modes={LIST_ONLY_MODES}
+                  defaultDisplayMode="list"
+                  tableEngine="grid"
+                  density="compact"
+                  exportable
+                  searchable={false}
+                  emptyTitle="暂无同源配套文件"
+                />
               )}
             </div>
           </div>
@@ -1769,117 +1947,65 @@ export function GitVaultWorkbenchLazy({
       <div style={panelBodyStyle}>
         {errorMsg && <div style={mutedBoxStyle}>{errorMsg}</div>}
         {forms}
-        {/* Zero-pixel indentation 4-domain tree table */}
-        <Table data-vault-domain-tree="true">
-          <thead>
-            <tr>
-              <th>同源工程文件（四域分类）</th>
-              <th>当前版本</th>
-              <th>独占检出状态</th>
-              {canWrite && <th>操作</th>}
-            </tr>
-          </thead>
-          <tbody>
+        <div data-vault-domain-tree="true" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {VAULT_DOMAIN_META.map((domain) => {
               const items = groupedDomainFiles[domain.key];
               const isCollapsed = collapsedDomains[domain.key];
               const DomainIcon = VAULT_DOMAIN_ICONS[domain.key];
               return (
-                <React.Fragment key={domain.key}>
-                  <tr
-                    data-vault-domain-group={domain.key}
-                    style={{ background: 'var(--sw-muted-surface)', cursor: 'pointer' }}
-                    onClick={() =>
-                      setCollapsedDomains((prev) => ({ ...prev, [domain.key]: !prev[domain.key] }))
-                    }
-                  >
-                    <td colSpan={canWrite ? 4 : 3} style={{ paddingLeft: 12, fontWeight: 600 }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        {isCollapsed ? (
-                          <ChevronRight
-                            size={14}
-                            aria-hidden="true"
-                            style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }}
-                          />
-                        ) : (
-                          <ChevronDown
-                            size={14}
-                            aria-hidden="true"
-                            style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }}
-                          />
-                        )}
-                        <DomainIcon
-                          size={14}
-                          aria-hidden={true}
-                          style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }}
-                        />
-                        <span>{domain.label}</span>
-                        <span style={{ marginLeft: 4, fontSize: 12, fontWeight: 400, color: 'var(--sw-muted-text)' }}>
-                          {domain.hint} · {items.length} 件
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                  {!isCollapsed &&
-                    items.map((row) => {
-                      const isLocked = Boolean(row.lock);
-                      const isBusy = busyKey === `lock:${row.path}`;
-                      return (
-                        <tr key={row.path} data-vault-file-row={row.path}>
-                          <td style={{ paddingLeft: 12 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <StatusPill tone="quiet">{domain.label}</StatusPill>
-                              <span>{row.path}</span>
-                            </div>
-                          </td>
-                          <td>{row.versionLabel}</td>
-                          <td>
-                            {isLocked ? (
-                              <StatusPill tone="warn">
-                                成员 #{row.lock?.owner_user_id}（{formatRoleChineseLabel(row.lock?.owner_role)}）独占检出
-                              </StatusPill>
-                            ) : (
-                              <StatusPill tone="ok">可检出</StatusPill>
-                            )}
-                          </td>
-                          {canWrite && (
-                            <td>
-                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                <Button
-                                  variant="outline"
-                                  disabled={isBusy}
-                                  data-vault-lock-toggle={row.path}
-                                  onClick={() => void handleToggleLock(row)}
-                                >
-                                  {isBusy ? '处理中…' : isLocked ? '释放锁定' : '检出锁定'}
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  data-vault-upload-for={row.path}
-                                  onClick={() => handleOpenUploadForPath(row.path)}
-                                >
-                                  上传新版
-                                </Button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                </React.Fragment>
+                <button
+                  key={domain.key}
+                  type="button"
+                  data-vault-domain-group={domain.key}
+                  onClick={() =>
+                    setCollapsedDomains((prev) => ({ ...prev, [domain.key]: !prev[domain.key] }))
+                  }
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '5px 10px',
+                    borderRadius: 6,
+                    border: '1px solid var(--sw-border)',
+                    background: isCollapsed ? 'var(--sw-surface)' : 'var(--sw-muted-surface)',
+                    color: 'var(--sw-text)',
+                    fontSize: 12,
+                    fontWeight: 500,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {isCollapsed ? (
+                    <ChevronRight size={14} aria-hidden="true" style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }} />
+                  ) : (
+                    <ChevronDown size={14} aria-hidden="true" style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }} />
+                  )}
+                  <DomainIcon size={14} aria-hidden="true" style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }} />
+                  <span>{domain.label}</span>
+                  <span style={{ color: 'var(--sw-muted-text)', fontWeight: 400 }}>{items.length} 件</span>
+                </button>
               );
             })}
-            {totalVisibleFiles === 0 && (
-              <tr>
-                <td colSpan={canWrite ? 4 : 3} style={{ textAlign: 'center', color: 'var(--sw-muted-text)', padding: 20 }}>
-                  {canWrite
-                    ? '当前设计分支暂无文件记录，点击右上角「上传新版」录入受控明文工程文件。'
-                    : '当前设计分支暂无文件记录。'}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </Table>
+          </div>
+          <CollectionView<TreeFileRow>
+            label="同源工程文件"
+            manual
+            items={visibleDomainRows}
+            getItemId={(row) => row.path}
+            totalCount={totalVisibleFiles}
+            columns={versionSpaceColumns}
+            modes={LIST_ONLY_MODES}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            exportable
+            searchable={false}
+            loading={loading}
+            loadingMessage="正在加载受控版本空间..."
+            emptyTitle="当前设计分支暂无文件记录"
+            emptyDescription={canWrite ? '点击右上角「上传新版」录入受控明文工程文件。' : undefined}
+          />
+        </div>
       </div>
     </div>
   );

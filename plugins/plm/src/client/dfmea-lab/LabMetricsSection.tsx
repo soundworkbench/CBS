@@ -1,29 +1,32 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import {
   LAB_OVERALL_RESULT_LABELS,
   LAB_OVERALL_RESULTS,
   LAB_TEST_DOMAIN_LABELS,
   LAB_TEST_DOMAINS,
+  type LabMetricTrendSeries,
   type LabMetricsCompareResponse,
   type LabOverallResult,
   type LabTestDomain,
   type LabTestMetricCreateInput,
+  type LabMetricItem,
   type LabTestMetricListFilter,
   type LabTestMetricRecord,
 } from '../../shared/dfmea-lab/index';
 import {
   BORDER_SUBTLE,
-  BTN_PRIMARY_STYLE,
-  BTN_SECONDARY_STYLE,
-  CARD_STYLE,
   formatShortDate,
   INPUT_STYLE,
   LAB_RESULT_DOT_COLOR,
   MarginBadge,
   StatusDot,
-  SURFACE_BASE,
   SURFACE_MUTED,
   TEXT_MUTED,
   TEXT_PRIMARY,
@@ -43,6 +46,57 @@ export interface LabMetricsSectionProps {
   onCompare: (productSapCode: string, domain?: LabTestDomain) => Promise<void>;
 }
 
+const LIST_ONLY_MODES = ['list'] as const;
+const getCompareRowId = (series: LabMetricTrendSeries) => series.group_key;
+const getMetricItemId = (item: LabMetricItem) => item.key;
+
+const REPORT_METRIC_COLUMNS: readonly CollectionColumnOption<LabMetricItem>[] = [
+  {
+    key: 'label',
+    label: '检验指标',
+    primary: true,
+    pinned: 'left',
+    minWidth: 180,
+    filter: true,
+    render: (m) => <span style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{m.label}</span>,
+  },
+  {
+    key: 'targetSpec',
+    label: '目标规格',
+    width: 160,
+    minWidth: 132,
+    filter: true,
+    filterValueGetter: (m) => `${m.targetSpec} ${m.unit}`.trim(),
+    render: (m) => (
+      <span style={{ color: TEXT_SECONDARY }}>
+        {m.targetSpec} {m.unit}
+      </span>
+    ),
+  },
+  {
+    key: 'measuredValue',
+    label: '实测值',
+    width: 150,
+    minWidth: 124,
+    filter: true,
+    filterValueGetter: (m) => `${m.measuredValue} ${m.unit}`.trim(),
+    render: (m) => (
+      <span style={{ fontWeight: 600, color: TEXT_PRIMARY }}>
+        {m.measuredValue} {m.unit}
+      </span>
+    ),
+  },
+  {
+    key: 'margin',
+    label: '余量与判定',
+    width: 164,
+    minWidth: 140,
+    filter: true,
+    filterValueGetter: (m) => `${m.passed ? '通过' : '超标'} ${m.margin}`,
+    render: (m) => <MarginBadge margin={m.margin} passed={m.passed} />,
+  },
+];
+
 export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
   rows,
   countsByDomain,
@@ -54,6 +108,10 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
   onCreate,
   onCompare,
 }) => {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const [showCreate, setShowCreate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [compareSap, setCompareSap] = useState('');
@@ -76,54 +134,159 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
     await onCompare(sap, compareDomain || undefined);
   };
 
+  const compareColumns = useMemo<readonly CollectionColumnOption<LabMetricTrendSeries>[]>(() => {
+    if (!comparison) return [];
+    const cols: CollectionColumnOption<LabMetricTrendSeries>[] = [
+      {
+        key: 'label',
+        label: '关键指标',
+        primary: true,
+        pinned: 'left',
+        minWidth: 180,
+        filter: true,
+        filterValueGetter: (s) => `${s.label} ${LAB_TEST_DOMAIN_LABELS[s.test_domain]} ${s.test_standard}`,
+        render: (s) => (
+          <div style={{ lineHeight: 1.35 }}>
+            <div style={{ fontWeight: 600 }}>{s.label}</div>
+            <div style={{ fontSize: 12, color: TEXT_MUTED }}>
+              {LAB_TEST_DOMAIN_LABELS[s.test_domain]} · {s.test_standard}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'targetSpec',
+        label: '目标规格',
+        width: 156,
+        minWidth: 132,
+        filter: true,
+        filterValueGetter: (s) => `${s.targetSpec} ${!s.limit_changed ? s.unit : ''}`.trim(),
+        render: (s) => (
+          <div style={{ color: TEXT_SECONDARY, lineHeight: 1.35 }}>
+            <div>
+              {s.targetSpec} {!s.limit_changed ? s.unit : ''}
+            </div>
+            {s.limit_changed && (
+              <span
+                data-testid={`limit-changed-${s.key}`}
+                style={{
+                  display: 'inline-block',
+                  marginTop: 2,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  backgroundColor: 'var(--cs-warning-bg)',
+                  color: 'var(--cs-warning-fg)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                限值已变更
+              </span>
+            )}
+          </div>
+        ),
+      },
+    ];
+
+    for (const rev of comparison.hw_revs) {
+      cols.push({
+        key: `rev_${rev}`,
+        label: rev,
+        minWidth: 148,
+        filter: true,
+        filterValueGetter: (s) => {
+          const pt = s.points.find((p) => p.hw_rev.trim().toLowerCase() === rev.trim().toLowerCase());
+          return pt ? `${pt.measuredValue} ${pt.unit}`.trim() : '';
+        },
+        render: (s) => {
+          const pt = s.points.find((p) => p.hw_rev.trim().toLowerCase() === rev.trim().toLowerCase());
+          if (!pt) return <span style={{ color: TEXT_MUTED }}>—</span>;
+          return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span>
+                {pt.measuredValue}
+                {pt.unit && !pt.measuredValue.includes(pt.unit) ? ` ${pt.unit}` : ''}
+              </span>
+              {pt.normalizedValue !== null &&
+                pt.normalizedUnit &&
+                pt.unit.toLowerCase() !== pt.normalizedUnit.toLowerCase() && (
+                  <span style={{ fontSize: 12, color: TEXT_MUTED }}>
+                    (= {pt.normalizedValue} {pt.normalizedUnit})
+                  </span>
+                )}
+              <MarginBadge margin={pt.margin} passed={pt.passed} />
+            </div>
+          );
+        },
+      });
+    }
+
+    cols.push({
+      key: 'deltaSummary',
+      label: '版本变化',
+      width: 136,
+      minWidth: 112,
+      filter: true,
+      render: (s) => (
+        <span
+          style={{
+            fontWeight: 600,
+            color:
+              s.improved === true
+                ? 'var(--cs-success-fg)'
+                : s.improved === false
+                  ? 'var(--cs-danger-fg)'
+                  : TEXT_SECONDARY,
+          }}
+        >
+          {s.deltaSummary}
+        </span>
+      ),
+    });
+
+    return cols;
+  }, [comparison]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div
         style={{
-          ...CARD_STYLE,
-          flexDirection: 'row',
+          display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '10px 14px',
+          gap: 8,
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant={!filter.test_domain || filter.test_domain === 'ALL' ? 'default' : 'outline'}
             onClick={() => onFilterChange({ test_domain: 'ALL', page: 1 })}
-            style={{
-              ...BTN_SECONDARY_STYLE,
-              backgroundColor:
-                !filter.test_domain || filter.test_domain === 'ALL' ? TEXT_PRIMARY : SURFACE_BASE,
-              color:
-                !filter.test_domain || filter.test_domain === 'ALL' ? 'var(--primary-foreground)' : TEXT_PRIMARY,
-            }}
           >
             全部域
-          </button>
+          </Button>
           {LAB_TEST_DOMAINS.map((d) => {
             const active = filter.test_domain === d;
             return (
-              <button
+              <Button
                 key={d}
                 type="button"
+                size="sm"
+                variant={active ? 'default' : 'outline'}
                 data-testid={`lab-domain-tab-${d}`}
                 onClick={() => onFilterChange({ test_domain: d, page: 1 })}
-                style={{
-                  ...BTN_SECONDARY_STYLE,
-                  backgroundColor: active ? TEXT_PRIMARY : SURFACE_BASE,
-                  color: active ? 'var(--primary-foreground)' : TEXT_PRIMARY,
-                }}
               >
                 <span>{LAB_TEST_DOMAIN_LABELS[d]}</span>
                 <span style={{ opacity: 0.75 }}>({countsByDomain[d] ?? 0})</span>
-              </button>
+              </Button>
             );
           })}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <input
             aria-label="搜索型式试验报告"
             placeholder="搜索产品料号 / 标准 / 指标..."
@@ -134,38 +297,35 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
           <RdSelect
             aria-label="结论筛选"
             value={filter.overall_result ?? 'ALL'}
-            onValueChange={(nextValue) => onFilterChange({ overall_result: nextValue as LabOverallResult | 'ALL', page: 1 })}
+            onValueChange={(nextValue) =>
+              onFilterChange({ overall_result: nextValue as LabOverallResult | 'ALL', page: 1 })
+            }
             style={{ ...INPUT_STYLE, width: 112 }}
             options={[
               { value: 'ALL', label: '全部结论' },
               ...LAB_OVERALL_RESULTS.map((r) => ({ value: r, label: LAB_OVERALL_RESULT_LABELS[r] })),
             ]}
           />
-          <button
-            type="button"
-            style={BTN_PRIMARY_STYLE}
-            onClick={() => setShowCreate((prev) => !prev)}
-          >
+          <Button type="button" size="sm" variant="default" onClick={() => setShowCreate((prev) => !prev)}>
             {showCreate ? '收起录入' : '+ 录入试验指标'}
-          </button>
+          </Button>
         </div>
       </div>
 
       <div
         style={{
-          ...CARD_STYLE,
-          flexDirection: 'row',
+          display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '9px 14px',
+          gap: 8,
+          padding: '8px 12px',
+          borderRadius: 8,
           backgroundColor: SURFACE_MUTED,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>
-            跨硬件版本指标趋势对比
-          </span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>跨硬件版本指标趋势对比</span>
           <input
             aria-label="对比产品料号"
             placeholder="输入产品 SAP 料号（如 7019999919）"
@@ -183,14 +343,9 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
               ...LAB_TEST_DOMAINS.map((d) => ({ value: d, label: LAB_TEST_DOMAIN_LABELS[d] })),
             ]}
           />
-          <button
-            type="button"
-            disabled={comparing}
-            style={BTN_SECONDARY_STYLE}
-            onClick={handleCompareClick}
-          >
+          <Button type="button" size="sm" variant="outline" disabled={comparing} onClick={handleCompareClick}>
             {comparing ? '对比中...' : '生成版本对比'}
-          </button>
+          </Button>
         </div>
         {comparison && (
           <span style={{ fontSize: 12, color: TEXT_SECONDARY }}>
@@ -200,100 +355,25 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
       </div>
 
       {comparison && comparison.series.length > 0 && (
-        <div style={{ ...CARD_STYLE, padding: 12 }} data-testid="lab-compare-panel">
+        <div data-testid="lab-compare-panel" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>
             {comparison.product_sap_code} 跨硬件版本指标趋势（{comparison.hw_revs.join(' vs ')}）
           </div>
-          <Table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-            <thead>
-              <tr style={{ backgroundColor: SURFACE_MUTED, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
-                <th style={{ padding: '7px 8px' }}>关键指标</th>
-                <th style={{ padding: '7px 8px' }}>目标规格</th>
-                {comparison.hw_revs.map((rev) => (
-                  <th key={rev} style={{ padding: '7px 8px' }}>
-                    {rev}
-                  </th>
-                ))}
-                <th style={{ padding: '7px 8px' }}>版本变化</th>
-              </tr>
-            </thead>
-            <tbody>
-              {comparison.series.map((s) => (
-                <tr key={s.group_key} style={{ borderBottom: BORDER_SUBTLE }}>
-                  <td style={{ padding: '7px 8px' }}>
-                    <div style={{ fontWeight: 600 }}>{s.label}</div>
-                    <div style={{ fontSize: 12, color: TEXT_MUTED }}>
-                      {LAB_TEST_DOMAIN_LABELS[s.test_domain]} · {s.test_standard}
-                    </div>
-                  </td>
-                  <td style={{ padding: '7px 8px', color: TEXT_SECONDARY }}>
-                    <div>
-                      {s.targetSpec} {!s.limit_changed ? s.unit : ''}
-                    </div>
-                    {s.limit_changed && (
-                      <span
-                        data-testid={`limit-changed-${s.key}`}
-                        style={{
-                          display: 'inline-block',
-                          marginTop: 2,
-                          padding: '1px 6px',
-                          borderRadius: 999,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          backgroundColor: 'var(--cs-warning-bg)',
-                          color: 'var(--cs-warning-fg)',
-                          border: '1px solid var(--border)',
-                        }}
-                      >
-                        限值已变更
-                      </span>
-                    )}
-                  </td>
-                  {comparison.hw_revs.map((rev) => {
-                    const pt = s.points.find(
-                      (p) => p.hw_rev.trim().toLowerCase() === rev.trim().toLowerCase(),
-                    );
-                    return (
-                      <td key={rev} style={{ padding: '7px 8px' }}>
-                        {pt ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span>
-                              {pt.measuredValue}
-                              {pt.unit && !pt.measuredValue.includes(pt.unit) ? ` ${pt.unit}` : ''}
-                            </span>
-                            {pt.normalizedValue !== null &&
-                              pt.normalizedUnit &&
-                              pt.unit.toLowerCase() !== pt.normalizedUnit.toLowerCase() && (
-                                <span style={{ fontSize: 12, color: TEXT_MUTED }}>
-                                  (= {pt.normalizedValue} {pt.normalizedUnit})
-                                </span>
-                              )}
-                            <MarginBadge margin={pt.margin} passed={pt.passed} />
-                          </div>
-                        ) : (
-                          <span style={{ color: TEXT_MUTED }}>—</span>
-                        )}
-                      </td>
-                    );
-                  })}
-                  <td
-                    style={{
-                      padding: '7px 8px',
-                      fontWeight: 600,
-                      color:
-                        s.improved === true
-                          ? 'var(--cs-success-fg)'
-                          : s.improved === false
-                            ? 'var(--cs-danger-fg)'
-                            : TEXT_SECONDARY,
-                    }}
-                  >
-                    {s.deltaSummary}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+          <CollectionView<LabMetricTrendSeries>
+            label="跨硬件版本指标趋势"
+            manual
+            items={comparison.series}
+            getItemId={getCompareRowId}
+            totalCount={comparison.series.length}
+            columns={compareColumns}
+            modes={LIST_ONLY_MODES}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            exportable
+            searchable={false}
+            emptyTitle="暂无版本对比指标"
+          />
         </div>
       )}
 
@@ -306,16 +386,20 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
       )}
 
       {loading && rows.length === 0 ? (
-        <div style={{ ...CARD_STYLE, textAlign: 'center', color: TEXT_MUTED, padding: 24 }}>
+        <div style={{ textAlign: 'center', color: TEXT_MUTED, padding: 24 }}>
           正在加载型式试验指标库...
         </div>
       ) : rows.length === 0 ? (
-        <div style={{ ...CARD_STYLE, textAlign: 'center', color: TEXT_MUTED, padding: 24 }}>
+        <div style={{ textAlign: 'center', color: TEXT_MUTED, padding: 24 }}>
           暂无匹配的型式试验结构化指标记录
         </div>
       ) : (
         rows.map((report) => (
-          <div key={report.id} style={CARD_STYLE} data-testid={`lab-report-${report.id}`}>
+          <div
+            key={report.id}
+            data-testid={`lab-report-${report.id}`}
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
             <div
               style={{
                 display: 'flex',
@@ -323,6 +407,7 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 gap: 8,
+                padding: '6px 2px',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -355,32 +440,21 @@ export const LabMetricsSection: React.FC<LabMetricsSectionProps> = ({
               </div>
             </div>
 
-            <Table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-              <thead>
-                <tr style={{ backgroundColor: SURFACE_MUTED, borderBottom: BORDER_SUBTLE, textAlign: 'left' }}>
-                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>检验指标</th>
-                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>目标规格</th>
-                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>实测值</th>
-                  <th style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>余量与判定</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.metrics_json.map((m) => (
-                  <tr key={m.key} style={{ borderBottom: BORDER_SUBTLE }}>
-                    <td style={{ padding: '6px 8px', fontWeight: 500, color: TEXT_PRIMARY }}>{m.label}</td>
-                    <td style={{ padding: '6px 8px', color: TEXT_SECONDARY }}>
-                      {m.targetSpec} {m.unit}
-                    </td>
-                    <td style={{ padding: '6px 8px', fontWeight: 600, color: TEXT_PRIMARY }}>
-                      {m.measuredValue} {m.unit}
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      <MarginBadge margin={m.margin} passed={m.passed} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+            <CollectionView<LabMetricItem>
+              label={`${report.report_code} 试验指标`}
+              manual
+              items={report.metrics_json}
+              getItemId={getMetricItemId}
+              totalCount={report.metrics_json.length}
+              columns={REPORT_METRIC_COLUMNS}
+              modes={LIST_ONLY_MODES}
+              defaultDisplayMode="list"
+              tableEngine="grid"
+              density="compact"
+              exportable
+              searchable={false}
+              emptyTitle="暂无试验指标明细"
+            />
           </div>
         ))
       )}

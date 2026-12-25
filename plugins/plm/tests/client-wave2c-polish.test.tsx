@@ -108,8 +108,10 @@ it('resets vault search and both facets, and keeps the digest exclusive to detai
   expect(props.onLcFilterChange).toHaveBeenCalledWith('ALL');
   rerender(<VaultFilesTable {...props} filteredFiles={[file]} />);
   expect(screen.queryByText('清除全部筛选')).toBeNull();
-  expect(screen.getByRole('table').textContent).not.toContain(file.sha256.slice(0, 12));
-  fireEvent.click(screen.getByText(file.fileName));
+  const fileEl = await screen.findByText(file.fileName);
+  const grid = fileEl.closest('[data-plm-table="vault-files"]')!;
+  expect(grid.textContent).not.toContain(file.sha256.slice(0, 12));
+  fireEvent.click(fileEl);
   expect(props.onOpenPreviewDrawer).toHaveBeenCalledWith(file);
   fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
   const columns = await screen.findByRole('menu');
@@ -135,7 +137,7 @@ function verifyAndCloseSheet(text: string) {
 const audit = { id: 1, created_at: '2026-01-01', updated_at: '2026-01-02', created_by_name: '研发', lock_version: 1 };
 const filters = { loading: false, busy: false, searchQ: '', onSearchChange: vi.fn(), statusFilter: 'ALL' as const, onStatusChange: vi.fn() };
 
-it('hides empty pilot baselines, opens notes on row click and restores populated columns', () => {
+it('hides empty pilot baselines, opens notes on row click and restores populated columns', async () => {
   const props: PilotBatchTabProps = {
     ...filters, trend: null, phaseFilter: 'ALL', onPhaseChange: vi.fn(), onCreateBatch: vi.fn(),
     summary: { totalPlanned: 5, totalBuilt: 5, totalPassed: 4, avgFirstPassYield: 80, passedBatchCount: 0, holdBatchCount: 0 },
@@ -145,15 +147,17 @@ it('hides empty pilot baselines, opens notes on row click and restores populated
       owner_name: '试制', summary_notes: '复测温漂' }],
   };
   const { rerender } = render(<PilotBatchTab {...props} />);
+  const sapEl = await screen.findByText('LAB-1');
   expect(screen.queryByText('软硬件基线')).toBeNull();
-  fireEvent.click(screen.getByText('LAB-1'));
+  fireEvent.click(sapEl);
+  await screen.findByRole('dialog');
   verifyAndCloseSheet('复测温漂');
-  rerender(<PilotBatchTab {...props} rows={[{ ...props.rows[0], hw_rev: 'A2' }]} />);
-  expect(screen.getByText('软硬件基线')).toBeTruthy();
-  expect(screen.getByText('HW: A2')).toBeTruthy();
+  rerender(<PilotBatchTab key="populated" {...props} rows={[{ ...props.rows[0], hw_rev: 'A2' }]} />);
+  expect(await screen.findByText('软硬件基线')).toBeTruthy();
+  expect(await screen.findByText('HW: A2')).toBeTruthy();
 });
 
-it('keeps RMA conversion independent from row preview and shows links once assigned', () => {
+it('keeps RMA conversion independent from row preview and shows links once assigned', async () => {
   const props: RmaFeedbackTabProps = {
     ...filters, severityFilter: 'ALL', onSeverityChange: vi.fn(), onCreateRma: vi.fn(), onConvertToIssue: vi.fn(), onLinkEcr: vi.fn(),
     countsByStatus: { open: 1, analyzing: 0, action_assigned: 0, verified: 0, closed: 0 },
@@ -163,14 +167,16 @@ it('keeps RMA conversion independent from row preview and shows links once assig
       severity: 'major', status: 'open', linked_issue_id: null, linked_ecr_id: null, reported_at: audit.created_at, owner_name: '质量' }],
   };
   const { rerender } = render(<RmaFeedbackTab {...props} />);
+  const convertBtn = await screen.findByText('一键转研发问题');
   expect(screen.queryByText('研发闭环关联')).toBeNull();
-  fireEvent.click(screen.getByText('一键转研发问题'));
+  fireEvent.click(convertBtn);
   expect(props.onConvertToIssue).toHaveBeenCalledWith(props.rows[0]);
   expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByText('增益漂移'));
+  fireEvent.click(await screen.findByText('增益漂移'));
+  await screen.findByRole('dialog');
   verifyAndCloseSheet('SN-A1');
-  rerender(<RmaFeedbackTab {...props} rows={[{ ...props.rows[0], linked_issue_id: 9 }]} />);
-  expect(screen.getByText('已转研发问题 #9')).toBeTruthy();
+  rerender(<RmaFeedbackTab key="linked" {...props} rows={[{ ...props.rows[0], linked_issue_id: 9 }]} />);
+  expect(await screen.findByText('已转研发问题 #9')).toBeTruthy();
 });
 
 it('keeps firmware actions separate and reveals publication data only when present', async () => {

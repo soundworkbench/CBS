@@ -208,7 +208,7 @@ describe('受控图档库设计分支切换与新建回归', () => {
     const { container } = renderPanel();
 
     // Wait for lazy GitVaultWorkbenchLazy to load and show 正式主线
-    const branchSelect = await screen.findByLabelText('切换设计分支');
+    const branchSelect = await screen.findByLabelText('切换设计分支', {}, { timeout: 5000 });
     await waitFor(() => {
       expect(branchSelect.textContent).toContain('正式主线');
       expect(overviewCalls).toBeGreaterThanOrEqual(1);
