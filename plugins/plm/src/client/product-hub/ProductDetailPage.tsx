@@ -3,19 +3,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { APIClientLike } from '@nocobase/client';
 import {
   Button,
-  StatusPill,
-  Table,
-  WorkbenchEmpty,
-  WorkbenchError,
-  WorkbenchLoading,
-} from '@soundworkbench/workbench-kit/patterns';
-import {
+  CollectionView,
   RecordDetailLayout,
   RecordDetailStepper,
   RecordFocusBanner,
   RecordPropertyGroup,
   RecordQuickActions,
   RecordRelatedGroup,
+  StatusPill,
+  WorkbenchEmpty,
+  WorkbenchError,
+  WorkbenchLoading,
   type RecordDetailStep,
   type RecordDetailTab,
   type RecordMiniMetricItem,
@@ -26,12 +24,10 @@ import {
   ArrowRight,
   ChevronLeft,
   ExternalLink,
-  FileText,
   FolderKanban,
   GitBranch,
   Layers,
   Lock,
-  ShieldAlert,
   ShieldCheck,
   Star,
   Trash2,
@@ -58,7 +54,7 @@ import type {
   PlmQualityIssue,
 } from '../../shared/plm/index';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
-import { formatProjectDisplayName, isInternalSyncCode } from '../ui/formatFileSize';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { RdSelect } from '../ui/RdSelect';
@@ -67,9 +63,7 @@ import {
   resolveClientCanonicalLineCode,
 } from './canonicalLines';
 import {
-  DATA_GAP_STATUS_LABELS,
   formatMoneyKOrGap,
-  formatPctOrGap,
   isForbiddenProductHubError,
   LIFECYCLE_KIND_LABELS,
   LIFECYCLE_STAGE_LABELS,
@@ -85,6 +79,19 @@ import {
   type RdProductImageRecord,
   type RdProductItem,
 } from './productHubApi';
+import {
+  BOM_GRID_COLUMNS,
+  buildRequirementColumns,
+  BUSINESS_CASE_COLUMNS,
+  COMPLIANCE_CERT_COLUMNS,
+  ECN_GRID_COLUMNS,
+  ECR_GRID_COLUMNS,
+  OVERVIEW_DATA_GAP_COLUMNS,
+  PLR_REVIEW_COLUMNS,
+  QUALITY_ISSUE_COLUMNS,
+  type ProductBomGridRow,
+  type ProductQualityIssueRow,
+} from './productDetailGridColumns';
 import {
   ProductThumbImage,
   readFileAsBase64,
@@ -186,101 +193,6 @@ export interface ProductDetailPageProps {
   onToast?: (msg: string) => void;
 }
 
-const SCENARIO_ZH: Record<string, string> = {
-  base: '基准',
-  bull: '乐观',
-  bear: '保守',
-};
-
-const BC_STATUS_ZH: Record<string, { label: string; tone: 'ok' | 'info' | 'warn' | 'neutral' }> = {
-  draft: { label: '草稿', tone: 'neutral' },
-  under_review: { label: '评审中', tone: 'info' },
-  baseline_frozen: { label: '基线冻结', tone: 'ok' },
-  superseded: { label: '已替代', tone: 'warn' },
-};
-
-const PLR_COMPLETENESS_ZH: Record<string, { label: string; tone: 'ok' | 'warn' | 'neutral' }> = {
-  verified: { label: '已核验', tone: 'ok' },
-  partial: { label: '待核实', tone: 'warn' },
-  unconnected: { label: '未接入', tone: 'neutral' },
-};
-
-const PLR_WINDOW_ZH: Record<string, string> = {
-  day_90: '上市 90 天',
-  day_180: '上市 180 天',
-  day_365: '上市 365 天',
-};
-
-const REQ_STATUS_ZH: Record<string, { label: string; tone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral' }> = {
-  draft: { label: '草稿', tone: 'neutral' },
-  open: { label: '待评审', tone: 'info' },
-  pending: { label: '待处理', tone: 'neutral' },
-  review: { label: '评审中', tone: 'info' },
-  in_review: { label: '评审中', tone: 'info' },
-  approved: { label: '已批准', tone: 'ok' },
-  in_progress: { label: '开发中', tone: 'info' },
-  doing: { label: '进行中', tone: 'info' },
-  done: { label: '已完成', tone: 'ok' },
-  completed: { label: '已完成', tone: 'ok' },
-  closed: { label: '已关闭', tone: 'ok' },
-  rejected: { label: '已驳回', tone: 'danger' },
-  cancelled: { label: '已取消', tone: 'neutral' },
-  archived: { label: '已归档', tone: 'neutral' },
-};
-
-const CHANGE_STATUS_ZH: Record<string, { label: string; tone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral' }> = {
-  draft: { label: '草稿', tone: 'neutral' },
-  submitted: { label: '已提交', tone: 'info' },
-  open: { label: '待处理', tone: 'info' },
-  pending: { label: '待审批', tone: 'warn' },
-  under_review: { label: '评审中', tone: 'info' },
-  in_review: { label: '评审中', tone: 'info' },
-  reviewing: { label: '评审中', tone: 'info' },
-  approved: { label: '已批准', tone: 'ok' },
-  rejected: { label: '已驳回', tone: 'danger' },
-  implemented: { label: '已实施', tone: 'ok' },
-  released: { label: '已发布', tone: 'ok' },
-  effective: { label: '已生效', tone: 'ok' },
-  closed: { label: '已关闭', tone: 'ok' },
-  cancelled: { label: '已取消', tone: 'neutral' },
-};
-
-const ISSUE_STATUS_ZH: Record<string, { label: string; tone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral' }> = {
-  open: { label: '待处理', tone: 'warn' },
-  new: { label: '新建', tone: 'info' },
-  pending: { label: '待处理', tone: 'warn' },
-  triaged: { label: '已分诊', tone: 'info' },
-  assigned: { label: '已指派', tone: 'info' },
-  in_progress: { label: '处理中', tone: 'info' },
-  investigating: { label: '排查中', tone: 'info' },
-  fixing: { label: '修复中', tone: 'info' },
-  resolved: { label: '已解决', tone: 'ok' },
-  verified: { label: '已验证', tone: 'ok' },
-  closed: { label: '已关闭', tone: 'ok' },
-  reopened: { label: '重开', tone: 'danger' },
-  rejected: { label: '已驳回', tone: 'neutral' },
-  wontfix: { label: '暂不修复', tone: 'neutral' },
-  deferred: { label: '延期处理', tone: 'neutral' },
-};
-
-function resolveStatusMeta(
-  map: Record<string, { label: string; tone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral' }>,
-  raw: string | null | undefined,
-  fallbackTone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral' = 'neutral',
-): { label: string; tone: 'ok' | 'info' | 'warn' | 'danger' | 'neutral' } {
-  const value = (raw ?? '').trim();
-  if (!value) return { label: '未知', tone: 'neutral' };
-  const key = value.toLowerCase();
-  if (map[key]) return map[key]!;
-  if (value === '已生效' || value === '已关闭' || value === '已完成' || value === '已发布') {
-    return { label: value, tone: 'ok' };
-  }
-  if (value === '已驳回' || value === '已作废') {
-    return { label: value, tone: 'danger' };
-  }
-  return { label: value, tone: fallbackTone };
-}
-
 const BOM_TREE_BASE_LEFT = 12;
 const BOM_TREE_INDENT_STEP = 18;
 
@@ -289,113 +201,33 @@ function computeBomContentPadLeft(lvl: number | null | undefined): number {
   return BOM_TREE_BASE_LEFT + depth * BOM_TREE_INDENT_STEP;
 }
 
-interface PrecomputedBomRow {
-  row: PlmBomResponse['rows'][number];
-  rowKey: string;
-  contentPadLeft: number;
-}
+const SECTION_STACK_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 10,
+  minWidth: 0,
+};
 
-const ProductBomRow = React.memo(function ProductBomRow({
-  item,
-  linkedDocsStatus,
-  hasConfirmedDocEntry,
-  docInfo,
-  onJumpBom,
-}: {
-  item: PrecomputedBomRow;
-  linkedDocsStatus: DataSourceState['status'];
-  hasConfirmedDocEntry: boolean;
-  docInfo: BomLinkedDocsEntry | undefined;
-  onJumpBom: (sap: string) => void;
-}) {
-  const { row, contentPadLeft } = item;
-  const filesCount = docInfo?.files.length ?? 0;
-  const releasedCount = docInfo?.signoffSummary.releasedCount ?? 0;
-  const inSignoffCount = docInfo?.signoffSummary.inSignoffCount ?? 0;
-  const hasExLock = Boolean(docInfo?.hasActiveExLock);
-  const firstLock = docInfo?.exGuardLocks[0];
+const COMPACT_STRIP_STYLE: React.CSSProperties = {
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius)',
+  background: 'var(--card)',
+  padding: '12px 16px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 10,
+  minWidth: 0,
+};
 
-  return (
-    <tr
-      data-bom-sap={row.sap}
-      data-clickable="true"
-      onClick={() => onJumpBom(row.sap)}
-    >
-      <td className="tree-cell">
-        <div
-          className="tree-content"
-          style={{ paddingLeft: `${contentPadLeft}px` }}
-        >
-          <button
-            type="button"
-            className="rd-ph-row-link rd-ph-code-mono"
-            data-jump-bom-sap={row.sap}
-            onClick={(ev) => {
-              ev.stopPropagation();
-              onJumpBom(row.sap);
-            }}
-          >
-            <span>{row.sap}</span>
-            <ExternalLink size={11} aria-hidden="true" />
-          </button>
-        </div>
-      </td>
-      <td>{row.part?.name ?? row.note ?? '—'}</td>
-      <td>
-        {row.qty} {row.unit}
-      </td>
-      <td>
-        <div className="rd-ph-meta-chips">
-          {linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle' ? (
-            <StatusPill tone="neutral">核实中…</StatusPill>
-          ) : linkedDocsStatus === 'forbidden' ? (
-            <StatusPill tone="warn">无权查看</StatusPill>
-          ) : linkedDocsStatus === 'error' ? (
-            <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-          ) : !hasConfirmedDocEntry ? (
-            <StatusPill tone="warn">未核实</StatusPill>
-          ) : filesCount > 0 ? (
-            <>
-              <StatusPill tone="info">
-                <FileText size={11} aria-hidden="true" /> {filesCount} 份图档
-              </StatusPill>
-              {releasedCount > 0 && (
-                <StatusPill tone="ok">已签发 {releasedCount}</StatusPill>
-              )}
-              {inSignoffCount > 0 && (
-                <StatusPill tone="warn">签审中 {inSignoffCount}</StatusPill>
-              )}
-            </>
-          ) : (
-            <StatusPill tone="neutral">无图档</StatusPill>
-          )}
-        </div>
-      </td>
-      <td>
-        {linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle' ? (
-          <StatusPill tone="neutral">核实中…</StatusPill>
-        ) : linkedDocsStatus === 'forbidden' ? (
-          <StatusPill tone="warn">无权查看</StatusPill>
-        ) : linkedDocsStatus === 'error' ? (
-          <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-        ) : !hasConfirmedDocEntry ? (
-          <StatusPill tone="warn">未核实</StatusPill>
-        ) : hasExLock ? (
-          <div className="rd-ph-meta-chips">
-            <StatusPill tone="danger">
-              <ShieldAlert size={11} aria-hidden="true" /> 防爆禁替锁
-            </StatusPill>
-            {firstLock?.certNo && (
-              <span className="rd-ph-code-mono">{firstLock.certNo}</span>
-            )}
-          </div>
-        ) : (
-          <StatusPill tone="neutral">无锁</StatusPill>
-        )}
-      </td>
-    </tr>
-  );
-});
+const getDataGapId = (gap: RdDataGapRegistryItem) => gap.metric_key;
+const getBusinessCaseId = (bc: BusinessCaseRecord) => String(bc.id);
+const getPlrReviewId = (plr: PostLaunchReviewRecord) => String(plr.id);
+const getRequirementId = (req: IpdRequirementRecord) => String(req.id);
+const getBomGridRowId = (item: ProductBomGridRow) => item.rowKey;
+const getEcrId = (ecr: PlmEcr) => ecr.ecrNo;
+const getEcnId = (ecn: PlmEcn) => ecn.id;
+const getQualityIssueRowId = (row: ProductQualityIssueRow) => row.rowId;
+const getCertId = (cert: PlmComplianceCert) => cert.certNo;
 
 function matchesProductScope(
   haystack: readonly (string | null | undefined)[],
@@ -766,14 +598,43 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     [versions, selectedVersionId],
   );
 
-  const precomputedBomRows = useMemo<PrecomputedBomRow[]>(() => {
+  const bomGridRows = useMemo<ProductBomGridRow[]>(() => {
     const rows = bomData?.rows ?? [];
-    return rows.map((row, idx) => ({
-      row,
-      rowKey: `${row.sap}-${idx}`,
-      contentPadLeft: computeBomContentPadLeft(row.lvl),
-    }));
-  }, [bomData]);
+    return rows.map((row, idx) => {
+      const hasConfirmedDocEntry =
+        bomLinkedDocsState.status === 'ready' &&
+        Object.prototype.hasOwnProperty.call(bomLinkedDocs, row.sap);
+      return {
+        row,
+        rowKey: `${row.sap}-${idx}`,
+        contentPadLeft: computeBomContentPadLeft(row.lvl),
+        linkedDocsStatus: bomLinkedDocsState.status,
+        hasConfirmedDocEntry,
+        docInfo: hasConfirmedDocEntry ? bomLinkedDocs[row.sap] : undefined,
+      };
+    });
+  }, [bomData, bomLinkedDocs, bomLinkedDocsState.status]);
+
+  const requirementColumns = useMemo(
+    () => buildRequirementColumns(linkedProjects, onOpenProject),
+    [linkedProjects, onOpenProject],
+  );
+
+  const combinedQualityIssueRows = useMemo<ProductQualityIssueRow[]>(
+    () => [
+      ...qualityIssues.map((issue) => ({
+        rowId: `q-${issue.issueNo}`,
+        kind: 'plm' as const,
+        issue,
+      })),
+      ...projectIssues.map((issue) => ({
+        rowId: `i-${issue.id}`,
+        kind: 'project' as const,
+        issue,
+      })),
+    ],
+    [qualityIssues, projectIssues],
+  );
 
   const handleJumpBomRow = useCallback(
     (sap: string) => {
@@ -788,6 +649,55 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       }
     },
     [onNavigatePlmBom, selectedVersion, bomData, navigateToPath],
+  );
+
+  const handleActiveBomRowChange = useCallback(
+    (id: string | null) => {
+      if (!id) return;
+      const found = bomGridRows.find((r) => r.rowKey === id);
+      if (found) handleJumpBomRow(found.row.sap);
+    },
+    [bomGridRows, handleJumpBomRow],
+  );
+
+  const handleActiveEcrChange = useCallback(
+    (id: string | null) => {
+      if (!id) return;
+      navigateToPath(`/plm/plm/changes?tab=ecr&q=${encodeURIComponent(id)}`);
+    },
+    [navigateToPath],
+  );
+
+  const handleActiveEcnChange = useCallback(
+    (id: string | null) => {
+      if (!id) return;
+      navigateToPath(`/plm/plm/changes?tab=ecn&q=${encodeURIComponent(id)}`);
+    },
+    [navigateToPath],
+  );
+
+  const handleActiveQualityIssueChange = useCallback(
+    (id: string | null) => {
+      if (!id) return;
+      const found = combinedQualityIssueRows.find((r) => r.rowId === id);
+      if (!found) return;
+      if (found.kind === 'plm') {
+        const q = found.issue;
+        if (q.projectWorkItemId && onOpenProject) {
+          onOpenProject(q.projectWorkItemId);
+        } else {
+          navigateToPath(`/plm/plm/quality?q=${encodeURIComponent(q.issueNo || q.title)}`);
+        }
+        return;
+      }
+      const iss = found.issue;
+      if (iss.projectId && onOpenProject) {
+        onOpenProject(iss.projectId);
+      } else {
+        navigateToPath(`/plm/ipd/issues?q=${encodeURIComponent(iss.issueCode || iss.title)}`);
+      }
+    },
+    [combinedQualityIssueRows, onOpenProject, navigateToPath],
   );
 
   // Tab 2: Business Case + 90d PLR (STRICTLY zero requests when !canViewBusinessFinancials)
@@ -1444,7 +1354,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            <div className="rd-ph-card">
+            <section style={COMPACT_STRIP_STYLE}>
               <div className="rd-ph-card-head">
                 <h3 className="rd-ph-card-title">显式关联项目摘要</h3>
                 <Button size="sm" variant="ghost" onClick={() => setActiveTab('projects')}>
@@ -1478,54 +1388,31 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   })}
                 </div>
               )}
-            </div>
+            </section>
 
-            <div className="rd-ph-card" data-overview-data-gaps="true">
-              <div className="rd-ph-card-head">
-                <div>
-                  <h3 className="rd-ph-card-title">指标接入与数据缺口状态</h3>
-                  <div className="rd-ph-card-sub">
-                    {canViewBusinessFinancials
-                      ? '包含经营与研发全口径接入状态；未接入指标显式标记「未接入」，不展示 mock 数值'
-                      : '当前为工程角色视图，财务类指标项已自动隐藏隔离'}
+            <section style={SECTION_STACK_STYLE} data-overview-data-gaps="true">
+              <CollectionView<RdDataGapRegistryItem>
+                label="产品指标接入状态"
+                items={visibleOverviewDataGaps}
+                getItemId={getDataGapId}
+                columns={OVERVIEW_DATA_GAP_COLUMNS}
+                searchable={false}
+                tableEngine="grid"
+                density="compact"
+                exportable={{ fileName: `product-data-gaps-${product.product_code}` }}
+                emptyTitle="暂无数据缺口登记项"
+                contextBar={
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <h3 className="rd-ph-card-title">指标接入与数据缺口状态</h3>
+                    <div className="rd-ph-card-sub">
+                      {canViewBusinessFinancials
+                        ? '包含经营与研发全口径接入状态；未接入指标显式标记「未接入」，不展示 mock 数值'
+                        : '当前为工程角色视图，财务类指标项已自动隐藏隔离'}
+                    </div>
                   </div>
-                </div>
-              </div>
-              {visibleOverviewDataGaps.length === 0 ? (
-                <WorkbenchEmpty message="暂无数据缺口登记项" />
-              ) : (
-                <Table aria-label="产品指标接入状态">
-                  <thead>
-                    <tr>
-                      <th>指标项</th>
-                      <th>来源系统</th>
-                      <th>接入状态</th>
-                      <th>缺口说明</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleOverviewDataGaps.map((gap) => {
-                      const st = DATA_GAP_STATUS_LABELS[gap.status] ?? {
-                        label: gap.status,
-                        tone: 'neutral' as const,
-                      };
-                      return (
-                        <tr key={gap.metric_key}>
-                          <td>
-                            <strong>{gap.metric_label}</strong>
-                          </td>
-                          <td>{gap.sourceSystem || '—'}</td>
-                          <td>
-                            <StatusPill tone={st.tone}>{st.label}</StatusPill>
-                          </td>
-                          <td>{gap.gapDescription || '—'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </Table>
-              )}
-            </div>
+                }
+              />
+            </section>
           </>
         )}
 
@@ -1545,119 +1432,65 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <WorkbenchLoading message="正在加载产品商业论证与 90 天复盘摘要…" />
           ) : (
             <>
-              <div className="rd-ph-card" data-product-business-cases="true">
-                <div className="rd-ph-card-head">
-                  <h3 className="rd-ph-card-title">关联商业论证（Charter P&amp;L / NPV / IRR）</h3>
-                  <StatusPill tone="info">共 {businessCases.length} 份方案</StatusPill>
-                </div>
-                {businessCases.length === 0 ? (
-                  <WorkbenchEmpty message="当前产品尚未关联商业论证方案" />
-                ) : (
-                  <Table aria-label="产品关联商业论证">
-                    <thead>
-                      <tr>
-                        <th>方案标题</th>
-                        <th>所属项目</th>
-                        <th>情景</th>
-                        <th>研发投入</th>
-                        <th>NPV</th>
-                        <th>IRR</th>
-                        <th>毛利率</th>
-                        <th>状态</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {businessCases.map((bc) => {
-                        const st = BC_STATUS_ZH[bc.status] ?? {
-                          label: bc.status,
-                          tone: 'neutral' as const,
-                        };
-                        return (
-                          <tr key={bc.id}>
-                            <td>
-                              <strong>{bc.title}</strong>
-                            </td>
-                            <td className="rd-col-nowrap">{formatProjectDisplayName(bc.project_code)}</td>
-                            <td>
-                              <StatusPill tone="info">{SCENARIO_ZH[bc.scenario] ?? bc.scenario}</StatusPill>
-                            </td>
-                            <td>{formatMoneyKOrGap(bc.rd_capex_k + bc.rd_opex_k) ?? '未接入'}</td>
-                            <td>{formatMoneyKOrGap(bc.npv_k) ?? '未接入'}</td>
-                            <td>{formatPctOrGap(bc.irr_pct) ?? '未收回'}</td>
-                            <td>{formatPctOrGap(bc.gross_margin_pct) ?? '未接入'}</td>
-                            <td>
-                              <StatusPill tone={st.tone}>{st.label}</StatusPill>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
-                )}
-              </div>
+              <section style={SECTION_STACK_STYLE} data-product-business-cases="true">
+                <CollectionView<BusinessCaseRecord>
+                  label="产品关联商业论证"
+                  items={businessCases}
+                  getItemId={getBusinessCaseId}
+                  columns={BUSINESS_CASE_COLUMNS}
+                  searchable={false}
+                  tableEngine="grid"
+                  density="compact"
+                  exportable={{ fileName: `product-business-cases-${product.product_code}` }}
+                  emptyTitle="当前产品尚未关联商业论证方案"
+                  contextBar={
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <h3 className="rd-ph-card-title">关联商业论证（Charter P&amp;L / NPV / IRR）</h3>
+                      <StatusPill tone="info">共 {businessCases.length} 份方案</StatusPill>
+                    </div>
+                  }
+                />
+              </section>
 
-              <div className="rd-ph-card" data-product-plr-90d="true">
-                <div className="rd-ph-card-head">
-                  <h3 className="rd-ph-card-title">上市 90 天实绩复盘摘要</h3>
-                  <StatusPill tone="neutral">严格区分实绩与未接入缺口</StatusPill>
-                </div>
+              <section style={SECTION_STACK_STYLE} data-product-plr-90d="true">
                 {plrReviews.length === 0 ? (
-                  <div className="rd-ph-callout">
-                    <StatusPill tone="neutral">未接入</StatusPill>
-                    <span className="rd-ph-card-sub">
-                      当前产品尚无上市 90 天复盘实绩记录，未接入实绩绝不折算为 0 或填充 mock 数据。
-                    </span>
-                  </div>
+                  <>
+                    <div className="rd-ph-card-head">
+                      <h3 className="rd-ph-card-title">上市 90 天实绩复盘摘要</h3>
+                      <StatusPill tone="neutral">严格区分实绩与未接入缺口</StatusPill>
+                    </div>
+                    <div className="rd-ph-callout">
+                      <StatusPill tone="neutral">未接入</StatusPill>
+                      <span className="rd-ph-card-sub">
+                        当前产品尚无上市 90 天复盘实绩记录，未接入实绩绝不折算为 0 或填充 mock 数据。
+                      </span>
+                    </div>
+                  </>
                 ) : (
-                  <Table aria-label="上市90天复盘摘要">
-                    <thead>
-                      <tr>
-                        <th>复盘窗口</th>
-                        <th>实际净营收</th>
-                        <th>实际毛利率</th>
-                        <th>实际出货量</th>
-                        <th>数据完整度</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {plrReviews.map((plr) => {
-                        const revText = formatMoneyKOrGap(plr.actual_net_revenue_k);
-                        const marginText = formatPctOrGap(plr.actual_gross_margin_pct);
-                        const compMeta =
-                          PLR_COMPLETENESS_ZH[plr.data_completeness_status ?? 'unconnected'] ??
-                          PLR_COMPLETENESS_ZH.unconnected;
-                        return (
-                          <tr key={plr.id}>
-                            <td>{PLR_WINDOW_ZH[plr.review_window] ?? plr.review_window}</td>
-                            <td>
-                              {revText ?? <StatusPill tone="neutral">未接入</StatusPill>}
-                            </td>
-                            <td>
-                              {marginText ?? <StatusPill tone="neutral">未接入</StatusPill>}
-                            </td>
-                            <td>
-                              {plr.actual_units !== null && plr.actual_units !== undefined ? (
-                                `${plr.actual_units} 台`
-                              ) : (
-                                <StatusPill tone="neutral">未接入</StatusPill>
-                              )}
-                            </td>
-                            <td>
-                              <StatusPill tone={compMeta.tone}>{compMeta.label}</StatusPill>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
+                  <CollectionView<PostLaunchReviewRecord>
+                    label="上市90天复盘摘要"
+                    items={plrReviews}
+                    getItemId={getPlrReviewId}
+                    columns={PLR_REVIEW_COLUMNS}
+                    searchable={false}
+                    tableEngine="grid"
+                    density="compact"
+                    exportable={{ fileName: `product-plr-90d-${product.product_code}` }}
+                    contextBar={
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <h3 className="rd-ph-card-title">上市 90 天实绩复盘摘要</h3>
+                        <StatusPill tone="neutral">严格区分实绩与未接入缺口</StatusPill>
+                      </div>
+                    }
+                  />
                 )}
-              </div>
+              </section>
             </>
           ))}
 
         {/* 3. Requirements */}
         {activeTab === 'requirements' && (
-          <div className="rd-ph-card" data-product-requirements="true">
+          <section style={SECTION_STACK_STYLE} data-product-requirements="true">
             <div className="rd-ph-card-head">
               <div>
                 <h3 className="rd-ph-card-title">产品关联需求汇总</h3>
@@ -1712,69 +1545,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </div>
                 )}
                 {requirements.length > 0 ? (
-                  <Table aria-label="产品需求列表">
-                    <thead>
-                      <tr>
-                        <th>需求标题</th>
-                        <th>来源项目</th>
-                        <th>优先级</th>
-                        <th>状态</th>
-                        <th>负责人</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {requirements.map((req) => {
-                        const reqProjectId = req.projectId;
-                        const linkedProj = reqProjectId
-                          ? linkedProjects.find((p) => p.work_item_id === reqProjectId)
-                          : undefined;
-                        const projLabel = reqProjectId
-                          ? formatProjectDisplayName(reqProjectId, linkedProj?.name)
-                          : '产品直接需求';
-                        return (
-                          <tr key={req.id}>
-                            <td>
-                              <strong>{req.title}</strong>
-                              {req.reqCode && !isInternalSyncCode(req.reqCode) && (
-                                <div className="rd-ph-code-mono">{req.reqCode}</div>
-                              )}
-                            </td>
-                            <td>
-                              {reqProjectId && onOpenProject ? (
-                                <button
-                                  type="button"
-                                  className="rd-ph-row-link"
-                                  onClick={() => onOpenProject(reqProjectId)}
-                                >
-                                  {projLabel}
-                                </button>
-                              ) : (
-                                <span>{projLabel}</span>
-                              )}
-                            </td>
-                            <td>
-                              <StatusPill tone={req.priority === 'P0' ? 'danger' : 'info'}>
-                                {req.priority}
-                              </StatusPill>
-                            </td>
-                            <td>
-                              {(() => {
-                                const reqSt = resolveStatusMeta(REQ_STATUS_ZH, req.status);
-                                return <StatusPill tone={reqSt.tone}>{reqSt.label}</StatusPill>;
-                              })()}
-                            </td>
-                            <td>{req.ownerName || '待分配'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </Table>
+                  <CollectionView<IpdRequirementRecord>
+                    label="产品需求列表"
+                    items={requirements}
+                    getItemId={getRequirementId}
+                    columns={requirementColumns}
+                    searchable={false}
+                    tableEngine="grid"
+                    density="compact"
+                    exportable={{ fileName: `product-requirements-${product.product_code}` }}
+                    emptyTitle="当前产品及显式绑定项目下暂无需求记录"
+                  />
                 ) : reqState.status === 'ready' ? (
                   <WorkbenchEmpty message="当前产品及显式绑定项目下暂无需求记录" />
                 ) : null}
               </>
             )}
-          </div>
+          </section>
         )}
 
         {/* 4. Projects (Explicit N:M Governance) */}
@@ -1812,72 +1599,74 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
         {/* 6. BOM + Linked Drawings + Ex-Proof Guard */}
         {activeTab === 'bom' && (
-          <div className="rd-ph-card" data-product-bom-tab="true">
-            <div className="rd-ph-card-head">
-              <div>
-                <h3 className="rd-ph-card-title">
-                  <Layers size={15} aria-hidden="true" />
-                  <span>产品版本 BOM 与关联受控图档（只读）</span>
-                </h3>
-                <div className="rd-ph-card-sub">
-                  按产品版本切换查看 BOM 结构、基线冻结号、电子仓图档签审状态与防爆禁替锁
+          <section style={SECTION_STACK_STYLE} data-product-bom-tab="true">
+            <div style={COMPACT_STRIP_STYLE}>
+              <div className="rd-ph-card-head">
+                <div>
+                  <h3 className="rd-ph-card-title">
+                    <Layers size={15} aria-hidden="true" />
+                    <span>产品版本 BOM 与关联受控图档（只读）</span>
+                  </h3>
+                  <div className="rd-ph-card-sub">
+                    按产品版本切换查看 BOM 结构、基线冻结号、电子仓图档签审状态与防爆禁替锁
+                  </div>
+                </div>
+                <div className="rd-ph-page-actions">
+                  {versions.length > 0 && (
+                    <RdSelect
+                      aria-label="选择产品版本"
+                      value={selectedVersionId}
+                      onValueChange={(next) => setSelectedVersionId(next)}
+                      options={versions.map((v) => ({
+                        value: String(v.id),
+                        label: `${v.version_code} (${VERSION_TRACK_LABELS[v.version_track]?.label ?? v.version_track})`,
+                      }))}
+                    />
+                  )}
+                  {onNavigatePlmBom && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        onNavigatePlmBom({
+                          bomKey: selectedVersion?.bom_key ?? null,
+                          material: product.primary_sap_code ?? product.product_code,
+                          plant: selectedVersion?.bom_plant ?? null,
+                        })
+                      }
+                    >
+                      <span>在 PLM 中打开完整 BOM</span>
+                      <ExternalLink size={13} aria-hidden="true" />
+                    </Button>
+                  )}
                 </div>
               </div>
-              <div className="rd-ph-page-actions">
-                {versions.length > 0 && (
-                  <RdSelect
-                    aria-label="选择产品版本"
-                    value={selectedVersionId}
-                    onValueChange={(next) => setSelectedVersionId(next)}
-                    options={versions.map((v) => ({
-                      value: String(v.id),
-                      label: `${v.version_code} (${VERSION_TRACK_LABELS[v.version_track]?.label ?? v.version_track})`,
-                    }))}
-                  />
-                )}
-                {onNavigatePlmBom && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      onNavigatePlmBom({
-                        bomKey: selectedVersion?.bom_key ?? null,
-                        material: product.primary_sap_code ?? product.product_code,
-                        plant: selectedVersion?.bom_plant ?? null,
-                      })
-                    }
-                  >
-                    <span>在 PLM 中打开完整 BOM</span>
-                    <ExternalLink size={13} aria-hidden="true" />
-                  </Button>
-                )}
-              </div>
-            </div>
 
-            <div className="rd-ph-kv-list">
-              <div className="rd-ph-kv-item">
-                <span className="rd-ph-kv-label">当前版本</span>
-                <span className="rd-ph-kv-val">
-                  {selectedVersion ? selectedVersion.version_code : '主料号默认视图'}
-                </span>
-              </div>
-              <div className="rd-ph-kv-item">
-                <span className="rd-ph-kv-label">BOM Key</span>
-                <span className="rd-ph-kv-val rd-ph-code-mono">
-                  {selectedVersion?.bom_key ?? bomData?.bom?.bomKey ?? '未关联'}
-                </span>
-              </div>
-              <div className="rd-ph-kv-item">
-                <span className="rd-ph-kv-label">冻结基线号</span>
-                <span className="rd-ph-kv-val rd-ph-code-mono">
-                  {selectedVersion?.frozen_baseline_no ?? '未冻结'}
-                </span>
-              </div>
-              <div className="rd-ph-kv-item">
-                <span className="rd-ph-kv-label">工厂</span>
-                <span className="rd-ph-kv-val">
-                  {selectedVersion?.bom_plant ?? bomData?.bom?.plant ?? '—'}
-                </span>
+              <div className="rd-ph-kv-list">
+                <div className="rd-ph-kv-item">
+                  <span className="rd-ph-kv-label">当前版本</span>
+                  <span className="rd-ph-kv-val">
+                    {selectedVersion ? selectedVersion.version_code : '主料号默认视图'}
+                  </span>
+                </div>
+                <div className="rd-ph-kv-item">
+                  <span className="rd-ph-kv-label">BOM Key</span>
+                  <span className="rd-ph-kv-val rd-ph-code-mono">
+                    {selectedVersion?.bom_key ?? bomData?.bom?.bomKey ?? '未关联'}
+                  </span>
+                </div>
+                <div className="rd-ph-kv-item">
+                  <span className="rd-ph-kv-label">冻结基线号</span>
+                  <span className="rd-ph-kv-val rd-ph-code-mono">
+                    {selectedVersion?.frozen_baseline_no ?? '未冻结'}
+                  </span>
+                </div>
+                <div className="rd-ph-kv-item">
+                  <span className="rd-ph-kv-label">工厂</span>
+                  <span className="rd-ph-kv-val">
+                    {selectedVersion?.bom_plant ?? bomData?.bom?.plant ?? '—'}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1915,45 +1704,27 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     </Button>
                   </div>
                 )}
-                <div className="rd-ph-fusion-wrap">
-                  <Table className="rd-ph-fusion-table" aria-label="产品版本 BOM 结构与图档">
-                    <thead>
-                      <tr>
-                        <th>物料号</th>
-                        <th>物料名称</th>
-                        <th>用量</th>
-                        <th>关联受控图档</th>
-                        <th>防爆锁状态</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {precomputedBomRows.map((item) => {
-                        const hasConfirmedDocEntry =
-                          bomLinkedDocsState.status === 'ready' &&
-                          Object.prototype.hasOwnProperty.call(bomLinkedDocs, item.row.sap);
-                        return (
-                          <ProductBomRow
-                            key={item.rowKey}
-                            item={item}
-                            linkedDocsStatus={bomLinkedDocsState.status}
-                            hasConfirmedDocEntry={hasConfirmedDocEntry}
-                            docInfo={hasConfirmedDocEntry ? bomLinkedDocs[item.row.sap] : undefined}
-                            onJumpBom={handleJumpBomRow}
-                          />
-                        );
-                      })}
-                    </tbody>
-                  </Table>
-                </div>
+                <CollectionView<ProductBomGridRow>
+                  label="产品版本 BOM 结构与图档"
+                  items={bomGridRows}
+                  getItemId={getBomGridRowId}
+                  columns={BOM_GRID_COLUMNS}
+                  searchable={false}
+                  tableEngine="grid"
+                  density="compact"
+                  exportable={{ fileName: `product-bom-${product.product_code}` }}
+                  onActiveIdChange={handleActiveBomRowChange}
+                  emptyTitle="该版本暂无已同步 BOM 明细行"
+                />
               </>
             )}
-          </div>
+          </section>
         )}
 
         {/* 7. Changes (ECR / ECN) */}
         {activeTab === 'changes' && (
-          <div className="rd-ph-grid-2" data-product-changes-tab="true">
-            <div className="rd-ph-card">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }} data-product-changes-tab="true">
+            <section style={SECTION_STACK_STYLE}>
               <div className="rd-ph-card-head">
                 <h3 className="rd-ph-card-title">工程变更申请（ECR）</h3>
                 {ecrState.status === 'loading' || ecrState.status === 'idle' ? (
@@ -1993,64 +1764,22 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               ) : ecrs.length === 0 ? (
                 <WorkbenchEmpty message="当前产品暂无关联 ECR 记录" />
               ) : (
-                <Table aria-label="产品 ECR 列表">
-                  <thead>
-                    <tr>
-                      <th>ECR 编号</th>
-                      <th>变更标题</th>
-                      <th>原因类型</th>
-                      <th>安规影响</th>
-                      <th>状态</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ecrs.map((e) => {
-                      const ecrSt = resolveStatusMeta(CHANGE_STATUS_ZH, e.status, 'info');
-                      const jumpEcr = () =>
-                        navigateToPath(`/plm/plm/changes?tab=ecr&q=${encodeURIComponent(e.ecrNo)}`);
-                      return (
-                        <tr
-                          key={e.ecrNo}
-                          style={{ cursor: 'pointer' }}
-                          onClick={jumpEcr}
-                        >
-                          <td className="rd-col-nowrap">
-                            <button
-                              type="button"
-                              className="rd-ph-row-link rd-ph-code-mono"
-                              data-jump-ecr={e.ecrNo}
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                jumpEcr();
-                              }}
-                            >
-                              <span>{e.ecrNo}</span>
-                              <ExternalLink size={11} aria-hidden="true" />
-                            </button>
-                          </td>
-                          <td>
-                            <strong>{e.title}</strong>
-                          </td>
-                          <td>{e.reasonType}</td>
-                          <td>
-                            {e.safetyImpactFlag ? (
-                              <StatusPill tone="danger">涉防爆/安规</StatusPill>
-                            ) : (
-                              <StatusPill tone="neutral">常规</StatusPill>
-                            )}
-                          </td>
-                          <td>
-                            <StatusPill tone={ecrSt.tone}>{ecrSt.label}</StatusPill>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </Table>
+                <CollectionView<PlmEcr>
+                  label="产品 ECR 列表"
+                  items={ecrs}
+                  getItemId={getEcrId}
+                  columns={ECR_GRID_COLUMNS}
+                  searchable={false}
+                  tableEngine="grid"
+                  density="compact"
+                  exportable={{ fileName: `product-ecrs-${product.product_code}` }}
+                  onActiveIdChange={handleActiveEcrChange}
+                  emptyTitle="当前产品暂无关联 ECR 记录"
+                />
               )}
-            </div>
+            </section>
 
-            <div className="rd-ph-card">
+            <section style={SECTION_STACK_STYLE}>
               <div className="rd-ph-card-head">
                 <h3 className="rd-ph-card-title">工程变更单（ECN）</h3>
                 {ecnState.status === 'loading' || ecnState.status === 'idle' ? (
@@ -2090,63 +1819,27 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               ) : ecns.length === 0 ? (
                 <WorkbenchEmpty message="当前产品暂无关联 ECN 记录" />
               ) : (
-                <Table aria-label="产品 ECN 列表">
-                  <thead>
-                    <tr>
-                      <th>ECN 编号</th>
-                      <th>变更标题</th>
-                      <th>切换方式</th>
-                      <th>状态</th>
-                      <th>日期</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ecns.map((e) => {
-                      const ecnSt = resolveStatusMeta(CHANGE_STATUS_ZH, e.status, 'warn');
-                      const jumpEcn = () =>
-                        navigateToPath(`/plm/plm/changes?tab=ecn&q=${encodeURIComponent(e.id)}`);
-                      return (
-                        <tr
-                          key={e.id}
-                          style={{ cursor: 'pointer' }}
-                          onClick={jumpEcn}
-                        >
-                          <td className="rd-col-nowrap">
-                            <button
-                              type="button"
-                              className="rd-ph-row-link rd-ph-code-mono"
-                              data-jump-ecn={e.id}
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                jumpEcn();
-                              }}
-                            >
-                              <span>{e.id}</span>
-                              <ExternalLink size={11} aria-hidden="true" />
-                            </button>
-                          </td>
-                          <td>
-                            <strong>{e.title}</strong>
-                          </td>
-                          <td>{e.switchMode || '—'}</td>
-                          <td>
-                            <StatusPill tone={ecnSt.tone}>{ecnSt.label}</StatusPill>
-                          </td>
-                          <td>{e.date || '—'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </Table>
+                <CollectionView<PlmEcn>
+                  label="产品 ECN 列表"
+                  items={ecns}
+                  getItemId={getEcnId}
+                  columns={ECN_GRID_COLUMNS}
+                  searchable={false}
+                  tableEngine="grid"
+                  density="compact"
+                  exportable={{ fileName: `product-ecns-${product.product_code}` }}
+                  onActiveIdChange={handleActiveEcnChange}
+                  emptyTitle="当前产品暂无关联 ECN 记录"
+                />
               )}
-            </div>
+            </section>
           </div>
         )}
 
         {/* 8. Quality & Compliance & EOL Readiness */}
         {activeTab === 'quality' && (
-          <div className="rd-ph" data-product-quality-tab="true">
-            <div className="rd-ph-card">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }} data-product-quality-tab="true">
+            <section style={COMPACT_STRIP_STYLE}>
               <div className="rd-ph-card-head">
                 <h3 className="rd-ph-card-title">退市 / EOL 就绪检查</h3>
                 <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
@@ -2195,309 +1888,184 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </span>
                 </div>
               </div>
-            </div>
+            </section>
 
-            <div className="rd-ph-grid-2">
-              <div className="rd-ph-card">
-                <div className="rd-ph-card-head">
-                  <h3 className="rd-ph-card-title">产品质量问题与项目缺陷</h3>
-                  {qualityIssuesState.status === 'loading' ||
-                  qualityIssuesState.status === 'idle' ||
-                  projectIssuesState.status === 'loading' ||
-                  projectIssuesState.status === 'idle' ? (
-                    <StatusPill tone="neutral">加载中…</StatusPill>
+            <section style={SECTION_STACK_STYLE}>
+              <div className="rd-ph-card-head">
+                <h3 className="rd-ph-card-title">产品质量问题与项目缺陷</h3>
+                {qualityIssuesState.status === 'loading' ||
+                qualityIssuesState.status === 'idle' ||
+                projectIssuesState.status === 'loading' ||
+                projectIssuesState.status === 'idle' ? (
+                  <StatusPill tone="neutral">加载中…</StatusPill>
+                ) : qualityIssuesState.status === 'ready' &&
+                  projectIssuesState.status === 'ready' ? (
+                  <StatusPill tone="warn">
+                    {qualityIssues.length + projectIssues.length} 项
+                  </StatusPill>
+                ) : qualityIssuesState.status === 'forbidden' &&
+                  projectIssuesState.status === 'forbidden' ? (
+                  <StatusPill tone="warn">无权查看</StatusPill>
+                ) : qualityIssues.length + projectIssues.length > 0 ? (
+                  <StatusPill tone="warn">
+                    部分未核实（已加载 {qualityIssues.length + projectIssues.length} 项）
+                  </StatusPill>
+                ) : qualityIssuesState.status === 'error' ||
+                  projectIssuesState.status === 'error' ? (
+                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                ) : (
+                  <StatusPill tone="warn">无权查看</StatusPill>
+                )}
+              </div>
+              {qualityIssuesState.status === 'loading' &&
+              projectIssuesState.status === 'loading' ? (
+                <WorkbenchLoading message="正在加载质量问题与关联缺陷…" />
+              ) : (
+                <>
+                  {qualityIssuesState.status === 'forbidden' && (
+                    <div
+                      className="rd-ph-callout"
+                      role="status"
+                      data-source-state="plm-quality-issues:forbidden"
+                    >
+                      <StatusPill tone="warn">无权查看</StatusPill>
+                      <span className="rd-ph-card-sub">
+                        PLM 质量问题：{qualityIssuesState.error || '当前角色无权查看'}
+                      </span>
+                    </div>
+                  )}
+                  {qualityIssuesState.status === 'error' && (
+                    <div
+                      className="rd-ph-callout"
+                      role="alert"
+                      data-source-state="plm-quality-issues:error"
+                    >
+                      <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                      <span className="rd-ph-card-sub">
+                        PLM 质量问题：{qualityIssuesState.error || '加载失败'}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-retry-source="plm-quality-issues"
+                        onClick={() => setQualityIssuesRetryNonce((n) => n + 1)}
+                      >
+                        重试
+                      </Button>
+                    </div>
+                  )}
+                  {projectIssuesState.status === 'forbidden' && (
+                    <div
+                      className="rd-ph-callout"
+                      role="status"
+                      data-source-state="project-issues:forbidden"
+                    >
+                      <StatusPill tone="warn">无权查看</StatusPill>
+                      <span className="rd-ph-card-sub">
+                        关联项目缺陷/客诉：{projectIssuesState.error || '当前角色无权查看'}
+                      </span>
+                    </div>
+                  )}
+                  {projectIssuesState.status === 'error' && (
+                    <div
+                      className="rd-ph-callout"
+                      role="alert"
+                      data-source-state="project-issues:error"
+                    >
+                      <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                      <span className="rd-ph-card-sub">
+                        关联项目缺陷/客诉：{projectIssuesState.error || '加载失败'}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-retry-source="project-issues"
+                        onClick={() => setProjectIssuesRetryNonce((n) => n + 1)}
+                      >
+                        重试
+                      </Button>
+                    </div>
+                  )}
+                  {combinedQualityIssueRows.length > 0 ? (
+                    <CollectionView<ProductQualityIssueRow>
+                      label="产品质量与缺陷列表"
+                      items={combinedQualityIssueRows}
+                      getItemId={getQualityIssueRowId}
+                      columns={QUALITY_ISSUE_COLUMNS}
+                      searchable={false}
+                      tableEngine="grid"
+                      density="compact"
+                      exportable={{ fileName: `product-quality-issues-${product.product_code}` }}
+                      onActiveIdChange={handleActiveQualityIssueChange}
+                      emptyTitle="当前产品暂无质量问题或关联缺陷"
+                    />
                   ) : qualityIssuesState.status === 'ready' &&
                     projectIssuesState.status === 'ready' ? (
-                    <StatusPill tone="warn">
-                      {qualityIssues.length + projectIssues.length} 项
-                    </StatusPill>
-                  ) : qualityIssuesState.status === 'forbidden' &&
-                    projectIssuesState.status === 'forbidden' ? (
-                    <StatusPill tone="warn">无权查看</StatusPill>
-                  ) : qualityIssues.length + projectIssues.length > 0 ? (
-                    <StatusPill tone="warn">
-                      部分未核实（已加载 {qualityIssues.length + projectIssues.length} 项）
-                    </StatusPill>
-                  ) : qualityIssuesState.status === 'error' ||
-                    projectIssuesState.status === 'error' ? (
-                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-                  ) : (
-                    <StatusPill tone="warn">无权查看</StatusPill>
-                  )}
-                </div>
-                {qualityIssuesState.status === 'loading' &&
-                projectIssuesState.status === 'loading' ? (
-                  <WorkbenchLoading message="正在加载质量问题与关联缺陷…" />
-                ) : (
-                  <>
-                    {qualityIssuesState.status === 'forbidden' && (
-                      <div
-                        className="rd-ph-callout"
-                        role="status"
-                        data-source-state="plm-quality-issues:forbidden"
-                      >
-                        <StatusPill tone="warn">无权查看</StatusPill>
-                        <span className="rd-ph-card-sub">
-                          PLM 质量问题：{qualityIssuesState.error || '当前角色无权查看'}
-                        </span>
-                      </div>
-                    )}
-                    {qualityIssuesState.status === 'error' && (
-                      <div
-                        className="rd-ph-callout"
-                        role="alert"
-                        data-source-state="plm-quality-issues:error"
-                      >
-                        <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-                        <span className="rd-ph-card-sub">
-                          PLM 质量问题：{qualityIssuesState.error || '加载失败'}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          data-retry-source="plm-quality-issues"
-                          onClick={() => setQualityIssuesRetryNonce((n) => n + 1)}
-                        >
-                          重试
-                        </Button>
-                      </div>
-                    )}
-                    {projectIssuesState.status === 'forbidden' && (
-                      <div
-                        className="rd-ph-callout"
-                        role="status"
-                        data-source-state="project-issues:forbidden"
-                      >
-                        <StatusPill tone="warn">无权查看</StatusPill>
-                        <span className="rd-ph-card-sub">
-                          关联项目缺陷/客诉：{projectIssuesState.error || '当前角色无权查看'}
-                        </span>
-                      </div>
-                    )}
-                    {projectIssuesState.status === 'error' && (
-                      <div
-                        className="rd-ph-callout"
-                        role="alert"
-                        data-source-state="project-issues:error"
-                      >
-                        <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-                        <span className="rd-ph-card-sub">
-                          关联项目缺陷/客诉：{projectIssuesState.error || '加载失败'}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          data-retry-source="project-issues"
-                          onClick={() => setProjectIssuesRetryNonce((n) => n + 1)}
-                        >
-                          重试
-                        </Button>
-                      </div>
-                    )}
-                    {qualityIssues.length > 0 || projectIssues.length > 0 ? (
-                      <Table aria-label="产品质量与缺陷列表">
-                        <thead>
-                          <tr>
-                            <th>问题标题</th>
-                            <th>来源</th>
-                            <th>严重度</th>
-                            <th>状态</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {qualityIssues.map((q) => {
-                            const qSt = resolveStatusMeta(ISSUE_STATUS_ZH, q.status);
-                            const jumpQuality = () => {
-                              if (q.projectWorkItemId && onOpenProject) {
-                                onOpenProject(q.projectWorkItemId);
-                              } else {
-                                navigateToPath(
-                                  `/plm/plm/quality?q=${encodeURIComponent(q.issueNo || q.title)}`,
-                                );
-                              }
-                            };
-                            return (
-                              <tr
-                                key={`q-${q.issueNo}`}
-                                style={{ cursor: 'pointer' }}
-                                onClick={jumpQuality}
-                              >
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="rd-ph-row-link"
-                                    data-jump-quality-issue={q.issueNo}
-                                    onClick={(ev) => {
-                                      ev.stopPropagation();
-                                      jumpQuality();
-                                    }}
-                                  >
-                                    <span>{q.title}</span>
-                                    <ExternalLink size={11} aria-hidden="true" />
-                                  </button>
-                                  {q.issueNo && !isInternalSyncCode(q.issueNo) && (
-                                    <div className="rd-ph-code-mono">{q.issueNo}</div>
-                                  )}
-                                </td>
-                                <td>PLM 质量 ({q.stage})</td>
-                                <td>
-                                  <StatusPill tone={q.severity === 'S0致命' ? 'danger' : 'warn'}>
-                                    {q.severity}
-                                  </StatusPill>
-                                </td>
-                                <td>
-                                  <StatusPill tone={qSt.tone}>{qSt.label}</StatusPill>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                          {projectIssues.map((iss) => {
-                            const issSt = resolveStatusMeta(ISSUE_STATUS_ZH, iss.status);
-                            const jumpIssue = () => {
-                              if (iss.projectId && onOpenProject) {
-                                onOpenProject(iss.projectId);
-                              } else {
-                                navigateToPath(
-                                  `/plm/ipd/issues?q=${encodeURIComponent(iss.issueCode || iss.title)}`,
-                                );
-                              }
-                            };
-                            return (
-                              <tr
-                                key={`i-${iss.id}`}
-                                style={{ cursor: 'pointer' }}
-                                onClick={jumpIssue}
-                              >
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="rd-ph-row-link"
-                                    data-jump-project-issue={iss.issueCode || String(iss.id)}
-                                    onClick={(ev) => {
-                                      ev.stopPropagation();
-                                      jumpIssue();
-                                    }}
-                                  >
-                                    <span>{iss.title}</span>
-                                    <ExternalLink size={11} aria-hidden="true" />
-                                  </button>
-                                  {iss.issueCode && !isInternalSyncCode(iss.issueCode) && (
-                                    <div className="rd-ph-code-mono">{iss.issueCode}</div>
-                                  )}
-                                </td>
-                                <td>项目缺陷/客诉</td>
-                                <td>
-                                  <StatusPill tone={iss.severity === 'S0' ? 'danger' : 'warn'}>
-                                    {iss.severity}
-                                  </StatusPill>
-                                </td>
-                                <td>
-                                  <StatusPill tone={issSt.tone}>{issSt.label}</StatusPill>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </Table>
-                    ) : qualityIssuesState.status === 'ready' &&
-                      projectIssuesState.status === 'ready' ? (
-                      <WorkbenchEmpty message="当前产品暂无质量问题或关联缺陷" />
-                    ) : null}
-                  </>
-                )}
-              </div>
+                    <WorkbenchEmpty message="当前产品暂无质量问题或关联缺陷" />
+                  ) : null}
+                </>
+              )}
+            </section>
 
-              <div className="rd-ph-card">
-                <div className="rd-ph-card-head">
-                  <h3 className="rd-ph-card-title">合规认证与防爆证书</h3>
-                  {certsState.status === 'loading' || certsState.status === 'idle' ? (
-                    <StatusPill tone="neutral">加载中…</StatusPill>
-                  ) : certsState.status === 'forbidden' ? (
-                    <StatusPill tone="warn">无权查看</StatusPill>
-                  ) : certsState.status === 'error' ? (
-                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-                  ) : (
-                    <StatusPill tone="info">{certs.length} 张</StatusPill>
-                  )}
-                </div>
-                {certsState.status === 'loading' ? (
-                  <WorkbenchLoading message="正在加载合规认证与防爆证书…" />
+            <section style={SECTION_STACK_STYLE}>
+              <div className="rd-ph-card-head">
+                <h3 className="rd-ph-card-title">合规认证与防爆证书</h3>
+                {certsState.status === 'loading' || certsState.status === 'idle' ? (
+                  <StatusPill tone="neutral">加载中…</StatusPill>
                 ) : certsState.status === 'forbidden' ? (
-                  <div className="rd-ph-callout" role="status" data-source-state="plm-certs:forbidden">
-                    <StatusPill tone="warn">无权查看</StatusPill>
-                    <span className="rd-ph-card-sub">
-                      {certsState.error || '当前角色无权查看合规认证与防爆证书'}
-                    </span>
-                  </div>
+                  <StatusPill tone="warn">无权查看</StatusPill>
                 ) : certsState.status === 'error' ? (
-                  <div className="rd-ph-callout" role="alert" data-source-state="plm-certs:error">
-                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-                    <span className="rd-ph-card-sub">
-                      {certsState.error || '合规认证与防爆证书加载失败'}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-retry-source="plm-certs"
-                      onClick={() => setCertsRetryNonce((n) => n + 1)}
-                    >
-                      重试
-                    </Button>
-                  </div>
-                ) : certs.length === 0 ? (
-                  <WorkbenchEmpty message="当前产品暂无登记合规证书" />
+                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
                 ) : (
-                  <Table aria-label="产品合规认证列表">
-                    <thead>
-                      <tr>
-                        <th>证书类型</th>
-                        <th>证书编号</th>
-                        <th>发证机构</th>
-                        <th>有效期</th>
-                        <th>状态</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {certs.map((c) => (
-                        <tr key={c.certNo}>
-                          <td className="rd-col-nowrap">
-                            <strong>{c.certType}</strong>
-                          </td>
-                          <td className="rd-col-nowrap">
-                            <span className="rd-ph-code-mono">{c.certNo}</span>
-                          </td>
-                          <td>{c.authority}</td>
-                          <td>{c.expiresAt}</td>
-                          <td>
-                            <StatusPill
-                              tone={
-                                c.status === 'expired'
-                                  ? 'danger'
-                                  : c.status === 'expiring_soon'
-                                    ? 'warn'
-                                    : 'ok'
-                              }
-                            >
-                              {c.status === 'expired'
-                                ? '已过期'
-                                : c.status === 'expiring_soon'
-                                  ? `即将到期 (${c.daysRemaining}天)`
-                                  : '有效'}
-                            </StatusPill>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </Table>
+                  <StatusPill tone="info">{certs.length} 张</StatusPill>
                 )}
               </div>
-            </div>
+              {certsState.status === 'loading' ? (
+                <WorkbenchLoading message="正在加载合规认证与防爆证书…" />
+              ) : certsState.status === 'forbidden' ? (
+                <div className="rd-ph-callout" role="status" data-source-state="plm-certs:forbidden">
+                  <StatusPill tone="warn">无权查看</StatusPill>
+                  <span className="rd-ph-card-sub">
+                    {certsState.error || '当前角色无权查看合规认证与防爆证书'}
+                  </span>
+                </div>
+              ) : certsState.status === 'error' ? (
+                <div className="rd-ph-callout" role="alert" data-source-state="plm-certs:error">
+                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                  <span className="rd-ph-card-sub">
+                    {certsState.error || '合规认证与防爆证书加载失败'}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-retry-source="plm-certs"
+                    onClick={() => setCertsRetryNonce((n) => n + 1)}
+                  >
+                    重试
+                  </Button>
+                </div>
+              ) : certs.length === 0 ? (
+                <WorkbenchEmpty message="当前产品暂无登记合规证书" />
+              ) : (
+                <CollectionView<PlmComplianceCert>
+                  label="产品合规认证列表"
+                  items={certs}
+                  getItemId={getCertId}
+                  columns={COMPLIANCE_CERT_COLUMNS}
+                  searchable={false}
+                  tableEngine="grid"
+                  density="compact"
+                  exportable={{ fileName: `product-compliance-certs-${product.product_code}` }}
+                  emptyTitle="当前产品暂无登记合规证书"
+                />
+              )}
+            </section>
           </div>
         )}
 
         {/* 9. Growth Summary + One-Click Deep Link */}
         {activeTab === 'growth' && (
-          <div className="rd-ph-card" data-product-growth-tab="true">
+          <section style={SECTION_STACK_STYLE} data-product-growth-tab="true">
             <div className="rd-ph-card-head">
               <div>
                 <h3 className="rd-ph-card-title">
@@ -2566,7 +2134,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 )}
               </>
             )}
-          </div>
+          </section>
         )}
       </div>
   );
