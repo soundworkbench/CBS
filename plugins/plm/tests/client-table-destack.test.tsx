@@ -445,7 +445,7 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
     expect(document.querySelector('[data-drawer-sync-meta="requirement"]')?.textContent).toContain('REQ-MEEGLE-404');
   });
 
-  it('CertsAvlTab renders 7 default cert columns + 7 AVL columns and formats MIME labels', () => {
+  it('CertsAvlTab renders 7 default cert columns + 7 AVL columns and formats MIME labels', async () => {
     const cert: PlmComplianceCert = {
       id: 10,
       certNo: 'CE-2026-001',
@@ -494,13 +494,22 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
       />,
     );
 
-    const certHeaders = Array.from(container.querySelectorAll('[data-plm-table="certs"] thead th')).map((th) => th.textContent);
-    expect(certHeaders).toHaveLength(7);
-    expect(certHeaders.every((h) => !h?.includes('/'))).toBe(true);
+    await vi.waitFor(
+      () => {
+        const certHeaders = Array.from(
+          container.querySelectorAll('[data-plm-table="certs"] .ag-header-cell-text'),
+        ).map((el) => el.textContent?.trim() ?? '');
+        expect(certHeaders).toHaveLength(7);
+        expect(certHeaders.every((h) => !h.includes('/'))).toBe(true);
 
-    const avlHeaders = Array.from(container.querySelectorAll('[data-plm-table="avl-qual"] thead th')).map((th) => th.textContent);
-    expect(avlHeaders).toHaveLength(7);
-    expect(avlHeaders.every((h) => !h?.includes('/'))).toBe(true);
+        const avlHeaders = Array.from(
+          container.querySelectorAll('[data-plm-table="avl-qual"] .ag-header-cell-text'),
+        ).map((el) => el.textContent?.trim() ?? '');
+        expect(avlHeaders).toHaveLength(7);
+        expect(avlHeaders.every((h) => !h.includes('/'))).toBe(true);
+      },
+      { timeout: 5000 },
+    );
 
     const { container: resContainer } = render(<CertResources cert={cert} />);
     expect(resContainer.textContent).toContain('PDF');
