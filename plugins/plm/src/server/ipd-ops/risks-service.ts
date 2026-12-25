@@ -173,7 +173,9 @@ export async function createIpdRisk(
     try {
       return await insert(async (transaction) => {
         const txOpts = transaction ? { transaction } : {};
-        const existingRows = (await model.findAll(txOpts)).map((r: any) => mapRiskRow(toPlain(r)));
+        const existingRows = (await model.findAll({
+          ...txOpts, raw: true, attributes: ['risk_code'],
+        })).map((r: any) => mapRiskRow(toPlain(r)));
 
         const riskCode =
           data.riskCode ??

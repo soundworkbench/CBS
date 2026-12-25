@@ -284,9 +284,9 @@ export async function createIpdRequirement(
     try {
       return await runInIpdOpsTransaction(db, 'rd_ipd_requirements:create', async (transaction) => {
         const txOpts = transaction ? { transaction } : {};
-        const existingRows = (await model.findAll(txOpts)).map((r: any) =>
-          mapRequirementRow(toPlain(r)),
-        );
+        const existingRows = (await model.findAll({
+          ...txOpts, raw: true, attributes: ['id', 'req_code', 'parent_req_id', 'project_id'],
+        })).map((r: any) => mapRequirementRow(toPlain(r)));
 
         if (data.parentReqId !== null && data.parentReqId !== undefined) {
           await projectScope(db)?.requireRecord('rd_ipd_requirements', data.parentReqId);

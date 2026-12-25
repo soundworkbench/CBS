@@ -23,6 +23,7 @@ import {
 
 import { createMockAccessDb, makeAccessCtx as makeCtx } from './fixtures/access-control-db';
 import { RdReadCache } from '../src/server/read-cache';
+import { listAccessAuditLogs } from '../src/server/access-control/audit-log-service';
 
 describe('Access Control collections, DDL & immutability triggers', () => {
   it('exports required collections, REST ACL literal alias, and <= 60 byte PG identifiers', () => {
@@ -410,6 +411,31 @@ describe('Member governance, privileged-role guard & anti-self-lockout', () => {
     expect(models.rolesUsersModel.create).not.toHaveBeenCalled();
     expect(models.rolesUsersModel.destroy).not.toHaveBeenCalled();
     expect(models.auditModel.create).not.toHaveBeenCalled();
+  });
+
+  it('pages audit events in SQL only without search and matches the redacted search order', async () => {
+    const { db, models: { auditModel } } = createMockAccessDb({
+      users: [{ id: 1, nickname: '示例甲' }],
+      auditLogs: ['legacy', 'role_assigned', 'sensitive_action', null, 'role_assigned'].map((event_type, i) => ({
+        id: i + 1, event_type, reason: '轮换 示例甲',
+        created_at: i === 0 ? '2026-11-02T00:00:00Z' : '2026-11-01T00:00:00Z',
+      })),
+    });
+    const filter = { page: 2, pageSize: 1, eventType: 'sensitive_action' };
+    const page = await listAccessAuditLogs(db, { ...filter, search: '  ' });
+    expect(page).toMatchObject({ total: 3, items: [{ id: '4', eventType: 'sensitive_action', reason: '轮换 [已脱敏]' }] });
+    const query = auditModel.findAll.mock.calls[0][0]!;
+    expect(query).toMatchObject({ limit: 1, offset: 1, order: [['created_at', 'DESC'], ['id', 'DESC']] });
+    expect(auditModel.count).toHaveBeenCalledWith({ where: query.where });
+    expect(await listAccessAuditLogs(db, { ...filter, search: '已脱敏' })).toEqual(page);
+    expect(await listAccessAuditLogs(db, { search: '示例甲' })).toMatchObject({ total: 0, items: [] });
+    expect(auditModel.findAll.mock.calls.slice(1)).toEqual([[], []]);
+    expect(auditModel.count).toHaveBeenCalledTimes(1);
+    expect(await listAccessAuditLogs(db, { ...filter, eventType: 'role_assigned' }))
+      .toMatchObject({ total: 2, items: [{ id: '2' }] });
+    expect(auditModel.count).toHaveBeenLastCalledWith({ where: { event_type: 'role_assigned' } });
+    expect(await listAccessAuditLogs(db, { ...filter, eventType: 'unknown', page: 6 }))
+      .toMatchObject({ total: 5, items: [] });
   });
 
   it('redacts member names from historical audit reasons and summary text without rewriting records', async () => {

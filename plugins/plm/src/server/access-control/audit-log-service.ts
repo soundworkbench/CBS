@@ -173,24 +173,38 @@ export async function listAccessAuditLogs(
   filter: AccessAuditLogsListFilter = {},
 ): Promise<AccessAuditLogsListResponse> {
   const col = requireAccessCollection(db, 'rd_access_audit_logs');
-  const [rawRows, privacy] = await Promise.all([col.model.findAll(), loadAuditPrivacy(db)]);
-  let items = (Array.isArray(rawRows) ? rawRows : []).map((row) => mapAuditLogRow(row, privacy));
-
-  const eventFilter = filter.eventType?.trim() || '';
+  const eventFilter = ACCESS_AUDIT_EVENT_TYPES.find(type => type === filter.eventType?.trim());
   const searchFilter = filter.search?.trim().toLowerCase() || '';
+  const { page, pageSize, offset } = clampPagination(filter.page, filter.pageSize);
 
-  if (eventFilter && (ACCESS_AUDIT_EVENT_TYPES as readonly string[]).includes(eventFilter)) {
-    items = items.filter((item) => item.eventType === eventFilter);
+  if (!searchFilter) {
+    // Match mapAuditLogRow's fallback for legacy or unknown event types, including NULL.
+    const where = eventFilter === 'sensitive_action'
+      ? { [Symbol.for('or')]: [
+          { event_type: null },
+          { event_type: { [Symbol.for('notIn')]: ACCESS_AUDIT_EVENT_TYPES.filter(type => type !== 'sensitive_action') } },
+        ] }
+      : eventFilter ? { event_type: eventFilter } : {};
+    const [rows, total, privacy] = await Promise.all([
+      col.model.findAll({
+        where, order: [['created_at', 'DESC'], ['id', 'DESC']], limit: pageSize, offset, raw: true,
+      }),
+      col.model.count({ where }),
+      loadAuditPrivacy(db),
+    ]);
+    return { items: rows.map(row => mapAuditLogRow(row, privacy)), total, page, pageSize };
   }
-  if (searchFilter) {
-    items = items.filter(
-      (item) =>
-        item.targetIdentifier.toLowerCase().includes(searchFilter) ||
-        item.actorRoleLabel.toLowerCase().includes(searchFilter) ||
-        item.reason.toLowerCase().includes(searchFilter) ||
-        (item.targetUserId && item.targetUserId.toLowerCase().includes(searchFilter)),
-    );
-  }
+
+  // Search only the redacted representation, before slicing the matching page.
+  const [rawRows, privacy] = await Promise.all([col.model.findAll(), loadAuditPrivacy(db)]);
+  const items = rawRows.map(row => mapAuditLogRow(row, privacy)).filter(item =>
+    (!eventFilter || item.eventType === eventFilter) && (
+      item.targetIdentifier.toLowerCase().includes(searchFilter) ||
+      item.actorRoleLabel.toLowerCase().includes(searchFilter) ||
+      item.reason.toLowerCase().includes(searchFilter) ||
+      item.targetUserId?.toLowerCase().includes(searchFilter)
+    ),
+  );
 
   items.sort((a, b) => {
     const timeDiff = Date.parse(b.createdAt) - Date.parse(a.createdAt);
@@ -198,7 +212,6 @@ export async function listAccessAuditLogs(
     return (parseOptionalNumericId(b.id) ?? 0) - (parseOptionalNumericId(a.id) ?? 0);
   });
 
-  const { page, pageSize, offset } = clampPagination(filter.page, filter.pageSize);
   return {
     items: items.slice(offset, offset + pageSize),
     total: items.length,

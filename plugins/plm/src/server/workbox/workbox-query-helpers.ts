@@ -232,6 +232,33 @@ const nodeFields = ['id', 'project_work_item_id', 'node_key', 'code', 'archived'
 const nodeDetails = ['name', 'stage_label', 'delay_days', 'planned_end'];
 const optionalFields = ['reviewer_user_id', 'owner_user_id', 'review_round', 'round', 'due_date'];
 
+export const CLOSED_TASK_STATUSES = ['done', 'cancelled', 'closed', 'finished', '已完成', '已取消'];
+export const CLOSED_ISSUE_STATUSES = ['closed', 'resolved', 'cancelled', '已闭环', '已关闭'];
+
+function pendingItemQuery(db: Database, model: any, task: boolean) {
+  const closed = task ? CLOSED_TASK_STATUSES : CLOSED_ISSUE_STATUSES;
+  const fields = [
+    'id', 'project_id', 'project_work_item_id', 'status', 'deleted_at', 'verification_round', 'round',
+    'assignee_user_id', 'owner_user_id', 'user_id', 'assignee_name',
+    ...(task ? ['task_code', 'owner_role'] : ['issue_code', 'owner_name', 'source_type']),
+  ];
+  const attributes = fields.filter(key => !model.rawAttributes || Object.hasOwn(model.rawAttributes, key));
+  // Only fixed status constants enter SQL. Identity and delegation checks stay in the service.
+  const open = db.sequelize?.literal
+    ? { [Symbol.for('and')]: db.sequelize.literal(
+        `LOWER(TRIM(COALESCE(status, ''))) NOT IN ('${closed.join("', '")}')`,
+      ) }
+    : { [Symbol.for('or')]: [{ status: null }, { status: { [Symbol.for('notIn')]: closed } }] };
+  return {
+    raw: true, attributes,
+    where: {
+      // Legacy models may omit this column. safeReadTable also checks returned rows.
+      ...(model.rawAttributes?.deleted_at && { deleted_at: null }),
+      ...(attributes.includes('status') && open),
+    },
+  };
+}
+
 function nodeQuery(db: Database, model: any, pendingOnly: boolean, probe: boolean) {
   const attributes: (string | [unknown, string])[] = probe ? ['id'] : [
     ...nodeFields, ...(pendingOnly ? [] : nodeDetails),
@@ -272,7 +299,10 @@ export async function safeReadTable(
       try {
         const options = name === 'rd_workflow_nodes'
           ? nodeQuery(db, col.model, pendingOnly, probe)
-          : probe ? { limit: 1 } : {};
+          : probe ? { limit: 1 }
+          : pendingOnly && (logicalSource === 'rd_tasks' || logicalSource === 'rd_issues')
+            ? pendingItemQuery(db, col.model, logicalSource === 'rd_tasks')
+            : {};
         const rows = await col.model.findAll(options);
         return rows.map((r: unknown) => toPlain(r)).filter(row => !row.deleted_at);
       } catch (err) {

@@ -306,7 +306,11 @@ export async function createIpdTask(
     try {
       return await insert(async (transaction) => {
         const txOpts = transaction ? { transaction } : {};
-        const existingRows = (await model.findAll(txOpts)).map((r: any) => mapTaskRow(toPlain(r)));
+        const existingRows = (await model.findAll({
+          ...txOpts, raw: true,
+          attributes: ['id', 'task_code', 'parent_task_id', 'project_id',
+            'source_system', 'external_item_type', 'external_work_item_id'],
+        })).map((r: any) => mapTaskRow(toPlain(r)));
         const byId = new Map<number, IpdTaskRecord>(
           existingRows.map((t: IpdTaskRecord) => [t.id, t]),
         );
