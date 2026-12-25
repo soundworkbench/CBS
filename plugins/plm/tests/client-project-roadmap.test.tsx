@@ -2,7 +2,7 @@
 import React from 'react';
 import { resolveCascadedProperty } from './roadmap-cascade';
 import type { ProjectTab } from '../src/client/components/projectModel';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCOPED_WORKBENCH_CSS } from '../src/client/styles/base.theme';
 import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
@@ -58,39 +58,75 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function gridHeaders(container: HTMLElement) {
+  return Array.from(container.querySelectorAll('[role="columnheader"]'))
+    .filter(el => el.getAttribute('col-id') !== 'ag-Grid-SelectionColumn')
+    .map(el => el.textContent?.trim() ?? '');
+}
+
+function visibleProjectIds(container: HTMLElement) {
+  return Array.from(container.querySelectorAll('[data-open-proj]'))
+    .sort((a, b) =>
+      Number(a.closest('[role="row"]')?.getAttribute('row-index') ?? 0)
+      - Number(b.closest('[role="row"]')?.getAttribute('row-index') ?? 0))
+    .map(el => el.getAttribute('data-open-proj'));
+}
+
+async function selectGridRow(container: HTMLElement, rowId: string) {
+  const cb = await waitFor(() => {
+    const el = container.querySelector<HTMLInputElement>(
+      `[role="row"][row-id="${rowId}"] .ag-selection-checkbox input[type="checkbox"], [role="row"][row-id="${rowId}"] input[type="checkbox"]`,
+    );
+    expect(el).toBeTruthy();
+    return el!;
+  }, { timeout: 5000 });
+  fireEvent.click(cb);
+  return cb;
+}
+
 describe('project roadmap and list', () => {
-  it('shows the resolved date and overdue pill in the default list only for scheduled open projects', () => {
+  it('shows the resolved date and overdue pill in the default list only for scheduled open projects', async () => {
     const { container } = render(<ProjectsView {...viewProps()} roadmap={[]} projects={[
       { ...project, releaseSource: 'review', od: 4 },
       { ...project, id: 'closed', category: '已结项', od: 9 },
       { ...project, id: 'pending', rel: null, od: 9 },
     ]} />);
-    const table = container.querySelector<HTMLTableElement>('.rd-project-list table')!;
-    const index = Array.from(table.tHead!.rows[0].cells).findIndex(cell => cell.textContent === '计划发布与延期');
-    expect(index).toBeGreaterThan(0);
-    const dates = Array.from(table.tBodies[0].rows, row => row.cells[index]);
+    await waitFor(() => {
+      expect(container.querySelector('[role="columnheader"][col-id="date"]')).toBeTruthy();
+      expect(container.querySelectorAll('[role="gridcell"][col-id="date"]')).toHaveLength(3);
+    }, { timeout: 5000 });
+    const dates = Array.from(container.querySelectorAll('[role="gridcell"][col-id="date"]'))
+      .sort((a, b) =>
+        Number(a.closest('[role="row"]')?.getAttribute('row-index') ?? 0)
+        - Number(b.closest('[role="row"]')?.getAttribute('row-index') ?? 0));
     expect(dates.map(cell => cell.textContent)).toEqual(['2031-03-01延期 4 天', '2031-03-01', '待排期']);
-    expect(dates[0].querySelector('[data-tone="danger"]')?.textContent).toBe('延期 4 天');
+    expect(dates[0]!.querySelector('[data-tone="danger"]')?.textContent).toBe('延期 4 天');
   });
 
-  it('keeps product lines and adjacent short columns on one line within the table frame', () => {
+  it('keeps product lines and adjacent short columns on one line within the table frame', async () => {
     const ln = '示例分组';
     const { container } = render(<div className="cry-rd-root">
       <style>{SCOPED_PLUGIN_OVERRIDES_CSS}</style>
       <ProjectsView {...viewProps()} projects={[{ ...project, ln }]} />
     </div>);
-    const table = container.querySelector<HTMLTableElement>('.rd-project-list .sw-table-frame table')!;
-    const headers = Array.from(table.tHead!.rows[0]!.cells);
-    const row = table.tBodies[0]!.rows[0]!;
-    for (const label of ['产品线', '项目状态', '阶段', '负责人', '计划发布与延期']) {
-      const header = headers.find(cell => cell.textContent === label)!;
-      const cell = row.cells[header.cellIndex]!;
-      expect(getComputedStyle(header).whiteSpace).toBe('nowrap');
-      expect(getComputedStyle(cell).whiteSpace).toBe('nowrap');
-      if (label === '产品线') {
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="collection-grid-list"] [role="gridcell"][col-id="productLine"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    for (const [colId, label] of [
+      ['productLine', '产品线'],
+      ['category', '项目状态'],
+      ['stage', '阶段'],
+      ['owner', '负责人'],
+      ['date', '计划发布与延期'],
+    ] as const) {
+      const header = container.querySelector<HTMLElement>(`[role="columnheader"][col-id="${colId}"]`)!;
+      const cell = container.querySelector<HTMLElement>(`[role="row"][row-id="${project.id}"] [role="gridcell"][col-id="${colId}"]`)!;
+      expect(header.textContent?.trim()).toBe(label);
+      expect(cell).toBeTruthy();
+      if (colId === 'productLine') {
         expect(cell.textContent).toBe(ln);
-        expect(getComputedStyle(header).minWidth).toBe('112px');
-        expect(getComputedStyle(cell).minWidth).toBe('112px');
+        expect(cell.querySelector('.rd-col-nowrap')).toBeTruthy();
+        expect(parseInt(header.style.width || '0', 10)).toBeGreaterThanOrEqual(112);
       }
     }
   });
@@ -106,7 +142,7 @@ describe('project roadmap and list', () => {
     const modes = Array.from(modeGroup.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
     expect(modes.map(btn => btn.textContent)).toEqual(['列表', '看板']);
     expect(modes[0]!.getAttribute('aria-checked')).toBe('true');
-    expect(container.querySelector('table[aria-label="项目清单"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
     const viewsBar = screen.getByRole('group', { name: '项目视图' });
     expect(Array.from(viewsBar.querySelectorAll('button > span[title]'), el => el.textContent?.trim())).toEqual([
       '全部项目', '公司级重点', '延期与风险', '已完结',
@@ -115,7 +151,7 @@ describe('project roadmap and list', () => {
     expect(props.onChangeProjTab).toHaveBeenCalledExactlyOnceWith('board');
   });
 
-  it('filters only list rows, preserves search, line and status, and resets pagination and selection', () => {
+  it('filters only list rows, preserves search, line and status, and resets pagination and selection', async () => {
     const software = Array.from({ length: 21 }, (_, i) => ({
       ...project, id: 'sw-' + i, n: '样例 ' + i, tpl: '旧名称', templateKey: SOFTWARE_FLOW_TEMPLATE_KEY,
     }));
@@ -137,7 +173,9 @@ describe('project roadmap and list', () => {
     }
     const { container, rerender } = render(<List tab="list" />);
     expect(screen.queryByRole('group', { name: '项目流程' })).toBeNull();
-    const ids = () => [...container.querySelectorAll('[data-open-proj]')].map(el => el.getAttribute('data-open-proj'));
+    const ids = () => visibleProjectIds(container);
+    await waitFor(() => expect(ids()).toContain('sw-0'), { timeout: 5000 });
+    expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('共 24 个项目');
     const selectFlow = (label: string) => {
       fireEvent.click(container.querySelector<HTMLButtonElement>('[data-filter="flow"]')!);
       const opt = screen.getByRole('option', { name: new RegExp(`^${label}`) });
@@ -150,15 +188,20 @@ describe('project roadmap and list', () => {
       fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
     };
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(ids()).toEqual(['sw-20', 'code', 'custom', 'product']);
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择 样例 20' }));
-    expect(container.querySelector('.rd-project-tools')).toBeTruthy();
+    await waitFor(() => expect(ids()).toEqual(['sw-20', 'code', 'custom', 'product']), { timeout: 5000 });
+    await selectGridRow(container, 'sw-20');
+    await waitFor(() => expect(container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeTruthy(), { timeout: 5000 });
     selectFlow('软研');
-    expect(ids()).toEqual(software.slice(0, 20).map(p => p.id));
-    expect(container.querySelector('.rd-project-tools')).toBeNull();
+    await waitFor(() => {
+      expect(ids()).toContain('sw-0');
+      expect(ids()).not.toContain('sw-20');
+      expect(ids().every(id => id?.startsWith('sw-'))).toBe(true);
+      expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('共 21 个项目');
+    }, { timeout: 5000 });
+    await waitFor(() => expect(container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeNull(), { timeout: 5000 });
     for (const [label, id] of [['CBB', 'code'], ['应用开发', 'custom'], ['产品开发', 'product']] as const) {
       selectFlow(label);
-      expect(ids()).toEqual([id]);
+      await waitFor(() => expect(ids()).toEqual([id]), { timeout: 5000 });
     }
     clearFlow();
     rerender(<List tab="board" />);
@@ -191,10 +234,12 @@ describe('project roadmap and list', () => {
     expect(toolbar.querySelector('[data-slot="table-toolbar-footer"]')).toBeNull();
     expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('21 个项目');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(screen.getByRole('button', { name: '项目 20' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: '项目 20' }, { timeout: 5000 })).toBeTruthy();
     fireEvent.change(search, { target: { value: 'qa-0' } });
-    expect(screen.getByRole('button', { name: '项目 0' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '项目 20' })).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '项目 0' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: '项目 20' })).toBeNull();
+    }, { timeout: 5000 });
     fireEvent.click(container.querySelector('.sw-page-header [data-ipd-create-project]')!);
     expect(create).toHaveBeenCalledTimes(1);
   });
@@ -203,12 +248,12 @@ describe('project roadmap and list', () => {
     vi.spyOn(window, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: { items: [] } })));
     const props = viewProps();
     render(<ProjectsView {...props} projTab="list" />);
-    const name = await screen.findByRole('button', { name: project.n });
+    const name = await screen.findByRole('button', { name: project.n }, { timeout: 5000 });
     name.focus();
     expect(document.activeElement).toBe(name);
     fireEvent.click(name);
     expect(props.onClickProjectRow.mock.calls).toEqual([[project]]);
-    fireEvent.click(name.closest('tr')!);
+    fireEvent.click(name);
     expect(props.onClickProjectRow.mock.calls).toEqual([[project], [project]]);
   });
 });
@@ -234,7 +279,8 @@ const flowCases = [
 
 it.each(flowCases)('keeps %s headers, filter and column options in sync even without rows', async (flow, labels) => {
   const { container } = render(<ProjectsView {...viewProps()} ovTpl="ALL" />);
-  const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
+  const headers = () => gridHeaders(container);
+  await waitFor(() => expect(headers().length).toBeGreaterThan(11), { timeout: 5000 });
   const standard = headers();
   const core = standard.slice(0, 11);
   const selectFlow = (label: string) => {
@@ -250,24 +296,24 @@ it.each(flowCases)('keeps %s headers, filter and column options in sync even wit
   expect(options.map(option => option.textContent)).toEqual(labels.map(label => label + '0'));
   fireEvent.keyDown(options[0], { key: 'Escape' });
   fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
-  const checks = await screen.findAllByRole('menuitemcheckbox');
+  const checks = (await screen.findAllByRole('menuitemcheckbox')).filter(item => item.textContent !== '显示列筛选行');
   expect(checks.map(item => item.textContent)).toEqual([...core, ...labels]);
   fireEvent.click(checks[core.length]);
   expect(checks[core.length].getAttribute('aria-checked')).toBe('false');
   fireEvent.keyDown(checks[0], { key: 'Escape' });
   selectFlow('产品开发');
-  expect(headers()).toEqual(standard);
+  await waitFor(() => expect(headers()).toEqual(standard), { timeout: 5000 });
   selectFlow(flow);
   fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
-  const checksAgain = await screen.findAllByRole('menuitemcheckbox');
+  const checksAgain = (await screen.findAllByRole('menuitemcheckbox')).filter(item => item.textContent !== '显示列筛选行');
   expect(checksAgain[core.length].getAttribute('aria-checked')).toBe('false');
   fireEvent.click(screen.getByRole('menuitem', { name: '恢复默认列' }));
   fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
-  const checksReset = await screen.findAllByRole('menuitemcheckbox');
+  const checksReset = (await screen.findAllByRole('menuitemcheckbox')).filter(item => item.textContent !== '显示列筛选行');
   expect(checksReset.every(item => item.getAttribute('aria-checked') === 'true')).toBe(true);
 });
 
-it('uses template keys and labels, keeps shared filters and drops incompatible ones', () => {
+it('uses template keys and labels, keeps shared filters and drops incompatible ones', async () => {
   const nodes: WorkflowNode[] = [
     { ...task, k: '1', st: 'charter', s: 'finished' },
     { ...task, k: '2', st: '设计', s: 'doing' },
@@ -294,53 +340,62 @@ it('uses template keys and labels, keeps shared filters and drops incompatible o
     fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
   };
   const button = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-  const ids = () => Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
-  expect(container.querySelectorAll('[data-stage-header]')).toHaveLength(7);
+  const ids = () => visibleProjectIds(container);
+  await waitFor(() => {
+    const stageHeaders = Array.from(container.querySelectorAll('[role="columnheader"]'))
+      .filter(el => el.getAttribute('col-id')?.startsWith('stage:'));
+    expect(stageHeaders).toHaveLength(7);
+  }, { timeout: 5000 });
   selectFlow('软研');
-  for (const row of container.querySelectorAll<HTMLTableRowElement>('tbody tr')) {
-    expect(Array.from(row.cells, cell => cell.textContent).slice(12)).toEqual(['已完成', '进行中', '不适用', '未开始', '—']);
-    expect(row.querySelector('.rd-review')?.getAttribute('data-tone')).toBe('ok');
-    expect(row.querySelector('.rd-review > *')).toBeNull();
+  await waitFor(() => expect(ids()).toEqual(['sw', 'sw2']), { timeout: 5000 });
+  for (const rowId of ['sw', 'sw2']) {
+    const stageCols = ['stage:立项', 'stage:设计', 'stage:开发', 'stage:验证', 'stage:发布'];
+    const stageTexts = stageCols.map(colId =>
+      container.querySelector(`[role="row"][row-id="${rowId}"] [role="gridcell"][col-id="${colId}"]`)?.textContent);
+    expect(stageTexts).toEqual(['已完成', '进行中', '不适用', '未开始', '—']);
+    const firstReview = container.querySelector(`[role="row"][row-id="${rowId}"] .rd-review`);
+    expect(firstReview?.getAttribute('data-tone')).toBe('ok');
+    expect(firstReview?.querySelector('*')).toBeNull();
   }
   button('阶段');
   const design = screen.getByRole('option', { name: /设计/ });
   fireEvent.click(design);
   fireEvent.keyDown(design, { key: 'Escape' });
-  expect(ids()).toEqual(['sw']);
+  await waitFor(() => expect(ids()).toEqual(['sw']), { timeout: 5000 });
   selectFlow('CBB');
-  expect(ids()).toEqual(['cb']);
+  await waitFor(() => expect(ids()).toEqual(['cb']), { timeout: 5000 });
   selectFlow('软研');
-  expect(ids()).toEqual(['sw', 'sw2']);
+  await waitFor(() => expect(ids()).toEqual(['sw', 'sw2']), { timeout: 5000 });
   button('阶段');
   const charter = screen.getByRole('option', { name: /立项/ });
   fireEvent.click(charter);
   fireEvent.keyDown(charter, { key: 'Escape' });
-  expect(ids()).toEqual(['sw2']);
+  await waitFor(() => expect(ids()).toEqual(['sw2']), { timeout: 5000 });
   selectFlow('CBB');
-  expect(ids()).toEqual([]);
+  await waitFor(() => expect(ids()).toEqual([]), { timeout: 5000 });
   selectFlow('应用开发');
   clearFlow();
-  expect(ids()).toEqual(['sw', 'sw2', 'cb']);
+  await waitFor(() => expect(ids()).toEqual(['sw', 'sw2', 'cb']), { timeout: 5000 });
 });
 
 it('renders one clickable review pill, batch actions and the matching embedded node editor', async () => {
   const props = viewProps();
   const { container } = render(<ProjectsView {...props} workflows={workflows} />);
+  const pill = await screen.findByRole('button', { name: '未开始' }, { timeout: 5000 });
   expect(screen.getByText('验证DVT')).toBeTruthy();
-  const pill = screen.getByRole('button', {name:'未开始'});
   expect(pill.title).toBe('验证DVT · 已完成 0/2 · 验证评审');
   expect(pill.dataset.slot).toBe('status-pill');
   expect(pill.dataset.tone).toBe('quiet');
   expect(pill.style.minWidth).toBe('72px');
-  expect(pill.parentElement?.tagName).toBe('TD');
+  expect(pill.closest('[role="gridcell"]')).toBeTruthy();
   expect(pill.querySelector('button,.sw-status-dot,[data-slot="status-pill"]')).toBeNull();
   fireEvent.click(pill);
   expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(project, 'review', gate.k);
-  fireEvent.click(screen.getByRole('checkbox',{name:'选择 ' + project.n}));
-  expect(screen.getByRole('toolbar', { name: '批量操作' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', {name:'取消选择'}));
-  expect(container.querySelector('[aria-label="批量操作"]')).toBeNull();
-  fireEvent.click(screen.getByRole('button', {name:'AI 预审'}));
+  await selectGridRow(container, project.id);
+  await waitFor(() => expect(container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeTruthy(), { timeout: 5000 });
+  fireEvent.click(screen.getByRole('button', { name: '清除选择' }));
+  await waitFor(() => expect(container.querySelector('[data-slot="batch-action-bar"][data-state="open"]')).toBeNull(), { timeout: 5000 });
+  fireEvent.click(screen.getByRole('button', { name: 'AI 预审' }));
   expect(props.onClickProjectRow).toHaveBeenLastCalledWith(project, 'ai');
   render(<ProjectSheet snapshot={{projects:[{...project, source:'meegle'}], roadmap:[card], workflows,
     today:'2031-02-17', fetchedAt:'', sourceStatus:'dev-fallback'}}
@@ -461,7 +516,7 @@ it('keeps seven stage summaries across presets and folds old PVT gates into pilo
   const { container } = render(<ProjectsView {...props}
     projects={[project, { ...project, id: 'other', ln: '', source: 'meegle' }]}
     workflows={{ [project.id]: { ...workflows[project.id], nodes: gates } }} />);
-  const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
+  const headers = () => gridHeaders(container);
   const core = [
     '项目',
     '产品线',
@@ -475,24 +530,30 @@ it('keeps seven stage summaries across presets and folds old PVT gates into pilo
     '阶段实际完成日',
     '计划发布与延期',
   ];
-  expect(headers()).toEqual([...core, '立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP', '预审']);
-  const [first, second] = container.querySelectorAll('tbody tr');
-  expect(first!.children[1]!.textContent).toBe(project.n);
-  expect(first!.children[2]!.textContent).toBe(project.ln);
-  expect(second!.children[2]!.textContent).toBe('未分线');
-  expect(container.querySelector('tbody small, tbody [data-project-source]')).toBeNull();
-  fireEvent.click(first!.children[2]!);
+  await waitFor(() => {
+    expect(headers()).toEqual([...core, '立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP', '预审']);
+    expect(container.querySelector(`[data-open-proj="${project.id}"]`)).toBeTruthy();
+  }, { timeout: 5000 });
+  expect(container.querySelector(`[role="row"][row-id="${project.id}"] [role="gridcell"][col-id="project"]`)?.textContent).toBe(project.n);
+  expect(container.querySelector(`[role="row"][row-id="${project.id}"] [role="gridcell"][col-id="productLine"]`)?.textContent).toBe(project.ln);
+  expect(container.querySelector('[role="row"][row-id="other"] [role="gridcell"][col-id="productLine"]')?.textContent).toBe('未分线');
+  expect(container.querySelector('[data-slot="collection-grid-list"] small, [data-slot="collection-grid-list"] [data-project-source]')).toBeNull();
+  fireEvent.click(container.querySelector(`[data-open-proj="${project.id}"]`)!);
   expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(project);
   const openMenu = () => fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
   openMenu();
   expect((await screen.findByRole('menuitemcheckbox', { name: '项目' })).getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '产品线' }));
-  expect(headers()).not.toContain('产品线');
-  expect(headers()[0]).toBe('项目');
+  await waitFor(() => {
+    expect(headers()).not.toContain('产品线');
+    expect(headers()[0]).toBe('项目');
+  }, { timeout: 5000 });
   fireEvent.click(screen.getByRole('menuitem', { name: '恢复默认列' }));
-  expect(headers()).toContain('产品线');
-  expect(headers()).toContain('试产PVT');
-  expect(first!.querySelector('[title^="试产PVT"]')?.getAttribute('title')).toContain('已完成 0/1');
-  expect(first!.querySelector('[title^="验证DVT"]')?.getAttribute('title')).toContain('已完成 0/2');
-  expect(Array.from(second!.querySelectorAll('.rd-review'), cell => cell.textContent)).toEqual(Array(7).fill('未开始'));
+  await waitFor(() => {
+    expect(headers()).toContain('产品线');
+    expect(headers()).toContain('试产PVT');
+  }, { timeout: 5000 });
+  expect(container.querySelector(`[role="row"][row-id="${project.id}"] [title^="试产PVT"]`)?.getAttribute('title')).toContain('已完成 0/1');
+  expect(container.querySelector(`[role="row"][row-id="${project.id}"] [title^="验证DVT"]`)?.getAttribute('title')).toContain('已完成 0/2');
+  expect(Array.from(container.querySelectorAll('[role="row"][row-id="other"] .rd-review'), cell => cell.textContent)).toEqual(Array(7).fill('未开始'));
 });

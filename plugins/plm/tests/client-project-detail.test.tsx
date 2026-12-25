@@ -710,14 +710,31 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       </div>,
     );
 
+    await waitFor(() => expect(container.querySelector('[data-open-proj]')).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    const selected = container.querySelector<HTMLButtonElement>('.rd-project-list tbody [role="checkbox"]')!;
-    const selectedLabel = selected.getAttribute('aria-label')!;
+    const firstRowId = await waitFor(() => {
+      const el = container.querySelector('[data-open-proj]');
+      expect(container.querySelectorAll('[data-open-proj]')).toHaveLength(3);
+      return el!.getAttribute('data-open-proj')!;
+    }, { timeout: 5000 });
+    const selected = await waitFor(() => {
+      const cb = container.querySelector<HTMLInputElement>(
+        `[role="row"][row-id="${firstRowId}"] .ag-selection-checkbox input[type="checkbox"], [role="row"][row-id="${firstRowId}"] input[type="checkbox"]`,
+      );
+      expect(cb).toBeTruthy();
+      return cb!;
+    }, { timeout: 5000 });
     fireEvent.click(selected);
+    await waitFor(() => expect(selected.checked).toBe(true));
     fireEvent.click(container.querySelector('[data-open-proj]')!);
     fireEvent.click(container.querySelector('[data-project-back]')!);
-    expect(screen.getByLabelText(selectedLabel).getAttribute('aria-checked')).toBe('true');
-    expect(container.querySelectorAll('[data-open-proj]')).toHaveLength(3);
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-open-proj]')).toHaveLength(3);
+      const restored = container.querySelector<HTMLInputElement>(
+        `[role="row"][row-id="${firstRowId}"] .ag-selection-checkbox input[type="checkbox"], [role="row"][row-id="${firstRowId}"] input[type="checkbox"]`,
+      );
+      expect(restored?.checked).toBe(true);
+    }, { timeout: 5000 });
     // Switch to board view and enter search filter
     fireEvent.click(screen.getByRole('radio', { name: '看板视图' }));
     const searchBox = screen.getByRole('searchbox', { name: '搜索项目' }) as HTMLInputElement;
