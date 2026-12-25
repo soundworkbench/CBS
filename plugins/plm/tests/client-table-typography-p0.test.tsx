@@ -398,7 +398,7 @@ describe('RD P0 table typography unification (item:1118)', () => {
     const { container } = render(<ProductReconciliation onOpenDrawer={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('INS-2026-001')).toBeTruthy());
 
-    const table = container.querySelector<HTMLElement>('[data-insights-panel="true"] table')!;
+    const table = container.querySelector<HTMLElement>('[data-insights-table="true"]')!;
     expect(table).toBeTruthy();
     expect(table.querySelector('.plm-code')).toBeNull();
     expect(table.querySelector('.rd-cell-clamp-2')).toBeNull();

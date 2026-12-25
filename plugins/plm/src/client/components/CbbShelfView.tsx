@@ -1,17 +1,21 @@
 import {
   Checkbox,
   StatusPill,
-  Table,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { injectPlmUiStyles } from '../plm/plm-ui.theme';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 
 injectPlmUiStyles();
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { WorkbenchPage } from './WorkbenchPage';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CbbShelfItem, CbbShelfResponse } from '../../shared/types';
 import { fetchCbbShelf } from '../api/workbenchApi';
 import { CbbTagActionModal, type CbbTagCandidateItem } from '../draft-ebom/index';
@@ -96,6 +100,10 @@ export function CbbShelfView({
   onJumpToBom,
   onToast,
 }: CbbShelfViewProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const swrScopeKey = useSwrScopeKey();
   const initialCached = getCached<CbbShelfResponse>(swrScopeKey, 'eng:cbb-shelf');
   const [data, setData] = useState<CbbShelfResponse | null>(initialCached ?? null);
@@ -379,6 +387,245 @@ export function CbbShelfView({
     [],
   );
 
+  const itemById = useMemo(
+    () => new Map(filteredItems.map((item) => [item.id, item])),
+    [filteredItems],
+  );
+
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header, .sw-cv-toolbar',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const matched = itemById.get(rowId);
+      if (matched) openDetailDrawer(matched);
+    },
+    [itemById, openDetailDrawer],
+  );
+
+  const unanchoredHint = '纯规划资产尚未绑定 SAP 物料，暂不支持回标';
+
+  const columns = useMemo<readonly CollectionColumnOption<CbbShelfItem>[]>(
+    () => [
+      {
+        key: 'select',
+        label: '选择',
+        align: 'center',
+        width: 48,
+        minWidth: 44,
+        pinned: 'left',
+        render: (item) => {
+          const isTaggable = isTaggableSapCbbItem(item);
+          const isChecked = isTaggable && checkedSapCodes.has(item.sapCode);
+          return (
+            <div
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Checkbox
+                aria-label={`选择 ${item.sapCode}`}
+                data-cbb-check={item.sapCode}
+                checked={isChecked}
+                disabled={!isTaggable}
+                title={isTaggable ? undefined : unanchoredHint}
+                onCheckedChange={() => {
+                  if (isTaggable) toggleCheckedSap(item.sapCode);
+                }}
+              />
+            </div>
+          );
+        },
+      },
+      {
+        key: 'sapCode',
+        label: 'SAP 料号',
+        primary: true,
+        locked: true,
+        pinned: 'left',
+        width: 176,
+        minWidth: 144,
+        render: (item) => (
+          <div style={{ minWidth: 0 }}>
+            {item.sapCode ? (
+              <span
+                style={{
+                  display: 'inline-block',
+                  maxWidth: 160,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+                title={item.sapCode}
+              >
+                {item.sapCode}
+              </span>
+            ) : (
+              <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+            )}
+            {item.planningCbbId && (
+              <div
+                style={{
+                  maxWidth: 160,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  color: 'var(--muted-foreground)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+                title={item.planningCbbId}
+              >
+                {item.planningCbbId}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'name',
+        label: '模块名称',
+        width: 260,
+        minWidth: 180,
+        render: (item) => (
+          <div style={{ minWidth: 0 }}>
+            <div
+              className="plm-part-name"
+              style={{
+                maxWidth: 260,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                fontWeight: 600,
+              }}
+              title={item.name}
+            >
+              {item.name}
+            </div>
+            {item.sampleParents.length > 0 && (() => {
+              const sampleText = `代表成品：${item.sampleParents.slice(0, 3).map((p) => p.sapCode).join('、')}${item.distinctFinishedCount > 3 ? ` 等 ${item.distinctFinishedCount} 款` : ''}`;
+              return (
+                <div
+                  style={{
+                    maxWidth: 260,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    color: 'var(--muted-foreground)',
+                    marginTop: 2,
+                  }}
+                  title={sampleText}
+                >
+                  {sampleText}
+                </div>
+              );
+            })()}
+          </div>
+        ),
+      },
+      {
+        key: 'categoryLabel',
+        label: '分类',
+        width: 148,
+        minWidth: 120,
+        render: (item) => (
+          <span className="rd-col-nowrap">
+            {cleanCbbCategoryLabel(item.categoryLabel) === '—' ? (
+              <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+            ) : (
+              cleanCbbCategoryLabel(item.categoryLabel)
+            )}
+          </span>
+        ),
+      },
+      {
+        key: 'dataSource',
+        label: '来源',
+        width: 136,
+        minWidth: 108,
+        render: (item) => (
+          <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
+            {item.dataSource || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'distinctFinishedCount',
+        label: '复用成品数',
+        align: 'right',
+        width: 112,
+        minWidth: 96,
+        render: (item) => (
+          <strong
+            className="plm-qty"
+            style={{ ...NUM_COL_STYLE, display: 'block', width: '100%' }}
+          >
+            {item.distinctFinishedCount}
+          </strong>
+        ),
+      },
+      {
+        key: 'distinctBomCount',
+        label: '涉及 BOM 数',
+        align: 'right',
+        width: 112,
+        minWidth: 96,
+        render: (item) => (
+          <span
+            className="plm-qty"
+            style={{ ...NUM_COL_STYLE, display: 'block', width: '100%' }}
+          >
+            {item.distinctBomCount}
+          </span>
+        ),
+      },
+      {
+        key: 'preferredStatus',
+        label: '优选状态',
+        width: 116,
+        minWidth: 96,
+        render: (item) => (
+          <span className="rd-col-nowrap">
+            <StatusPill tone={preferredStatusTone(item.preferredStatus)}>
+              {item.preferredStatus}
+            </StatusPill>
+          </span>
+        ),
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        width: 108,
+        minWidth: 92,
+        render: (item) => {
+          const isTaggable = isTaggableSapCbbItem(item);
+          return (
+            <div onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                className="cs-btn cs-btn--secondary plm-btn-xs"
+                data-cbb-row-tag={item.sapCode}
+                disabled={!isTaggable}
+                title={isTaggable ? '认领并回标 SAP 物料复用等级' : unanchoredHint}
+                onClick={() => openTagModalForItems([item])}
+              >
+                {isTaggable ? '认领打标' : '待绑料号'}
+              </button>
+            </div>
+          );
+        },
+      },
+    ],
+    [checkedSapCodes, openTagModalForItems, toggleCheckedSap],
+  );
+
   const body = (
     <>
       {errorMsg && (
@@ -445,14 +692,37 @@ export function CbbShelfView({
             onChange: (e) => setQuery(e.target.value),
           }}
           filters={
-            <WorkbenchFacetedFilter
-              title="CBB 分类"
-              options={categoryFilterOptions}
-              value={filterKey === 'ALL' ? [] : [filterKey]}
-              onChange={(next) =>
-                setFilterKey((next[next.length - 1] ?? 'ALL') as CbbFilterKey)
-              }
-            />
+            <>
+              <WorkbenchFacetedFilter
+                title="CBB 分类"
+                options={categoryFilterOptions}
+                value={filterKey === 'ALL' ? [] : [filterKey]}
+                onChange={(next) =>
+                  setFilterKey((next[next.length - 1] ?? 'ALL') as CbbFilterKey)
+                }
+              />
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13,
+                  color: 'var(--muted-foreground)',
+                  cursor: taggableFilteredItems.length > 0 ? 'pointer' : 'not-allowed',
+                  userSelect: 'none',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <Checkbox
+                  aria-label="全选当前筛选 CBB 物料"
+                  data-cbb-select-all="true"
+                  checked={allFilteredChecked}
+                  disabled={taggableFilteredItems.length === 0}
+                  onCheckedChange={toggleCheckAllFiltered}
+                />
+                <span>全选可回标 ({taggableFilteredItems.length})</span>
+              </label>
+            </>
           }
           actions={embedded ? headerActions : undefined}
           onReset={
@@ -465,176 +735,29 @@ export function CbbShelfView({
           }
         />
 
-          <Table className="cs-table" data-cbb-table="true">
-            <thead>
-              <tr>
-                <th style={{ width: 34, textAlign: 'center' }}>
-                  <Checkbox
-                    aria-label="全选当前筛选 CBB 物料"
-                    data-cbb-select-all="true"
-                    checked={allFilteredChecked}
-                    onCheckedChange={toggleCheckAllFiltered}
-                  />
-                </th>
-                <th>SAP 料号</th>
-                <th>模块名称</th>
-                <th>分类</th>
-                <th>来源</th>
-                <th style={NUM_COL_STYLE}>复用成品数</th>
-                <th style={NUM_COL_STYLE}>涉及 BOM 数</th>
-                <th>优选状态</th>
-                <th style={{ width: 92 }}>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && !data ? (
-                <tr>
-                  <td colSpan={9} className="plm-empty">
-                    正在穿透计算 SAP BOM 硬件复用模组…
-                  </td>
-                </tr>
-              ) : filteredItems.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="plm-empty">
-                    {(data?.items.length ?? 0) === 0
-                      ? '暂无示例 CBB 复用模组数据，请确认 SAP BOM 已完成同步'
-                      : '当前筛选条件下暂无匹配的 CBB 模组'}
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((item) => {
-                  const isSelected = selectedId === item.id;
-                  const isTaggable = isTaggableSapCbbItem(item);
-                  const isChecked = isTaggable && checkedSapCodes.has(item.sapCode);
-                  const unanchoredHint = '纯规划资产尚未绑定 SAP 物料，暂不支持回标';
-                  return (
-                    <tr
-                      key={item.id}
-                      className={`is-click ${isSelected ? 'plm-row-selected' : ''}`}
-                      data-cbb-row={item.sapCode}
-                      onClick={() => openDetailDrawer(item)}
-                    >
-                      <td
-                        style={{ textAlign: 'center' }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Checkbox
-                          aria-label={`选择 ${item.sapCode}`}
-                          data-cbb-check={item.sapCode}
-                          checked={isChecked}
-                          disabled={!isTaggable}
-                          title={isTaggable ? undefined : unanchoredHint}
-                          onCheckedChange={() => {
-                            if (isTaggable) toggleCheckedSap(item.sapCode);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        {item.sapCode ? (
-                          <span
-                            style={{
-                              display: 'inline-block',
-                              maxWidth: 180,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                            title={item.sapCode}
-                          >
-                            {item.sapCode}
-                          </span>
-                        ) : (
-                          <span style={{ color: 'var(--muted-foreground)' }}>—</span>
-                        )}
-                        {item.planningCbbId && (
-                          <div
-                            style={{
-                              maxWidth: 180,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              color: 'var(--muted-foreground)',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                            title={item.planningCbbId}
-                          >
-                            {item.planningCbbId}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <div
-                          className="plm-part-name"
-                          style={{
-                            maxWidth: 260,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            fontWeight: 600,
-                          }}
-                          title={item.name}
-                        >
-                          {item.name}
-                        </div>
-                        {item.sampleParents.length > 0 && (() => {
-                          const sampleText = `代表成品：${item.sampleParents.slice(0, 3).map((p) => p.sapCode).join('、')}${item.distinctFinishedCount > 3 ? ` 等 ${item.distinctFinishedCount} 款` : ''}`;
-                          return (
-                            <div
-                              style={{
-                                maxWidth: 260,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                color: 'var(--muted-foreground)',
-                                marginTop: 2,
-                              }}
-                              title={sampleText}
-                            >
-                              {sampleText}
-                            </div>
-                          );
-                        })()}
-                      </td>
-                      <td className="rd-col-nowrap">
-                        {cleanCbbCategoryLabel(item.categoryLabel) === '—' ? (
-                          <span style={{ color: 'var(--muted-foreground)' }}>—</span>
-                        ) : (
-                          cleanCbbCategoryLabel(item.categoryLabel)
-                        )}
-                      </td>
-                      <td className="rd-col-nowrap">
-                        <span style={{ color: 'var(--muted-foreground)' }}>
-                          {item.dataSource || '—'}
-                        </span>
-                      </td>
-                      <td className="plm-qty" style={NUM_COL_STYLE}>
-                        <strong>{item.distinctFinishedCount}</strong>
-                      </td>
-                      <td className="plm-qty" style={NUM_COL_STYLE}>{item.distinctBomCount}</td>
-                      <td className="rd-col-nowrap">
-                        <StatusPill tone={preferredStatusTone(item.preferredStatus)}>
-                          {item.preferredStatus}
-                        </StatusPill>
-                      </td>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className="cs-btn cs-btn--secondary plm-btn-xs"
-                          data-cbb-row-tag={item.sapCode}
-                          disabled={!isTaggable}
-                          title={isTaggable ? '认领并回标 SAP 物料复用等级' : unanchoredHint}
-                          onClick={() => openTagModalForItems([item])}
-                        >
-                          {isTaggable ? '认领打标' : '待绑料号'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </Table>
+        <div data-cbb-table="true" onClick={handleDelegatedRowClick}>
+          <CollectionView<CbbShelfItem>
+            label="CBB 复用货架"
+            manual
+            items={filteredItems}
+            getItemId={(item) => item.id}
+            totalCount={filteredItems.length}
+            columns={columns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
+            activeId={selectedId}
+            loading={loading && !data}
+            loadingMessage="正在穿透计算 SAP BOM 硬件复用模组…"
+            emptyTitle={
+              (data?.items.length ?? 0) === 0
+                ? '暂无示例 CBB 复用模组数据，请确认 SAP BOM 已完成同步'
+                : '当前筛选条件下暂无匹配的 CBB 模组'
+            }
+          />
+        </div>
         </section>
 
         <CbbTagActionModal

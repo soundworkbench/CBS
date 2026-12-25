@@ -100,18 +100,20 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
 
     const loaded = render(<CbbShelfView onOpenDrawer={vi.fn()} onJumpToBom={vi.fn()} />);
     await waitFor(() => {
-      expect(loaded.container.querySelector('[data-cbb-row="5016001234"]')).toBeTruthy();
+      expect(loaded.container.querySelector('[data-cbb-table="true"] [role="row"][row-id="sap:5016001234"]')).toBeTruthy();
     });
     const loadedKpiVals = Array.from(loaded.container.querySelectorAll('.rd-kpi-val')).map((el) =>
       el.textContent?.trim(),
     );
     expect(loadedKpiVals).toEqual(['0', '0', '0']);
 
-    const headers = Array.from(loaded.container.querySelectorAll<HTMLTableCellElement>('[data-cbb-table] thead th'));
-    expectRightTabular(headers.find((h) => h.textContent?.trim() === '复用成品数'));
-    expectRightTabular(headers.find((h) => h.textContent?.trim() === '涉及 BOM 数'));
+    const headers = Array.from(loaded.container.querySelectorAll<HTMLElement>('[data-cbb-table="true"] [role="columnheader"]'));
+    const finishedHeader = headers.find((h) => h.textContent?.includes('复用成品数'));
+    const bomHeader = headers.find((h) => h.textContent?.includes('涉及 BOM 数'));
+    expect(finishedHeader?.className).toContain('sw-cv-grid-header-right');
+    expect(bomHeader?.className).toContain('sw-cv-grid-header-right');
 
-    const qtyCells = Array.from(loaded.container.querySelectorAll<HTMLTableCellElement>('[data-cbb-row="5016001234"] td.plm-qty'));
+    const qtyCells = Array.from(loaded.container.querySelectorAll<HTMLElement>('[data-cbb-table="true"] [role="row"][row-id="sap:5016001234"] .plm-qty'));
     expect(qtyCells).toHaveLength(2);
     qtyCells.forEach((cell) => expectRightTabular(cell));
   });
