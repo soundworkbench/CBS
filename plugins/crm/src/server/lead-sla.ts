@@ -14,6 +14,7 @@ const QUIET_FROM = 21;
 const QUIET_UNTIL = 9;
 // A backlog reaches a member in portions instead of all at once.
 const DAILY_LIMIT = 10;
+const EVENT_KEY_BATCH_SIZE = 1000;
 const KINDS = { owner: 'sla_owner_reminder', leader: 'sla_leader_reminder' } as const;
 type Level = keyof typeof KINDS;
 
@@ -79,15 +80,45 @@ export function createLeadSlaMonitor(db: Database, read: ActorReader, deps: Lead
         return leaders.get(key)!;
       }
 
-      async function remind(level: Level, lead: Lead, hours: number) {
-        const recipient = level === 'owner' ? await member(lead.ownerId) : await leaderOf(lead);
-        // Somebody who may no longer open the lead must not read about it either. A leader's own lead needs no second message.
-        if (!recipient || !canAccess(recipient, lead) || level === 'leader' && recipient.id === lead.ownerId) return;
+      type Candidate = { level: Level; lead: Lead; hours: number; recipient: CrmActor; eventKey: string };
+      const candidates: Candidate[] = [];
+      for (const lead of rows.map(toLead)) {
+        const calendar = calendarFor(lead.region);
+        if (isQuietTime(now, calendar)) continue;
+        const waited = workingHoursBetween(new Date(lead.statusChangedAt), now, calendar);
+        for (const [level, hours] of [['owner', sla.ownerHours], ['leader', sla.leaderHours]] as const) {
+          if (waited < hours) continue;
+          try {
+            const recipient = level === 'owner' ? await member(lead.ownerId) : await leaderOf(lead);
+            // Somebody who may no longer open the lead must not read about it either. A leader's own lead needs no second message.
+            if (!recipient || !canAccess(recipient, lead) || level === 'leader' && recipient.id === lead.ownerId) continue;
+            if ((load.get(recipient.id) ?? 0) >= DAILY_LIMIT) continue;
+            // One message per member, level and waiting period. A handover starts a new period.
+            const eventKey = ['crm-lead-sla', level, lead.id, recipient.id, Date.parse(lead.statusChangedAt)].join(':');
+            candidates.push({ level, lead, hours, recipient, eventKey });
+          } catch (error) {
+            // Not recorded, so the next round tries this one again.
+            sent.failed++;
+            console.warn('[crm] lead reminder failed (' + level + ', lead ' + lead.id + '):', safeErrorSummary(error));
+          }
+        }
+      }
+      if (!candidates.length) return sent;
+
+      const sentEventKeys = new Set<string>();
+      const allEventKeys = Array.from(new Set(candidates.map(candidate => candidate.eventKey)));
+      for (let i = 0; i < allEventKeys.length; i += EVENT_KEY_BATCH_SIZE) {
+        const existing = await store.run(
+          'SELECT event_key FROM crm_lead_events WHERE event_key = ANY($1::text[])',
+          [allEventKeys.slice(i, i + EVENT_KEY_BATCH_SIZE)],
+        );
+        for (const row of existing) sentEventKeys.add(String(row.event_key));
+      }
+
+      async function remind({ level, lead, hours, recipient, eventKey }: Candidate) {
         const count = load.get(recipient.id) ?? 0;
         if (count >= DAILY_LIMIT) return;
-        // One message per member, level and waiting period. A handover starts a new period.
-        const eventKey = ['crm-lead-sla', level, lead.id, recipient.id, Date.parse(lead.statusChangedAt)].join(':');
-        if (await store.event('event_key', eventKey)) return;
+        if (sentEventKeys.has(eventKey)) return;
         // The round may take a while, so look again whether the lead is still waiting.
         const [current] = await store.run('SELECT id FROM crm_leads WHERE ' + open +
           ' AND id = $2::bigint AND owner_id = $3::bigint AND date_trunc(\'milliseconds\', status_changed_at) = $4::timestamptz',
@@ -97,6 +128,7 @@ export function createLeadSlaMonitor(db: Database, read: ActorReader, deps: Lead
         await deps.notify(message(level, lead, recipient.id, hours, eventKey));
         load.set(recipient.id, count + 1);
         sent[level]++;
+        sentEventKeys.add(eventKey);
         const payload = { recipientId: recipient.id, workHours: hours };
         await store.transact(tx => store.insertEvent({
           leadId: lead.id, eventKey, kind: KINDS[level], actorId: '0', recordingId: null,
@@ -107,19 +139,13 @@ export function createLeadSlaMonitor(db: Database, read: ActorReader, deps: Lead
         }));
       }
 
-      for (const lead of rows.map(toLead)) {
-        const calendar = calendarFor(lead.region);
-        if (isQuietTime(now, calendar)) continue;
-        const waited = workingHoursBetween(new Date(lead.statusChangedAt), now, calendar);
-        for (const [level, hours] of [['owner', sla.ownerHours], ['leader', sla.leaderHours]] as const) {
-          if (waited < hours) continue;
-          try {
-            await remind(level, lead, hours);
-          } catch (error) {
-            // Not recorded, so the next round tries this one again.
-            sent.failed++;
-            console.warn('[crm] lead reminder failed (' + level + ', lead ' + lead.id + '):', safeErrorSummary(error));
-          }
+      for (const candidate of candidates) {
+        try {
+          await remind(candidate);
+        } catch (error) {
+          // Not recorded, so the next round tries this one again.
+          sent.failed++;
+          console.warn('[crm] lead reminder failed (' + candidate.level + ', lead ' + candidate.lead.id + '):', safeErrorSummary(error));
         }
       }
       return sent;
