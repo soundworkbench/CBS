@@ -144,6 +144,23 @@ export {
   type RelationGraphEdge,
   type RelationGraphProps,
 } from './relation-graph'
+export {
+  ParametricFilterBar,
+  countActiveParametricFilters,
+  summarizeParametricFilters,
+  type ParametricFilterBarProps,
+  type ParametricFilterField,
+  type ParametricFilterFieldBase,
+  type ParametricFilterChipsField,
+  type ParametricFilterChipOption,
+  type ParametricFilterRangeField,
+  type ParametricFilterUnitOption,
+  type ParametricFilterTextField,
+  type ParametricFilterRangeValue,
+  type ParametricFilterFieldValue,
+  type ParametricFilterValues,
+  type ParametricFilterSummaryItem,
+} from './parametric-filter-bar'
 
 export interface RecordDetailQuickAction {
   id?: string

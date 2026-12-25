@@ -1,4 +1,5 @@
 @import "./collection-view.css";
+@import "./parametric-filter-bar.css";
 
 .sw-rc-stepper,
 .sw-rc-timeline,
