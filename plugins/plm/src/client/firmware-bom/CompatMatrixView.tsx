@@ -1,6 +1,7 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import {
   FIRMWARE_KIND_LABELS,
@@ -45,6 +46,156 @@ export interface CompatMatrixViewProps {
   onDeleteCompat: (compatId: number, lockVersion: number) => Promise<void>;
 }
 
+const LIST_ONLY_MODES = ['list'] as const;
+const getCompatRowId = (entry: ProductSoftwareBomEntry) => String(entry.compat_id);
+
+interface CompatBoardGridProps {
+  boardLabel: string;
+  entries: readonly ProductSoftwareBomEntry[];
+  saving: boolean;
+  copiedHash: string | null;
+  onCopySha256: (hash: string) => void;
+  onDeleteCompat: (compatId: number, lockVersion: number) => Promise<void>;
+}
+
+const CompatBoardGrid = React.memo(function CompatBoardGrid({
+  boardLabel, entries, saving, copiedHash, onCopySha256, onDeleteCompat,
+}: CompatBoardGridProps) {
+  const handlersRef = useRef({ onCopySha256, onDeleteCompat });
+  handlersRef.current = { onCopySha256, onDeleteCompat };
+
+  const items = useMemo(() => entries, [entries]);
+
+  const columns = useMemo<readonly CollectionColumnOption<ProductSoftwareBomEntry>[]>(
+    () => [
+      {
+        key: 'compat_status',
+        label: '配套状态',
+        width: 136,
+        minWidth: 118,
+        filter: true,
+        filterValueGetter: (entry) => HW_FW_COMPAT_STATUS_LABELS[entry.compat_status],
+        render: (entry) => {
+          const isBlocked = entry.compat_status === 'blocked_incompatible';
+          return (
+            <span
+              data-testid={`compat-row-${entry.compat_id}`}
+              data-compat-status={entry.compat_status}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500,
+                whiteSpace: 'nowrap', color: isBlocked ? 'var(--cs-danger-fg)' : TEXT_PRIMARY,
+              }}
+            >
+              <StatusDot color={COMPAT_DOT_COLOR[entry.compat_status]} />
+              {HW_FW_COMPAT_STATUS_LABELS[entry.compat_status]}
+            </span>
+          );
+        },
+      },
+      {
+        key: 'firmware_code',
+        label: '固件编码与版本',
+        primary: true,
+        minWidth: 196,
+        filter: true,
+        filterValueGetter: (entry) =>
+          `${entry.firmware.firmware_code} ${entry.firmware.version} ${entry.firmware.target_mcu}`,
+        render: (entry) => (
+          <div style={{ lineHeight: 1.35 }}>
+            <div style={{ fontWeight: 600, fontSize: 13, color: TEXT_PRIMARY }}>
+              {entry.firmware.firmware_code}{' '}
+              <span style={{ fontWeight: 500, color: TEXT_SECONDARY }}>{entry.firmware.version}</span>
+            </div>
+            <div style={{ fontSize: 12, color: TEXT_MUTED }}>
+              {FIRMWARE_KIND_LABELS[entry.firmware.firmware_kind]} · {entry.firmware.target_mcu}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'min_bootloader_ver',
+        label: '最低 Bootloader',
+        width: 136,
+        minWidth: 112,
+        render: (entry) => <span style={{ fontSize: 12, color: TEXT_SECONDARY }}>{entry.min_bootloader_ver || '—'}</span>,
+      },
+      {
+        key: 'test_report_ref',
+        label: '验证报告',
+        width: 136,
+        minWidth: 112,
+        filter: true,
+        filterValueGetter: (entry) => entry.test_report_ref || '',
+        render: (entry) => <span style={{ fontSize: 12, color: TEXT_SECONDARY }}>{entry.test_report_ref || '—'}</span>,
+      },
+      {
+        key: 'sha256',
+        label: 'SHA-256',
+        width: 144,
+        minWidth: 128,
+        render: (entry) => (
+          <button
+            type="button"
+            onClick={() => handlersRef.current.onCopySha256(entry.firmware.sha256)}
+            title={entry.firmware.sha256}
+            style={{
+              ...BTN_SECONDARY_STYLE, padding: '3px 8px', fontSize: 12,
+              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+            }}
+          >
+            {shortSha256(entry.firmware.sha256)}
+            {copiedHash === entry.firmware.sha256 ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+        ),
+      },
+      {
+        key: 'notes',
+        label: '备注',
+        minWidth: 168,
+        filter: true,
+        filterValueGetter: (entry) => entry.notes || '',
+        render: (entry) => <span style={{ fontSize: 12, color: TEXT_SECONDARY }}>{entry.notes || '—'}</span>,
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        align: 'right',
+        width: 76,
+        minWidth: 68,
+        render: (entry) => (
+          <button
+            type="button"
+            aria-label={`删除配套 ${entry.compat_id}`}
+            style={{ ...BTN_DANGER_SUBTLE_STYLE, padding: '4px 8px' }}
+            disabled={saving}
+            onClick={() => void handlersRef.current.onDeleteCompat(entry.compat_id, entry.lock_version)}
+          >
+            <Trash2 size={12} />
+          </button>
+        ),
+      },
+    ],
+    [copiedHash, saving],
+  );
+
+  return (
+    <CollectionView<ProductSoftwareBomEntry>
+      label={boardLabel}
+      manual
+      items={items}
+      getItemId={getCompatRowId}
+      totalCount={items.length}
+      columns={columns}
+      modes={LIST_ONLY_MODES}
+      defaultDisplayMode="list"
+      tableEngine="grid"
+      density="compact"
+      searchable={false}
+      emptyTitle="该板卡暂无配套固件记录"
+    />
+  );
+});
+
 export function CompatMatrixView({
   productSapCode,
   availableProductCodes,
@@ -60,6 +211,10 @@ export function CompatMatrixView({
   onUpsertCompat,
   onDeleteCompat,
 }: CompatMatrixViewProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const [formOpen, setFormOpen] = useState(false);
 
   const handleSaveCompat = async (input: HwFwCompatUpsertInput) => {
@@ -67,82 +222,19 @@ export function CompatMatrixView({
     setFormOpen(false);
   };
 
-  const renderEntryRow = (entry: ProductSoftwareBomEntry) => {
-    const dotColor = COMPAT_DOT_COLOR[entry.compat_status];
-    const isBlocked = entry.compat_status === 'blocked_incompatible';
-    return (
-      <tr
-        key={entry.compat_id}
-        data-testid={`compat-row-${entry.compat_id}`}
-        data-compat-status={entry.compat_status}
-        style={{
-          borderTop: BORDER_SUBTLE,
-          backgroundColor: isBlocked ? 'var(--cs-danger-bg)' : SURFACE_BASE,
-        }}
-      >
-        <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 12,
-              fontWeight: 500,
-              color: isBlocked ? 'var(--cs-danger-fg)' : TEXT_PRIMARY,
-            }}
-          >
-            <StatusDot color={dotColor} />
-            {HW_FW_COMPAT_STATUS_LABELS[entry.compat_status]}
-          </span>
-        </td>
-        <td style={{ padding: '8px 10px' }}>
-          <div style={{ fontWeight: 600, fontSize: 13, color: TEXT_PRIMARY }}>
-            {entry.firmware.firmware_code}{' '}
-            <span style={{ fontWeight: 500, color: TEXT_SECONDARY }}>{entry.firmware.version}</span>
-          </div>
-          <div style={{ fontSize: 12, color: TEXT_MUTED }}>
-            {FIRMWARE_KIND_LABELS[entry.firmware.firmware_kind]} · {entry.firmware.target_mcu}
-          </div>
-        </td>
-        <td style={{ padding: '8px 10px', fontSize: 12, color: TEXT_SECONDARY }}>
-          {entry.min_bootloader_ver || '—'}
-        </td>
-        <td style={{ padding: '8px 10px', fontSize: 12, color: TEXT_SECONDARY }}>
-          {entry.test_report_ref || '—'}
-        </td>
-        <td style={{ padding: '8px 10px' }}>
-          <button
-            type="button"
-            onClick={() => onCopySha256(entry.firmware.sha256)}
-            title={entry.firmware.sha256}
-            style={{
-              ...BTN_SECONDARY_STYLE,
-              padding: '3px 8px',
-              fontSize: 12,
-              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-            }}
-          >
-            {shortSha256(entry.firmware.sha256)}
-            {copiedHash === entry.firmware.sha256 ? <Check size={12} /> : <Copy size={12} />}
-          </button>
-        </td>
-        <td style={{ padding: '8px 10px', fontSize: 12, color: TEXT_SECONDARY }}>
-          {entry.notes || '—'}
-        </td>
-        <td style={{ padding: '8px 10px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-          <button
-            type="button"
-            aria-label={`删除配套 ${entry.compat_id}`}
-            style={{ ...BTN_DANGER_SUBTLE_STYLE, padding: '4px 8px' }}
-            disabled={saving}
-            onClick={() => void onDeleteCompat(entry.compat_id, entry.lock_version)}
-          >
-            <Trash2 size={12} />
-          </button>
-        </td>
-      </tr>
-    );
-  };
+  const boardGroups = useMemo(
+    () =>
+      (bom?.boards ?? []).map((board) => ({
+        board,
+        key: `${board.hw_board_sap_code}-${board.hw_rev}`,
+        entries: [
+          ...board.default_ship_entries,
+          ...board.verified_entries,
+          ...board.blocked_entries,
+        ],
+      })),
+    [bom],
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="compat-matrix-view">
@@ -355,95 +447,83 @@ export function CompatMatrixView({
             : '暂无该整机料号的软硬配套记录，可输入 FERT 料号查询或点击「新增配套映射」配置'}
         </div>
       ) : (
-        bom.boards.map((board) => {
-          const orderedRows = [
-            ...board.default_ship_entries,
-            ...board.verified_entries,
-            ...board.blocked_entries,
-          ];
-          return (
+        boardGroups.map(({ board, key, entries }) => (
+          <div
+            key={key}
+            style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
             <div
-              key={`${board.hw_board_sap_code}-${board.hw_rev}`}
-              style={{ ...CARD_STYLE, padding: 0, overflow: 'hidden' }}
+              style={{
+                padding: '8px 12px',
+                backgroundColor: SURFACE_MUTED,
+                border: BORDER_SUBTLE,
+                borderRadius: 8,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
             >
-              <div
-                style={{
-                  padding: '10px 14px',
-                  backgroundColor: SURFACE_MUTED,
-                  borderBottom: BORDER_SUBTLE,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontWeight: 600, fontSize: 13, color: TEXT_PRIMARY }}>
-                    PCBA {board.hw_board_sap_code}
-                    {board.board_part?.part_name ? ` · ${board.board_part.part_name}` : ''}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 12,
-                      padding: '2px 7px',
-                      borderRadius: 999,
-                      border: BORDER_SUBTLE,
-                      backgroundColor: SURFACE_BASE,
-                      color: TEXT_SECONDARY,
-                    }}
-                  >
-                    硬件版本 {board.hw_rev}
-                  </span>
-                  {(board.board_part?.sap_deletion_flag ||
-                    board.board_part?.part_lifecycle === '已停用' ||
-                    board.board_part?.part_lifecycle === '已停用/冻结') && (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        color: 'var(--cs-warning-fg)',
-                      }}
-                    >
-                      <StatusDot color="var(--cs-warning-fg)" />
-                      料号已停用/冻结
-                    </span>
-                  )}
-                </div>
-                {board.has_blocked_warning && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontWeight: 600, fontSize: 13, color: TEXT_PRIMARY }}>
+                  PCBA {board.hw_board_sap_code}
+                  {board.board_part?.part_name ? ` · ${board.board_part.part_name}` : ''}
+                </span>
+                <span
+                  style={{
+                    fontSize: 12,
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    border: BORDER_SUBTLE,
+                    backgroundColor: SURFACE_BASE,
+                    color: TEXT_SECONDARY,
+                  }}
+                >
+                  硬件版本 {board.hw_rev}
+                </span>
+                {(board.board_part?.sap_deletion_flag ||
+                  board.board_part?.part_lifecycle === '已停用' ||
+                  board.board_part?.part_lifecycle === '已停用/冻结') && (
                   <span
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: 5,
+                      gap: 4,
                       fontSize: 12,
                       fontWeight: 600,
-                      color: 'var(--cs-danger-fg)',
+                      color: 'var(--cs-warning-fg)',
                     }}
                   >
-                    <StatusDot color="var(--cs-danger-fg)" />
-                    含禁止刷写组合
+                    <StatusDot color="var(--cs-warning-fg)" />
+                    料号已停用/冻结
                   </span>
                 )}
               </div>
-              <Table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ fontSize: 12, color: TEXT_MUTED, backgroundColor: SURFACE_BASE }}>
-                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>配套状态</th>
-                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>固件编码与版本</th>
-                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>最低 Bootloader</th>
-                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>验证报告</th>
-                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>SHA-256</th>
-                    <th style={{ padding: '8px 10px', fontWeight: 500 }}>备注</th>
-                    <th style={{ padding: '8px 10px', fontWeight: 500, textAlign: 'right' }}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>{orderedRows.map(renderEntryRow)}</tbody>
-              </Table>
+              {board.has_blocked_warning && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--cs-danger-fg)',
+                  }}
+                >
+                  <StatusDot color="var(--cs-danger-fg)" />
+                  含禁止刷写组合
+                </span>
+              )}
             </div>
-          );
-        })
+            <CompatBoardGrid
+              boardLabel={`PCBA ${board.hw_board_sap_code} 配套矩阵`}
+              entries={entries}
+              saving={saving}
+              copiedHash={copiedHash}
+              onCopySha256={onCopySha256}
+              onDeleteCompat={onDeleteCompat}
+            />
+          </div>
+        ))
       )}
     </div>
   );

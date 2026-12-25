@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { waitFor } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -240,10 +241,12 @@ describe('BomSubstitutePanel — Interactive UI & Ex-Guard Interception UX', () 
 
     expect(container.textContent).toContain('BOM 局部替代与防爆禁替隔离中心');
     expect(container.querySelector('[data-testid="parent-ex-protected-banner"]')).not.toBeNull();
-    expect(container.querySelectorAll('[data-testid="badge-local-substitute"]').length).toBeGreaterThan(0);
-    expect(container.querySelectorAll('[data-testid="badge-global-substitute"]').length).toBeGreaterThan(0);
-    expect(container.querySelectorAll('[data-testid="badge-ex-guard-lock"]').length).toBeGreaterThan(0);
-    expect(container.textContent).toContain('ECR-2026-0088');
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-testid="badge-local-substitute"]').length).toBeGreaterThan(0);
+      expect(container.querySelectorAll('[data-testid="badge-global-substitute"]').length).toBeGreaterThan(0);
+      expect(container.querySelectorAll('[data-testid="badge-ex-guard-lock"]').length).toBeGreaterThan(0);
+      expect(container.textContent).toContain('ECR-2026-0088');
+    });
     assertNoColoredBorderLeft(container);
   });
 
@@ -333,8 +336,10 @@ describe('BomSubstitutePanel — Interactive UI & Ex-Guard Interception UX', () 
     await act(async () => {
       locksTab.click();
     });
-    expect(container.textContent).toContain('7004008936');
-    expect(container.textContent).toContain('CNEx24.1892X');
+    await waitFor(() => {
+      expect(container.textContent).toContain('7004008936');
+      expect(container.textContent).toContain('CNEx24.1892X');
+    });
 
     // Open lock modal & save
     const configBtn = Array.from(container.querySelectorAll('button')).find((b) =>
@@ -364,9 +369,11 @@ describe('BomSubstitutePanel — Interactive UI & Ex-Guard Interception UX', () 
     await act(async () => {
       auditsTab.click();
     });
-    expect(container.textContent).toContain('防爆禁替拦截');
-    expect(container.textContent).toContain('已拦截');
-    expect(container.textContent).toContain('硬件工程师');
+    await waitFor(() => {
+      expect(container.textContent).toContain('防爆禁替拦截');
+      expect(container.textContent).toContain('已拦截');
+      expect(container.textContent).toContain('硬件工程师');
+    });
     assertNoColoredBorderLeft(container);
   });
 

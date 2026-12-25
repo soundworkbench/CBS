@@ -342,13 +342,12 @@ export const BomSubstitutePanel: React.FC<BomSubstitutePanelProps> = ({
       ) : null}
 
       {/* Main Tabbed Container */}
-      <div style={CARD_STYLE}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <TabList
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 4,
-            padding: '0 14px',
             borderBottom: NEUTRAL_BORDER,
           }}
         >
