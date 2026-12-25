@@ -173,7 +173,7 @@ it('keeps RMA conversion independent from row preview and shows links once assig
   expect(screen.getByText('已转研发问题 #9')).toBeTruthy();
 });
 
-it('keeps firmware actions separate and reveals publication data only when present', () => {
+it('keeps firmware actions separate and reveals publication data only when present', async () => {
   const props: FirmwareArchiveTableProps = {
     loading: false, copiedHash: null, onCopySha256: vi.fn(), onEdit: vi.fn(), onTransition: vi.fn(),
     firmwares: [{ ...audit, firmware_code: 'FW-1', version: 'v1', target_mcu: 'M4', firmware_kind: 'mcu',
@@ -181,16 +181,18 @@ it('keeps firmware actions separate and reveals publication data only when prese
       lifecycle_state: 'draft', release_notes: '修复采样偏差', released_at: null, released_by_name: null }],
   };
   const { rerender } = render(<FirmwareArchiveTable {...props} />);
+  const copyBtn = await screen.findByTestId('copy-sha256-1');
   expect(screen.queryByText('发布信息')).toBeNull();
-  fireEvent.click(screen.getByTestId('copy-sha256-1'));
+  fireEvent.click(copyBtn);
   expect(props.onCopySha256).toHaveBeenCalledWith(props.firmwares[0].sha256);
   fireEvent.click(screen.getByText('编辑'));
   expect(props.onEdit).toHaveBeenCalledWith(props.firmwares[0]);
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(screen.getByText('sample.bin'));
+  await screen.findByRole('dialog');
   verifyAndCloseSheet('修复采样偏差');
-  rerender(<FirmwareArchiveTable {...props} firmwares={[{ ...props.firmwares[0], lifecycle_state: 'released', released_at: audit.updated_at }]} />);
-  expect(screen.getByText('发布信息')).toBeTruthy();
+  rerender(<FirmwareArchiveTable key="released" {...props} firmwares={[{ ...props.firmwares[0], lifecycle_state: 'released', released_at: audit.updated_at }]} />);
+  expect(await screen.findByText('发布信息')).toBeTruthy();
 });
 
 const modal = { submitting: false, error: null, onSubmit: vi.fn() };
