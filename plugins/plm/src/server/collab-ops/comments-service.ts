@@ -1,6 +1,7 @@
 import { canPlmAction } from '../rbac-policy';
 import { createHash } from 'node:crypto';
 import { parseReviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
+import { notifyReviewComment } from './review-comment-notices';
 import type { Database } from '@nocobase/database';
 import { buildLockTxOpts, runInTransaction } from '../ipd/ipd-error';
 import {
@@ -188,13 +189,14 @@ export function commentStorageKey(type: CollabEntityType, id: string, projectId?
 async function assertReviewProjectWritable(db: Database, projectId: string, transaction?: unknown) {
   const project = await requireCollabCollection(db, 'rd_projects').model.findOne({
     where: { work_item_id: projectId },
-    attributes: ['source'],
     ...buildLockTxOpts(transaction),
   });
   if (!project) throw new CollabOpsError('PROJECT_NOT_FOUND', 404, '未找到所属项目');
-  if (toPlainRow(project).source !== 'native') {
+  const row = toPlainRow(project);
+  if (row.source !== 'native') {
     throw new CollabOpsError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能发表或撤回节点评论');
   }
+  return row;
 }
 
 export async function listComments(
@@ -276,9 +278,10 @@ export async function createComment(
   }
   const input = parsed.data;
   const storageKey = commentStorageKey(input.entityType, input.entityId, input.projectId);
+  let reviewProject;
   if (input.entityType === 'review_node') {
     if (!input.projectId) throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目');
-    await assertReviewProjectWritable(db, input.projectId);
+    reviewProject = await assertReviewProjectWritable(db, input.projectId);
   }
 
   // Reject PII in raw input before sanitization so email/phone inside tags cannot bypass audit
@@ -298,7 +301,9 @@ export async function createComment(
   assertNoContactPii(cleanBody, '评论内容');
 
   const safeAuthorName = resolveSafeAuthorName({ nickname: actor.name }, actor.userId);
-  const mentions = normalizeAndDedupeMentions(input.mentions, cleanBody);
+  // Node notifications use host accounts. Never persist or route to a caller-supplied channel ID.
+  const mentions = normalizeAndDedupeMentions(reviewProject
+    ? input.mentions.map(({ userId, displayName }) => ({ userId, displayName })) : input.mentions, cleanBody);
 
   const col = requireCollabCollection(db, 'rd_comments');
 
@@ -337,6 +342,14 @@ export async function createComment(
   });
 
   const comment = { ...mapCommentRow(created), entityId: input.entityId };
+  if (reviewProject) {
+    notifyReviewComment(db, {
+      project: reviewProject, nodeKey: parseReviewNodeCommentId(input.entityId)![1],
+      commentId: String(comment.id), authorId: comment.authorUserId, authorName: comment.authorName,
+      body: cleanBody, mentions, dryRun: input.dryRun,
+    });
+    return { comment, dispatches: [], policySnapshot: toPolicySnapshot(readFeishuGuardPolicy(options.env)) };
+  }
   const deepLink = buildEntityDeepLink(comment.entityType, comment.entityId, {
     baseUrl: options.baseUrl,
     projectId: input.projectId,
