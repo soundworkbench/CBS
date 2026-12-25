@@ -44,6 +44,7 @@ export const VALID_NAVS: readonly NavKey[] = [
   'timesheet',
   'schedule',
   'reviews',
+  'plan-changes',
   'waist',
   'ptree',
   'ttree',
@@ -134,7 +135,7 @@ const SIMPLE_HASH_NAVS = new Set<string>([
   'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio', 'plan-pre-research',
   'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'rd-dashboard', 'projects', 'weekly',
   'tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule',
-  'reviews', 'waist', 'ptree', 'ttree', 'cbb', 'overview',
+  'reviews', 'plan-changes', 'waist', 'ptree', 'ttree', 'cbb', 'overview',
 ]);
 
 function adminRoute(tab?: string): InitialRouteState {

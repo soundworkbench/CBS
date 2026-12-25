@@ -43,6 +43,7 @@ export type NavKey =
   | 'timesheet'
   | 'schedule'
   | 'reviews'
+  | 'plan-changes'
   | 'waist'
   | 'ptree'
   | 'ttree'
