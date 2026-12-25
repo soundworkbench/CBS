@@ -131,6 +131,12 @@ export {
   type ComparisonMatrixRow,
   type ComparisonMatrixProps,
 } from './comparison-matrix'
+export {
+  RelationGraph,
+  type RelationGraphNode,
+  type RelationGraphEdge,
+  type RelationGraphProps,
+} from './relation-graph'
 
 export interface RecordDetailQuickAction {
   id?: string
