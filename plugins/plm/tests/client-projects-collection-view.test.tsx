@@ -315,7 +315,7 @@ describe('ProjectsView CollectionView pilot', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '项目类型' }));
     const flowOpts = screen.getAllByRole('option').map(o => o.textContent);
-    expect(flowOpts).toEqual(['产品开发1', '趋势开发0', '产品改进0', '预研开发0', '应用开发0', '软研1', 'CBB0']);
+    expect(flowOpts).toEqual(['产品开发1', '趋势开发0', '产品改进0', '预研开发0', '应用开发0', '软研1', 'CBB0', '公共研发任务流程0']);
     fireEvent.click(screen.getByRole('option', { name: /软研/ }));
     await waitFor(() => expect(Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'))).toEqual(['N-SW']));
     fireEvent.click(screen.getByRole('button', { name: '清空已选' }));

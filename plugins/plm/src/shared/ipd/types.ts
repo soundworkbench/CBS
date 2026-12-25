@@ -30,6 +30,7 @@ export const IpdPhaseKeySchema = z.enum([
   'release',
   'design', 'detail_design', 'result1', 'result2', 'result3', 'result4', 'delivery',
   'pr_charter', 'pr_scheme', 'pr_prototype',
+  'pub_start', 'pub_execute', 'pub_close',
   'presales', 'custom_develop', 'custom_verify', 'commercial', 'shipment', 'acceptance', 'closed',
 ]);
 export type IpdPhaseKey = z.infer<typeof IpdPhaseKeySchema>;

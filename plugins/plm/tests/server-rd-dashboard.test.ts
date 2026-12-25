@@ -59,6 +59,20 @@ function plan(id: string, due: string, passed = false) {
 }
 
 describe('研发看板', () => {
+  it('公共研发任务计入项目数，即使残留逾期评审也不影响全局、产线、公司级评分或预警', async () => {
+    const { load } = fixture({
+      rd_projects: [project('A'), { ...project('B'), stage: '执行', template_key: 'ipd_public_rd_task_v1' }],
+      rd_workflow_nodes: [...plan('A', '2026-10-11', true), ...plan('B', '2026-10-03')],
+    });
+    for (const scope of [{}, { productLine: 'alpha', projectScope: 'company' }]) {
+      const result = await load({ module: 'overview', ...scope });
+      expect(result.projectCount).toBe(2);
+      expect(result.overview?.planCompletion).toMatchObject({
+        overallAvgRate: 75, companyGradeAvgRate: 75, lowestProjects: [{ projectId: 'A', rate: 75 }],
+      });
+      expect(result.overview?.warnings.projects.map(p => p.projectId)).toEqual(['A']);
+    }
+  });
   it('使用底座启用顺序，按编码或名称筛选，保留各线可见计数，按需读取', async () => {
     const { load, reads } = fixture({
       rd_projects: [project('A'), project('B', '乙线'), { ...project('C'), deleted_at: '2026-10-01' }],
