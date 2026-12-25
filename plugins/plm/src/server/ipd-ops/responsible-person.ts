@@ -4,7 +4,6 @@ import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import {
   readAccountLookup,
   readEmployeeDirectory,
-  readSelectableDirectory,
   sanitizeEmployeeDisplayName,
 } from '../ipd/employee-directory-service';
 import { IpdOpsServiceError } from './errors';
@@ -112,6 +111,27 @@ function invalid(): never {
   throw new IpdOpsServiceError('INVALID_RESPONSIBLE_PERSON', 400, '请从员工目录重新选择责任人');
 }
 
+// Only a validated assignment may persist a picker suggestion. Directory reads and imports stay read-only.
+async function linkAssignedMember(db: Database, transaction: unknown, person: Person, key: string, id: string) {
+  const options = { bind: [id, key, person.name, person.departmentName], transaction };
+  const [linked] = await db.sequelize.query(`UPDATE rd_org_directory_members SET linked_user_id=$1
+    WHERE member_key=$2 AND display_name=$3 AND department_name=$4 AND active AND linked_user_id IS NULL
+      AND (SELECT count(*) FROM rd_org_directory_members WHERE display_name=$3)=1
+      AND NOT EXISTS (SELECT 1 FROM rd_org_directory_members WHERE linked_user_id=$1)
+    RETURNING member_key`, options);
+  if (!linked.length) {
+    // A concurrent assignment can win the same link. Never accept a different winner.
+    const [same] = await db.sequelize.query(`SELECT 1 FROM rd_org_directory_members
+      WHERE linked_user_id=$1 AND member_key=$2 AND display_name=$3 AND department_name=$4 AND active`, options);
+    if (!same.length) invalid();
+    return;
+  }
+  await db.getCollection('rd_workbox_audit_logs')!.model.create({
+    action: 'linkOrgDirectoryAccount', actor_user_id: 0, actor_name: '系统自动关联', created_at: new Date(),
+    detail_json: { memberKey: key, matchedBy: 'unique_name', before: { linkedUserId: null }, after: { linkedUserId: id } },
+  }, { transaction });
+}
+
 export async function resolvePerson(db: Database, transaction: unknown, name?: string,
   userId?: string | null, creator?: Actor, departmentName?: string): Promise<Person> {
   const id = userId?.trim();
@@ -126,12 +146,23 @@ export async function resolvePerson(db: Database, transaction: unknown, name?: s
     return { name: sanitizeEmployeeDisplayName(creator.name) ?? '', userId: id };
   }
   let match = id ? byId.get(id) : byName.get(clean!.toLowerCase() + (departmentName ? ':' + departmentName : ''));
-  // The picker can offer an account whose directory link is not synced yet. Accept that explicit choice.
-  if (id && !match && authoritative) {
-    match = (await readSelectableDirectory(db, transaction)).entries.find(person => person.userId === id);
+  let pendingKey: string | undefined;
+  if (authoritative && !match?.userId && (id || match)) {
+    const lookup = await readAccountLookup(db, transaction);
+    if (id) match = [...byName.values()].find(person => person && !person.userId && lookup.unlinked(person.name) === id);
+    if (match) {
+      const candidate = lookup.unlinked(match.name);
+      pendingKey = lookup.membersByName.get(match.name)?.[0]?.memberKey;
+      // Without a transaction only an explicit picker ID can be accepted.
+      if (candidate && (id || (transaction && pendingKey))) match = { ...match, userId: candidate };
+    }
   }
-  if (match && (!clean || clean.toLowerCase() === match.name.toLowerCase())
-      && (!departmentName || departmentName === match.departmentName)) return match;
+  if (match) {
+    if ((clean && clean.toLowerCase() !== match.name.toLowerCase()) ||
+        (departmentName && departmentName !== match.departmentName)) invalid();
+    if (transaction && pendingKey && match.userId) await linkAssignedMember(db, transaction, match, pendingKey, match.userId);
+    return match;
+  }
   // Older clients can submit a display name on hosts without a user directory.
   if (!authoritative && !departmentName && !id && clean && !byName.size) return { name: clean, userId: null };
   return invalid();

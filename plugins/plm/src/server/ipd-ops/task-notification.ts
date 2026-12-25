@@ -31,7 +31,8 @@ export async function onTaskAssigned(db: Database, transaction: unknown, task: R
   tx?.afterCommit?.(() => {
     void send(db, task).catch(() => 'failed').then(result => audit.create({
       action: 'ipd_task_delivery', actor_name: '任务指派通知', actor_user_id: 0,
-      detail_json: { ...event, result }, created_at: new Date(),
+      detail_json: { ...event, ...(result === 'unlinked' ? { result: 'skipped', reason: 'feishu_unbound' } : { result }) },
+      created_at: new Date(),
     })).catch(() => console.warn('任务指派通知结果记录失败'));
   });
   return !!tx?.afterCommit;

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
+import { notificationBindings } from '../../workbench-shell/src/shared/server-registry';
+import { registerWorkItemNotices } from '../src/server/ipd-ops/work-item-notices';
+import { withAssignmentDirectory } from './assignment-directory-fixture';
 import { ensureOrgDirectory } from '../src/server/plm/org-directory';
 import { ProjectScope } from '../src/server/project-scope';
 import { listIpdEmployeeDirectory } from '../src/server/ipd/employee-directory-service';
@@ -106,12 +109,55 @@ describe('责任人目录与飞书同步', () => {
     expect((await listIpdEmployeeDirectory(db, { search: '同名' })).items).toEqual([{ name: '同名', ...item }]);
     const input = { assigneeName: '示例乙', assigneeDepartmentName: '测试组', assigneeUserId: '2' };
     expect(await createIpdTask(db, { ...base, ...input }, actor)).toMatchObject(input);
-    // A bare name still cannot claim the account.
+    // Without a transaction a bare name still cannot claim the account.
     expect(await createIpdTask(db, { ...base, assigneeName: '示例乙' }, actor)).toMatchObject({ assigneeUserId: null });
     for (const other of [row('示例乙', null, false), row('示例丁', '2')]) {
       directory[2] = other;
       expect(await list()).toEqual([{ name: '示例乙', ...item }]);
     }
+  });
+
+  it('links on assignment only, filters mine by ID and logs skipped deliveries without directory details', async () => {
+    const { db } = fixture();
+    const app = { resourceManager: {} };
+    const send = vi.fn(async (_input: Row) => ({ id: 'delivery', status: 'sent', retryCount: 0 }));
+    const resolveUserChannelIdentity = vi.fn(async () => null);
+    Object.assign(notificationBindings(app), { service: { send, resolveUserChannelIdentity } });
+    registerWorkItemNotices(app, db);
+    await withAssignmentDirectory(db, ['示例乙', '同名', '未登录'], async pg => {
+      const links = async () => (await pg.query<{ linked_user_id: string | null }>(
+        'SELECT linked_user_id FROM rd_org_directory_members ORDER BY member_key')).rows.map(row => row.linked_user_id);
+      await listIpdEmployeeDirectory(db);
+      expect(await links()).toEqual([null, null, null]);
+      const task = await createIpdTask(db, { ...base, assigneeName: '示例乙' }, actor);
+      expect(task.assigneeUserId).toBe('2');
+      expect(await links()).toEqual(['2', null, null]);
+      expect((await listIpdTasks(db, { mine: true }, { userId: '2', name: '新昵称' })).total).toBe(1);
+      expect((await listIpdTasks(db, { mine: true }, { userId: '3', name: '示例乙' })).total).toBe(0);
+      await pg.exec('UPDATE rd_org_directory_members SET linked_user_id=NULL');
+      expect((await createIpdRisk(db, { ...base, ownerName: '示例乙' }, actor)).ownerUserId).toBe('2');
+      expect(await links()).toEqual(['2', null, null]);
+      await pg.exec('UPDATE rd_org_directory_members SET linked_user_id=NULL');
+      send.mockResolvedValueOnce({ id: 'unbound', status: 'suppressed', retryCount: 0 });
+      const issue = await createIpdIssue(db, { ...base, ownerUserId: '2' }, actor);
+      expect(issue.ownerUserId).toBe('2');
+      expect(await links()).toEqual(['2', null, null]);
+      const missing = await createIpdRisk(db, { ...base, ownerName: '未登录' }, actor);
+      const ambiguous = await createIpdTask(db, { ...base, assigneeName: '同名' }, actor);
+      expect(missing.ownerUserId).toBeNull();
+      expect(ambiguous.assigneeUserId).toBeNull();
+      expect(await links()).toEqual(['2', null, null]);
+      expect(send.mock.calls.map(([msg]) => msg.recipientUserId)).toEqual(['2', '2', '2']);
+      expect(resolveUserChannelIdentity).toHaveBeenCalledWith('2', 'feishu');
+      const logs = await db.getCollection('rd_workbox_audit_logs').model.findAll();
+      const skipped = logs.filter((row: Row) => row.detail_json.result === 'skipped');
+      expect(skipped).toMatchObject([
+        { action: 'ipd_issue_delivery', detail_json: { issueId: issue.id, reason: 'feishu_unbound', deliveryId: 'unbound' } },
+        { action: 'ipd_risk_delivery', detail_json: { riskId: missing.id, reason: 'missing_recipient_user_id' } },
+        { action: 'ipd_task_delivery', detail_json: { taskId: ambiguous.id, reason: 'missing_recipient_user_id' } },
+      ]);
+      expect(JSON.stringify(skipped)).not.toMatch(/示例乙|同名|未登录|测试组/);
+    });
   });
 
   it('keeps namesakes out of task, risk and issue projects after an unlinked employee is deactivated and synced again', async () => {

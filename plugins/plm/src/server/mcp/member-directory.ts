@@ -1,10 +1,11 @@
 import type { Database } from '@nocobase/database';
-import { serverNotifications, userId } from '../../../../workbench-shell/src/shared/notifications';
+import { userId } from '../../../../workbench-shell/src/shared/notifications';
 import { personName } from '../../shared/ipd-ops/person';
 import type { IpdTaskRecord } from '../../shared/ipd-ops/index';
-import { readEmployeeDirectory } from '../ipd/employee-directory-service';
+import { readSelectableDirectory } from '../ipd/employee-directory-service';
 import type { NotificationApp } from '../ipd/formal-review-materials';
 import { toPlainRow } from '../ipd/ipd-error';
+import { recordAssignmentSkip, sendAssignmentNotice } from '../ipd-ops/work-item-notices';
 import { participatesInProject, projectScope } from '../project-scope';
 import { hasMcpReadRole, isUserRecordDisabled } from './auth-guard';
 import { McpServiceError, type McpAuthenticatedContext } from './types';
@@ -16,7 +17,7 @@ const statusFields = ['status', 'disabled', 'is_disabled', 'active', 'is_active'
 
 // Uses the directory that task assignment validates against, minus disabled accounts.
 async function activePeople(db: Database): Promise<Person[]> {
-  const { entries } = await readEmployeeDirectory(db);
+  const { entries } = await readSelectableDirectory(db);
   const model = db.getCollection('users')?.model;
   const known = model?.rawAttributes;
   // Contact columns never leave the database.
@@ -95,10 +96,16 @@ export async function resolveTaskAssignee(db: Database, { userId: id, name }: Se
 }
 
 // The task is already committed. Delivery runs in the background so a slow channel cannot time out the tool.
-export function notifyTaskAssignee(app: NotificationApp | undefined, task: IpdTaskRecord, actorId: string) {
+export function notifyTaskAssignee(db: Database, app: NotificationApp | undefined, task: IpdTaskRecord, actorId: string) {
   const recipientUserId = task.assigneeUserId;
-  if (!app?.resourceManager || !recipientUserId || recipientUserId === actorId) return;
-  void serverNotifications(app).send({
+  if (recipientUserId === actorId) return;
+  const rows = [{ id: task.id, lock_version: task.lockVersion }];
+  if (!recipientUserId || !app?.resourceManager) {
+    void recordAssignmentSkip(db, 'task', rows, recipientUserId ? 'channel_unavailable' : 'missing_recipient_user_id')
+      .catch(() => console.warn('任务指派提醒回执记录失败'));
+    return;
+  }
+  void sendAssignmentNotice(db, app, 'task', rows, {
     channel: 'feishu', domain: 'rd', eventType: 'status_change', objectId: String(task.id), recipientUserId,
     dedupeKey: ['rd:task:assign', task.id, task.lockVersion, recipientUserId].join(':'),
     title: '研发任务指派提醒', summary: '有研发任务指派给你，请登录工作台查看。', actionUrl: '/plm/ipd/tasks',
