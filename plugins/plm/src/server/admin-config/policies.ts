@@ -32,6 +32,7 @@ export function defaultPolicies(): PolicySettings {
       compliance_cert: { warningDays: 90, overdueDays: 30, escalationDays: 7 },
     },
     ipd_ai_prereview_policy: {
+      autoCompleteNonGateNodeOnDeliverablePass: true,
       autoPrecheckMode: 'regular_pass_only', protectManualChecks: true, vetoAlwaysManual: true,
       maxRegularFailBeforeBlock: 3, writebackMode: 'summary_and_findings',
     },
@@ -71,6 +72,7 @@ const schemas = {
     task: schedule, issue: schedule, review_node: schedule, compliance_cert: schedule,
   }).strict(),
   ipd_ai_prereview_policy: z.object({
+    autoCompleteNonGateNodeOnDeliverablePass: z.boolean(),
     autoPrecheckMode: z.enum(['off', 'regular_pass_only', 'include_veto']),
     protectManualChecks: z.boolean(), vetoAlwaysManual: z.boolean(), maxRegularFailBeforeBlock: positive,
     writebackMode: z.enum(['summary_and_findings', 'summary_only']),

@@ -54,6 +54,11 @@ export function validate(key: Module, value: unknown, previous: Config, restorin
     }
     return parsed.data;
   }
+  if (key === 'ipd_ai_prereview_policy' && value && typeof value === 'object' &&
+      !Array.isArray(value) && 'autoCompleteNonGateNodeOnDeliverablePass' in previous) {
+    // Older clients omit the switch. A snapshot from before the switch used the default.
+    value = { autoCompleteNonGateNodeOnDeliverablePass: restoring || previous.autoCompleteNonGateNodeOnDeliverablePass, ...value };
+  }
   if (isPolicy(key)) return parsePolicy(key, value) ?? invalid('策略字段、阈值或角色配置无效');
   if (!Object.hasOwn(dictionaries, key) || !Array.isArray(previous)) invalid('仅可修改业务字典');
   const parsed = dictionary.safeParse(value);

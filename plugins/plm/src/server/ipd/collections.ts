@@ -995,6 +995,7 @@ export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS active_attachment_ids JSONB`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS artifact_url TEXT`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS ai_draft_meta JSONB`,
+  `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS precheck_meta JSONB`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS status VARCHAR(255) NOT NULL DEFAULT 'pending'`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'meegle'`,

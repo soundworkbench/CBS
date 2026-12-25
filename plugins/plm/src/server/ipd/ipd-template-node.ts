@@ -51,6 +51,7 @@ export function templateNodeRow(
       reviewType: n.reviewType ?? null,
       durationDays: n.durationDays ?? null,
       deliverables: options.deliverables,
+      ...(n.deliverableFormats && { deliverableFormats: n.deliverableFormats }),
       ...(options.snapshotId && { rematchedFromSnapshotId: options.snapshotId }),
     },
   };

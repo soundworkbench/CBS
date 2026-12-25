@@ -4,6 +4,8 @@ import { attachmentId as attachmentIdSchema, upload as uploadSchema } from '../.
 import { projectScope } from '../project-scope';
 import {
   fileDetailsByDeliverable,
+  precheckMeta,
+  type DeliverablePrecheckMeta,
   type DeliverableAttachmentDetail,
 } from './deliverable-attachments';
 import {
@@ -17,7 +19,8 @@ import {
   mapDeliverableRow,
   mapWorkflowNodeRow,
 } from './ipd-mappers';
-import { projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+import { hasUploadedContent } from './non-gate-deliverables';
 
 export {
   batchSubmitStageDeliverables,
@@ -64,7 +67,7 @@ export interface ProjectDocOwnerDto {
   role: string;
 }
 
-export interface ProjectDocItemDto {
+export interface ProjectDocItemDto extends DeliverablePrecheckMeta {
   id: number | string | null;
   projectId: string;
   nodeKey: string;
@@ -197,14 +200,16 @@ function cleanRefId(raw: unknown): string {
   return ref.startsWith(DRAFT_REF_PREFIX) ? '' : ref;
 }
 
-export function hasDeliverablePayload(row: Record<string, unknown>, attachmentCount: number): boolean {
-  const md = typeof row.content_markdown === 'string' ? row.content_markdown.trim() : '';
-  return Boolean(md) || attachmentCount > 0 || Boolean(cleanRefId(row.artifact_ref_id)) || Boolean(safeArtifactUrl(row.artifact_url));
+export const hasDeliverablePayload = hasUploadedContent;
+
+export function listProjectDocs(db: Database, rawInput: unknown) {
+  return readProjectDocs(db, rawInput, false);
 }
 
-export async function listProjectDocs(
+async function readProjectDocs(
   db: Database,
   rawInput: unknown,
+  ordinaryOnly: boolean,
 ): Promise<ProjectDocsListResultDto> {
   const parsed = ProjectDocsQuerySchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -260,6 +265,7 @@ export async function listProjectDocs(
   const stageMap = new Map<string, { stageKey: string; stageLabel: string; nodeCount: number; uploadedCount: number; totalCount: number }>();
 
   for (const nodeRow of activeNodeRows) {
+    if (ordinaryOnly && !isLocalOrdinaryNode(project, nodeRow)) continue;
     const mappedNode = mapWorkflowNodeRow(nodeRow);
     if (stage && !matchesNodeStage(mappedNode, stage)) continue;
 
@@ -299,6 +305,7 @@ export async function listProjectDocs(
           : null;
 
       const doc: ProjectDocItemDto = {
+        ...precheckMeta(row),
         id,
         projectId,
         nodeKey: mappedNode.nodeKey,
@@ -455,4 +462,31 @@ export async function listProjectDocs(
     total: itemsOut.length,
     byNodeSummary,
   };
+}
+
+const SpotCheckQuery = z.object({
+  projectId: ProjectDocsQuerySchema.shape.projectId,
+  stageKey: ProjectDocsQuerySchema.shape.stage,
+  filter: z.enum(['all', 'pending_review', 'auto_verified', 'rejected']).default('all'),
+}).strict();
+
+export async function listStageDeliverableReviews(db: Database, input: unknown) {
+  const query = SpotCheckQuery.safeParse(input);
+  if (!query.success) throw new IpdServiceError('INVALID_INPUT', 400, '请检查项目、阶段和抽查筛选条件');
+  const { projectId, stageKey, filter } = query.data;
+  const docs = await readProjectDocs(db, { projectId, stage: stageKey, onlyUploaded: true }, true);
+  const statuses = new Map(docs.nodes.map(node => [node.nodeKey, node.status]));
+  const items = docs.items.flatMap(doc => {
+    if (doc.id == null) return [];
+    const verificationStatus = doc.status === 'blocked' || doc.lastVerifiedStatus === 'fail' ? 'rejected'
+      : doc.status !== 'verified' || doc.lastVerifiedStatus !== 'pass' ? 'pending_review'
+      : doc.verificationSource === 'auto_precheck' ? 'auto_verified' : 'manual_verified';
+    if (filter !== 'all' && filter !== verificationStatus) return [];
+    return [{
+      ...doc, nodeStatus: statuses.get(doc.nodeKey), verificationStatus,
+      quickPrecheck: doc.quickPrecheck ?? null,
+      uploadedBy: doc.uploadedBy ?? doc.owner.userId, uploadedAt: doc.uploadedAt ?? doc.updatedAt,
+    }];
+  });
+  return { projectId, items, total: items.length };
 }

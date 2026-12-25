@@ -21,6 +21,7 @@ export const deliverableFields = [
   field('content_markdown', '交付件正文', 'text', true),
   field('artifact_url', '产物链接', 'text', true),
   field('ai_draft_meta', '起草元数据', 'jsonb', true),
+  field('precheck_meta', '交付件预检与抽查记录', 'jsonb', true),
   { ...choice('status', '交付状态', deliverableStatuses), defaultValue: 'pending' },
   { ...field('lock_version', '锁版本', 'integer'), defaultValue: 1 },
 ];

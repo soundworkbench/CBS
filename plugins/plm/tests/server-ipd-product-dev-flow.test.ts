@@ -176,11 +176,15 @@ describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 189 delivera
         { projectId: 'NAT-SKIP-01', nodeKey: 'node_6_1_1', expectedLockVersion: 1, status: 'in_progress' },
         PROJECT_MANAGER_ACTOR,
       );
-      await updateWorkflowNode(
-        db,
-        { projectId: 'NAT-SKIP-01', nodeKey: 'node_6_1_1', expectedLockVersion: 2, status: 'done' },
-        PROJECT_MANAGER_ACTOR,
-      );
+      const finish = { projectId: 'NAT-SKIP-01', nodeKey: 'node_6_1_1', expectedLockVersion: 2, status: 'done' } as const;
+      await expect(updateWorkflowNode(db, finish, PROJECT_MANAGER_ACTOR))
+        .rejects.toMatchObject({ status: 409, code: 'REQUIRED_DELIVERABLES_PENDING' });
+      await db.getCollection('rd_node_deliverables')!.model.create({
+        project_work_item_id: finish.projectId, node_key: finish.nodeKey,
+        deliverable_name: '硬件生产资料、PCB工艺文件等', is_required: true,
+        artifact_kind: 'document', artifact_ref_id: 'hardware-docs', status: 'verified', last_verified_status: 'pass',
+      });
+      await updateWorkflowNode(db, finish, PROJECT_MANAGER_ACTOR);
 
       const nodeCol = db.getCollection('rd_workflow_nodes')!;
       const summaryAfterSkip = (await nodeCol.model.findOne({

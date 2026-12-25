@@ -13,7 +13,7 @@ import { handleActionError, sendJson, type ResourcerActionHandler } from './plug
 import {
   addNodeComment, approveTrGate, batchSubmitStageDeliverables, bindNodeDeliverable, buildStageDeliverablesZip,
   createNativeProject, evaluateTrGateReadiness, getProjectTeam, getReviewRolePolicy, IpdServiceError,
-  listIpdEmployeeDirectory, listProjectDocs, loadNodeAgentDrawer, previewProjectDeliverable,
+  listIpdEmployeeDirectory, listProjectDocs, listStageDeliverableReviews, loadNodeAgentDrawer, previewProjectDeliverable,
   rematchLegacyProjectsToTemplate, rollbackProjectTemplateRematch, saveNodeDeliverableContent,
   saveProjectTeam, saveReviewRolePolicy, togglePreReviewItem, triggerNodeAgentEvent,
   updateIpdProject, updateWorkflowNode,
@@ -293,6 +293,18 @@ export function createIpdProjectActions(
         const body = getRequestBody(ctx);
         const actor = await resolveIpdActorFromContext(ctx, db);
         sendJson(ctx, await triggerNodeAgentEvent(db, body, actor), 201);
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdStageDeliverableReviews: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        sendJson(ctx, await listStageDeliverableReviews(db, {
+          projectId: getProjectQuery(ctx), stageKey: getQueryString(ctx, 'stageKey'), filter: getQueryString(ctx, 'filter'),
+        }));
       } catch (err) {
         handleActionError(ctx, err);
       }
