@@ -107,7 +107,7 @@ function scanClientComponents(file, text, report) {
   if (!/\b(?:input|placeholder|position|role|paddingLeft|marginLeft)\b|filter|toolbar|筛选|select/i.test(text)) return;
   const ts = require('typescript');
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const imports = new Set();
+  const imports = new Map();
   const namespaces = new Set();
   for (const statement of tree.statements) {
     if (!ts.isImportDeclaration(statement) || !KIT_IMPORT.test(statement.moduleSpecifier.text)) continue;
@@ -116,8 +116,20 @@ function scanClientComponents(file, text, report) {
     const bindings = clause.namedBindings;
     if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
     else for (const item of bindings.elements) {
-      if (!item.isTypeOnly) imports.add((item.propertyName ?? item.name).text);
+      if (!item.isTypeOnly) imports.set(item.name.text, (item.propertyName ?? item.name).text);
     }
+  }
+
+  // CollectionView slots such as actions and contextBar can still contain a hand-built toolbar.
+  function insideSharedComponent(node, rule) {
+    return ts.findAncestor(node, parent => {
+      const tag = (parent.openingElement ?? parent).tagName;
+      if (!tag) return false;
+      const name = ts.isIdentifier(tag) ? imports.get(tag.text) :
+        ts.isPropertyAccessExpression(tag) && namespaces.has(tag.expression.text) ? tag.name.text : undefined;
+      if ((name === 'CollectionView' || name === 'RecordCollectionView') && parent !== node) return false;
+      return sharedComponents[rule].includes(name);
+    });
   }
 
   const candidates = [];
@@ -141,7 +153,6 @@ function scanClientComponents(file, text, report) {
 
   // Keep filter groups local to the wrapper. A page's toolbar prop can contain unrelated JSX.
   function visit(node, group) {
-    if (ts.isPropertyAccessExpression(node) && namespaces.has(node.expression.text)) imports.add(node.name.text);
     if (ts.isPropertyAssignment(node)) {
       const name = node.name.text;
       if (name === 'position' && literal(node.initializer) === 'fixed') record('custom-fixed-drawer', node);
@@ -179,7 +190,7 @@ function scanClientComponents(file, text, report) {
   for (const node of filterControls) record('custom-filter-toolbar', node);
   const lines = text.split('\n');
   for (const { node, rule } of candidates) {
-    if (sharedComponents[rule].some(name => imports.has(name))) continue;
+    if (insideSharedComponent(node, rule)) continue;
     const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
     report(rule, fingerprint(lines[line - 1] + ' ' + node.getText(tree)), line);
   }

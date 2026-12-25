@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, scanGuardSources, staleBaselineErrors, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
+import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, listRendererLines, scanGuardSources, staleBaselineErrors, staleTableMicroPills, staleUiCounts, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
 import { cbsBaseline, cbsFindings, checkCbsGovernance } from './cbs-governance.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { limits } from './plugin-archive.mjs';
@@ -236,7 +236,8 @@ test('wave 1 guard rules block attachShadow, undeclared --sw-chart-*, bare <tabl
   // Rule c: raw <table> and fake className="sw-data-table" in business plugins
   assert.deepEqual(checkSource(newBiz, 'export const X = () => <table><tbody><tr/></tbody></table>;'), ['ui-standards/raw-table']);
   assert.deepEqual(checkSource(newBiz, 'export const X = () => <div className="sw-data-table" />;'), ['ui-standards/fake-sw-data-table']);
-  assert.deepEqual(checkSource(newBiz, 'export const X = () => <WorkbenchDataTable label="List" data={[]} columns={[]} />;'), []);
+  assert.deepEqual(checkSource(newBiz, 'export const X = () => <WorkbenchDataTable label="List" data={[]} columns={[]} />;'), ['ui-standards/legacy-jsx-table']);
+  assert.deepEqual(checkSource(newBiz, 'export const X = () => <CollectionView label="List" items={[]} columns={[]} />;'), []);
   // workbench-kit itself owns Table and WorkbenchDataTable primitives
   assert.deepEqual(checkSource('packages/workbench-kit/src/table.tsx', 'export const T = () => <div className="sw-data-table"><table /></div>;'), []);
 
@@ -301,9 +302,80 @@ test('wave 1 ratchet baselines enforce monotonic decrease (block increases, allo
 
   // Wave 2 tightened ratchet ceilings (monotonically non-increasing)
   const sumValues = (map) => Object.values(map ?? {}).reduce((acc, n) => acc + n, 0);
-  assert.ok(sumValues(uiGuardBaseline.fakeSwDataTable) <= 1, 'fakeSwDataTable ratchet must not exceed 1');
-  assert.ok(sumValues(uiGuardBaseline.rawTable) <= 29, 'rawTable ratchet must not exceed 29');
-  assert.ok(sumValues(csTokenBaseline) <= 464, 'csTokenBaseline ratchet must not exceed 464');
+  assert.equal(sumValues(uiGuardBaseline.fakeSwDataTable), 0);
+  assert.equal(sumValues(uiGuardBaseline.rawTable), 0);
+  assert.ok(sumValues(csTokenBaseline) <= 405, 'csTokenBaseline ratchet must not exceed 405');
+  const tables = Object.entries(uiGuardBaseline.legacyJsxTable);
+  assert.ok(tables.length <= 48 && sumValues(uiGuardBaseline.legacyJsxTable) <= 59);
+  assert.ok(tables.every(([, count]) => Number.isSafeInteger(count) && count > 0));
+});
+
+test('legacy JSX tables count opening tags only, even beside shared views', () => {
+  const path = 'plugins/crm/src/client/Legacy.tsx';
+  const fixture = { legacyJsxTable: { [path]: 2 } };
+  const source = '<><Table><TableBody /></Table><WorkbenchDataTable<Row> /></>';
+  const rule = ['ui-standards/legacy-jsx-table'];
+  assert.deepEqual(checkSource(path, source), rule);
+  assert.deepEqual(checkSource(path, source, {}, fixture), []);
+  assert.deepEqual(checkSource(path, '<Table />', {}, fixture), []);
+  assert.deepEqual(checkSource(path, source + '; <Table />', {}, fixture), rule);
+  assert.deepEqual(checkSource(file, source, {}, fixture), rule);
+  assert.deepEqual(checkSource(path, '<><TableCell /><TableHeader /><DataTable /></>; /* <Table/> */ "<Table>"'), []);
+  assert.deepEqual(checkSource(path, "import { Table as Grid } from '@soundworkbench/workbench-kit'; <Grid />"), rule);
+  assert.deepEqual(checkSource(path, '<Kit.WorkbenchDataTable />'), rule);
+  assert.deepEqual(checkSource('packages/workbench-kit/src/table.tsx', source), []);
+  const header = "import { CollectionView, DetailDrawer } from '@soundworkbench/workbench-kit';";
+  assert.deepEqual(checkSource(path, header + '<><CollectionView /><DetailDrawer /><Table /></>'), rule);
+  assert.deepEqual(checkSource(path, header + '<><CollectionView /><DetailDrawer /><table /></>'), ['ui-standards/raw-table']);
+  assert.deepEqual(staleUiCounts(() => source, fixture), []);
+  assert.match(staleUiCounts(() => '<Table />', fixture)[0], /lower legacyJsxTable for .*Legacy\.tsx to 1/);
+});
+
+test('list overrides are blocked across the repository, including conditional branches and spreads', () => {
+  for (const source of [
+    '<CollectionView renderers={{ list: render }} />',
+    '<Kit.CollectionView<Row> renderers={ok ? undefined : { "list": render }} />',
+    '<CollectionView renderers={{ ...(ok && { ["list"]: render }) }} />',
+    '<CollectionView renderers={({ list } as const)} />',
+    'const modes = { list() {} }; <CollectionView renderers={modes} />',
+    '<CollectionView {...{ renderers: { list: render } }} />',
+    'renderers.list = render', "props.renderers['list'] = render",
+  ]) {
+    for (const path of [file, 'apps/web/src/Page.tsx', 'packages/demo/src/Page.jsx', 'plugins/workbench-shell/src/client/Page.tsx']) {
+      assert.match(checkSource(path, source).join(), /collection-view-list-renderer: line 1/, source);
+    }
+  }
+  assert.deepEqual(checkSource(file, `
+    // renderers.list = render
+    const example = '<CollectionView renderers={{ list: render }} />';
+    const modes = { cards: () => ({ list: 1 }), tree: render };
+    const page = <CollectionView renderers={modes} modes={['list']} />;
+  `), []);
+});
+
+test('only the three PLM list overrides may remain, once per path, with a notice on cleanup', () => {
+  const audited = ['components/ProjectsView', 'ipd-ops/RisksView', 'ipd-ops/UnifiedIssuesView']
+    .map(name => 'plugins/plm/src/client/' + name + '.tsx');
+  const source = '<CollectionView renderers={grouped ? { list: () => grouped } : undefined} />';
+  for (const [path, count] of Object.entries(uiGuardBaseline.collectionViewListRenderer)) {
+    assert.ok(audited.includes(path), path);
+    assert.equal(count, 1);
+    assert.deepEqual(checkSource(path, source), []);
+    assert.deepEqual(checkSource(path, ''), []);
+    assert.match(checkSource(path, source + ';\n' + source).join(), /collection-view-list-renderer: line 2/);
+    assert.match(checkSource(path, '<CollectionView renderers={a ? {list: a} : {list: b}} />').join(), /collection-view-list-renderer/);
+  }
+  const baseline = { collectionViewListRenderer: { [audited[0]]: 1 } };
+  assert.deepEqual(listRendererLines(audited[0], source), [1]);
+  assert.deepEqual(staleUiCounts(() => source, baseline), []);
+  for (const cleaned of ['', undefined, '<CollectionView renderers={{cards}} />']) {
+    const stale = staleUiCounts(() => cleaned, baseline);
+    assert.match(stale[0], /lower collectionViewListRenderer for .*ProjectsView\.tsx to 0/);
+    const notices = [];
+    assert.deepEqual(staleBaselineErrors(stale, false, notice => notices.push(notice)), []);
+    assert.equal(notices.length, 1);
+    assert.deepEqual(staleBaselineErrors(stale, true, assert.fail), stale);
+  }
 });
 
 test('PageHeader alias from workbench-kit passes page-layout while legacy PageHeader and duplicate headers fail', () => {
@@ -418,10 +490,9 @@ test('the table pill baseline is exact per file and style, and can only shrink',
   }
 
   const files = Object.entries(uiGuardBaseline.tableMicroPill);
-  assert.ok(files.length <= 9, 'tableMicroPill must not cover more than the 9 audited files');
+  assert.equal(files.length, 0, 'tableMicroPill has no remaining audited files');
   assert.ok(files.every(([path]) => path.startsWith('plugins/plm/src/client/')));
-  assert.ok(files.flatMap(([, styles]) => Object.values(styles)).reduce((sum, count) => sum + count, 0) <= 16,
-    'tableMicroPill ratchet must not exceed 16');
+  assert.equal(files.flatMap(([, styles]) => Object.values(styles)).reduce((sum, count) => sum + count, 0), 0);
 });
 
 test('config declarations use the shell engine, including quoted DDL and indirect names', () => {
@@ -504,7 +575,11 @@ test('CBS exemptions require a matching workbench-kit value import and stay loca
   ]) {
     for (const name of names) {
       const header = "import { " + name + " as Shared } from '@soundworkbench/workbench-kit/patterns';\n";
-      assert.deepEqual(checkCbsGovernance(client, header + source), [], name);
+      const local = name.endsWith('CollectionView') ? '<Shared placeholder="搜索" />' :
+        '<Shared>{' + source.replace('const style = ', '').replace(';', '') + '}</Shared>';
+      assert.deepEqual(checkCbsGovernance(client, header + local), [], name);
+      assert.equal(checkCbsGovernance(client, header + source).length, 1, name);
+      assert.equal(checkCbsGovernance(client, header + '<Shared />;\n' + source).length, 1, name);
     }
     const header = "import { " + names[0] + " } from '@soundworkbench/workbench-kit';\n";
     for (const fake of ['// ' + header, header.replace('import ', 'import type '),
@@ -514,6 +589,12 @@ test('CBS exemptions require a matching workbench-kit value import and stay loca
   }
   const mixed = "import * as Kit from '@soundworkbench/workbench-kit';\n<Kit.Dialog><input role='dialog' /></Kit.Dialog>";
   assert.deepEqual(cbsFindings(client, mixed).map(hit => hit.rule), ['custom-filter-toolbar']);
+  const kit = "import * as Kit from '@soundworkbench/workbench-kit';\n";
+  assert.deepEqual(checkCbsGovernance(client, kit + '<Kit.FilterBar filters={<input />} />'), []);
+  assert.equal(checkCbsGovernance(client, kit + '<Kit.CollectionView contextBar={<input />} />').length, 1);
+  const siblings = '<><Kit.CollectionView /><Kit.DetailDrawer /><div className="filters"><Select /><Select /></div><div role="dialog" /></>';
+  assert.deepEqual(cbsFindings(client, kit + siblings).map(hit => hit.rule),
+    ['custom-fixed-drawer', 'custom-filter-toolbar', 'custom-filter-toolbar']);
 });
 
 test('CBS component rules cover only business client TSX and ratchet every occurrence by file and fingerprint', () => {
@@ -651,9 +732,9 @@ test('CBS allowances cannot transfer between files, literals or styles, and dupl
     assert.equal(checkCbsGovernance(client + '.ts', source, baseline).length, 1);
   }
   assert.deepEqual(cbsBaseline['hardcoded-product-lines'], {});
-  const ceilings = { 'hardcoded-role-array': 34, 'hardcoded-product-lines': 0, 'bare-14px-body': 51,
+  const ceilings = { 'hardcoded-role-array': 23, 'hardcoded-product-lines': 0, 'bare-14px-body': 39,
     'wide-page-padding': 0, 'fixed-short-box': 7,
-    'custom-filter-toolbar': 539, 'custom-fixed-drawer': 19, 'custom-indent-tree': 2 };
+    'custom-filter-toolbar': 488, 'custom-fixed-drawer': 3, 'custom-indent-tree': 2 };
   for (const [rule, files] of Object.entries(cbsBaseline)) {
     const counts = Object.values(files).flatMap(entries => Object.values(entries));
     assert.ok(counts.every(count => Number.isSafeInteger(count) && count > 0));
