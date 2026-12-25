@@ -340,7 +340,8 @@ function isLegacySixStageSeed(phases: unknown): boolean {
   );
 }
 
-export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEFAULT_IPD_TEMPLATE_KEY): IpdTemplate {
+// Partial writes need the stored arrays before display-name upgrades and slot filtering.
+export function storedTemplateRow(plain: Record<string, unknown>, fallbackKey = DEFAULT_IPD_TEMPLATE_KEY) {
   const templateKey = String(plain.template_key ??
     (currentTemplateName(String(plain.name)) === CUSTOMER_FLOW_TEMPLATE_NAME ? CUSTOMER_FLOW_TEMPLATE_KEY : fallbackKey));
   const defaults = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? DEFAULT_IPD_PDP_TEMPLATE;
@@ -350,13 +351,14 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
   const managed = rules && !Array.isArray(rules) ? rules : undefined;
   const rawPhases = plain.phases_json;
   const hasStoredPhases = Array.isArray(rawPhases) && rawPhases.length > 0;
+  const upgradedPhases = !managed && templateKey === DEFAULT_IPD_TEMPLATE_KEY && isLegacySixStageSeed(rawPhases);
   const phases: IpdTemplate['phases'] =
     !hasStoredPhases
       ? [...defaults.phases]
-      : !managed && templateKey === DEFAULT_IPD_TEMPLATE_KEY && isLegacySixStageSeed(rawPhases)
+      : upgradedPhases
         ? [...IPD_STANDARD_PHASES]
         : (rawPhases as IpdTemplate['phases']);
-  return reviewDefaults(upgradeReviewTemplate({
+  const template: IpdTemplate = {
     templateKey,
     reviewInitiatorPolicy: managed?.reviewInitiatorPolicy,
     name: currentTemplateName(String(plain.name ?? defaults.name)),
@@ -373,7 +375,13 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...defaults.criteria],
     guardrails: (Array.isArray(rules) ? rules : managed?.guardrails) ?? [...defaults.guardrails],
     ...(managed && { maxRegularFailBeforeBlock: managed.maxRegularFailBeforeBlock, lockVersion: managed.lockVersion }),
-  }), defaults.templateKey === templateKey ? defaults : undefined);
+  };
+  return { template, managed, upgradedPhases, builtin: defaults.templateKey === templateKey ? defaults : undefined };
+}
+
+export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEFAULT_IPD_TEMPLATE_KEY): IpdTemplate {
+  const { template, builtin } = storedTemplateRow(plain, fallbackKey);
+  return reviewDefaults(upgradeReviewTemplate(template), builtin);
 }
 
 export async function loadIpdTemplate(

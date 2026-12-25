@@ -18,6 +18,56 @@ function fixture(role = 'rd_pmo') {
 }
 
 describe('IPD 模板管理', () => {
+  it('round-trips a legacy product workflow with nullable node fields, format maps and bound criteria', async () => {
+    const { db } = fixture();
+    const t = BUILTIN_IPD_TEMPLATES[0];
+    const nodes = t.nodes.map((n, i) => i ? n : {
+      ...n, parentNodeKey: null, reviewType: null, preReviewStage: null, foolproofTip: null, autoRules: null,
+      deliverables: null, blockThreshold: null, deliverableFormats: { '设计说明': ['docx', 'pdf'] },
+    });
+    const deliverables = [...t.deliverables, ...Array.from({ length: 189 - t.deliverables.length }, (_, i) => ({
+      ...t.deliverables[0], key: 'legacy_' + i, name: '设计说明' + i, autoRule: null, allowedExtensions: ['docx'],
+      deliveryTiming: 'pre_review_required',
+    }))];
+    const criteria = Array.from({ length: 102 }, (_, i) => ({
+      ...t.criteria[0], itemKey: 'criterion_' + i, nodeKey: nodes[0].nodeKey, nodeCode: nodes[0].code,
+      nodeName: nodes[0].name, rawTitle: '原始评审标题', relatedDocs: i ? undefined : ['设计说明'], autoRule: null,
+    }));
+    const saved = await saveIpdTemplateAdmin(db, { ...t, nodes, deliverables, criteria }, '7');
+    expect(saved.nodes).toHaveLength(144);
+    expect(saved.deliverables).toHaveLength(189);
+    expect(saved.criteria).toHaveLength(102);
+    expect(saved.nodes[0]).toMatchObject({ parentNodeKey: null, reviewType: null, deliverableFormats: { '设计说明': ['docx', 'pdf'] } });
+    expect(saved.nodes[0].autoRules).toBeUndefined();
+    expect(saved.deliverables.at(-1)?.allowedExtensions).toEqual(['docx']);
+    expect(saved.criteria[0]).toMatchObject({ nodeCode: nodes[0].code, rawTitle: '原始评审标题', relatedDocs: ['设计说明'] });
+    expect(saved.criteria[1].relatedDocs).toEqual([]);
+    expect(await loadIpdTemplate(db, saved.templateKey)).toEqual(saved);
+  });
+
+  it('returns only paths and reason codes for invalid fields and distinguishes private data', async () => {
+    const { db, actions, mock } = fixture();
+    const template = DEFAULT_IPD_PDP_TEMPLATE;
+    const submit = async (patch: Record<string, unknown>) => {
+      const ctx = makeAccessCtx(db, { user: { id: 7 }, body: { ...template, ...patch } });
+      await actions.ipdTemplateAdminSave(ctx, async () => {});
+      expect(ctx.status).toBe(422);
+      return ctx.body;
+    };
+    const bad = await submit({ nodes: template.nodes.map((n, i) =>
+      i ? n : { ...n, deliverableFormats: { privateLabel: ['bad/extension'] } }) });
+    expect(bad).toMatchObject({ code: 'INVALID_TEMPLATE',
+      errorFields: [{ path: 'nodes.0.deliverableFormats', code: 'invalid_string' }] });
+    expect(JSON.stringify(bad)).not.toMatch(/privateLabel|bad\/extension/);
+    const extra = await submit({ criteria: [{ ...template.criteria[0], extra: null }] });
+    expect(extra).toMatchObject({ errorFields: [{ path: 'criteria.0', code: 'unrecognized_keys' }] });
+    const sensitive = ['sample', 'example.invalid'].join('@');
+    const pii = await submit({ criteria: [{ ...template.criteria[0], rawTitle: sensitive }] });
+    expect(pii).toMatchObject({ code: 'PII_VIOLATION', errorFields: [{ path: 'criteria.0.rawTitle', code: 'email_pattern' }] });
+    expect(JSON.stringify(pii)).not.toContain(sensitive);
+    expect(mock._tables.get(HISTORY)).toEqual([]);
+  });
+
   it('旧模板补齐会后归档默认值，显式设置在重新加载后仍然生效', async () => {
     const { db, mock } = fixture();
     await seedIpdTemplatesAndPreReview(db, [BUILTIN_IPD_TEMPLATES[0]]);
@@ -100,7 +150,7 @@ describe('IPD 模板管理', () => {
   });
 
   it.each(['rd_pmo', 'rd_builder', 'admin', 'root', 'rd_member', 'rd_viewer', 'guest'])(
-    'checks database roles for %s on both template actions', async role => {
+    'checks database roles for %s on all template actions', async role => {
       const { db, actions, mock } = fixture(role);
       const user = { id: 7, roles: ['root'] };
       const status = role === 'guest' ? 401 : ['rd_member', 'rd_viewer'].includes(role) ? 403 : 200;
@@ -111,9 +161,19 @@ describe('IPD 模板管理', () => {
       await actions.ipdTemplateAdminSave(save, async () => {});
       expect(save.status).toBe(status);
       expect(mock._tables.get(HISTORY)).toHaveLength(status === 200 ? 1 : 0);
+      const reference = makeAccessCtx(db, { user, body: {
+        templateKey: DEFAULT_IPD_PDP_TEMPLATE.templateKey, deliverableKey: DEFAULT_IPD_PDP_TEMPLATE.deliverables[0].key,
+        referenceTemplate: null, lockVersion: 1,
+      } });
+      await actions.ipdTemplateReferenceSave(reference, async () => {});
+      expect(reference.status).toBe(status);
+      expect(mock._tables.get(HISTORY)).toHaveLength(status === 200 ? 2 : 0);
       if (status === 200) {
         await actions.ipdTemplateAdminSave(list, async () => {});
         expect(list.status).toBe(405);
+        const get = makeAccessCtx(db, { user });
+        await actions.ipdTemplateReferenceSave(get, async () => {});
+        expect(get.status).toBe(405);
       }
     });
 });

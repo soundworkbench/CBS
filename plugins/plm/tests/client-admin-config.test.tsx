@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
@@ -8,6 +8,10 @@ import { ConfigCenter } from '../src/client/admin-config/ConfigCenter';
 import { columnWidth, useDictionary, useLedger } from '../src/client/admin-config/runtime';
 import { setAccessControlApiClient } from '../src/client/access-control/accessControlApi';
 import { defaults } from '../src/server/admin-config/runtime';
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/plm/admin?tab=config');
+});
 
 afterEach(() => {
   cleanup();
@@ -34,6 +38,7 @@ it('mounts responsive layouts and non-shrinking controls only inside the config 
   const name = item.querySelector('.rd-config-column-name')!;
   expect(getComputedStyle(name).minWidth).toBe('88px');
   fireEvent.click(screen.getByRole('tab', { name: '下拉字典' }));
+  expect(window.location.search).toBe('?tab=config');
   const count = screen.getByText('关联 7 条');
   const dictionary = count.closest('.rd-config-dictionary')!;
   expect(dictionary.firstElementChild?.tagName).toBe('ASIDE');
@@ -44,6 +49,18 @@ it('mounts responsive layouts and non-shrinking controls only inside the config 
   }
   unmount();
   expect(document.querySelector('style[data-rd-config-center-styles]')).toBeNull();
+});
+
+it('ignores stale dictionary links and prevents editing until dictionary data is ready', async () => {
+  window.history.replaceState(null, '', '/plm/admin?tab=config&section=dictionaries');
+  const settings = { ...defaults(), project_category: undefined };
+  setAccessControlApiClient({ request: vi.fn(async () => ({ data: { settings, versions: {} } })) } as any);
+  render(<ConfigCenter />);
+  await screen.findByLabelText('台账预览');
+  fireEvent.click(screen.getByRole('tab', { name: '下拉字典' }));
+  expect(screen.getByText(/字典尚未加载/)).toBeTruthy();
+  expect(screen.queryByText('保存字典')).toBeNull();
+  expect(window.location.search).toBe('?tab=config');
 });
 
 it('previews visibility and order and sends the current version with a save', async () => {

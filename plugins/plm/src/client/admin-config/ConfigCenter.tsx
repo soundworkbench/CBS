@@ -9,6 +9,7 @@ import {
 import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
+import { configParam, setConfigParam } from './configQuery';
 import { IpdGovernanceConfigPanel } from './IpdGovernanceConfigPanel';
 import { PlmCategoryConfigPanel } from './PlmCategoryConfigPanel';
 import { PolicyMatrixConfigPanel } from './PolicyMatrixConfigPanel';
@@ -245,7 +246,8 @@ export function ConfigCenter() {
       ? ['governance']
       : [];
 
-  const [tab, setTab] = useState<keyof typeof tabs>(() => (isPmoOnly ? 'governance' : 'columns'));
+  const [tab, setTab] = useState<keyof typeof tabs>(() =>
+    isPmoOnly || configParam('section') === 'governance' ? 'governance' : 'columns');
   const [ledger, setLedger] = useState<Ledger>('projects');
   const [dict, setDict] = useState<Dictionary | keyof typeof systemDictionaries>('project_category');
   const [filter, setFilter] = useState('all');
@@ -303,10 +305,17 @@ export function ConfigCenter() {
   const activeTab = visibleTabs.includes(tab) ? tab : visibleTabs[0];
   const key = activeTab === 'columns' ? ledger : dict as Dictionary;
   const editable = Object.hasOwn(modules, key);
+  const options = (draft as Option[] | undefined) ?? data?.settings[dict as Dictionary];
+  const dictionaryReady = Array.isArray(options);
   return <div className="rd-config-center text-foreground" aria-busy={busy}>
     <style data-rd-config-center-styles="">{styles}</style>
     <WorkbenchTabs label="配置中心" items={visibleTabs.map(k => ({ key: k, label: tabs[k] }))} value={activeTab}
-      onChange={next => { if (!busy) { clear(); setTab(next); } }} />
+      onChange={next => {
+        if (busy) return;
+        clear();
+        setTab(next);
+        setConfigParam('section', next === 'governance' ? next : null);
+      }} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {message && <p role="status">{message}</p>}
     {activeTab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
@@ -348,7 +357,7 @@ export function ConfigCenter() {
           {activeTab === 'columns' ? <RdSelect aria-label="选择台账" className="w-44" value={ledger}
             options={choices(ledgers)} onValueChange={v => { clear(); setLedger(v as Ledger); }} />
             : <h3 className="font-medium">{{ ...dictionaries, ...systemDictionaries }[dict]}</h3>}
-          {editable && <>
+          {editable && (activeTab === 'columns' || dictionaryReady) && <>
             <span className="flex-1 text-[13px] text-muted-foreground">v{data.versions[key]}{draft && ' · 未保存'}</span>
             <Button variant="outline" onClick={() => save(key, 'reset')}>恢复出厂默认</Button>
             <Button onClick={() => save(key, 'save')}>{activeTab === 'columns' ? '保存为全员默认' : '保存字典'}</Button>
@@ -365,11 +374,12 @@ export function ConfigCenter() {
                   {index === 1 && <Lock size={14} />}{label}</Button>)}
               </div>)}
             </aside>
-            {editable ? <DictionaryEditor key={dict} items={draft as Option[] ?? data.settings[dict as Dictionary]}
-              counts={data.counts[dict as Dictionary]} change={setDraft} />
+            {editable ? dictionaryReady
+              ? <DictionaryEditor key={dict} items={options} counts={data.counts?.[dict as Dictionary] ?? {}} change={setDraft} />
+              : <p role="status">字典尚未加载，请刷新后重试。</p>
               : <section className={panel}>
                 <p className="mb-3 text-[13px] text-muted-foreground">系统字典由上游维护，仅供查看。</p>
-                {Object.entries(data.protectedOptions[dict as keyof typeof systemDictionaries]).map(([code, text]) =>
+                {Object.entries(data.protectedOptions?.[dict as keyof typeof systemDictionaries] ?? {}).map(([code, text]) =>
                   <div key={code} className={row + ' rd-config-item'}>
                     <span className="rd-config-code text-muted-foreground">{code}</span><span>{text}</span>
                   </div>)}

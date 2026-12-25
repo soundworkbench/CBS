@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { configCollections, HISTORY } from '../src/server/admin-config/collections';
 import { listIpdTemplates, loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
 import { loadNodeAgentDrawer } from '../src/server/ipd/node-agent-drawer-service';
+import { resolveNodeDeliverables } from '../src/server/ipd/node-deliverables';
 import { listProjectDocs } from '../src/server/ipd/project-docs-service';
 import { createNativeProject } from '../src/server/ipd/ipd-project-create';
-import { PRODUCT_DEV_FLOW_TEMPLATE, seedIpdTemplatesAndPreReview } from '../src/server/ipd/pmo-prereview-seed';
+import { DEFAULT_IPD_PDP_TEMPLATE, PRODUCT_DEV_FLOW_TEMPLATE, seedIpdTemplatesAndPreReview } from '../src/server/ipd/pmo-prereview-seed';
 import { referencePolicy } from '../src/server/ipd/review-references';
-import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../src/server/ipd/template-admin-service';
+import { listIpdTemplatesAdmin, saveIpdTemplateAdmin, saveIpdTemplateReference } from '../src/server/ipd/template-admin-service';
 import { referenceDomain, referenceEntity, referenceMaxBytes, reviewReferenceSlots } from '../src/shared/ipd/reviewReferences';
 import { createSchemaEnforcingMockDb, PDT_ACTOR } from './server-ipd-engine-test-helpers';
 
@@ -34,6 +35,82 @@ function setup() {
 }
 
 describe('IPD template catalog and reference files', () => {
+  const link = { templateKey: scope.entityId, deliverableKey: 'pdf26_1_13_1', referenceTemplate: first, lockVersion: 0 };
+
+  it('locks a single template and changes only the requested reference even with incompatible legacy fields', async () => {
+    const { db, mock } = setup();
+    await seedIpdTemplatesAndPreReview(db, [PRODUCT_DEV_FLOW_TEMPLATE]);
+    const row = mock._tables.get('rd_ipd_templates')![0];
+    row.nodes_schema_json = [{ legacy: true, parentNodeKey: null, reviewType: null }];
+    row.criteria_schema_json = [{ nodeCode: '1.13', rawTitle: '历史标题', relatedDocs: [], legacy: true }];
+    row.guardrails_json = { guardrails: [], lockVersion: 0, maxRegularFailBeforeBlock: 7,
+      reviewInitiatorPolicy: { ...PRODUCT_DEV_FLOW_TEMPLATE.reviewInitiatorPolicy, allowPmo: false } };
+    const before = structuredClone(row);
+    const model = db.getCollection('rd_ipd_templates')!.model;
+    const lock = vi.spyOn(model, 'findOne');
+    const write = vi.spyOn(model, 'update');
+    const saved = await saveIpdTemplateReference(db, link, '7');
+    expect(saved).toMatchObject({ referenceTemplate: { ...first, fileSize: 80 }, lockVersion: 1 });
+    expect(lock).toHaveBeenCalledWith(expect.objectContaining({ lock: true, where: { template_key: link.templateKey } }));
+    expect(Object.keys(write.mock.calls[0][0]).sort()).toEqual(['deliverables_schema_json', 'guardrails_json']);
+    const expected = PRODUCT_DEV_FLOW_TEMPLATE.deliverables.map(d =>
+      d.key === link.deliverableKey ? { ...d, referenceTemplate: saved.referenceTemplate } : d);
+    expect(mock._tables.get('rd_ipd_templates')![0]).toMatchObject({
+      nodes_schema_json: before.nodes_schema_json, criteria_schema_json: before.criteria_schema_json,
+      guardrails_json: { ...(before.guardrails_json as object), lockVersion: 1 }, deliverables_schema_json: expected });
+    const read = async () => (await listIpdTemplatesAdmin(db))[0].deliverables.find(d => d.key === link.deliverableKey)!;
+    expect((await read()).referenceTemplate).toEqual(saved.referenceTemplate);
+    await expect(saveIpdTemplateReference(db, link, '7')).rejects.toMatchObject({ status: 409 });
+    const replaced = await saveIpdTemplateReference(db, { ...link, lockVersion: 1, referenceTemplate: second }, '7');
+    expect((await read()).referenceTemplate).toMatchObject(second);
+    await expect(saveIpdTemplateReference(db, { ...link, lockVersion: 2, referenceTemplate: null }, '7'))
+      .resolves.toEqual({ lockVersion: 3, referenceTemplate: null });
+    expect(await read()).not.toHaveProperty('referenceTemplate');
+    const history = mock._tables.get(HISTORY)!;
+    expect(history.map(entry => entry.version)).toEqual([1, 2, 3]);
+    expect(history[1]).toMatchObject({ actor: '7', previous: history[0].payload,
+      payload: { lockVersion: 2, deliverables: expect.arrayContaining([
+        expect.objectContaining({ key: link.deliverableKey, referenceTemplate: replaced.referenceTemplate }),
+      ]) } });
+  });
+
+  it('rejects invalid links and rolls back file and version if the snapshot fails', async () => {
+    const { db, mock, files } = setup();
+    await seedIpdTemplatesAndPreReview(db, [PRODUCT_DEV_FLOW_TEMPLATE]);
+    files[1].entity_id = 'different';
+    for (const [patch, code] of [
+      [{ referenceTemplate: second }, 'INVALID_REFERENCE'],
+      [{ referenceTemplate: { ...first, note: ['sample', 'example.invalid'].join('@') } }, 'PII_VIOLATION'],
+      [{ deliverableKey: 'missing' }, 'INVALID_DELIVERABLE'],
+      [{ referenceTemplate: undefined }, 'INVALID_TEMPLATE'],
+      [{ nodes: [] }, 'INVALID_TEMPLATE'],
+    ] as const) {
+      await expect(saveIpdTemplateReference(db, { ...link, ...patch }, '7')).rejects.toMatchObject({ status: 422, code });
+    }
+    vi.spyOn(db.getCollection(HISTORY)!.model, 'create').mockRejectedValueOnce(new Error('audit failed'));
+    await expect(saveIpdTemplateReference(db, link, '7')).rejects.toThrow('audit failed');
+    const [unchanged] = await listIpdTemplatesAdmin(db);
+    expect(unchanged.lockVersion).toBe(0);
+    expect(unchanged.deliverables.find(d => d.key === link.deliverableKey)?.referenceTemplate).toBeUndefined();
+    expect(mock._tables.get(HISTORY)).toEqual([]);
+  });
+
+  it('keeps the seventh phase when converting a six-stage seed to managed guardrails', async () => {
+    const { db, mock, files } = setup();
+    const legacy = DEFAULT_IPD_PDP_TEMPLATE;
+    await seedIpdTemplatesAndPreReview(db, [legacy]);
+    const row = mock._tables.get('rd_ipd_templates')![0];
+    row.phases_json = legacy.phases.filter(p => p.key !== 'pilot');
+    files[0].entity_id = legacy.templateKey;
+    await saveIpdTemplateReference(db, {
+      templateKey: legacy.templateKey, deliverableKey: legacy.deliverables[0].key, referenceTemplate: first,
+    }, '7');
+    const saved = mock._tables.get('rd_ipd_templates')![0];
+    expect(saved.phases_json).toEqual(legacy.phases);
+    expect(saved.guardrails_json).toMatchObject({ guardrails: legacy.guardrails, lockVersion: 1 });
+    expect((await listIpdTemplatesAdmin(db))[0].phases).toHaveLength(7);
+  });
+
   it('sorts the nine flows and preserves id order for custom flows', async () => {
     const { db, mock } = setup();
     await seedIpdTemplatesAndPreReview(db);
@@ -59,12 +136,34 @@ describe('IPD template catalog and reference files', () => {
   });
 
   it('binds all six gate lists to their own specs, including repeated deliverable names', () => {
+    const allRequired = { ...PRODUCT_DEV_FLOW_TEMPLATE, deliverables: PRODUCT_DEV_FLOW_TEMPLATE.deliverables.map(d =>
+      ({ ...d, deliveryTiming: 'pre_review_required' as const })) };
     for (const code of ['1.13', '2.17', '3.22', '4.17', '5.24', '6.15']) {
       const node = PRODUCT_DEV_FLOW_TEMPLATE.nodes.find(n => n.code === code)!;
-      const slots = reviewReferenceSlots(PRODUCT_DEV_FLOW_TEMPLATE, node);
+      const slots = reviewReferenceSlots(allRequired, node);
       expect(slots.map(s => s.name)).toEqual(node.deliverables);
       expect(slots.every(s => s.description?.startsWith(code + ' '))).toBe(true);
+
+      const visible = resolveNodeDeliverables(PRODUCT_DEV_FLOW_TEMPLATE.templateKey, {
+        node_key: node.nodeKey, node_type: 'gate', code, raw_json: { deliverables: node.deliverables },
+      }, [], PRODUCT_DEV_FLOW_TEMPLATE);
+      const references = reviewReferenceSlots(PRODUCT_DEV_FLOW_TEMPLATE, node);
+      expect(references.map(d => d.name)).toEqual(visible.deliverables.map(d => d.deliverableName));
+      expect(references.every(d => d.description?.startsWith(code + ' '))).toBe(true);
     }
+  });
+
+  it('excludes auto-archived decisions and retired slots from older gate configurations', () => {
+    const template = PRODUCT_DEV_FLOW_TEMPLATE;
+    const gate = template.nodes.find(n => n.code === '3.22')!;
+    const retired = { ...template.deliverables.find(d => d.key === 'pdf26_3_22_1')!,
+      key: 'retired', name: '研发 沟通要素表' };
+    const node = { ...gate, deliverables: [...gate.deliverables!, retired.name] };
+    const legacy = { ...template, deliverables: [...template.deliverables, retired] };
+    expect(legacy.deliverables.find(d => d.key === 'pdf26_3_22_7')?.deliveryTiming).toBe('post_review_auto_archive');
+    expect(reviewReferenceSlots(legacy, node).map(d => d.name)).toEqual(['研发评审报告']);
+    expect(reviewReferenceSlots(template, template.nodes.find(n => n.code === '1.13')!).map(d => d.name))
+      .toEqual(['产品开发项目任务书']);
   });
 
   it('limits reference reads to IPD and writes to governance roles, sessions and valid files', async () => {

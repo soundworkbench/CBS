@@ -229,6 +229,7 @@ export interface IpdReviewCriterionBinding {
 }
 
 export interface IpdPreReviewCriterionTemplate extends IpdReviewCriterionBinding {
+  rawTitle?: string;
   itemKey: string;
   stage: IpdPreReviewStage;
   sortOrder: number;

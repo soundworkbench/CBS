@@ -11,7 +11,7 @@ import { HISTORY } from '../admin-config/collections';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { toPlainRow } from './ipd-error';
 import { criterionNodeKeys } from './node-criteria';
-import { BUILTIN_IPD_TEMPLATES, mapTemplateRow, reviewDefaults } from './pmo-prereview-seed';
+import { BUILTIN_IPD_TEMPLATES, mapTemplateRow, reviewDefaults, storedTemplateRow } from './pmo-prereview-seed';
 
 const key = z.string().trim().min(1).max(80).regex(/^[\p{L}\d_.:-]+$/u);
 const label = z.string().trim().min(1).max(255);
@@ -19,29 +19,36 @@ const text = z.string().trim().max(4000);
 const order = z.number().int().min(0).max(100000);
 const threshold = z.number().int().min(1).max(1000);
 const keys = z.array(key).max(1000);
+const extensions = z.array(z.string().trim().regex(/^\.?[a-zA-Z0-9]{1,32}$/)).max(100);
+const revision = z.number().int().nonnegative().safe();
+function optional<T extends z.ZodTypeAny>(schema: T) {
+  return z.preprocess(value => value === null ? undefined : value, schema.optional());
+}
 const node = z.object({
   nodeKey: key, code: label, name: label, phaseKey: IpdPhaseKeySchema, phaseLabel: label,
   laneKey: IpdSwimlaneKeySchema, nodeType: IpdNodeTypeSchema, ownerRole: z.string().trim().max(120), order,
-  mandatoryGrades: z.array(IpdProjectGradeSchema).max(3), preReviewStage: IpdPreReviewStageSchema.optional(),
-  autoRules: z.array(IpdAutoCheckRuleSchema).max(4).optional(), predecessors: keys, successors: keys,
-  foolproofTip: text.optional(), parentNodeKey: key.nullish(), isSummary: z.boolean().optional(),
-  planLevel: label.optional(), wbsLevel: order.optional(), wbsLinked: z.boolean().optional(),
-  isCritical: z.boolean().optional(), reviewType: z.enum(['DCP', 'TR', 'PEER_REVIEW', 'PRE_REVIEW']).nullish(),
-  durationDays: order.optional(), deliverables: z.array(label).max(500).optional(),
-  blockThreshold: threshold.optional(),
+  mandatoryGrades: z.array(IpdProjectGradeSchema).max(3), preReviewStage: optional(IpdPreReviewStageSchema),
+  autoRules: optional(z.array(IpdAutoCheckRuleSchema).max(4)), predecessors: keys, successors: keys,
+  foolproofTip: optional(text), parentNodeKey: key.nullish(), isSummary: optional(z.boolean()),
+  planLevel: optional(label), wbsLevel: optional(order), wbsLinked: optional(z.boolean()),
+  isCritical: optional(z.boolean()), reviewType: z.enum(['DCP', 'TR', 'PEER_REVIEW', 'PRE_REVIEW']).nullish(),
+  durationDays: optional(order), deliverables: optional(z.array(label).max(500)),
+  deliverableFormats: optional(z.record(label, extensions)), blockThreshold: optional(threshold),
 }).strict();
 const deliverable = z.object({
   // An explicit null unlinks a file. Older clients omit this key altogether.
   referenceTemplate: referenceSchema.nullable().transform(value => value ?? undefined).optional(),
-  deliveryTiming: z.enum(['pre_review_required', 'post_review_auto_archive']).optional(),
+  deliveryTiming: optional(z.enum(['pre_review_required', 'post_review_auto_archive'])),
   key, stage: IpdDeliverableStageSchema, sortOrder: order, name: label, isRequired: z.boolean(),
-  description: text.nullish(), suggestedArtifactKind: IpdDeliverableArtifactKindSchema, autoRule: IpdAutoCheckRuleSchema.optional(),
+  description: text.nullish(), suggestedArtifactKind: IpdDeliverableArtifactKindSchema, autoRule: optional(IpdAutoCheckRuleSchema),
+  allowedExtensions: optional(extensions),
 }).strict();
 const criterion = z.object({
   itemKey: key, stage: IpdPreReviewStageSchema, sortOrder: order, title: label, isVeto: z.boolean(),
-  checkMode: IpdPreReviewCheckModeSchema, autoRule: IpdAutoCheckRuleSchema.optional(), crossStageRef: label.optional(),
-  relatedDocs: z.array(label).max(100), criteriaPrompt: text, nodeKey: key.optional(), nodeKeys: keys.optional(),
-  nodeCode: label.optional(), nodeName: label.optional(), category: label.optional(),
+  checkMode: IpdPreReviewCheckModeSchema, autoRule: optional(IpdAutoCheckRuleSchema), crossStageRef: optional(label),
+  relatedDocs: z.preprocess(value => value ?? [], z.array(label).max(100)),
+  criteriaPrompt: text, nodeKey: optional(key), nodeKeys: optional(keys),
+  nodeCode: optional(label), nodeName: optional(label), category: optional(label), rawTitle: optional(text),
 }).strict();
 const guardrail = z.object({
   key, sortOrder: order, isPinnedTop: z.boolean(), applicableStages: z.array(IpdPreReviewStageSchema).max(20),
@@ -77,8 +84,37 @@ const templateSchema = z.object({
   lanes: z.array(z.object({ key: IpdSwimlaneKeySchema, label, order }).strict()).min(1).max(4),
   nodes: z.array(node).min(1).max(1000), deliverables: z.array(deliverable).max(5000),
   criteria: z.array(criterion).max(5000), guardrails: z.array(guardrail).max(500),
-  maxRegularFailBeforeBlock: threshold.default(3), lockVersion: z.number().int().nonnegative().safe().default(0),
+  maxRegularFailBeforeBlock: threshold.default(3), lockVersion: revision.default(0),
 }).strict().refine(validReferences);
+
+const referenceSaveSchema = z.object({
+  templateKey: key, deliverableKey: key, referenceTemplate: referenceSchema.nullable(), lockVersion: revision.optional(),
+}).strict();
+
+// Format map keys are user-entered document names, never part of a public error path.
+function fieldPath(path: string) {
+  return path.replace(/\.deliverableFormats\..*$/s, '.deliverableFormats').replace(/\[(\d+)\]/g, '.$1') || '$';
+}
+
+function checkPrivacy(value: unknown) {
+  const violations = scanZeroPiiStrict(value);
+  if (violations.length) {
+    throw new AccessControlError('PII_VIOLATION', 422, '请移除模板中的个人隐私信息', {
+      errorFields: violations.map(({ path, kind }) => ({ path: fieldPath(path.replace(/^\$\./, '')), code: kind })),
+    });
+  }
+}
+
+function parseInput<T extends z.ZodTypeAny>(schema: T, body: unknown): z.output<T> {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new AccessControlError('INVALID_TEMPLATE', 422, '请检查模板字段、节点引用和评审规则', {
+      errorFields: parsed.error.issues.map(({ path, code }) => ({ path: fieldPath(path.join('.')), code })),
+    });
+  }
+  checkPrivacy(parsed.data);
+  return parsed.data;
+}
 
 export async function listIpdTemplatesAdmin(db: Database) {
   const model = db.getCollection('rd_ipd_templates')?.model;
@@ -87,24 +123,69 @@ export async function listIpdTemplatesAdmin(db: Database) {
   return templates.map(t => ({ ...reviewDefaults(t), lockVersion: t.lockVersion ?? 0, maxRegularFailBeforeBlock: t.maxRegularFailBeforeBlock ?? 3 }));
 }
 
-export async function saveIpdTemplateAdmin(db: Database, body: unknown, actorUserId: string) {
-  const parsed = templateSchema.safeParse(body);
-  if (!parsed.success || scanZeroPiiStrict(parsed.data).length) {
-    throw new AccessControlError('INVALID_TEMPLATE', 422, '请检查模板字段、节点引用、评审规则和隐私信息');
-  }
+function templateModels(db: Database) {
   const model = db.getCollection('rd_ipd_templates')?.model;
   const snapshots = db.getCollection(HISTORY)?.model;
   if (!model || !snapshots) throw new AccessControlError('CONFIG_UNAVAILABLE', 503, '模板或快照表尚未就绪');
-  const conflict = () => new AccessControlError('VERSION_CONFLICT', 409, '模板已更新，请刷新后重试');
+  return { model, snapshots };
+}
+
+const conflict = () => new AccessControlError('VERSION_CONFLICT', 409, '模板已更新，请刷新后重试');
+
+export async function saveIpdTemplateReference(db: Database, body: unknown, actorUserId: string) {
+  const { templateKey, deliverableKey, referenceTemplate, lockVersion: expected } = parseInput(referenceSaveSchema, body);
+  const { model, snapshots } = templateModels(db);
   return db.sequelize.transaction(async transaction => {
-    const where = { template_key: parsed.data.templateKey };
+    const where = { template_key: templateKey };
+    const row = await model.findOne({ where, transaction, lock: true });
+    if (!row) throw new AccessControlError('TEMPLATE_NOT_FOUND', 404, '未找到流程模板');
+    const plain = toPlainRow(row);
+    const { template: previous, managed, upgradedPhases } = storedTemplateRow(plain);
+    const current = previous.lockVersion ?? 0;
+    if (expected !== undefined && expected !== current) throw conflict();
+    const matches = previous.deliverables.filter(d => d.key === deliverableKey);
+    if (matches.length !== 1) {
+      throw new AccessControlError('INVALID_DELIVERABLE', 422, '未找到唯一匹配的交付件', {
+        errorFields: [{ path: 'deliverableKey', code: 'invalid_reference' }],
+      });
+    }
+    const updated = { ...matches[0] };
+    if (referenceTemplate) {
+      updated.referenceTemplate = referenceTemplate;
+      // Recheck ownership even for a re-link of the same attachment.
+      await validateReferenceFiles(db, { ...previous, deliverables: [updated] }, null, transaction);
+      checkPrivacy({ referenceTemplate });
+    } else delete updated.referenceTemplate;
+    const deliverables = previous.deliverables.map(d => d === matches[0] ? updated : d);
+    const lockVersion = current + 1;
+    const [count] = await model.update({
+      deliverables_schema_json: deliverables,
+      guardrails_json: { ...managed, guardrails: previous.guardrails, lockVersion },
+      ...(upgradedPhases && { phases_json: previous.phases }),
+    }, { where, transaction });
+    if (count !== 1) throw conflict();
+    await snapshots.create({
+      module: 'ipd_template:' + templateKey, version: lockVersion, previous,
+      payload: { ...previous, deliverables, lockVersion }, operation: '保存参考模板',
+      actor: actorUserId, time: new Date().toISOString(),
+    }, { transaction });
+    return { referenceTemplate, lockVersion };
+  });
+}
+
+export async function saveIpdTemplateAdmin(db: Database, body: unknown, actorUserId: string) {
+  const data = parseInput(templateSchema, body);
+  for (const n of data.nodes) if (n.deliverableFormats) checkPrivacy({ deliverableFormats: Object.keys(n.deliverableFormats) });
+  const { model, snapshots } = templateModels(db);
+  return db.sequelize.transaction(async transaction => {
+    const where = { template_key: data.templateKey };
     const row = await model.findOne({ where, transaction, lock: true });
     const previous = row ? mapTemplateRow(toPlainRow(row)) : null;
     const previousByKey = new Map(previous?.deliverables.map(d => [d.key, d]));
     const input = reviewDefaults({
-      ...parsed.data,
-      reviewInitiatorPolicy: parsed.data.reviewInitiatorPolicy ?? previous?.reviewInitiatorPolicy,
-      deliverables: parsed.data.deliverables.map(d => {
+      ...data,
+      reviewInitiatorPolicy: data.reviewInitiatorPolicy ?? previous?.reviewInitiatorPolicy,
+      deliverables: data.deliverables.map(d => {
         const prior = previousByKey.get(d.key);
         const referenceTemplate = Object.hasOwn(d, 'referenceTemplate') ? d.referenceTemplate : prior?.referenceTemplate;
         return { ...d, deliveryTiming: d.deliveryTiming ?? prior?.deliveryTiming, referenceTemplate };
