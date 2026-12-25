@@ -345,8 +345,77 @@ export async function createIpdProject(
   });
 }
 
+export interface BatchDeleteIpdProjectsInput {
+  items: Array<{ projectId: string; lockVersion: number; confirmName: string }>;
+  confirmIds: string[];
+}
+
+export interface BatchDeleteIpdProjectsResult {
+  deleted: Array<{ id: string; name: string; hiddenNodes: number }>;
+  failed: Array<{ id: string; name: string; code: string; reason: string }>;
+}
+
+export interface RecycleBinProjectItem {
+  id: number | string | null;
+  work_item_id: string;
+  name: string;
+  source: 'native' | 'meegle' | string | null;
+  line_name: string | null;
+  stage: string | null;
+  status: string | null;
+  lock_version: number;
+  deleted_at: string | null;
+  deleted_by_user_id: string | null;
+  deleted_by_nickname: string | null;
+}
+
+export interface IpdProjectRecycleBinResponse {
+  page: number;
+  pageSize: number;
+  total: number;
+  items: RecycleBinProjectItem[];
+}
+
+export interface RestoreIpdProjectResult {
+  projectId: string;
+  lockVersion: number;
+  refreshQueued?: boolean;
+}
+
 export function deleteIpdProject(input: { projectId: string; lockVersion: number; confirmName: string }) {
-  return requestIpdAction<{ projectId: string }>({ action: 'ipdProjectDelete', method: 'POST', data: input });
+  return requestIpdAction<{ projectId: string; hiddenNodes?: number }>({
+    action: 'ipdProjectDelete',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function batchDeleteIpdProjects(input: BatchDeleteIpdProjectsInput) {
+  return requestIpdAction<BatchDeleteIpdProjectsResult>({
+    action: 'ipdProjectBatchDelete',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export function fetchIpdProjectRecycleBin(
+  params?: { page?: number; pageSize?: number },
+  signal?: AbortSignal,
+) {
+  return requestIpdAction<IpdProjectRecycleBinResponse>({
+    action: 'ipdProjectRecycleBinList',
+    method: 'GET',
+    params,
+    signal,
+  });
+}
+
+export function restoreIpdProject(input: { projectId: string; lockVersion: number }) {
+  return requestIpdAction<RestoreIpdProjectResult>({
+    action: 'ipdProjectRestore',
+    method: 'POST',
+    data: input,
+  });
 }
 
 export async function updateIpdProject(
