@@ -248,18 +248,20 @@ it('renders a flat sidebar-07 switcher with icon boxes, no group titles, and res
   expect(document.querySelector('#sw-workbench-switcher')).toBeNull();
 });
 
-it('orders business workbenches flat and separates enabling platform domains at the bottom only when present', async () => {
+it('orders business workbenches flat and places design strictly above platform in enabling domains', async () => {
   const extra: ShellBootstrap['domains'] = [
     ...['planning', 'insights'].map(id => ({
       id, basePath: '/' + id, shortName: id, group: 'strategy' as const, menus: [],
     })),
     { id: 'platform', basePath: '/platform', shortName: 'Platform', group: 'enabling' as const, menus: [] },
+    { id: 'design', basePath: '/design', shortName: 'Design', group: 'enabling' as const, menus: [] },
+    { id: 'capability', basePath: '/capability', shortName: 'Capability', group: 'enabling' as const, menus: [] },
   ];
   render(<WorkbenchShell session={{ ...session, domains: [...extra, ...session.domains] }}
     api={{ search: vi.fn(), signOut: vi.fn(), save: vi.fn() }} location="/hub" />);
   await userEvent.setup().click(el('.sw-team-switcher'));
   expect(Array.from(document.querySelectorAll('#sw-workbench-switcher a'), link => link.getAttribute('href')))
-    .toEqual(['/hub', '/insights', '/planning', '/rd', '/platform']);
+    .toEqual(['/hub', '/insights', '/planning', '/rd', '/capability', '/design', '/platform']);
   expect(document.querySelectorAll('#sw-workbench-switcher [data-slot="dropdown-menu-separator"]')).toHaveLength(1);
 });
 

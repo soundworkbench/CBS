@@ -1,29 +1,65 @@
+import { inChinese } from './catalog';
 import type { WorkbenchDomain } from './registration';
 
 export const DESIGN_SYSTEM_VIEWER = 'design_system_viewer';
-export const DESIGN_SYSTEM_PATH = '/platform/design-system';
-const componentsPath = '/platform/components';
+export const DESIGN_SYSTEM_DOMAIN_ID = 'design';
+export const DESIGN_SYSTEM_PATH = '/design';
+export const DESIGN_SYSTEM_LEGACY_PATHS = ['/platform/design-system', '/platform/components'] as const;
+
+export function createDesignSystemDomain(chinese = inChinese): WorkbenchDomain {
+  return {
+    id: DESIGN_SYSTEM_DOMAIN_ID,
+    group: 'enabling',
+    layoutMode: 'inset',
+    shortName: chinese ? '设计' : 'Design',
+    displayTitle: chinese ? '设计工作台' : 'Design Workbench',
+    basePath: DESIGN_SYSTEM_PATH,
+    legacyPaths: [...DESIGN_SYSTEM_LEGACY_PATHS],
+    menus: [
+      { key: 'record', label: chinese ? '记录详情' : 'Record', path: `${DESIGN_SYSTEM_PATH}?page=record`, icon: 'file' },
+      { key: 'collection', label: chinese ? '数据视图' : 'Collection', path: `${DESIGN_SYSTEM_PATH}?page=collection`, icon: 'grid' },
+      { key: 'feed', label: chinese ? '信息流' : 'Feed', path: `${DESIGN_SYSTEM_PATH}?page=feed`, icon: 'newspaper' },
+      { key: 'metrics', label: chinese ? '指标与对比' : 'Metrics', path: `${DESIGN_SYSTEM_PATH}?page=metrics`, icon: 'bar-chart' },
+      { key: 'foundation', label: chinese ? '基础控件' : 'Foundation', path: `${DESIGN_SYSTEM_PATH}?page=foundation`, icon: 'blocks' },
+      { key: 'standards', label: chinese ? '规范与能力' : 'Standards', path: `${DESIGN_SYSTEM_PATH}?page=standards`, icon: 'book' },
+    ],
+  };
+}
 
 export function isDesignSystemViewer(roles?: readonly string[]) {
   return roles?.includes(DESIGN_SYSTEM_VIEWER) === true;
 }
 
 export function isDesignSystemPath(location: string) {
-  const path = location.split(/[?#]/, 1)[0];
-  return path === DESIGN_SYSTEM_PATH || path === componentsPath;
+  const path = location.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') || '/';
+  return path === DESIGN_SYSTEM_PATH ||
+    path.startsWith(DESIGN_SYSTEM_PATH + '/') ||
+    DESIGN_SYSTEM_LEGACY_PATHS.some(legacy => path === legacy);
 }
 
 // The shell publishes basePath as a permission and uses it as the switcher target.
-// Project only the gallery link, without inheriting adapters, badges or child links.
+// Project only the standalone design workbench, without inheriting platform, business domains, adapters, badges or child links.
 export function designSystemDomains(domains: readonly WorkbenchDomain[]): WorkbenchDomain[] {
-  const platform = domains.find(domain => domain.id === 'platform');
-  const menu = platform?.menus.find(item => item.path === DESIGN_SYSTEM_PATH);
-  if (!platform || !menu || [platform, menu].some(entry =>
-    entry.requiredRoles?.length && !entry.requiredRoles.includes(DESIGN_SYSTEM_VIEWER))) return [];
-  const { key, label, icon } = menu;
+  const design = domains.find(domain => domain.id === DESIGN_SYSTEM_DOMAIN_ID);
+  if (!design || (design.requiredRoles?.length && !design.requiredRoles.includes(DESIGN_SYSTEM_VIEWER))) return [];
+  const menus = design.menus
+    .filter(item =>
+      (!item.requiredRoles?.length || item.requiredRoles.includes(DESIGN_SYSTEM_VIEWER)) &&
+      isDesignSystemPath(item.path))
+    .map(({ key, label, icon, path }) => ({
+      key,
+      label,
+      path,
+      ...(icon ? { icon } : {}),
+    }));
   return [{
-    id: platform.id, group: platform.group, layoutMode: platform.layoutMode,
-    shortName: label, displayTitle: label, basePath: DESIGN_SYSTEM_PATH, legacyPaths: [componentsPath],
-    menus: [{ key, label, icon, path: DESIGN_SYSTEM_PATH }],
+    id: design.id,
+    group: design.group,
+    ...(design.layoutMode ? { layoutMode: design.layoutMode } : {}),
+    shortName: design.shortName,
+    ...(design.displayTitle ? { displayTitle: design.displayTitle } : {}),
+    basePath: DESIGN_SYSTEM_PATH,
+    legacyPaths: [...DESIGN_SYSTEM_LEGACY_PATHS],
+    menus,
   }];
 }

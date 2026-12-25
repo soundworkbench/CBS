@@ -20,6 +20,7 @@ const expectedShapeCounts: Record<DomainIconId, { rect: number; circle: number; 
   insights: { rect: 0, circle: 1, path: 3 },
   planning: { rect: 3, circle: 1, path: 0 },
   rd: { rect: 5, circle: 0, path: 0 },
+  design: { rect: 3, circle: 1, path: 1 },
   platform: { rect: 5, circle: 4, path: 0 },
   isc: { rect: 5, circle: 0, path: 0 },
   m2c: { rect: 4, circle: 0, path: 0 },
@@ -56,6 +57,8 @@ describe('Route C domain icons', () => {
 
   it('falls back to master when domain is omitted or unknown', () => {
     expect(hasDomainIcon('rd')).toBe(true);
+    expect(hasDomainIcon('design')).toBe(true);
+    expect(resolveDomainIconId('design')).toBe('design');
     expect(hasDomainIcon('itr')).toBe(true);
     expect(hasDomainIcon('qms')).toBe(true);
     expect(resolveDomainIconId('qms')).toBe('qms');
@@ -96,6 +99,7 @@ describe('WorkbenchShell domain icon integration', () => {
       { id: 'itr', shortName: 'Quality', displayTitle: 'Issue Tracking', layoutMode: 'inset', group: 'core-process', basePath: '/itr', menus: [] },
       { id: 'ifs', shortName: 'Finance', displayTitle: 'Finance Workbench', layoutMode: 'inset', group: 'core-process', basePath: '/ifs', menus: [] },
       { id: 'custom', shortName: 'Custom', displayTitle: 'Custom Workbench', layoutMode: 'inset', group: 'core-process', basePath: '/custom', menus: [] },
+      { id: 'design', shortName: 'Design', displayTitle: 'Design Workbench', layoutMode: 'inset', group: 'enabling', basePath: '/design', menus: [] },
       { id: 'platform', shortName: 'Platform', displayTitle: 'Platform Center', layoutMode: 'inset', group: 'enabling', basePath: '/platform', menus: [] },
     ],
     defaultLandingPath: '/rd',
@@ -158,7 +162,7 @@ describe('WorkbenchShell domain icon integration', () => {
 
     await user.click(el('.sw-team-switcher'));
 
-    for (const id of ['hub', 'insights', 'planning', 'rd', 'isc', 'm2c', 'itr', 'platform'] as const) {
+    for (const id of ['hub', 'insights', 'planning', 'rd', 'isc', 'm2c', 'itr', 'design', 'platform'] as const) {
       const link = el(`#sw-workbench-switcher .sw-domain-link[href="/${id}"]`);
       const iconBox = link.querySelector('.sw-domain-icon');
       const svg = iconBox?.querySelector('svg');

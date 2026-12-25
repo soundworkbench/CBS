@@ -5,7 +5,7 @@ import { pathWithin } from '../shared/validation-lite';
 
 const chineseTitles: Record<string, string> = {
   my: '我的', hub: '经营工作台', rd: '产品工作台', planning: '规划工作台',
-  insights: '洞察工作台', platform: '底座工作台',
+  insights: '洞察工作台', design: '设计工作台', platform: '底座工作台',
 };
 
 export function workbenchTitle(
