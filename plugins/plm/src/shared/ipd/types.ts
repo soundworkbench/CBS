@@ -102,6 +102,8 @@ export const IpdAuditActionSchema = z.enum([
   'status_changed',
   'node_updated',
   'deliverable_bound',
+  'auto_completed_by_precheck',
+  'reopened_by_rejection',
   'checklist_toggled',
   'comment_added',
   'tr_approved',

@@ -3,6 +3,7 @@ import { attachmentId, upload } from '../../../../../workbench-shell/src/shared/
 import {
   fileDetailsByDeliverable,
   filesByDeliverable,
+  precheckMeta,
   readDeliverableFileForMcp,
   removeFile,
   syncMarkdownAttachment,
@@ -23,7 +24,7 @@ import { deliverableStatuses, skillKinds } from '../../ipd/agent-collections';
 import { agentEvents, appendAgentEvent } from '../../ipd/agent-events';
 import { assertZeroPiiPayload, buildLockTxOpts, isUniqueConstraintError, requireCollection, toPlainRow } from '../../ipd/ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from '../../ipd/ipd-mappers';
-import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
+import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
 import { criterionPrompt, indexTemplateCriteria } from '../../ipd/node-criteria';
 import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
 import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
@@ -281,6 +282,7 @@ export class DeliverableDownload {
 }
 
 function documentView(row: Row, files: DeliverableAttachment[] = []) {
+  const meta = precheckMeta(row);
   const attachments = files.flatMap(({ id, filename }) =>
     attachmentId.safeParse({ id }).success && upload.shape.filename.safeParse(filename).success
       ? [new DeliverableDownload(id, filename)] : []);
@@ -291,6 +293,9 @@ function documentView(row: Row, files: DeliverableAttachment[] = []) {
     deliverable_name: row.deliverable_name, status: row.status, lock_version: row.lock_version,
     content_markdown: row.content_markdown, artifact_url: url, attachments, ai_draft_meta: row.ai_draft_meta,
     is_required: row.is_required, last_verified_status: row.last_verified_status,
+    ...(meta.quickPrecheck && { quick_precheck: meta.quickPrecheck }),
+    ...(meta.verificationSource && { verification_source: meta.verificationSource }),
+    ...(meta.uploadedAt && { uploaded_at: meta.uploadedAt }),
   };
 }
 
@@ -1131,11 +1136,20 @@ export const ipdAgentTools = [
     if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
       throw new McpServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
     }
+    const ordinary = isLocalOrdinaryNode(project, node);
+    if (ordinary && (patch.status === 'verified' || patch.status === 'blocked')) {
+      throw new McpServiceError('INVALID_INPUT', 400, '请在工作台人工核验或退回普通节点交付件');
+    }
     if (patch.status === 'submitted' || patch.status === 'verified') {
       await assertUpstreamReviews(db, project_id, { nodeKey: node_key }, transaction);
     }
     const key = { ...nodeWhere(project_id, node_key), ...(deliverable_id ? { id: deliverable_id } : { deliverable_name }) };
-    const changes = patch.status ? { ...patch, ...verificationFields(patch.status) } : patch;
+    const revised = ordinary && (patch.content_markdown !== undefined || patch.artifact_url !== undefined);
+    const changes = revised ? {
+      ...patch, ...verificationFields(patch.status ?? 'draft'),
+      precheck_meta: { uploadedAt: new Date().toISOString(), uploadedBy: auth.userId },
+      bound_by_user_id: auth.userId, bound_by_role: auth.roles[0],
+    } : patch.status ? { ...patch, ...verificationFields(patch.status) } : patch;
     const row = await save(db, documents, key, changes, lock_version, transaction, {
       artifact_kind: 'document', artifact_ref_id: DRAFT_REF_PREFIX + deliverable_name,
       bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'draft',

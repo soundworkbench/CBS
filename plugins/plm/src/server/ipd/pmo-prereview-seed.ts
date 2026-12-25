@@ -312,10 +312,11 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
 export async function loadIpdTemplate(
   db: Database,
   templateKey = PRODUCT_DEV_FLOW_TEMPLATE_KEY,
+  transaction?: unknown,
 ): Promise<IpdTemplate | null> {
   const tplCol = db.getCollection('rd_ipd_templates');
   if (tplCol) {
-    const row = await tplCol.model.findOne({ where: { template_key: templateKey } });
+    const row = await tplCol.model.findOne({ where: { template_key: templateKey }, transaction });
     if (row) return mapTemplateRow(toPlainRow(row), templateKey);
   }
   return BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? null;

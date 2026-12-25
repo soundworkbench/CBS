@@ -1,11 +1,18 @@
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { deliverableMime } from '../../shared/ipd/deliverableFiles';
 import { verificationFields } from '../../shared/ipd/deliverableProgress';
+import { runtimeSettings } from '../admin-config/runtime';
+import { assertSpotReviewer, deliverableFormats, hasUploadedContent, nodeTemplate } from './non-gate-deliverables';
+import { applyDeliverableDecision } from './workflow-node-service';
 import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import {
   attachFile,
   fileInput,
   filesByDeliverable,
+  precheckMeta,
+  runQuickDeliverablePrecheck,
+  type DeliverablePrecheckMeta,
+  type QuickPrecheck,
   removeFile,
   syncMarkdownAttachment,
   type DeliverableAttachment,
@@ -19,6 +26,7 @@ import { projectScope } from '../project-scope';
 import { deliverableStatuses } from './agent-collections';
 import { appendAgentEvent } from './agent-events';
 import {
+  assertZeroPiiPayload,
   buildLockTxOpts,
   IpdServiceError,
   isUniqueConstraintError,
@@ -29,12 +37,12 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from './ipd-mappers';
-import { projectTemplateKey, resolveNodeDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
+import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
 
 export type AgentDeliverableStatus = (typeof deliverableStatuses)[number];
 export type ReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
 
-export interface NodeAgentDeliverableDto {
+export interface NodeAgentDeliverableDto extends DeliverablePrecheckMeta {
   id: number | string | null;
   projectId: string;
   nodeKey: string;
@@ -74,6 +82,7 @@ export interface NodeAgentDrawerDto {
 }
 
 export interface SaveDeliverableContentResultDto {
+  quickPrecheck?: QuickPrecheck;
   cleanupPending?: boolean;
   deliverable: NodeAgentDeliverableDto;
   eventEmitted: boolean;
@@ -109,6 +118,7 @@ const SaveDeliverableContentSchema = z
     contentMarkdown: z.string().max(200_000).optional(),
     artifactUrl: z.string().trim().max(2048).nullable().optional(),
     status: z.enum(deliverableStatuses).optional(),
+    rejectionReason: z.string().trim().min(1).max(1000).optional(),
     expectedLockVersion: z.number().int().min(0).max(2147483646).optional(),
   })
   .strict()
@@ -158,6 +168,7 @@ function mapAgentDeliverableRow(row: Record<string, unknown>): NodeAgentDelivera
     contentMarkdown: typeof row.content_markdown === 'string' ? row.content_markdown : null,
     artifactUrl: rawUrl && SAFE_HTTP_URL_RE.test(rawUrl) ? rawUrl : null,
     aiDraftMeta: meta,
+    ...precheckMeta(row),
     lockVersion: typeof row.lock_version === 'number' && Number.isFinite(row.lock_version) ? row.lock_version : 1,
     lastVerifiedStatus: String(row.last_verified_status ?? 'pending'),
     updatedAt: toIsoString(row.updatedAt ?? row.updated_at) || null,
@@ -340,8 +351,24 @@ export async function saveNodeDeliverableContent(
   const retired = new Set<string>();
   const result = await db.sequelize.transaction(async (transaction: unknown) => {
     const { project, node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey, transaction);
-    if (!supportsLocalDeliverables(project) || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
+    const ordinary = isLocalOrdinaryNode(project, node);
+    const decision = ordinary && (input.status === 'blocked' || input.status === 'verified');
+    const nodeStatus = normalizeIpdNodeStatus(node.status);
+    if (!supportsLocalDeliverables(project) || nodeStatus === 'skipped' || (nodeStatus === 'done' && !decision)) {
       throw new IpdServiceError('NODE_READONLY', 409, '仅可修改有效项目未完成节点的交付件');
+    }
+    if (input.rejectionReason && (!ordinary || input.status !== 'blocked')) {
+      throw new IpdServiceError('INVALID_INPUT', 400, '整改意见仅用于退回普通节点交付件');
+    }
+    if (decision) {
+      assertSpotReviewer(project, actor);
+      if (input.file || input.contentMarkdown !== undefined || input.artifactUrl !== undefined) {
+        throw new IpdServiceError('INVALID_INPUT', 400, '抽查时不可修改交付内容');
+      }
+      if (input.status === 'blocked') {
+        if (!input.rejectionReason) throw new IpdServiceError('INVALID_INPUT', 400, '退回时请填写整改意见');
+        assertZeroPiiPayload(input.rejectionReason, '整改意见');
+      }
     }
 
     await assertReviewEditable(db, input.projectId, input.nodeKey, transaction);
@@ -361,7 +388,7 @@ export async function saveNodeDeliverableContent(
       && currentReviewText(String(current.deliverable_name)) !== input.deliverableName) {
       throw new IpdServiceError('INVALID_INPUT', 400, '交付件名称与编号不匹配');
     }
-    const manageFiles = isReviewNodeKey(input.nodeKey) && !!(input.file || input.deleteAttachmentId);
+    const manageFiles = (ordinary || isReviewNodeKey(input.nodeKey)) && !!(input.file || input.deleteAttachmentId);
     const previous = manageFiles && matches.length
       ? (await filesByDeliverable(db, [current], transaction)).get(String(current.id)) ?? [] : [];
     for (const file of previous) {
@@ -370,15 +397,56 @@ export async function saveNodeDeliverableContent(
     if (input.deleteAttachmentId && !retired.size) {
       throw new IpdServiceError('ATTACHMENT_NOT_FOUND', 404, '该交付件下未找到附件');
     }
-    const status = input.deleteAttachmentId
+    let status = input.deleteAttachmentId
       ? 'draft'
       : input.file
         ? (input.status ?? 'draft')
         : (input.status ?? normalizeDeliverableStatus(current.status ?? 'draft'));
+    const uploading = ordinary && !!(input.file || input.contentMarkdown !== undefined);
+    const template = uploading ? await nodeTemplate(db, project, transaction) : null;
+    const meta = precheckMeta(current);
+    let quickPrecheck: QuickPrecheck | undefined;
+    let autoVerify = false;
+    if (uploading) {
+      const name = String(current.deliverable_name ?? input.deliverableName ?? '');
+      quickPrecheck = runQuickDeliverablePrecheck({
+        file: input.file, contentMarkdown: input.contentMarkdown,
+        allowedExtensions: deliverableFormats(node, name, template),
+      });
+      if (quickPrecheck.passed && !current.auto_check_rule) {
+        const policy = (await runtimeSettings(db, transaction)).ipd_ai_prereview_policy;
+        autoVerify = policy.autoCompleteNonGateNodeOnDeliverablePass;
+      }
+      status = autoVerify ? 'verified' : quickPrecheck.passed && input.status === 'submitted' ? 'submitted' : 'draft';
+    } else if (decision) {
+      const existingFiles = (await filesByDeliverable(db, [current], transaction)).get(String(current.id));
+      if (!matches.length || !hasUploadedContent(current, existingFiles?.length ?? 0)) {
+        throw new IpdServiceError('DELIVERABLE_NOT_UPLOADED', 409, '请先上传交付件');
+      }
+      if (status === 'verified' && (meta.quickPrecheck?.passed === false || current.auto_check_rule)) {
+        throw new IpdServiceError('PRECHECK_REQUIRED', 409, '请先完成交付件整改与核验');
+      }
+    } else if (ordinary && normalizedUrl !== undefined) {
+      status = input.status ?? 'draft';
+    }
     if (status === 'submitted' || status === 'verified') {
       await assertUpstreamReviews(db, input.projectId, input, transaction);
     }
     const patch: Record<string, unknown> = verificationFields(status);
+    if (ordinary && (uploading || normalizedUrl !== undefined)) {
+      patch.bound_by_user_id = userId;
+      patch.bound_by_role = actor.role;
+      patch.precheck_meta = {
+        uploadedBy: userId, uploadedAt: new Date().toISOString(), quickPrecheck,
+        ...(autoVerify && { verificationSource: 'auto_precheck' }),
+      };
+    } else if (decision) {
+      patch.precheck_meta = {
+        ...meta, verificationSource: 'manual', rejectionReason: input.rejectionReason,
+        uploadedBy: meta.uploadedBy ?? current.bound_by_user_id,
+        uploadedAt: meta.uploadedAt ?? toIsoString(current.updatedAt ?? current.updated_at),
+      };
+    }
     if (manageFiles) {
       patch.bound_by_user_id = userId;
       patch.bound_by_role = actor.role;
@@ -398,7 +466,7 @@ export async function saveNodeDeliverableContent(
       if (input.expectedLockVersion && input.expectedLockVersion > 0) {
         throw new IpdServiceError('VERSION_CONFLICT', 409, '记录版本不符，请刷新后再提交');
       }
-      const preset = resolveNodeDeliverables(projectTemplateKey(project), node, []).deliverables
+      const preset = resolveNodeDeliverables(projectTemplateKey(project), node, [], template).deliverables
         .find(item => slotName(item.deliverableName) === slotName(input.deliverableName ?? ''));
       if (input.file && !preset) throw new IpdServiceError('DELIVERABLE_NOT_FOUND', 404, '未找到预设交付件');
       try {
@@ -473,7 +541,10 @@ export async function saveNodeDeliverableContent(
         savedRow.active_attachment_ids = synced.activeIds;
       }
     }
-    const eventEmitted = !input.deleteAttachmentId && status === 'submitted' && input.status === 'submitted';
+    if (autoVerify || (decision && status === 'blocked')) {
+      await applyDeliverableDecision(db, transaction, project, node, actor, savedRow, template);
+    }
+    const eventEmitted = !input.deleteAttachmentId && (status === 'submitted' || autoVerify) && input.status === 'submitted';
     if (eventEmitted) {
       await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
         event_type: 'deliverable_submitted',
@@ -501,6 +572,7 @@ export async function saveNodeDeliverableContent(
             deliverableName: savedRow.deliverable_name,
             status: savedRow.status,
             lastVerifiedStatus: savedRow.last_verified_status,
+            ...(ordinary && precheckMeta(savedRow)),
             ...(uploaded && { attachmentId: uploaded.file.id }),
             lockVersion: savedRow.lock_version,
           },
@@ -516,7 +588,7 @@ export async function saveNodeDeliverableContent(
     if (uploaded && !deliverable.attachments.some(item => item.id === uploaded?.file.id)) {
       deliverable.attachments.unshift(uploaded.file);
     }
-    return { deliverable, eventEmitted };
+    return { deliverable, eventEmitted, ...(quickPrecheck && { quickPrecheck }) };
   }).catch(async error => {
     // Shell storage commits independently of the node transaction.
     await uploaded?.rollback();

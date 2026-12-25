@@ -10,7 +10,7 @@ import { deliverableMime, maxDeliverableBytes } from '../../shared/ipd/deliverab
 import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import { forProjectViewer, projectScope } from '../project-scope';
 import { resolveSafeUserDisplayName } from '../mcp/key-service';
-import { IpdServiceError, parseJsonArray, toPlainRow } from './ipd-error';
+import { IpdServiceError, parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
 
 const domain = 'rd_deliverables';
 const entityType = 'node_deliverable';
@@ -229,4 +229,58 @@ export async function attachFile(db: Database, ctx: AttachmentContext | undefine
     file: { id, filename },
     rollback: () => mutation.run({ userId, entityId, deleteId: id }, () => service.delete(ctx, { id })),
   };
+}
+
+export interface QuickPrecheck {
+  passed: boolean;
+  summary: string;
+  issues: string[];
+}
+
+export interface DeliverablePrecheckMeta {
+  quickPrecheck?: QuickPrecheck;
+  verificationSource?: 'auto_precheck' | 'manual';
+  uploadedBy?: string;
+  uploadedAt?: string;
+  rejectionReason?: string;
+}
+
+export function precheckMeta(row: Record<string, unknown>): DeliverablePrecheckMeta {
+  return parseJsonObject(row.precheck_meta) ?? {};
+}
+
+function meaningfulText(text: string) {
+  const value = text.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '');
+  return value.length >= 2 && !/^(?:待填写|待补充|待定|占位符?|暂无|空白|todo|tbd|na|null|undefined|x+|0+)$/i.test(value);
+}
+
+export function runQuickDeliverablePrecheck(input: {
+  file?: z.infer<typeof fileInput>;
+  contentMarkdown?: string;
+  allowedExtensions?: string[];
+}): QuickPrecheck {
+  const issues: string[] = [];
+  const { file, contentMarkdown, allowedExtensions } = input;
+  const extension = (file ? file.filename.slice(file.filename.lastIndexOf('.') + 1) : 'md').toLowerCase();
+  const formats = allowedExtensions?.map(ext => ext.trim().replace(/^\./, '').toLowerCase());
+  if (formats?.length && !formats.includes(extension)) {
+    issues.push('交付件格式不符，请使用 ' + formats.join('、'));
+  }
+  if (file) {
+    const data = Buffer.from(file.contentBase64, 'base64');
+    const mime = deliverableMime(file.filename);
+    if (!data.length) issues.push('附件不能为空');
+    else if (mime === 'text/plain') {
+      if (!meaningfulText(data.toString('utf8', 0, 200_000))) issues.push('附件缺少有效正文，请替换占位内容');
+    } else if (!mime ||
+        (mime === 'application/pdf' && !data.subarray(0, 5).equals(Buffer.from('%PDF-'))) ||
+        (mime === 'image/png' && data.toString('hex', 0, 8) !== '89504e470d0a1a0a') ||
+        (mime === 'image/jpeg' && data.toString('hex', 0, 3) !== 'ffd8ff') ||
+        (mime === 'application/octet-stream' && data.toString('hex', 0, 4) !== '504b0304')) {
+      issues.push('附件格式与文件名不符');
+    }
+  } else if (!meaningfulText(contentMarkdown ?? '')) {
+    issues.push('请填写有效正文，不能仅包含空白或占位内容');
+  }
+  return { passed: !issues.length, summary: issues.join('，') || '交付件快速预检通过', issues };
 }

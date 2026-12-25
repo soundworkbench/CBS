@@ -9,6 +9,7 @@ import type { Database } from '@nocobase/database';
 import {
   UpdateWorkflowNodeInputSchema,
   type IpdActor,
+  type IpdTemplate,
   type IpdNodeAuditLog,
   type IpdNodeStatus,
   type IpdProjectGrade,
@@ -29,6 +30,8 @@ import {
 import { mapAuditRow, mapWorkflowNodeRow, normalizeIpdNodeStatus } from './ipd-mappers';
 import { canTailorOutNode } from './pmo-prereview-seed';
 import { isLocalFlowTemplate } from '../../shared/projectStages';
+import { isLocalOrdinaryNode } from './node-deliverables';
+import { completionDates, nodeTemplate, requiredDeliverables } from './non-gate-deliverables';
 
 const ALLOWED_STATUS_TRANSITIONS: Record<IpdNodeStatus, readonly IpdNodeStatus[]> = {
   not_started: ['in_progress', 'blocked', 'skipped'],
@@ -389,7 +392,21 @@ export async function updateWorkflowNode(
       );
     }
 
-    if (input.status !== undefined) {
+    const completing = input.status === 'done' && currentStatus !== 'done' && !synced &&
+      isLocalOrdinaryNode(project, input.isTailoredOut === false ? { ...node, is_tailored_out: false } : node);
+    if (completing && input.isTailoredOut) {
+      throw new IpdServiceError('NODE_TAILORED_OUT', 409, '不能同时裁剪和完成节点');
+    }
+    let directCompletion = false;
+    if (completing) {
+      const required = await requiredDeliverables(db, project, node, transaction, await nodeTemplate(db, project, transaction));
+      if (!required.ready) {
+        throw new IpdServiceError('REQUIRED_DELIVERABLES_PENDING', 409,
+          '尚有必交交付件未完成上传与核验，请先上传并核验交付件');
+      }
+      directCompletion = currentStatus === 'not_started' && !required.hasRequired;
+    }
+    if (input.status !== undefined && !directCompletion) {
       validateNodeStatusTransition(currentStatus, input.status, nodeType);
     }
 
@@ -468,6 +485,7 @@ export async function updateWorkflowNode(
     if (input.plannedEnd !== undefined) patch.planned_end = input.plannedEnd;
     if (input.actualStart !== undefined) patch.actual_start = input.actualStart;
     if (input.actualEnd !== undefined) patch.actual_end = input.actualEnd;
+    if (completing) Object.assign(patch, completionDates(input.actualStart ?? node.actual_start, input.actualEnd ?? node.actual_end));
     if (input.isTailoredOut !== undefined) patch.is_tailored_out = input.isTailoredOut;
 
     if (localReview) {
@@ -595,4 +613,37 @@ export async function updateWorkflowNode(
       idempotentReplay: false,
     };
   });
+}
+
+// The caller holds the project, node and deliverable locks in this transaction.
+export async function applyDeliverableDecision(db: Database, transaction: unknown,
+  project: Record<string, unknown>, node: Record<string, unknown>, actor: IpdActor,
+  deliverable: Record<string, unknown>, template: IpdTemplate | null) {
+  const before = normalizeIpdNodeStatus(node.status);
+  const reopen = deliverable.status === 'blocked';
+  if (reopen) {
+    if (before !== 'done' || deliverable.is_required === false) return;
+  } else {
+    if (before !== 'not_started' && before !== 'in_progress') return;
+    const required = await requiredDeliverables(db, project, node, transaction, template);
+    if (!required.hasRequired || !required.ready) return;
+  }
+  const version = Number(node.lock_version ?? 1);
+  const key = { project_work_item_id: project.work_item_id, node_key: node.node_key };
+  const patch = {
+    status: reopen ? 'in_progress' : 'done',
+    lock_version: version + 1,
+    ...(reopen ? { actual_end: null } : completionDates(node.actual_start, node.actual_end)),
+  };
+  const [count] = await requireCollection(db, 'rd_workflow_nodes').model.update(patch, {
+    where: { ...key, id: node.id, lock_version: version }, transaction,
+  });
+  if (count !== 1) throw new IpdServiceError('VERSION_CONFLICT', 409, '节点版本冲突，请刷新后重试');
+  const summaries = await recomputeSummaryParentProgress(db, String(project.work_item_id), { transaction });
+  await requireCollection(db, 'rd_node_audit_logs').model.create({
+    ...key, actor_user_id: actor.userId, actor_role: actor.role, source_channel: 'workbench',
+    action: reopen ? 'reopened_by_rejection' : 'auto_completed_by_precheck',
+    before_json: { status: before, lock_version: version, actual_start: node.actual_start, actual_end: node.actual_end },
+    after_json: { ...patch, deliverableId: deliverable.id, summaries },
+  }, { transaction });
 }
