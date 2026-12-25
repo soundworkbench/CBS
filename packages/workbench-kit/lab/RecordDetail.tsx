@@ -2,6 +2,7 @@ import * as React from 'react'
 import {
   AlertTriangle,
   Building2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -18,7 +19,7 @@ import {
   Wrench,
 } from '../src/shared-icons'
 import { Choice, SceneBar, SceneState, useSave, useShowcase } from './Sample'
-import { Button, StatusPill } from '../src/patterns'
+import { Button, DetailDrawer, StatusPill } from '../src/patterns'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../src/table'
 import {
   ActivityComposer,
@@ -29,6 +30,7 @@ import {
   RecordPropertyGroup,
   RecordQuickActions,
   RecordRelatedGroup,
+  RecordWorkflowAccordion,
   RelativeAgeIndicator,
   SignoffChecklist,
   TimelineList,
@@ -36,14 +38,23 @@ import {
   type RecordDetailStep,
   type RecordDetailTab,
   type RecordMiniMetricItem,
+  type RecordWorkflowStep,
   type SignoffChecklistItem,
   type SignoffStatus,
   type TimelineItem,
 } from '../src/records'
 
-type ObjectKey = 'project' | 'deal' | 'account' | 'product' | 'part'
+type ObjectKey = 'project' | 'deal' | 'account' | 'product' | 'part' | 'bom' | 'capa' | 'triage'
+type FormKey = 'deal' | 'bom' | 'capa' | 'triage'
 
-const objectChoices: readonly { key: ObjectKey; label: string }[] = [
+const formChoices: readonly { key: FormKey; label: string }[] = [
+  { key: 'deal', label: 'A 型 · 三栏驾驶舱 (商机)' },
+  { key: 'bom', label: 'B 型 · 工程宽画布 (MEMS BOM)' },
+  { key: 'capa', label: 'C 型 · 合规阶段流 (QMS 8D)' },
+  { key: 'triage', label: 'D 型 · 悬浮抽屉分拣 (缺陷队列)' },
+]
+
+const objectChoices: readonly { key: 'project' | 'deal' | 'account' | 'product' | 'part'; label: string }[] = [
   { key: 'project', label: '① 研发项目' },
   { key: 'deal', label: '② 商机' },
   { key: 'account', label: '③ 客户' },
@@ -51,7 +62,7 @@ const objectChoices: readonly { key: ObjectKey; label: string }[] = [
   { key: 'part', label: '⑤ 物料' },
 ]
 
-type Interaction = TimelineItem & { kind: ActivityEntry['kind'] | '字段变更' }
+type Interaction = TimelineItem & { entryKind?: ActivityEntry['kind'] | '字段变更' }
 
 const projectSteps: readonly RecordDetailStep[] = [
   { id: 'concept', label: '概念立项', meta: '已完成' },
@@ -145,15 +156,26 @@ const projectTeamRoles = [
 const initialDealHistory: Interaction[] = [
   {
     id: 'follow-1',
-    kind: '跟进记录',
+    entryKind: '跟进记录',
+    kind: 'comment',
     actor: '华东销售组',
     status: 'comment',
     time: '06-14 16:20',
     detail: '已发送 CRY2623 工业声学成像仪选型对比与校准服务清单，客户技术团队确认 128 通道方案满足产线漏气定位需求。',
   },
   {
+    id: 'sys-stage-1',
+    entryKind: '字段变更',
+    kind: 'system',
+    actor: '系统',
+    status: 'info',
+    time: '06-12 09:05',
+    detail: '商机阶段由「方案报价」自动流转至「商务评审」',
+  },
+  {
     id: 'blocker-1',
-    kind: '跨部门卡点',
+    entryKind: '跨部门卡点',
+    kind: 'milestone',
     actor: '交付支持组',
     role: '跨部门卡点',
     status: 'rejected',
@@ -162,19 +184,20 @@ const initialDealHistory: Interaction[] = [
   },
   {
     id: 'field-1',
-    kind: '字段变更',
-    actor: '商务组',
-    role: '字段变更',
+    entryKind: '字段变更',
+    kind: 'system',
+    actor: '系统',
     status: 'info',
     time: '06-05 11:10',
-    detail: '新增 2 年年度校准服务包，预计签约金额由 48 万元调整为 52 万元。',
+    detail: '新增 2 年年度校准服务包，预计签约金额由 48 万元更新为 52 万元',
   },
 ]
 
 const initialAccountHistory: Interaction[] = [
   {
     id: 'acc-1',
-    kind: '跟进记录',
+    entryKind: '跟进记录',
+    kind: 'comment',
     actor: '大客户组',
     status: 'approved',
     time: '06-12 15:00',
@@ -182,11 +205,228 @@ const initialAccountHistory: Interaction[] = [
   },
   {
     id: 'acc-2',
-    kind: '跟进记录',
+    entryKind: '跟进记录',
+    kind: 'comment',
     actor: '技术支持组',
     status: 'info',
     time: '06-04 10:15',
     detail: '完成华东工厂声学暗室现场巡检，客户计划 Q3 扩充 2 套产线声学成像仪。',
+  },
+]
+
+interface BomNode {
+  id: string
+  code: string
+  name: string
+  level: number
+  parentId?: string
+  qty: string
+  unitCost: string
+  lifecycle: '优选' | '受控' | '单供预警'
+  supplier: string
+  leadTime: string
+  stock: string
+  spec: string
+  ecn: string
+}
+
+const memsBomNodes: readonly BomNode[] = [
+  {
+    id: 'mod-root',
+    code: 'MOD-MEMS-128A',
+    name: '128 阵元 MEMS 声学阵列模组',
+    level: 0,
+    qty: '1 套',
+    unitCost: '¥1,840',
+    lifecycle: '受控',
+    supplier: '声学总装车间',
+    leadTime: '14 天',
+    stock: '42 套',
+    spec: '128ch 螺旋阵列 · 2–65 kHz · IP65',
+    ecn: 'ECN-2026-088（Rev 3.2）',
+  },
+  {
+    id: 'pcba-arr',
+    code: 'PCBA-ARR-128',
+    name: '128 通道数字麦克风采集板',
+    level: 1,
+    parentId: 'mod-root',
+    qty: '1 块',
+    unitCost: '¥1,320',
+    lifecycle: '优选',
+    supplier: '华东精密 SMT 厂',
+    leadTime: '10 天',
+    stock: '68 块',
+    spec: '8 层沉金 FR-4 · 低噪 LDO 独立供电',
+    ecn: 'ECN-2026-074',
+  },
+  {
+    id: 'mat-mems',
+    code: 'MAT-MEMS-402',
+    name: '高灵敏度 MEMS 声学传感器',
+    level: 2,
+    parentId: 'pcba-arr',
+    qty: '128 pcs',
+    unitCost: '¥6.40',
+    lifecycle: '单供预警',
+    supplier: '微声传感科技（主供）',
+    leadTime: '28 天',
+    stock: '4,800 pcs',
+    spec: 'SNR 68 dB · -40~85℃ · ±0.5 dB 匹配',
+    ecn: '待二供低温温漂闭环',
+  },
+  {
+    id: 'ic-fpga',
+    code: 'IC-FPGA-XC7',
+    name: '并行波束成形 FPGA 处理器',
+    level: 2,
+    parentId: 'pcba-arr',
+    qty: '1 pcs',
+    unitCost: '¥318',
+    lifecycle: '优选',
+    supplier: '芯桥分销渠道',
+    leadTime: '21 天',
+    stock: '190 pcs',
+    spec: '100K 逻辑单元 · 128 路 PDM 同步解调',
+    ecn: 'ECN-2026-052',
+  },
+  {
+    id: 'conn-fpc',
+    code: 'CONN-FPC-40',
+    name: '屏蔽高速板对板连接器',
+    level: 2,
+    parentId: 'pcba-arr',
+    qty: '2 pcs',
+    unitCost: '¥18.5',
+    lifecycle: '优选',
+    supplier: '联达精密连接件',
+    leadTime: '7 天',
+    stock: '1,240 pcs',
+    spec: '0.4 mm 间距 · 40 pin · 防脱锁扣',
+    ecn: '无变更',
+  },
+  {
+    id: 'mech-hsg',
+    code: 'MECH-HSG-AL6061',
+    name: 'CNC 阳极氧化铝合金阵列腔体',
+    level: 1,
+    parentId: 'mod-root',
+    qty: '1 件',
+    unitCost: '¥420',
+    lifecycle: '受控',
+    supplier: '恒精度机加工中心',
+    leadTime: '12 天',
+    stock: '55 件',
+    spec: 'AL6061-T6 · 平面度 ±0.02 mm',
+    ecn: 'ECN-2026-088',
+  },
+  {
+    id: 'gask-sil',
+    code: 'GASK-SIL-IP65',
+    name: '防尘透声硅胶密封垫圈',
+    level: 2,
+    parentId: 'mech-hsg',
+    qty: '1 件',
+    unitCost: '¥24.0',
+    lifecycle: '优选',
+    supplier: '蓝盾橡胶制品',
+    leadTime: '5 天',
+    stock: '620 件',
+    spec: '邵氏 50A · 声学透射衰减 <0.3 dB',
+    ecn: '无变更',
+  },
+]
+
+const capaStepperSteps: readonly RecordDetailStep[] = [
+  { id: 'd1', label: 'D1 小组' },
+  { id: 'd2', label: 'D2 问题' },
+  { id: 'd3', label: 'D3 围堵' },
+  { id: 'd4', label: 'D4 根因' },
+  { id: 'd5', label: 'D5 纠正' },
+  { id: 'd6', label: 'D6 验证' },
+  { id: 'd7', label: 'D7 预防' },
+  { id: 'd8', label: 'D8 关闭' },
+]
+
+interface DefectRecord {
+  id: string
+  code: string
+  title: string
+  module: string
+  severity: 'danger' | 'warn' | 'info'
+  severityLabel: string
+  owner: string
+  status: string
+  ageDays: number
+  summary: string
+  timeline: readonly TimelineItem[]
+}
+
+const initialDefects: readonly DefectRecord[] = [
+  {
+    id: 'bug-312',
+    code: 'BUG-2026-312',
+    title: '高频 40 kHz 频段底噪抬升 2.1 dB',
+    module: '128 阵元采集板',
+    severity: 'danger',
+    severityLabel: '严重',
+    owner: '硬件工程组 · 周工',
+    status: '待分拣',
+    ageDays: 2,
+    summary: '低温复测样机在 40 kHz 窄带出现周期性开关电源杂散，疑似 LDO 退耦电容焊盘寄生电感偏高。',
+    timeline: [
+      { id: 'b312-1', kind: 'comment', actor: '测试实验室', status: 'comment', time: '今天 10:15', detail: '已上传频谱对比截图，仅 Rev 3.1 批次 2 号机复现。' },
+      { id: 'b312-s1', kind: 'system', actor: '系统', status: 'info', time: '昨天 18:20', detail: '严重度由「一般」自动升级为「严重」' },
+      { id: 'b312-s2', kind: 'system', actor: '系统', status: 'info', time: '昨天 16:00', detail: '关联至模组 MOD-MEMS-128A' },
+    ],
+  },
+  {
+    id: 'bug-315',
+    code: 'BUG-2026-315',
+    title: 'FPGA 采集帧同步偶发丢包（千分之三）',
+    module: '嵌入式固件',
+    severity: 'warn',
+    severityLabel: '重要',
+    owner: '固件组 · 林工',
+    status: '定位中',
+    ageDays: 4,
+    summary: '连续采集 4 小时后 DMA 环形缓冲指针回绕存在 1 个时钟周期竞争。',
+    timeline: [
+      { id: 'b315-1', kind: 'comment', actor: '固件组 · 林工', status: 'approved', time: '今天 09:40', detail: '已在仿真环境复现竞争条件，准备合入双缓冲修复补丁。' },
+      { id: 'b315-s1', kind: 'system', actor: '系统', status: 'info', time: '06-14 14:12', detail: '状态由「待分拣」变更为「定位中」' },
+    ],
+  },
+  {
+    id: 'bug-319',
+    code: 'BUG-2026-319',
+    title: '校准向导暗色模式次级提示对比度偏低',
+    module: '上位机界面',
+    severity: 'info',
+    severityLabel: '常规',
+    owner: '前端交互组 · 许工',
+    status: '待分拣',
+    ageDays: 1,
+    summary: '暗色主题下校准步骤辅助说明文字对比度约 3.8:1，需切换至标准 --sw-muted-text 令牌。',
+    timeline: [
+      { id: 'b319-1', kind: 'comment', actor: '体验评审组', status: 'comment', time: '昨天 15:30', detail: '建议统一复用 CBS 语义令牌，避免手写透明度。' },
+      { id: 'b319-s1', kind: 'system', actor: '系统', status: 'info', time: '昨天 15:05', detail: '自动指派至前端交互组' },
+    ],
+  },
+  {
+    id: 'bug-324',
+    code: 'BUG-2026-324',
+    title: '低温启动自检超时未给出恢复指引',
+    module: '校准服务',
+    severity: 'warn',
+    severityLabel: '重要',
+    owner: '算法软件组 · 何工',
+    status: '待验证',
+    ageDays: 3,
+    summary: '-20℃ 环境下参考源预热耗时超过 15 秒阈值，界面直接报错中断。',
+    timeline: [
+      { id: 'b324-1', kind: 'comment', actor: '算法软件组 · 何工', status: 'approved', time: '今天 11:05', detail: '已将低温预热阈值动态放宽至 30 秒并补齐进度提示。' },
+      { id: 'b324-s1', kind: 'system', actor: '系统', status: 'info', time: '昨天 11:40', detail: '状态由「定位中」变更为「待验证」' },
+    ],
   },
 ]
 
@@ -195,6 +435,9 @@ function resolveInitialObject(recordParam: string | null): ObjectKey {
   if (recordParam === 'account' || recordParam === 'ACC-1088') return 'account'
   if (recordParam === 'product' || recordParam === 'PRD-CRY2623') return 'product'
   if (recordParam === 'part' || recordParam === 'MAT-MEMS-402') return 'part'
+  if (recordParam === 'bom' || recordParam === 'MOD-MEMS-128A') return 'bom'
+  if (recordParam === 'capa' || recordParam === 'CAPA-2026-019') return 'capa'
+  if (recordParam === 'triage' || recordParam === 'defects') return 'triage'
   return 'project'
 }
 
@@ -210,6 +453,9 @@ export function RecordDetailSample() {
     account: 'overview',
     product: 'specs',
     part: 'where-used',
+    bom: 'bom-tree',
+    capa: 'steps',
+    triage: 'queue',
   })
   const [signoffs, setSignoffs] = React.useState<SignoffChecklistItem[]>(initialProjectSignoffs)
   const [entriesByObject, setEntriesByObject] = React.useState<Partial<Record<ObjectKey, Interaction[]>>>({})
@@ -218,8 +464,24 @@ export function RecordDetailSample() {
   const [editableValues, setEditableValues] = React.useState({
     projectOwner: '张工 · 声学计量组',
     projectDate: '2026-09-30',
+    dealTeam: 'east',
+    dealCloseDate: '2026-07-15',
     dealNextStep: '周四确认分期付款与校准包交付日',
   })
+  const [selectedBomId, setSelectedBomId] = React.useState<string>('mat-mems')
+  const [expandedBomIds, setExpandedBomIds] = React.useState<Record<string, boolean>>({
+    'mod-root': true,
+    'pcba-arr': true,
+    'mech-hsg': true,
+  })
+  const [capaCurrentId, setCapaCurrentId] = React.useState<'d4' | 'd5'>('d4')
+  const [d4Gates, setD4Gates] = React.useState<Record<string, boolean>>({
+    'g-5why': true,
+    'g-repro': true,
+    'g-lab-sign': false,
+  })
+  const [defects, setDefects] = React.useState<DefectRecord[]>(() => [...initialDefects])
+  const [drawerIndex, setDrawerIndex] = React.useState<number | null>(null)
 
   React.useEffect(() => {
     if (scene === 'draft' && (activeObject === 'project' || activeObject === 'deal' || activeObject === 'account')) {
@@ -244,9 +506,14 @@ export function RecordDetailSample() {
 
   const appendEntry = async (obj: ObjectKey, entry: ActivityEntry) => {
     await save()
+    const mapped: Interaction = {
+      ...entry,
+      entryKind: entry.kind,
+      kind: entry.kind === '跨部门卡点' ? 'milestone' : 'comment',
+    }
     setEntriesByObject(prev => ({
       ...prev,
-      [obj]: [entry, ...(prev[obj] ?? [])],
+      [obj]: [mapped, ...(prev[obj] ?? [])],
     }))
     setNotice(`已写入新的${entry.kind}`)
   }
@@ -327,7 +594,8 @@ export function RecordDetailSample() {
         ...(entriesByObject.project ?? []),
         {
           id: 'prj-1',
-          kind: '跟进记录',
+          entryKind: '跟进记录',
+          kind: 'comment',
           actor: '声学计量组',
           status: 'approved',
           time: '06-15 14:10',
@@ -335,7 +603,8 @@ export function RecordDetailSample() {
         },
         {
           id: 'prj-2',
-          kind: '跨部门卡点',
+          entryKind: '跨部门卡点',
+          kind: 'milestone',
           actor: '供应链工程组',
           status: 'rejected',
           time: '06-11 09:45',
@@ -573,7 +842,8 @@ export function RecordDetailSample() {
     if (activeObject === 'deal') {
       const dealCallEntry: Interaction = {
         id: 'deal-call',
-        kind: '通话纪要',
+        entryKind: '通话纪要',
+        kind: 'comment',
         actor: '华东销售组',
         role: '客户通话',
         status: 'info',
@@ -594,37 +864,44 @@ export function RecordDetailSample() {
         ),
       }
       const dealHistory = [...(entriesByObject.deal ?? []), dealCallEntry, ...initialDealHistory]
-      const dealBlockers = dealHistory.filter(item => item.kind === '跨部门卡点')
+      const dealBlockers = dealHistory.filter(item => item.entryKind === '跨部门卡点')
 
       const tabs: RecordDetailTab[] = [
         {
           id: 'timeline',
           label: '推进记录',
           count: dealHistory.length,
-          content: <TimelineList items={dealHistory} label="商机推进记录" />,
+          content: <TimelineList items={dealHistory} label="商机推进记录" collapseSystemLogs />,
         },
         {
           id: 'quote',
-          label: '报价明细',
+          label: '报价明细（宽表）',
           count: 2,
+          preferWideCanvas: true,
           content: (
             <Table aria-label="商机报价明细">
               <TableHeader>
                 <TableRow>
                   <TableHead>产品 / 服务</TableHead>
+                  <TableHead>规格版本</TableHead>
                   <TableHead>数量</TableHead>
+                  <TableHead>含税单价</TableHead>
                   <TableHead>小计</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 <TableRow>
                   <TableCell>CRY2623 工业声学成像仪（标准版）</TableCell>
+                  <TableCell>128 通道 · IP65</TableCell>
                   <TableCell>2 台</TableCell>
+                  <TableCell>24.0 万元</TableCell>
                   <TableCell>48.0 万元</TableCell>
                 </TableRow>
                 <TableRow>
                   <TableCell>2 年年度计量校准服务包</TableCell>
+                  <TableCell>含二级溯源证书</TableCell>
                   <TableCell>2 套</TableCell>
+                  <TableCell>2.0 万元</TableCell>
                   <TableCell>4.0 万元</TableCell>
                 </TableRow>
               </TableBody>
@@ -656,6 +933,9 @@ export function RecordDetailSample() {
       return (
         <RecordDetailLayout
           key="deal"
+          preset="cockpit-3col"
+          resizable
+          storageKey="cbs-showcase-deal-3col"
           code="OPP-2026-205"
           copyableCode
           title="某头部客户声学成像仪采购"
@@ -679,7 +959,7 @@ export function RecordDetailSample() {
           miniMetrics={[
             { id: 'prob', label: '赢单概率', value: '75%', tone: 'accent' },
             { id: 'stay', label: '阶段停留', value: '9 天', tone: 'warn' },
-            { id: 'close', label: '预计签约', value: '07-15' },
+            { id: 'close', label: '预计签约', value: editableValues.dealCloseDate.slice(5) },
           ]}
           properties={[
             {
@@ -688,20 +968,46 @@ export function RecordDetailSample() {
               content: (
                 <RecordPropertyGroup
                   items={[
-                    { label: '负责小组', value: '华东销售组' },
+                    {
+                      label: '负责小组',
+                      editable: {
+                        value: editableValues.dealTeam,
+                        type: 'select',
+                        options: [
+                          { value: 'east', label: '华东销售组' },
+                          { value: 'south', label: '华南销售组' },
+                          { value: 'north', label: '华北销售组' },
+                        ],
+                        onSave: next => handleInlineEdit('dealTeam', '负责小组', next),
+                      },
+                    },
                     { label: '客户联系人', value: '林工 · 声学测试部' },
                     { label: '当前停留', value: <RelativeAgeIndicator days={9} tone="warn" /> },
                     {
+                      label: '预计签约',
+                      tabular: true,
+                      editable: {
+                        value: editableValues.dealCloseDate,
+                        type: 'date',
+                        onSave: next => handleInlineEdit('dealCloseDate', '预计签约', next),
+                      },
+                    },
+                    {
                       label: '下次跟进',
-                      value: editableValues.dealNextStep,
-                      editable: true,
-                      onEdit: () => handleInlineEdit(
-                        'dealNextStep',
-                        '下次跟进',
-                        editableValues.dealNextStep === '周四确认分期付款与校准包交付日'
-                          ? '周五下午复核合同盖章与发货排期'
-                          : '周四确认分期付款与校准包交付日',
-                      ),
+                      editable: {
+                        value: editableValues.dealNextStep,
+                        type: 'text',
+                        placeholder: '输入下一步跟进计划',
+                        onSave: next => handleInlineEdit('dealNextStep', '下次跟进', next),
+                      },
+                    },
+                    {
+                      label: '归属大区',
+                      editable: {
+                        value: '华东大区（只读锁定）',
+                        disabled: true,
+                        onSave: () => {},
+                      },
                     },
                   ]}
                 />
@@ -1291,6 +1597,470 @@ export function RecordDetailSample() {
       },
     ]
 
+    if (activeObject === 'bom') {
+      const selectedBom = memsBomNodes.find(node => node.id === selectedBomId) ?? memsBomNodes[0]!
+      const hasChildren = (id: string) => memsBomNodes.some(node => node.parentId === id)
+      const isVisible = (node: BomNode): boolean => {
+        if (!node.parentId) return true
+        if (!expandedBomIds[node.parentId]) return false
+        const parent = memsBomNodes.find(item => item.id === node.parentId)
+        return parent ? isVisible(parent) : true
+      }
+      const visibleBomNodes = memsBomNodes.filter(isVisible)
+
+      return (
+        <RecordDetailLayout
+          key="bom"
+          preset="engineering-wide"
+          resizable
+          storageKey="cbs-showcase-bom-wide"
+          code="MOD-MEMS-128A"
+          copyableCode
+          title="128 阵元 MEMS 声学阵列模组 BOM"
+          subtitle="Rev 3.2"
+          status={<StatusPill tone="ok">量产受控</StatusPill>}
+          metric="¥1,840"
+          onBack={() => open('collection', { params: { view: 'tree' } })}
+          backLabel="返回物料树"
+          rightTitle="器件检查器"
+          rightCollapsed={rightCollapsed}
+          onRightCollapsedChange={setRightCollapsed}
+          headerSummary={(
+            <div className="lab-bom-header-meta">
+              <span className="lab-bom-thumb" aria-hidden="true">128</span>
+              <span>总子件 7 项</span>
+              <span>单供预警 1 项</span>
+              <span>生效 ECN-2026-088</span>
+            </div>
+          )}
+          actions={(
+            <Button size="sm" onClick={() => setNotice('已为 MOD-MEMS-128A 发起 ECN 变更草案')}>
+              发起 ECN 变更
+            </Button>
+          )}
+          tabs={[
+            {
+              id: 'bom-tree',
+              label: '多级 BOM 树表',
+              count: memsBomNodes.length,
+              content: (
+                <Table aria-label="128 阵元 MEMS 模组多级 BOM" className="lab-bom-table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>层级 / 料号</TableHead>
+                      <TableHead>子件名称</TableHead>
+                      <TableHead>用量</TableHead>
+                      <TableHead>单件成本</TableHead>
+                      <TableHead>状态</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleBomNodes.map(node => {
+                      const expandable = hasChildren(node.id)
+                      const isOpen = Boolean(expandedBomIds[node.id])
+                      return (
+                        <TableRow
+                          key={node.id}
+                          className="lab-bom-row"
+                          data-selected={node.id === selectedBom.id ? 'true' : undefined}
+                          onClick={() => setSelectedBomId(node.id)}
+                        >
+                          <TableCell>
+                            <span
+                              className="lab-bom-cell-tree"
+                              style={{ paddingInlineStart: `${node.level * 18}px` }}
+                            >
+                              {expandable ? (
+                                <button
+                                  type="button"
+                                  className="lab-bom-toggle"
+                                  aria-label={`${isOpen ? '折叠' : '展开'} ${node.name}`}
+                                  aria-expanded={isOpen}
+                                  onClick={event => {
+                                    event.stopPropagation()
+                                    setExpandedBomIds(prev => ({ ...prev, [node.id]: !prev[node.id] }))
+                                  }}
+                                >
+                                  {isOpen ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
+                                </button>
+                              ) : (
+                                <span style={{ width: 20, display: 'inline-block' }} aria-hidden="true" />
+                              )}
+                              <code translate="no">{node.code}</code>
+                            </span>
+                          </TableCell>
+                          <TableCell>{node.name}</TableCell>
+                          <TableCell>{node.qty}</TableCell>
+                          <TableCell>{node.unitCost}</TableCell>
+                          <TableCell>
+                            <StatusPill
+                              tone={node.lifecycle === '单供预警' ? 'warn' : node.lifecycle === '优选' ? 'ok' : 'info'}
+                            >
+                              {node.lifecycle}
+                            </StatusPill>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              ),
+            },
+            {
+              id: 'ecn-log',
+              label: '变更履历',
+              count: 2,
+              content: (
+                <TimelineList
+                  label="模组 BOM 变更履历"
+                  collapseSystemLogs
+                  items={[
+                    { id: 'ecn-1', kind: 'milestone', actor: '结构工程组', status: 'approved', time: '06-10 17:20', detail: 'ECN-2026-088：铝合金腔体平面度公差收紧至 ±0.02 mm。' },
+                    { id: 'ecn-s1', kind: 'system', actor: '系统', status: 'info', time: '06-10 17:21', detail: 'BOM 版本由 Rev 3.1 自动发布为 Rev 3.2' },
+                    { id: 'ecn-2', kind: 'comment', actor: '硬件工程组', status: 'comment', time: '06-03 11:05', detail: 'ECN-2026-074：更新 128 路麦克风供电滤波电容选型。' },
+                  ]}
+                />
+              ),
+            },
+          ]}
+          activeTab={tabByObject.bom}
+          onTabChange={id => setActiveTab('bom', id)}
+          alertCount={1}
+          related={(
+            <>
+              <RecordPropertyGroup
+                title="当前选中子件"
+                items={[
+                  { label: '料号', value: selectedBom.code, mono: true },
+                  { label: '名称', value: selectedBom.name },
+                  { label: '核心规格', value: selectedBom.spec },
+                  { label: '单件成本', value: selectedBom.unitCost, tabular: true },
+                  { label: '在库可用', value: selectedBom.stock, tabular: true },
+                  { label: '主供应商', value: selectedBom.supplier },
+                  { label: '标准交期', value: selectedBom.leadTime, tabular: true },
+                  { label: '最近 ECN', value: selectedBom.ecn },
+                ]}
+              />
+              <RecordRelatedGroup
+                title="关联整机产品"
+                items={[
+                  {
+                    id: 'bom-prd',
+                    code: 'PRD-CRY2623',
+                    title: 'CRY2623 工业声学成像仪',
+                    meta: '主力搭载机型 · MP 量产',
+                    status: <StatusPill tone="ok">MP</StatusPill>,
+                    onClick: () => jumpTo('product', '已跳转至搭载整机：CRY2623 工业声学成像仪'),
+                  },
+                ]}
+              />
+            </>
+          )}
+        />
+      )
+    }
+
+    if (activeObject === 'capa') {
+      const capaSteps: RecordWorkflowStep[] = [
+        {
+          id: 'd1',
+          code: 'D1',
+          title: '成立跨职能小组',
+          status: 'completed',
+          summary: '已组建 5 人小组 · 组长：质量工程组陈工',
+          content: <p className="lab-note">成员覆盖质量工程、声学研发、硬件电路、供应链工程及测试实验室。</p>,
+        },
+        {
+          id: 'd2',
+          code: 'D2',
+          title: '问题描述',
+          status: 'completed',
+          summary: '2026-06 批次 3 台设备低温频响漂移 >1.2 dB',
+          content: <p className="lab-note">在 -20℃ 环境舱复测中，1–8 kHz 频段出现幅频漂移超差。</p>,
+        },
+        {
+          id: 'd3',
+          code: 'D3',
+          title: '临时围堵措施',
+          status: 'completed',
+          summary: '已隔离库存 28 套并启用 100% 低温复检',
+          content: <p className="lab-note">完成成品仓与在制品全量冻结，已出货客户零受影响。</p>,
+        },
+        {
+          id: 'd4',
+          code: 'D4',
+          title: '根因分析与验证',
+          status: capaCurrentId === 'd4' ? 'current' : 'completed',
+          summary: capaCurrentId === 'd5' ? '已锁定 MEMS 批次封装应力源并完成低温舱复现签核' : undefined,
+          dueLabel: capaCurrentId === 'd4' ? '距到期 2 天' : '已完成',
+          content: <p className="lab-note">勾选下方最后 1 项准出核验，即可实时解锁流转至 D5。</p>,
+          gateChecklist: [
+            { id: 'g-5why', label: '完成 5-Why 与鱼骨图分析并归档', checked: !!d4Gates['g-5why'], required: true, owner: '质量工程组' },
+            { id: 'g-repro', label: '低温舱 (-20℃) 复现漂移波形并锁定批次号', checked: !!d4Gates['g-repro'], required: true, owner: '测试实验室' },
+            { id: 'g-lab-sign', label: '声学实验室签核根因验证报告', checked: !!d4Gates['g-lab-sign'], required: true, owner: '声学实验室' },
+          ],
+          onToggleGateItem: capaCurrentId === 'd4'
+            ? (itemId, checked) => setD4Gates(prev => ({ ...prev, [itemId]: checked }))
+            : undefined,
+        },
+        {
+          id: 'd5',
+          code: 'D5',
+          title: '永久纠正措施',
+          status: capaCurrentId === 'd5' ? 'current' : 'upcoming',
+          dueLabel: capaCurrentId === 'd5' ? '当前阶段' : '待解锁',
+          content: <p className="lab-note">拟导入二供封装应力筛选工步，并同步更新来料 IQC 低温抽检规范。</p>,
+          gateChecklist: capaCurrentId === 'd5'
+            ? [
+                { id: 'g-ecn', label: '提交 ECN 并完成 IQC 低温检验规范修订', checked: false, required: true, owner: '供应链工程组' },
+              ]
+            : undefined,
+        },
+      ]
+
+      return (
+        <RecordDetailLayout
+          key="capa"
+          preset="workflow-2col"
+          code="CAPA-2026-019"
+          copyableCode
+          title="8D 质量纠正与预防 · 低温频响漂移"
+          subtitle="ISO 9001 合规受控流程"
+          status={<StatusPill tone={capaCurrentId === 'd5' ? 'ok' : 'warn'}>{capaCurrentId === 'd5' ? 'D5 纠正中' : 'D4 根因分析'}</StatusPill>}
+          metric={capaCurrentId === 'd5' ? '4/8 步' : '3/8 步'}
+          onBack={() => open('collection', { params: { view: 'board' } })}
+          backLabel="返回质量队列"
+          rightTitle="合规元信息与追溯"
+          rightCollapsed={rightCollapsed}
+          onRightCollapsedChange={setRightCollapsed}
+          lifecycleBar={(
+            <RecordDetailStepper
+              aria-label="8D 阶段进度"
+              steps={capaStepperSteps}
+              currentStepId={capaCurrentId}
+              readonly
+            />
+          )}
+          miniMetrics={[
+            { id: 'lot', label: '受影响批次', value: '3 台', tone: 'danger' },
+            { id: 'iso', label: '围堵隔离', value: '28 套', tone: 'ok' },
+          ]}
+          properties={[
+            {
+              id: 'capa-meta',
+              title: '合规元信息',
+              content: (
+                <RecordPropertyGroup
+                  items={[
+                    { label: '流程编号', value: 'CAPA-2026-019', mono: true },
+                    { label: '责任组长', value: '质量工程组 · 陈工' },
+                    { label: '严重等级', value: 'Major（重要异常）' },
+                    { label: '目标关闭日', value: '2026-07-08', tabular: true },
+                  ]}
+                />
+              ),
+            },
+          ]}
+          tabs={[
+            {
+              id: 'steps',
+              label: '8D 顺序推进',
+              count: capaSteps.length,
+              content: (
+                <RecordWorkflowAccordion
+                  aria-label="QMS 8D 合规阶段流"
+                  steps={capaSteps}
+                  advanceLabel="流转至下一阶段"
+                  onAdvance={step => {
+                    if (step.id === 'd4') {
+                      setCapaCurrentId('d5')
+                      setNotice('D4 准出核验已全部通过，流程已推进至 D5 永久纠正措施')
+                    }
+                  }}
+                />
+              ),
+            },
+            {
+              id: 'audit',
+              label: '审计留痕',
+              count: 3,
+              content: (
+                <TimelineList
+                  label="CAPA 审计时间轴"
+                  collapseSystemLogs
+                  items={[
+                    { id: 'c-1', kind: 'milestone', actor: '质量工程组 · 陈工', status: 'approved', time: '06-14 16:00', detail: 'D3 临时围堵复核闭环，成品仓 28 套已完成隔离贴标。' },
+                    { id: 'c-s1', kind: 'system', actor: '系统', status: 'info', time: '06-14 16:01', detail: '阶段由 D3 自动流转至 D4 根因分析' },
+                    { id: 'c-2', kind: 'comment', actor: '测试实验室', status: 'comment', time: '06-13 11:20', detail: '已上传 -20℃ 频响复测原始曲线包。' },
+                  ]}
+                />
+              ),
+            },
+          ]}
+          activeTab={tabByObject.capa}
+          onTabChange={id => setActiveTab('capa', id)}
+          related={(
+            <>
+              <RecordRelatedGroup
+                title="关联受影响模组"
+                items={[
+                  {
+                    id: 'capa-bom',
+                    code: 'MOD-MEMS-128A',
+                    title: '128 阵元 MEMS 声学阵列模组',
+                    meta: 'Rev 3.2 · 隔离 28 套',
+                    onClick: () => jumpTo('bom', '已跳转至关联模组 BOM：MOD-MEMS-128A'),
+                  },
+                ]}
+              />
+              <RecordRelatedGroup
+                title="关联供应商 SCAR"
+                items={[
+                  {
+                    id: 'capa-part',
+                    code: 'MAT-MEMS-402',
+                    title: '高灵敏度 MEMS 声学传感器',
+                    meta: '单供预警 · 待二供验证',
+                    status: <StatusPill tone="warn">跟进中</StatusPill>,
+                    onClick: () => jumpTo('part', '已跳转至关联物料：MAT-MEMS-402'),
+                  },
+                ]}
+              />
+            </>
+          )}
+        />
+      )
+    }
+
+    if (activeObject === 'triage') {
+      const activeDefect = drawerIndex != null ? defects[drawerIndex] ?? null : null
+      return (
+        <section className="lab-triage-shell" aria-label="研发缺陷队列">
+          <header className="lab-triage-head">
+            <div>
+              <h2>研发缺陷分拣队列（D 型 · 10px 悬浮抽屉连续分拣）</h2>
+              <p className="lab-note">点击任意缺陷行或「开始连续分拣」，在 10px 悬浮 DetailDrawer 内使用上一条 / 下一条连续处理。</p>
+            </div>
+            <Button size="sm" onClick={() => setDrawerIndex(0)}>
+              开始连续分拣
+            </Button>
+          </header>
+
+          <Table aria-label="研发缺陷分拣列表">
+            <TableHeader>
+              <TableRow>
+                <TableHead>编号</TableHead>
+                <TableHead>缺陷标题</TableHead>
+                <TableHead>归属模块</TableHead>
+                <TableHead>严重度</TableHead>
+                <TableHead>负责人</TableHead>
+                <TableHead>状态</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {defects.map((defect, index) => (
+                <TableRow
+                  key={defect.id}
+                  className="lab-bom-row"
+                  data-selected={drawerIndex === index ? 'true' : undefined}
+                  onClick={() => setDrawerIndex(index)}
+                >
+                  <TableCell><code translate="no">{defect.code}</code></TableCell>
+                  <TableCell>{defect.title}</TableCell>
+                  <TableCell>{defect.module}</TableCell>
+                  <TableCell><StatusPill tone={defect.severity}>{defect.severityLabel}</StatusPill></TableCell>
+                  <TableCell>{defect.owner}</TableCell>
+                  <TableCell><StatusPill tone="neutral">{defect.status}</StatusPill></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+
+          <DetailDrawer
+            open={activeDefect !== null}
+            onOpenChange={openState => {
+              if (!openState) setDrawerIndex(null)
+            }}
+            recordKey={activeDefect?.id}
+            code={activeDefect?.code}
+            title={activeDefect?.title ?? ''}
+            description={activeDefect ? `${activeDefect.module} · 第 ${(drawerIndex ?? 0) + 1} / ${defects.length} 条` : undefined}
+            status={activeDefect ? <StatusPill tone={activeDefect.severity}>{activeDefect.severityLabel}</StatusPill> : undefined}
+            className="lab-triage-floating-drawer"
+            onPrev={drawerIndex != null && drawerIndex > 0 ? () => setDrawerIndex(drawerIndex - 1) : undefined}
+            onNext={drawerIndex != null && drawerIndex < defects.length - 1 ? () => setDrawerIndex(drawerIndex + 1) : undefined}
+            headerExtra={activeDefect && (
+              <div className="lab-row">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={drawerIndex == null || drawerIndex <= 0}
+                  onClick={() => setDrawerIndex(idx => (idx != null && idx > 0 ? idx - 1 : idx))}
+                >
+                  上一条
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={drawerIndex == null || drawerIndex >= defects.length - 1}
+                  onClick={() => setDrawerIndex(idx => (idx != null && idx < defects.length - 1 ? idx + 1 : idx))}
+                >
+                  下一条
+                </Button>
+              </div>
+            )}
+            footer={activeDefect && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setDefects(prev => prev.map((item, idx) => (idx === drawerIndex ? { ...item, status: '已分拣' } : item)))
+                  setNotice(`已完成 ${activeDefect.code} 分拣`)
+                }}
+              >
+                标记已分拣
+              </Button>
+            )}
+          >
+            {activeDefect && (
+              <div className="lab-detail-pane">
+                <p className="lab-note">{activeDefect.summary}</p>
+                <RecordPropertyGroup
+                  title="缺陷属性"
+                  items={[
+                    { label: '归属模块', value: activeDefect.module },
+                    {
+                      label: '当前状态',
+                      editable: {
+                        value: activeDefect.status,
+                        type: 'select',
+                        options: [
+                          { value: '待分拣', label: '待分拣' },
+                          { value: '定位中', label: '定位中' },
+                          { value: '待验证', label: '待验证' },
+                          { value: '已分拣', label: '已分拣' },
+                        ],
+                        onSave: next => {
+                          setDefects(prev => prev.map((item, idx) => (idx === drawerIndex ? { ...item, status: next } : item)))
+                          setNotice(`已更新 ${activeDefect.code} 状态为「${next}」`)
+                        },
+                      },
+                    },
+                    { label: '负责人', value: activeDefect.owner },
+                    { label: '停留时长', value: <RelativeAgeIndicator days={activeDefect.ageDays} /> },
+                  ]}
+                />
+                <TimelineList
+                  label="缺陷活动流"
+                  items={activeDefect.timeline}
+                  collapseSystemLogs
+                />
+              </div>
+            )}
+          </DetailDrawer>
+        </section>
+      )
+    }
+
     return (
       <RecordDetailLayout
         key="part"
@@ -1396,33 +2166,51 @@ export function RecordDetailSample() {
     )
   }
 
+  const activeForm: FormKey | undefined = (
+    activeObject === 'deal' || activeObject === 'bom' || activeObject === 'capa' || activeObject === 'triage'
+  ) ? activeObject : undefined
+  const activeCoreObject: 'project' | 'deal' | 'account' | 'product' | 'part' | undefined = (
+    activeObject === 'project' || activeObject === 'deal' || activeObject === 'account' || activeObject === 'product' || activeObject === 'part'
+  ) ? activeObject : undefined
+
   return (
     <>
       <SceneBar />
+      <div className="lab-detail-forms-bar">
+        <span className="lab-note" aria-hidden="true">一底座四形态</span>
+        <Choice
+          label="一底座四形态"
+          items={formChoices}
+          value={activeForm ?? 'deal'}
+          onChange={next => jumpTo(next)}
+        />
+      </div>
       <div className="lab-detail-toolbar">
         <div className="lab-detail-switcher">
           <span className="lab-note" aria-hidden="true">核心对象样板</span>
           <Choice
             label="核心对象样板"
             items={objectChoices}
-            value={activeObject}
+            value={activeCoreObject ?? 'project'}
             onChange={next => jumpTo(next)}
           />
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => setRightCollapsed(prev => !prev)}
-        >
-          {rightCollapsed ? <ChevronLeft size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-          {rightCollapsed ? '展开右栏' : '收起右栏'}
-        </Button>
+        {activeObject !== 'triage' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setRightCollapsed(prev => !prev)}
+          >
+            {rightCollapsed ? <ChevronLeft size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            {rightCollapsed ? '展开右栏' : '收起右栏'}
+          </Button>
+        )}
       </div>
 
       <details className="lab-detail-rule">
-        <summary>三栏黄金法则：左 256px 身份与扁平属性 · 中 弹性单源阶段与主工作区 · 右 272px 实时信号与关联（可一键收起）</summary>
+        <summary>一底座四形态：A 三栏驾驶舱 · B 工程宽画布（≥74%） · C 合规阶段流（68%/32%） · D 10px 悬浮抽屉分拣</summary>
         <p>
-          全页严守 L0–L3 去套框降噪与 13px/12px 密度基准：生命周期阶段条全局单源置顶于中栏，低频配置（如 17 角色团队矩阵）收归二级页签，空关联折叠为安静的单行「+ 添加关联」按钮；点击右栏关联对象可直接跨对象跳转体验。
+          全页严守 L0–L3 去套框降噪与 13px/12px 密度基准：支持宽表智能让宽、无障碍可拖拽分栏、悬停原地编辑、合规步骤折叠与准出核验解锁、以及降噪单轨时间轴。
         </p>
       </details>
 

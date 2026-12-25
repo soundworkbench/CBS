@@ -15,9 +15,11 @@ import {
   RecordPropertyGroup,
   RecordQuickActions,
   RecordRelatedGroup,
+  RecordWorkflowAccordion,
   RelatedRecordsSection,
   RelativeAgeIndicator,
   TimelineList,
+  type RecordWorkflowStep,
 } from '../src/records'
 import { StatusPill } from '../src/status-pill'
 
@@ -323,4 +325,312 @@ it('supports rightCollapsible=false and defaultRightCollapsed=true', () => {
   )
   expect(screen.queryByRole('button', { name: /关联对象/ })).toBeNull()
   expect(screen.getByText('常驻关联')).toBeTruthy()
+})
+
+it('renders engineering-wide and workflow-2col presets with expected slots and structure', () => {
+  const { rerender } = render(
+    <RecordDetailLayout
+      preset="engineering-wide"
+      code="MOD-128"
+      title="128 阵元模组"
+      headerSummary={<span>总子件 7 项</span>}
+      onBack={vi.fn()}
+      rightTitle="器件检查器"
+      tabs={[{ id: 'bom', label: '多级 BOM', content: <div>BOM 树表</div> }]}
+      related={<div>子件参数</div>}
+    />,
+  )
+
+  const article = screen.getByRole('article', { name: '128 阵元模组' })
+  expect(article.dataset.preset).toBe('engineering-wide')
+  expect(screen.queryByRole('region', { name: '对象摘要' })).toBeNull()
+  expect(article.querySelector('[data-slot="record-detail-header-summary"]')?.textContent).toContain('总子件 7 项')
+  expect(screen.getByRole('complementary', { name: '器件检查器' }).textContent).toContain('子件参数')
+
+  rerender(
+    <RecordDetailLayout
+      preset="workflow-2col"
+      code="CAPA-019"
+      title="8D 质量流程"
+      onBack={vi.fn()}
+      rightTitle="合规追溯"
+      lifecycleBar={<RecordDetailStepper steps={[{ id: 'd1', label: 'D1' }, { id: 'd2', label: 'D2' }]} currentStepId="d2" />}
+      properties={[{ id: 'meta', title: '合规元信息', content: <div>严重等级 Major</div> }]}
+      tabs={[{ id: 'steps', label: '顺序推进', content: <div>步骤区</div> }]}
+      related={<div>追溯链</div>}
+    />,
+  )
+
+  const wfArticle = screen.getByRole('article', { name: '8D 质量流程' })
+  expect(wfArticle.dataset.preset).toBe('workflow-2col')
+  expect(wfArticle.querySelector('[data-slot="record-detail-workflow-header"]')).toBeTruthy()
+  expect(within(wfArticle).getByRole('navigation', { name: '生命周期阶段' })).toBeTruthy()
+  const rightRail = within(wfArticle).getByRole('complementary', { name: '合规追溯' })
+  expect(rightRail.textContent).toContain('严重等级 Major')
+  expect(rightRail.textContent).toContain('追溯链')
+})
+
+it('auto-collapses right rail on preferWideCanvas tabs, restores on return, and respects manual override', async () => {
+  const user = userEvent.setup()
+  render(
+    <RecordDetailLayout
+      code="OPP-205"
+      title="宽表让宽测试"
+      onBack={vi.fn()}
+      tabs={[
+        { id: 'timeline', label: '推进记录', content: <div>记录区</div> },
+        { id: 'quote', label: '报价明细', preferWideCanvas: true, content: <div>宽表区</div> },
+      ]}
+      related={<div>关联对象内容</div>}
+    />,
+  )
+
+  const columns = document.querySelector('.sw-rc-columns')!
+  expect(columns.getAttribute('data-expanded')).toBe('true')
+
+  // Switch to wide tab -> auto collapse to 40px slim rail
+  await user.click(screen.getByRole('tab', { name: '报价明细' }))
+  expect(columns.getAttribute('data-expanded')).toBe('false')
+  expect(columns.getAttribute('data-smart-collapsed')).toBe('true')
+
+  // Switch back to normal tab -> auto restore expanded
+  await user.click(screen.getByRole('tab', { name: '推进记录' }))
+  expect(columns.getAttribute('data-expanded')).toBe('true')
+  expect(columns.getAttribute('data-smart-collapsed')).toBeNull()
+
+  // Switch to wide tab again, then manually expand -> manual override respected on return
+  await user.click(screen.getByRole('tab', { name: '报价明细' }))
+  expect(columns.getAttribute('data-expanded')).toBe('false')
+  await user.click(screen.getByRole('button', { name: '展开关联对象' }))
+  expect(columns.getAttribute('data-expanded')).toBe('true')
+  await user.click(screen.getByRole('tab', { name: '推进记录' }))
+  expect(columns.getAttribute('data-expanded')).toBe('true')
+})
+
+it('supports accessible keyboard resizing with clamping and localStorage persistence', async () => {
+  const user = userEvent.setup()
+  const storageKey = 'test-detail-layout-widths'
+  window.localStorage.removeItem(storageKey)
+
+  render(
+    <RecordDetailLayout
+      code="OPP-RESIZE"
+      title="可拖拽分栏测试"
+      resizable
+      storageKey={storageKey}
+      onBack={vi.fn()}
+      tabs={[{ id: 'main', label: '主区', content: <div>内容</div> }]}
+      related={<div>关联</div>}
+    />,
+  )
+
+  const leftResizer = screen.getByRole('separator', { name: '调整左栏宽度' })
+  const rightResizer = screen.getByRole('separator', { name: '调整关联对象宽度' })
+  expect(leftResizer.getAttribute('aria-valuenow')).toBe('256')
+  expect(rightResizer.getAttribute('aria-valuenow')).toBe('272')
+
+  leftResizer.focus()
+  await user.keyboard('{ArrowRight}')
+  expect(leftResizer.getAttribute('aria-valuenow')).toBe('272')
+  await user.keyboard('{End}')
+  expect(leftResizer.getAttribute('aria-valuenow')).toBe('380')
+  await user.keyboard('{Home}')
+  expect(leftResizer.getAttribute('aria-valuenow')).toBe('200')
+
+  rightResizer.focus()
+  await user.keyboard('{ArrowLeft}')
+  expect(rightResizer.getAttribute('aria-valuenow')).toBe('288')
+
+  const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}')
+  expect(saved).toEqual({ left: 200, right: 288 })
+  window.localStorage.removeItem(storageKey)
+})
+
+it('supports inline click-to-edit (Enter submit, Esc cancel, select without native <select>, disabled silent)', async () => {
+  const user = userEvent.setup()
+  const onSaveText = vi.fn()
+  const onSaveSelect = vi.fn()
+  const onSaveDisabled = vi.fn()
+
+  function EditableHarness() {
+    const [text, setText] = React.useState('初始计划')
+    const [team, setTeam] = React.useState('east')
+    return (
+      <RecordPropertyGroup
+        title="商机属性"
+        items={[
+          {
+            label: '下次跟进',
+            editable: {
+              value: text,
+              type: 'text',
+              onSave: next => {
+                setText(next)
+                onSaveText(next)
+              },
+            },
+          },
+          {
+            label: '负责小组',
+            editable: {
+              value: team,
+              type: 'select',
+              options: [
+                { value: 'east', label: '华东销售组' },
+                { value: 'south', label: '华南销售组' },
+              ],
+              onSave: next => {
+                setTeam(next)
+                onSaveSelect(next)
+              },
+            },
+          },
+          {
+            label: '只读大区',
+            editable: {
+              value: '华东大区',
+              disabled: true,
+              onSave: onSaveDisabled,
+            },
+          },
+        ]}
+      />
+    )
+  }
+
+  render(<EditableHarness />)
+
+  // Disabled item degrades silently with no edit button
+  expect(screen.getByText('华东大区')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '编辑只读大区' })).toBeNull()
+
+  // Escape cancels without calling onSave
+  await user.click(screen.getByRole('button', { name: '编辑下次跟进' }))
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: '编辑下次跟进' })
+  await user.clear(input)
+  await user.type(input, '临时草稿{Escape}')
+  expect(onSaveText).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: '编辑下次跟进' }).textContent).toContain('初始计划')
+
+  // Enter commits new value
+  await user.click(screen.getByRole('button', { name: '编辑下次跟进' }))
+  const input2 = screen.getByRole<HTMLInputElement>('textbox', { name: '编辑下次跟进' })
+  await user.clear(input2)
+  await user.type(input2, '周五复核合同{Enter}')
+  expect(onSaveText).toHaveBeenCalledWith('周五复核合同')
+  expect(screen.getByRole('button', { name: '编辑下次跟进' }).textContent).toContain('周五复核合同')
+
+  // Select mode uses custom listbox (zero native <select>)
+  await user.click(screen.getByRole('button', { name: '编辑负责小组' }))
+  expect(document.querySelector('select')).toBeNull()
+  const listbox = screen.getByRole('listbox', { name: '编辑负责小组' })
+  await user.click(within(listbox).getByRole('option', { name: '华南销售组' }))
+  expect(onSaveSelect).toHaveBeenCalledWith('south')
+  expect(screen.getByRole('button', { name: '编辑负责小组' }).textContent).toContain('华南销售组')
+})
+
+it('collapses completed steps, unlocks advance when required gate checklist items are checked, and advances workflow', async () => {
+  const user = userEvent.setup()
+  const onAdvance = vi.fn()
+
+  function WorkflowHarness() {
+    const [checked, setChecked] = React.useState(false)
+    const [advanced, setAdvanced] = React.useState(false)
+    const steps: RecordWorkflowStep[] = [
+      {
+        id: 'd1',
+        code: 'D1',
+        title: '成立小组',
+        status: 'completed',
+        summary: '已组建 5 人小组',
+        content: <div>D1 复核正文</div>,
+      },
+      {
+        id: 'd4',
+        code: 'D4',
+        title: '根因分析',
+        status: advanced ? 'completed' : 'current',
+        summary: advanced ? '根因已归档' : undefined,
+        gateChecklist: [
+          { id: 'g1', label: '完成 5-Why 分析', checked: true, required: true },
+          { id: 'g2', label: '声学实验室签核', checked, required: true },
+        ],
+        onToggleGateItem: (id, next) => {
+          if (id === 'g2') setChecked(next)
+        },
+      },
+      {
+        id: 'd5',
+        code: 'D5',
+        title: '永久纠正',
+        status: advanced ? 'current' : 'upcoming',
+        content: <div>D5 纠正方案正文</div>,
+      },
+    ]
+    return (
+      <RecordWorkflowAccordion
+        steps={steps}
+        advanceLabel="流转至下一阶段"
+        onAdvance={step => {
+          onAdvance(step.id)
+          setAdvanced(true)
+        }}
+      />
+    )
+  }
+
+  render(<WorkflowHarness />)
+
+  // Completed D1 is collapsed by default and shows 1-line summary
+  expect(screen.getByText('已组建 5 人小组')).toBeTruthy()
+  expect(screen.queryByText('D1 复核正文')).toBeNull()
+
+  // Clicking D1 expands for review
+  await user.click(screen.getByRole('button', { name: /D1.*成立小组/ }))
+  expect(screen.getByText('D1 复核正文')).toBeTruthy()
+
+  // Current D4 is open by default and advance button is disabled with progress (1/2)
+  const advanceBtn = screen.getByRole<HTMLButtonElement>('button', { name: '流转至下一阶段 (1/2)' })
+  expect(advanceBtn.disabled).toBe(true)
+
+  // Checking last required gate unlocks advance button live
+  await user.click(screen.getByRole('checkbox', { name: '声学实验室签核' }))
+  const unlockedBtn = screen.getByRole<HTMLButtonElement>('button', { name: '流转至下一阶段 (2/2)' })
+  expect(unlockedBtn.disabled).toBe(false)
+
+  // Advancing calls onAdvance and opens D5
+  await user.click(unlockedBtn)
+  expect(onAdvance).toHaveBeenCalledWith('d4')
+  expect(screen.getByText('D5 纠正方案正文')).toBeTruthy()
+})
+
+it('collapses system logs in TimelineList when collapseSystemLogs is enabled and preserves default behavior when omitted', async () => {
+  const user = userEvent.setup()
+  const items = [
+    { id: '1', kind: 'comment' as const, status: 'comment' as const, actor: '销售组', time: '10:00', detail: '客户确认方案' },
+    { id: '2', kind: 'system' as const, status: 'info' as const, actor: '系统', time: '09:30', detail: '阶段自动变更为商务评审' },
+    { id: '3', kind: 'milestone' as const, status: 'approved' as const, actor: '交付组', time: '09:00', detail: '排期已对齐' },
+  ]
+
+  // Without collapseSystemLogs -> all items visible, no toggle button
+  const { rerender } = render(<TimelineList items={items} label="默认时间轴" />)
+  expect(screen.queryByRole('button', { name: /系统变更/ })).toBeNull()
+  expect(screen.getByText('阶段自动变更为商务评审')).toBeTruthy()
+
+  // With collapseSystemLogs -> system item hidden by default, toggle expands inline in chronological order
+  rerender(<TimelineList items={items} label="降噪时间轴" collapseSystemLogs />)
+  expect(screen.queryByText('阶段自动变更为商务评审')).toBeNull()
+  expect(screen.getByText('客户确认方案')).toBeTruthy()
+  expect(screen.getByText('排期已对齐')).toBeTruthy()
+
+  const toggle = screen.getByRole('button', { name: '显示系统变更 (1)' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  await user.click(toggle)
+
+  expect(screen.getByRole('button', { name: '隐藏系统变更 (1)' }).getAttribute('aria-expanded')).toBe('true')
+  const list = screen.getByRole('list', { name: '降噪时间轴' })
+  const rows = within(list).getAllByRole('listitem')
+  expect(rows).toHaveLength(3)
+  expect(rows[1]?.getAttribute('data-kind')).toBe('system')
+  expect(rows[1]?.textContent).toContain('阶段自动变更为商务评审')
 })
