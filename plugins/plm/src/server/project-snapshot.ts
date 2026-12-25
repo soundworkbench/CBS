@@ -347,7 +347,7 @@ async function loadNodeEvidence(db: Database, projects: Record<string, any>[]) {
 
   const [criteria, deliverables] = await Promise.all([
     byNode('rd_prereview_checklists', ['verdict', 'is_veto'], nativeIds),
-    byNode('rd_node_deliverables', ['deliverable_name', 'artifact_ref_id', 'is_required', 'last_verified_status'],
+    byNode('rd_node_deliverables', ['deliverable_name', 'artifact_ref_id', 'is_required', 'last_verified_status', 'status', 'active_attachment_ids'],
       [...templateKeys.keys()]),
   ]);
   const native = new Set(nativeIds);

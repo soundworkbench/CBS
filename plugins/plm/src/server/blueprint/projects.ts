@@ -76,7 +76,7 @@ export function projects() {
               '智能项目空间维护上下文基线，本台按项目和槽位严格隔离定稿版本。',
             ), [
               'ipd_project_detail', 'ipd_node_update', 'ipd_deliverables_list',
-              'ipd_deliverable_upsert', 'ipd_project_context_get', 'ipd_project_context_upsert',
+              'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_project_context_get', 'ipd_project_context_upsert',
             ]),
         ),
         area('projects-ai-orchestration', '智能流程编排与阶段档案',

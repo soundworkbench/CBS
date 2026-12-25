@@ -9,7 +9,7 @@ import { runInMcpChannel } from '../meegle-writeback/enqueue';
 import type { RdReadCache } from '../read-cache';
 import { assertUserActiveIfUsersTableAvailable, computeMcpCapabilitiesFromRoles, hasMcpReadRole } from './auth-guard';
 import { executeMcpTool, isToolAllowedForContext, MCP_TOOLS } from './tools';
-import type { McpAuthenticatedContext } from './types';
+import { McpServiceError, type McpAuthenticatedContext } from './types';
 
 const namespacePrefixes = ['rd_', 'ipd_', 'plm_'];
 
@@ -38,8 +38,16 @@ export function createRdMcpProvider(db: Database, readCache: RdReadCache, app?: 
           // Shell discovery is synchronous. Re-evaluate live policy at execution, before accessing project data.
           return withPlmPolicy(db, async () => {
             const auth = fromShellActor(actor);
-            const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache, app));
-            return result.data;
+            try {
+              const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache, app));
+              return result.data;
+            } catch (error) {
+              // The shared gateway only forwards a fixed set of business statuses, excluding 413.
+              if (tool.name === 'ipd_node_attachment_upload' && error instanceof McpServiceError && error.status === 413) {
+                throw new McpServiceError(error.code, 400, error.message);
+              }
+              throw error;
+            }
           });
         },
       };

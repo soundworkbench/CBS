@@ -5,13 +5,13 @@ export function verificationFields(status: string) {
   return { status, last_verified_status: verdict, last_verified_at: verdict === 'pending' ? null : new Date() };
 }
 
-type Entry = Pick<IpdNodeDeliverable, 'isRequired' | 'artifactRefId' | 'lastVerifiedStatus'>;
+type Entry = Pick<IpdNodeDeliverable, 'isRequired' | 'hasSubmittedAttachment' | 'artifactRefId' | 'lastVerifiedStatus'>;
 
 export function deliverableProgress(items: readonly Entry[]) {
   const required = items.filter(item => item.isRequired);
   return {
     progressTotal: required.length,
     progressDone: required.filter(item => item.lastVerifiedStatus === 'pass' ||
-      (item.lastVerifiedStatus === 'pending' && item.artifactRefId?.trim())).length,
+      (item.lastVerifiedStatus === 'pending' && (item.hasSubmittedAttachment || item.artifactRefId?.trim()))).length,
   };
 }

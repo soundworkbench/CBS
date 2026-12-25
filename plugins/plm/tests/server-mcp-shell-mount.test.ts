@@ -76,18 +76,21 @@ describe('RD tools in the shared MCP gateway', () => {
     const admin = actor('admin');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '8');
     const tools = registry.listToolsForActor(admin);
-    expect(tools).toHaveLength(64);
+    expect(tools).toHaveLength(65);
     expect(tools.map(t => t.name)).toContain('ipd_member_directory_list');
     expect(tools.filter(t => t.tier === 'read')).toHaveLength(42);
-    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(22);
+    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(23);
     expect(tools.some(t => t.name.startsWith('rd_pre_research_'))).toBe(false);
     expect(registry.resolveTool('rd_pre_research_get_document', admin).status).toBe('denied');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '7');
     const all = registry.listToolsForActor(admin);
-    expect(all).toHaveLength(68);
+    expect(all).toHaveLength(69);
     expect(all.filter(t => t.tier === 'read')).toHaveLength(45);
-    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(23);
+    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(24);
     const agent = actor('rd_ipd_agent', 9);
+    expect(registry.resolveTool('ipd_node_attachment_upload', actor('rd_member')).status).toBe('ok');
+    expect(registry.resolveTool('ipd_node_attachment_upload', actor('rd_viewer')).status).toBe('denied');
+    expect(registry.resolveTool('ipd_node_attachment_upload', agent).status).toBe('denied');
     const restricted = [
       'ipd_review_findings_submit',
       'ipd_prereview_checklist_toggle',
@@ -121,9 +124,9 @@ describe('RD tools in the shared MCP gateway', () => {
     const replacement = new PluginRdWorkbenchServer(app);
     await replacement.load();
     await plugin.remove();
-    expect(registry.listToolsForActor(admin)).toHaveLength(68);
+    expect(registry.listToolsForActor(admin)).toHaveLength(69);
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '');
-    expect(registry.listToolsForActor(admin)).toHaveLength(64);
+    expect(registry.listToolsForActor(admin)).toHaveLength(65);
     await replacement.remove();
     replacement.afterLoad();
     expect(registry.listToolsForActor(admin)).toEqual([]);

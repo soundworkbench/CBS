@@ -1,8 +1,12 @@
 import type { Database } from '@nocobase/database';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { LocalAttachmentStorage } from '../../workbench-shell/src/server/attachment-storage';
 import { describe, expect, it, vi } from 'vitest';
 import { activeRoleScope, resolveGrantedRoles } from '../../workbench-shell/src/server/roles';
-import { attachmentBindings } from '../../workbench-shell/src/shared/server-registry';
+import { attachmentBindings, type AttachmentMetadata } from '../../workbench-shell/src/shared/server-registry';
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import { IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
 import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
@@ -961,6 +965,146 @@ describe('IPD 节点 MCP', () => {
     });
     await expect(call('ipd_prereview_checklist_toggle', { ...node, run_id: 'run-ready-new', item_key: 'start', status: 'pass' }, agent))
       .rejects.toMatchObject({ status: 409, code: 'PREREVIEW_STALE' });
+  });
+
+  it.each(['native', 'meegle'])('stores scoped PDF and PPTX uploads on disk and reads them via the review tool (%s)', async source => {
+    const { db, model, rows, call } = await setup();
+    const { deliverable_id } = await call('ipd_deliverable_upsert', draft);
+    await model('rd_projects').update({ source }, { where: { work_item_id: 'A' } });
+    const files = db.collection({ name: 'sw_attachments', fields:
+      ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'mime_type', 'size_bytes', 'deleted_at', 'created_at']
+        .map(name => ({ name, type: 'string' })) }).model;
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db as unknown as Database);
+    const bindings = attachmentBindings(app);
+    const policy = bindings.domains.get('rd_deliverables')!;
+    const root = await mkdtemp(join(tmpdir(), 'plm-attachment-'));
+    const storage = new LocalAttachmentStorage(root);
+    const records = new Map<string, AttachmentMetadata>();
+    const register = vi.fn(async (ctx, input) => {
+      const userId = ctx.state.currentUser.id;
+      expect(await policy.canAccess({ source: 'session', action: 'register', userId, roles: ctx.state.currentRoles }, input)).toBe(true);
+      const id = randomUUID();
+      const bytes = Buffer.from(input.contentBase64, 'base64');
+      expect(await storage.putIfAbsent('file-' + id, bytes)).toBe(true);
+      await files.create({ id, filename: input.filename, entity_id: input.entityId, entity_type: input.entityType,
+        domain: input.domain, visibility: input.visibility, mime_type: input.mimeType, size_bytes: bytes.length, deleted_at: null });
+      const record: AttachmentMetadata = {
+        id, filename: input.filename, domain: input.domain, entityId: input.entityId, entityType: input.entityType,
+        mimeType: input.mimeType, visibility: input.visibility, sizeBytes: bytes.length, uploadedBy: userId,
+        encryptedFlag: input.mimeType === 'application/octet-stream', thumbnailStatus: 'unsupported',
+        sha256: createHash('sha256').update(bytes).digest('hex'), createdAt: new Date().toISOString(),
+      };
+      records.set(id, record);
+      return record;
+    });
+    const get = vi.fn(async (ctx, { id }) => {
+      const record = records.get(id);
+      if (!record) throw new Error('Missing attachment');
+      expect(await policy.canAccess({ source: 'session', action: 'get',
+        userId: ctx.state.currentUser.id, roles: ctx.state.currentRoles }, record)).toBe(true);
+      return { record, content: (await storage.read('file-' + id))! };
+    });
+    const remove = vi.fn(async (_ctx, { id }) => {
+      await storage.remove('file-' + id);
+      records.delete(id);
+      return { id };
+    });
+    bindings.service = { register, get, delete: remove, list: vi.fn(), thumbnail: vi.fn() };
+    try {
+      const ids: string[] = [];
+      const upload = 'ipd_node_attachment_upload';
+      for (const [filename, bytes] of [
+        ['spec.pdf', Buffer.from('%PDF-1.7\n%%EOF')],
+        ['slides.pptx', Buffer.from([0x50, 0x4b, 3, 4, 0xff, 0x80, 0])],
+      ] as const) {
+        const content = bytes.toString('base64');
+        const out = await call(upload, ids.length ? {
+          ...node, deliverable_id, file_name: filename, content_base64: content, lock_version: 2,
+        } : {
+          projectId: 'A', nodeKey: 'start', deliverableId: String(deliverable_id), fileName: filename,
+          contentBase64: 'data:application/pdf;base64,' + content, mimeType: 'application/pdf', note: '测试版本',
+        });
+        expect(out).toMatchObject({ ...node, deliverable_id, filename, size_bytes: bytes.length, status: 'submitted',
+          progress_done: 1, progress_total: 1, lock_version: ids.length + 2 });
+        ids.push(out.attachment_id);
+        expect(rows('rd_node_deliverables')[0]).toMatchObject({ active_attachment_ids: ids, status: 'submitted',
+          last_verified_status: 'pending', last_verified_at: null, note: '测试版本', bound_by_user_id: '7' });
+        expect(rows('sw_attachments').at(-1)).toMatchObject({ entity_type: 'node_deliverable', entity_id: String(deliverable_id),
+          domain: 'rd_deliverables', visibility: 'domain' });
+        const read = await call('ipd_node_attachment_read', { ...node, deliverable_id, attachment_id: out.attachment_id }, ['rd_line_owner']);
+        expect(read).toMatchObject({ filename, content_base64: content, encoding: 'base64' });
+        expect(rows('rd_node_audit_logs').at(-1)).toMatchObject({
+          actor_user_id: '7', source_channel: 'mcp', project_work_item_id: 'A', node_key: 'start',
+          after_json: { attachmentId: out.attachment_id, deliverableId: deliverable_id, filename,
+            sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') },
+        });
+        expect(JSON.stringify(rows('rd_node_audit_logs'))).not.toContain(content);
+      }
+      expect(rows('rd_mcp_audit_logs').filter(r => r.tool_name === upload)).toHaveLength(2);
+      expect(rows('rd_ipd_agent_events')).toHaveLength(2);
+      expect(rows('rd_workflow_nodes')[0]).toMatchObject({ progress_done: 1, progress_total: 1, lock_version: 3 });
+      expect(rows('rd_projects')[0].missing_deliverables_count).toBe(0);
+      if (source === 'meegle') {
+        expect(rows('rd_workflow_nodes')[0].local_edited_fields).toEqual(['progress_done', 'progress_total']);
+        expect(rows('rd_projects')[0].local_edited_fields).toContain('missing_deliverables_count');
+      }
+      const replacement = { ...node, deliverable_id, file_name: 'spec.pdf', content_base64: Buffer.from('%PDF-2.0').toString('base64') };
+      await expect(call(upload, { ...replacement, lock_version: 1 })).rejects.toMatchObject({ status: 409 });
+      expect(register).toHaveBeenCalledTimes(2);
+      vi.spyOn(model('rd_mcp_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit unavailable'));
+      await expect(call(upload, replacement)).rejects.toThrow('audit unavailable');
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(rows('rd_node_deliverables')[0].active_attachment_ids).toEqual(ids);
+      expect(rows('rd_node_audit_logs')).toHaveLength(2);
+      const next = await call(upload, replacement);
+      expect(rows('rd_node_deliverables')[0].active_attachment_ids).toEqual([ids[1], next.attachment_id]);
+      expect(await storage.read('file-' + ids[0])).toBeUndefined();
+    } finally {
+      unregister();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects foreign projects, unrelated slots, read-only and service keys before attachment registration', async () => {
+    const { call, rows } = await setup();
+    const { deliverable_id } = await call('ipd_deliverable_upsert', draft);
+    const upload = 'ipd_node_attachment_upload';
+    const input = { ...node, deliverable_id, file_name: 'spec.pdf', content_base64: Buffer.from('%PDF-').toString('base64') };
+    for (const roles of [['rd_viewer'], agent, [...agent, 'rd_member']]) {
+      await expect(call(upload, input, roles)).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(call(upload, { ...input, project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    await expect(call(upload, { ...input, project_id: 'B' }, ['rd_pmo'])).rejects.toMatchObject({ status: 404 });
+    await expect(call(upload, { ...input, node_key: 'next' })).rejects.toMatchObject({ status: 404 });
+    await expect(call(upload, { ...input, deliverable_id: 999 })).rejects.toMatchObject({ status: 404 });
+    expect(rows('rd_node_deliverables')[0].lock_version).toBe(1);
+    expect(rows('rd_node_audit_logs')).toHaveLength(0);
+  });
+
+  it('checks file metadata, canonical base64, size and magic bytes before writing', async () => {
+    const { call, rows } = await setup();
+    const { deliverable_id } = await call('ipd_deliverable_upsert', draft);
+    const upload = 'ipd_node_attachment_upload';
+    const input = { ...node, deliverable_id, file_name: 'spec.pdf', content_base64: Buffer.from('%PDF-').toString('base64') };
+    for (const file_name of ['spec.pdf', 'spec.pptx', 'x.xlsx', 'x.docx', 'x.zip', 'x.png', 'x.jpg', 'x.jpeg',
+      'x.html', 'x.svg', 'x.js', 'x.mjs', 'x.exe', 'x.bat', 'x.sh', 'x.php', 'x.htm']) {
+      await expect(call(upload, { ...input, file_name, content_base64: Buffer.from('<html>').toString('base64') }))
+        .rejects.toMatchObject({ status: 400 });
+    }
+    for (const file_name of ['x.csv', 'x.md', 'x.txt']) {
+      await expect(call(upload, { ...input, file_name, content_base64: 'YQBi' })).rejects.toMatchObject({ status: 400 });
+    }
+    const contact = ['sample', '@', 'example', '.', 'invalid'].join('');
+    for (const patch of [{ note: contact }, { mime_type: contact }, { file_name: contact + '.pdf' },
+      { file_name: '../spec.pdf' }, { file_name: 'x'.repeat(180) + '.pdf' }, { fileName: 'other.pdf' },
+      { content_base64: '' }, { content_base64: 'JVBERi0=!!!!' }, { status: 'verified' }]) {
+      await expect(call(upload, { ...input, ...patch })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(call(upload, { ...input, content_base64: 'A'.repeat(40 * 1024 * 1024 + 4) }))
+      .rejects.toMatchObject({ status: 413, code: 'ATTACHMENT_TOO_LARGE' });
+    expect(rows('rd_node_deliverables')[0].lock_version).toBe(1);
+    expect(rows('rd_node_audit_logs')).toHaveLength(0);
   });
 
   it('reads node deliverable attachments (UTF-8 & base64) for authorized review roles with strict project/node/domain binding and audit', async () => {

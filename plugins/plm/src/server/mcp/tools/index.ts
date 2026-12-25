@@ -1348,7 +1348,22 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => (
     const { policy, configured } = await loadRuntimeMcpRolePolicy(db);
     const access = isToolAllowedForContext(tool, auth, configured ? policy : null);
     if (!access.allowed) throw new McpServiceError(access.code, 403, access.message);
-    if (tool.actionKind === 'write') assertZeroPiiArgs(args, tool.name, tool.personNameArgs);
+    if (tool.name === 'ipd_node_attachment_upload') {
+      args = { ...args };
+      for (const alias of ['projectId', 'nodeKey', 'deliverableId', 'fileName', 'contentBase64', 'mimeType', 'lockVersion']) {
+        if (!Object.hasOwn(args, alias)) continue;
+        const key = alias.replace(/[A-Z]/g, letter => '_' + letter.toLowerCase());
+        if (Object.hasOwn(args, key)) throw new McpServiceError('INVALID_INPUT', 400, '请勿重复指定附件参数');
+        args[key] = args[alias];
+        delete args[alias];
+      }
+    }
+    if (tool.actionKind === 'write') {
+      // Encoded bytes are validated separately. Never scan a large binary string as free text.
+      const metadata = tool.name === 'ipd_node_attachment_upload'
+        ? { ...args, content_base64: undefined } : args;
+      assertZeroPiiArgs(metadata, tool.name, tool.personNameArgs);
+    }
     const scoped = forProjectViewer(db, auth);
     const scope = projectScope(scoped);
     const result = await tool.execute(scoped, args, auth, signal, app);
@@ -1398,6 +1413,10 @@ export function isToolAllowedForContext(
     return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
   }
   const agent = roles.includes(IPD_AGENT_ROLE);
+  if (tool.name === 'ipd_node_attachment_upload' &&
+      (agent || !auth.canRead || !roles.some(role => !plmConstraints.neverWrite.has(role) && allowedRoles?.includes(role)))) {
+    return { allowed: false, code: 'FORBIDDEN_WRITE_ROLE', message: '仅允许具备交付件写权限的个人密钥上传' };
+  }
   const nodeManager = tool.name === 'ipd_node_update' && roles.includes('rd_line_owner');
   const reviewEvent = scopedAction === 'mcp.review.event' || scopedAction === 'mcp.deliverable';
   // Dedicated roles hold separate grants for these tools, so a general write override must not revoke them.

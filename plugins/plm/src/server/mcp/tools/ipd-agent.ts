@@ -37,6 +37,7 @@ import { runtimeSettings } from '../../admin-config/runtime';
 import type { McpRolePolicy } from '../../../shared/adminConfig';
 import { IPD_AGENT_ROLE, McpServiceError, type McpActionKind, type McpAuthenticatedContext } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
+import { uploadNodeAttachment } from './node-attachment-upload';
 
 const documents = 'rd_node_deliverables';
 const contexts = 'rd_ipd_project_contexts';
@@ -469,6 +470,12 @@ const attachmentReadInput = z.strictObject({
   ...nodeSchema.shape,
   attachment_id: text,
   deliverable_id: deliverableId.optional(),
+});
+
+const attachmentUploadInput = z.strictObject({
+  project_id: text.max(120), node_key: nodeKey, deliverable_id: deliverableId,
+  file_name: z.string().min(1).max(180), content_base64: z.string().min(1),
+  mime_type: text.optional(), note: z.string().trim().max(500).optional(), lock_version: version,
 });
 
 const commentNode = { project_id: text.max(128), node_key: nodeKey };
@@ -1157,6 +1164,13 @@ export const ipdReviewEventTools = [
 ];
 
 export const ipdAgentTools = [
+  writeTool({
+    name: 'ipd_node_attachment_upload',
+    description: '个人密钥按项目写权限向已有节点交付件上传附件。接受 Base64 或 data URI，最多 30 MB，另受共享附件服务上限约束。不会自动核验通过。',
+    policyAction: 'mcp.deliverable',
+    targetEntity: 'sw_attachments', invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
+  }, attachmentUploadInput, uploadNodeAttachment),
+
   readTool({
     name: 'ipd_deliverables_list', description: '列出项目或节点的已存交付件和待起草项。', targetEntity: documents,
   }, nodeSchema.partial({ node_key: true }), async (db, { project_id, node_key }) => {

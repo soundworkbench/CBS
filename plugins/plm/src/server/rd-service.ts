@@ -243,7 +243,9 @@ async function mergeWorkflow(
       lane_key: node.bd, node_type: node.g === 1 ? 'gate' : 'activity',
       name: node.n, code: node.t || '', source: 'meegle', owner_role: node.rl,
       owner_name: node.ow.join('、'), delay_days: node.dl, sync_order: index,
-      progress_done: node.rf, progress_total: node.rc, raw_json: raw, ...values, ...echo,
+      progress_done: dirty.has('progress_done') ? old?.progress_done : node.rf,
+      progress_total: dirty.has('progress_total') ? old?.progress_total : node.rc,
+      raw_json: raw, ...values, ...echo,
     };
     if (!old) {
       additions.push({ ...fields, lock_version: 1 });
