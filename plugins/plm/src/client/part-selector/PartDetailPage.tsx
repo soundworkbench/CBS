@@ -15,7 +15,7 @@ import {
 } from '@soundworkbench/workbench-kit';
 import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { ensureKitRecordsStyles, numericCell, Skeleton } from '../ui/WorkbenchDensity';
-import { Columns2, GitCompareArrows, KeyRound, Link2, RefreshCw } from 'lucide-react';
+import { Copy, Eye, Layers, Link2, RefreshCw } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   PART_DETAIL_TABS,
@@ -467,7 +467,7 @@ function PartDetailContent({
     {
       id: 'toggle-compare',
       label: compare.selected(part) ? '已在对比' : '加入对比',
-      icon: <GitCompareArrows size={15} aria-hidden="true" />,
+      icon: <Layers size={15} aria-hidden="true" />,
       disabled: compare.unavailable(part),
       active: compare.selected(part),
       onClick: () => compare.toggle(part),
@@ -490,7 +490,7 @@ function PartDetailContent({
     {
       id: 'copy-ecad',
       label: '复制 ECAD 键',
-      icon: <KeyRound size={15} aria-hidden="true" />,
+      icon: <Copy size={15} aria-hidden="true" />,
       disabled: !detail.ecadKey,
       onClick: () => void copy(detail.ecadKey, ' ECAD 键'),
     },
@@ -498,7 +498,7 @@ function PartDetailContent({
       ? [{
           id: 'view-compare',
           label: '查看对比',
-          icon: <Columns2 size={15} aria-hidden="true" />,
+          icon: <Eye size={15} aria-hidden="true" />,
           onClick: () => setComparing(true),
         }]
       : []),
