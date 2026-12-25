@@ -1,8 +1,21 @@
 import { errorText } from '../api/feedback';
 import { Button, Checkbox, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { RecordDetailLayout, type RecordDetailTab } from '@soundworkbench/workbench-kit';
+import {
+  RecordDetailLayout,
+  RecordDetailStepper,
+  RecordFocusBanner,
+  RecordPropertyGroup,
+  RecordQuickActions,
+  RecordRelatedGroup,
+  type RecordDetailStep,
+  type RecordDetailTab,
+  type RecordMiniMetricItem,
+  type RecordQuickActionItem,
+  type RecordRelatedItem,
+} from '@soundworkbench/workbench-kit';
 import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { ensureKitRecordsStyles, numericCell, Skeleton } from '../ui/WorkbenchDensity';
+import { Copy, Eye, Layers, Link2, RefreshCw } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   PART_DETAIL_TABS,
@@ -82,7 +95,70 @@ function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]
 
 const PART_DETAIL_TAB_IDS = ['spec-docs', 'where-used', 'avl-ecn', 'quality'] as const;
 const DETAIL_SECTION_TITLE: React.CSSProperties = { margin: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.4 };
-const ACTION_BUTTON_STYLE: React.CSSProperties = { width: '100%', minWidth: 0, justifyContent: 'center' };
+
+const PART_LIFECYCLE_STEPS: readonly RecordDetailStep[] = [
+  { id: 'intro', label: '导入/验证' },
+  { id: 'active', label: '优选/量产' },
+  { id: 'restricted', label: '限用/冻结' },
+  { id: 'obsolete', label: '停产/作废' },
+] as const;
+
+type PartLifecycleStepId = 'intro' | 'active' | 'restricted' | 'obsolete';
+
+function resolvePartLifecycleStepId(lifecycle: string | undefined): PartLifecycleStepId | undefined {
+  const value = (lifecycle ?? '').trim();
+  if (!value) return undefined;
+  const lower = value.toLowerCase();
+  if (
+    lower.includes('冻结') ||
+    lower.includes('限用') ||
+    lower === 'nrnd' ||
+    lower.includes('not for new') ||
+    lower.includes('lasttimebuy') ||
+    lower === 'ltb'
+  ) {
+    return 'restricted';
+  }
+  if (
+    lower.includes('停产') ||
+    lower.includes('已停用') ||
+    lower.includes('作废') ||
+    lower.includes('obsolete') ||
+    lower.includes('discontinued') ||
+    lower.includes('end of life') ||
+    lower === 'eol'
+  ) {
+    return 'obsolete';
+  }
+  if (
+    lower.includes('已发布') ||
+    lower.includes('在产') ||
+    lower.includes('量产') ||
+    lower.includes('优选') ||
+    lower === 'active'
+  ) {
+    return 'active';
+  }
+  if (
+    lower === 'wip' ||
+    lower.includes('变更中') ||
+    lower.includes('导入') ||
+    lower.includes('验证') ||
+    lower.includes('草稿') ||
+    lower.includes('试用') ||
+    lower.includes('preliminary')
+  ) {
+    return 'intro';
+  }
+  return undefined;
+}
+
+function resolveLifecycleTone(stepId: PartLifecycleStepId | undefined): 'ok' | 'info' | 'warn' | 'danger' {
+  if (stepId === 'active') return 'ok';
+  if (stepId === 'restricted') return 'warn';
+  if (stepId === 'obsolete') return 'danger';
+  return 'info';
+}
 
 function PartDetailContent({
   sapCode, api, comparison, backLabel = '返回物料台账', onBack, onOpenPart, onStartReplacement, onEditEngineering, onOpenVault, refreshRevision, initialTab,
@@ -228,6 +304,8 @@ function PartDetailContent({
           backLabel={backLabel}
           tabs={[]}
           composer={fallbackComposer}
+          rightTitle="工程决策与关联"
+          rightCollapsible
           related={fallbackRelated}
         />
       </section>
@@ -312,21 +390,46 @@ function PartDetailContent({
       rows={detail.rma.map((row) => [row.ref, row.productSapCode, row.category, row.severity, row.status])} />
   </>;
 
+  const lifecycleStepId = resolvePartLifecycleStepId(part.lifecycle);
+  const openRmaCount = detail.rma.filter((item) => item.status === 'open').length;
+
+  const miniMetrics: RecordMiniMetricItem[] = [
+    {
+      id: 'reuse-count',
+      label: '整机引用',
+      value: `${part.reuseCount} 台`,
+      tone: detail.exLocked ? 'warn' : 'default',
+    },
+    {
+      id: 'qualified-avl',
+      label: '合格二供',
+      value: `${qualifiedAvlCount} 家`,
+      tone: qualifiedAvlCount > 0 ? 'ok' : 'default',
+    },
+  ];
+
   const summaryProperties = [
     {
       id: 'part-info',
       title: '关键属性',
       content: (
         <section aria-label="物料信息">
-          <dl style={{ ...s.infoGrid, margin: 0 }}>
-            {Object.entries({
-              品牌: part.manufacturer, MPN: part.mpn, 封装: part.packageCode, 优选等级: part.preferredGrade,
-              工作温区: operatingTemperature(part),
-              核心规格: [part.description, ...part.parameters.slice(0, 3).map(({ value }) => value)].filter(Boolean).join(' · '),
-            }).map(([label, value]) => <div key={label}>
-              <dt style={s.muted}>{label}</dt><dd style={s.infoValue}>{value || '—'}</dd>
-            </div>)}
-          </dl>
+          <RecordPropertyGroup
+            items={[
+              { id: 'brand', label: '品牌', value: part.manufacturer },
+              { id: 'mpn', label: 'MPN', value: part.mpn, mono: true },
+              { id: 'package', label: '封装', value: part.packageCode, mono: true },
+              { id: 'preferred-grade', label: '优选等级', value: part.preferredGrade },
+              { id: 'operating-temp', label: '工作温区', value: operatingTemperature(part) },
+              {
+                id: 'core-spec',
+                label: '核心规格',
+                value: [part.description, ...part.parameters.slice(0, 3).map(({ value }) => value)]
+                  .filter(Boolean)
+                  .join(' · '),
+              },
+            ]}
+          />
         </section>
       ),
     },
@@ -354,28 +457,95 @@ function PartDetailContent({
     },
   ];
 
+  const quickActionItems: RecordQuickActionItem[] = [
+    {
+      id: 'copy-link',
+      label: '复制分享链接',
+      icon: <Link2 size={15} aria-hidden="true" />,
+      onClick: () => void copy(hash, '分享链接'),
+    },
+    {
+      id: 'toggle-compare',
+      label: compare.selected(part) ? '已在对比' : '加入对比',
+      icon: <Layers size={15} aria-hidden="true" />,
+      disabled: compare.unavailable(part),
+      active: compare.selected(part),
+      onClick: () => compare.toggle(part),
+    },
+    ...(canFindSimilar || (onStartReplacement && !detail.exLocked)
+      ? [{
+          id: 'replacement',
+          label: detail.exLocked ? '查找替代' : '发起替代',
+          icon: <RefreshCw size={15} aria-hidden="true" />,
+          tone: 'accent' as const,
+          onClick: () => {
+            if (onStartReplacement && !detail.exLocked) onStartReplacement(part);
+            else {
+              setTab(0);
+              specsSectionRef.current?.focus({ preventScroll: true });
+            }
+          },
+        }]
+      : []),
+    {
+      id: 'copy-ecad',
+      label: '复制 ECAD 键',
+      icon: <Copy size={15} aria-hidden="true" />,
+      disabled: !detail.ecadKey,
+      onClick: () => void copy(detail.ecadKey, ' ECAD 键'),
+    },
+    ...(compare.parts.length >= 2
+      ? [{
+          id: 'view-compare',
+          label: '查看对比',
+          icon: <Eye size={15} aria-hidden="true" />,
+          onClick: () => setComparing(true),
+        }]
+      : []),
+  ];
+
   const decisionActions = (
-    <div
-      data-part-detail-actions="true"
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, width: '100%' }}
-    >
-      <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} onClick={() => void copy(hash, '分享链接')}>复制分享链接</Button>
-      <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} disabled={compare.unavailable(part)}
-        aria-pressed={compare.selected(part)} onClick={() => compare.toggle(part)}>
-        {compare.selected(part) ? '已在对比' : '加入对比'}
-      </Button>
-      {(canFindSimilar || (onStartReplacement && !detail.exLocked)) && <Button size="sm" style={ACTION_BUTTON_STYLE} onClick={() => {
-        if (onStartReplacement && !detail.exLocked) onStartReplacement(part);
-        else {
-          setTab(0);
-          specsSectionRef.current?.focus({ preventScroll: true });
-        }
-      }}>{detail.exLocked ? '查找替代' : '发起替代'}</Button>}
-      <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} disabled={!detail.ecadKey}
-        onClick={() => void copy(detail.ecadKey, ' ECAD 键')}>复制 ECAD 键</Button>
-      {compare.parts.length >= 2 && <Button size="sm" variant="outline" style={ACTION_BUTTON_STYLE} onClick={() => setComparing(true)}>查看对比</Button>}
+    <div data-part-detail-actions="true" style={{ width: '100%' }}>
+      <RecordQuickActions items={quickActionItems} />
     </div>
   );
+
+  const focusBanner = (() => {
+    if (detail.exLocked) {
+      return (
+        <RecordFocusBanner
+          tone="danger"
+          title="命中防护禁替护栏"
+          description="该物料已被防爆/防护整机引用，替代引入须走受控变更评审。"
+          actionLabel="查看整机引用"
+          onAction={() => setTab(1)}
+        />
+      );
+    }
+    if (openRmaCount > 0) {
+      return (
+        <RecordFocusBanner
+          tone="warn"
+          title={`存在 ${openRmaCount} 项未结 RMA`}
+          description="建议在选型或替代评估前先核查关联质量记录与合规状态。"
+          actionLabel="查看质量合规"
+          onAction={() => setTab(3)}
+        />
+      );
+    }
+    if (part.parameters.length === 0 && onEditEngineering) {
+      return (
+        <RecordFocusBanner
+          tone="info"
+          title="暂无结构化规格参数"
+          description="补录关键参数后可启用同封装参数检索与替代料对比。"
+          actionLabel="工程主数据补录"
+          onAction={() => onEditEngineering(part.sapCode)}
+        />
+      );
+    }
+    return undefined;
+  })();
 
   const detailTabs: RecordDetailTab[] = [
     { id: PART_DETAIL_TAB_IDS[0], label: PART_DETAIL_TABS[0], content: specsAndDocs },
@@ -384,40 +554,119 @@ function PartDetailContent({
     { id: PART_DETAIL_TAB_IDS[3], label: PART_DETAIL_TABS[3], content: quality },
   ];
 
+  const priceAndSupplyItems: RecordRelatedItem[] = [
+    {
+      id: 'public-price',
+      title: formatTierPrices(part.publicTierPrices),
+      meta: part.publicTierPrices.length > 0
+        ? formatTierPrices(part.publicTierPrices, true)
+        : '公开目录参考价区间',
+    },
+    {
+      id: 'avl-supply',
+      title: '合格供应概况',
+      meta: detail.avl.length > 0 ? `共 ${detail.avl.length} 条二供记录` : '暂无二供记录',
+      status: <StatusPill tone={qualifiedAvlCount > 0 ? 'ok' : 'quiet'}>{qualifiedAvlCount} 家</StatusPill>,
+      onClick: () => setTab(2),
+    },
+  ];
+
+  const whereUsedItems: RecordRelatedItem[] = detail.whereUsed.slice(0, 4).map((row) => ({
+    id: `where-used-${row.sapCode}`,
+    code: row.sapCode,
+    title: row.name || row.sapCode,
+    status: row.exLocked ? <StatusPill tone="danger">禁替护栏</StatusPill> : undefined,
+    onClick: onOpenPart
+      ? () => onOpenPart(row.sapCode)
+      : () => {
+          if (typeof window !== 'undefined') window.location.hash = partDetailHash(row.sapCode);
+        },
+  }));
+
+  const governanceItems: RecordRelatedItem[] = [
+    {
+      id: 'related-changes',
+      title: '关联变更 (ECN)',
+      meta: detail.changes.length > 0 ? '点击查看二供与变更' : '暂无关联变更',
+      status: <StatusPill tone="quiet">{detail.changes.length}</StatusPill>,
+      onClick: () => setTab(2),
+    },
+    {
+      id: 'related-compliance',
+      title: '合规证书',
+      meta: detail.compliance.length > 0 ? '点击查看合规证书' : '暂无关联证书',
+      status: <StatusPill tone="quiet">{detail.compliance.length}</StatusPill>,
+      onClick: () => setTab(3),
+    },
+    {
+      id: 'related-rma',
+      title: '质量 RMA',
+      meta: openRmaCount > 0
+        ? `${openRmaCount} 项未结，点击核查`
+        : detail.rma.length > 0
+          ? '全部已结案'
+          : '暂无关联 RMA',
+      status: <StatusPill tone={openRmaCount > 0 ? 'warn' : 'quiet'}>{detail.rma.length}</StatusPill>,
+      onClick: () => setTab(3),
+    },
+  ];
+
   const relatedRail = (
-    <section style={{ display: 'grid', gap: 10 }}>
-      <h3 style={DETAIL_SECTION_TITLE}>工程决策卡</h3>
-      <div style={s.spread}><span style={s.muted}>整机引用</span><strong>{part.reuseCount} 台</strong></div>
-      <div style={s.spread}><span style={s.muted}>合格供应</span><strong>{qualifiedAvlCount} 家</strong></div>
-      {detail.exLocked && <p role="status" style={s.notice}>命中防护禁替护栏，替代引入须走受控变更评审。</p>}
-      <div style={{ ...s.stage, minHeight: 0, display: 'block', padding: '8px 10px', marginBottom: 0 }}>
-        <div style={s.muted}>公开目录参考价区间</div>
-        <strong>{formatTierPrices(part.publicTierPrices)}</strong>
-        {part.publicTierPrices.length > 0 && <div style={{ ...s.muted, whiteSpace: 'pre-line' }}>
-          {formatTierPrices(part.publicTierPrices, true)}
-        </div>}
-      </div>
-      <div style={{ ...s.spread, borderTop: `1px solid ${c.border}`, paddingTop: 8 }}>
-        <span style={s.muted}>关联变更 / 证书 / RMA</span>
-        <strong>{detail.changes.length} / {detail.compliance.length} / {detail.rma.length}</strong>
-      </div>
-    </section>
+    <>
+      <RecordRelatedGroup
+        title="参考价与供应概况"
+        count={part.publicTierPrices.length}
+        items={priceAndSupplyItems}
+      />
+      <RecordRelatedGroup
+        title="关联整机引用"
+        count={detail.whereUsed.length}
+        items={whereUsedItems}
+        actionLabel={detail.whereUsed.length > 4 ? '查看全部' : undefined}
+        onAction={detail.whereUsed.length > 4 ? () => setTab(1) : undefined}
+        emptyText="暂无整机引用"
+      />
+      <RecordRelatedGroup
+        title="变更 / 证书 / RMA 速览"
+        count={detail.changes.length + detail.compliance.length + detail.rma.length}
+        items={governanceItems}
+      />
+      {detail.files.length === 0 && onOpenVault && (
+        <RecordRelatedGroup
+          title="受控图档"
+          items={[]}
+          emptyActionLabel="补录受控图档"
+          onEmptyAction={() => onOpenVault(part.sapCode)}
+        />
+      )}
+    </>
   );
 
-  const alertCount = (detail.exLocked ? 1 : 0) + detail.rma.filter((item) => item.status === 'open').length;
+  const alertCount = (detail.exLocked ? 1 : 0) + openRmaCount;
 
   return (
     <section style={{ minWidth: 0, minHeight: '100%' }} aria-busy={false}>
       <RecordDetailLayout
         code={part.sapCode}
+        copyableCode
+        onCopyCode={(code) => copy(code, ' SAP 料号')}
         title={part.name || part.mpn || part.sapCode}
         subtitle={[part.manufacturer, part.mpn, part.packageCode].filter(Boolean).join(' · ') || undefined}
-        status={part.lifecycle ? <StatusPill tone="info">{part.lifecycle}</StatusPill> : undefined}
-        metric={`${part.reuseCount} 台引用 · ${qualifiedAvlCount} 家二供`}
+        status={part.lifecycle ? <StatusPill tone={resolveLifecycleTone(lifecycleStepId)}>{part.lifecycle}</StatusPill> : undefined}
         actions={decisionActions}
+        miniMetrics={miniMetrics}
         onBack={handleBack}
         backLabel={backLabel}
         properties={summaryProperties}
+        lifecycleBar={
+          <RecordDetailStepper
+            readonly
+            aria-label="物料生命周期"
+            steps={PART_LIFECYCLE_STEPS}
+            currentStepId={lifecycleStepId}
+          />
+        }
+        focusBanner={focusBanner}
         tabs={detailTabs}
         activeTab={PART_DETAIL_TAB_IDS[tab] ?? PART_DETAIL_TAB_IDS[0]}
         onTabChange={(id) => {
@@ -425,6 +674,8 @@ function PartDetailContent({
           if (nextIdx >= 0) setTab(nextIdx);
         }}
         composer={copyStatus ? <div role="status" style={s.muted}>{copyStatus}</div> : undefined}
+        rightTitle="工程决策与关联"
+        rightCollapsible
         related={relatedRail}
         alertCount={alertCount}
       />
