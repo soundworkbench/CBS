@@ -187,6 +187,8 @@ export function GitVaultWorkbenchLazy({
 
   const [spaceKey, setSpaceKey] = useState<string>(defaultSpaceKey);
   const [selectedBranch, setSelectedBranch] = useState<string>('main');
+  const selectedBranchRef = useRef<string>(selectedBranch);
+  selectedBranchRef.current = selectedBranch;
   const [overview, setOverview] = useState<VaultSpaceOverviewResponse | null>(null);
   const [branchDiff, setBranchDiff] = useState<VaultBranchDiffResponse | null>(null);
   const [posture, setPosture] = useState<VaultSecurityPostureResponse | null>(null);
@@ -286,7 +288,7 @@ export function GitVaultWorkbenchLazy({
         if (res.tagSnapshot?.entries) {
           setTagEntries(res.tagSnapshot.entries.map((e) => ({ path: e.path, oid: e.oid })));
         }
-        if (res.branches.length > 0 && !res.branches.some((b) => b.branch_name === selectedBranch)) {
+        if (res.branches.length > 0 && !res.branches.some((b) => b.branch_name === selectedBranchRef.current)) {
           setSelectedBranch(res.branches[0].branch_name);
         }
         if (res.mergeRequests.length > 0 && !selectedMrCode) {
@@ -301,7 +303,7 @@ export function GitVaultWorkbenchLazy({
         if (seq === overviewSeq.current) setLoading(false);
       }
     },
-    [mode, selectedBranch, selectedMrCode, selectedTag],
+    [mode, selectedMrCode, selectedTag],
   );
 
   useEffect(() => {
@@ -452,12 +454,14 @@ export function GitVaultWorkbenchLazy({
         packageCode: resolvedPackageCode,
         description: newBranchDesc.trim(),
       });
+      const createdBranchName = res.branch?.branch_name || cleanName;
       setBranchModalOpen(false);
       setNewBranchName('');
       setNewBranchPackageCode('');
       setNewBranchDesc('');
-      setSelectedBranch(res.branch?.branch_name || cleanName);
-      onToast?.(`已创建设计分支 ${res.branch?.branch_name || cleanName}`);
+      selectedBranchRef.current = createdBranchName;
+      setSelectedBranch(createdBranchName);
+      onToast?.(`已创建设计分支 ${createdBranchName}`);
       await loadOverview(spaceKey);
     } catch (err) {
       onToast?.(formatFriendlyVaultError(err, '新建设计分支失败'));

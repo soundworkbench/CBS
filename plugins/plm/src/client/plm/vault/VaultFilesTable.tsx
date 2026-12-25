@@ -120,6 +120,16 @@ const VAULT_FILTERS: readonly CollectionFilterDef<PlmVaultFile>[] = [
 ];
 
 const DISPLAY_MODES: readonly [CollectionDisplayMode, ...CollectionDisplayMode[]] = ['list', 'cards'];
+const VAULT_COLUMN_KEYS = [
+  'fileName',
+  'fileCategory',
+  'sapCode',
+  'version',
+  'sizeBytes',
+  'lifecycle',
+  'actions',
+] as const;
+const BRANCH_COLUMN_KEYS = ['path', 'version', 'lock'] as const;
 
 export function VaultFilesTable(props: VaultFilesTableProps) {
   useLayoutEffect(() => {
@@ -168,6 +178,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
   const [menuFile, setMenuFile] = useState<string>();
   const [preview, select] = useState<PlmVaultFile>();
   const [displayMode, setDisplayMode] = useState<CollectionDisplayMode>('list');
+  const [vaultVisibleColumns, setVaultVisibleColumns] = useState<readonly string[]>(() => [...VAULT_COLUMN_KEYS]);
+  const [branchVisibleColumns, setBranchVisibleColumns] = useState<readonly string[]>(() => [...BRANCH_COLUMN_KEYS]);
   const [path, setPath] = useState<string>();
   const [encrypted, setEncrypted] = useState(() => new Set<string>());
   const markEncrypted = useCallback((id: string) => setEncrypted((prev) =>
@@ -560,6 +572,7 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
     {
       key: 'version',
       label: '版本',
+      locked: true,
       width: 112,
       minWidth: 92,
       render: (row) => (
@@ -571,6 +584,7 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
     {
       key: 'lock',
       label: '检出状态',
+      locked: true,
       width: 116,
       minWidth: 96,
       render: (row) => <StatusPill tone={row.lock ? 'warn' : 'quiet'}>{row.lock ? '已检出' : '可检出'}</StatusPill>,
@@ -681,8 +695,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
         </VaultSheet>
       )}
 
-      {paths ? (
-        <div onClick={handleBranchRowClick}>
+      <div onClick={paths ? handleBranchRowClick : undefined}>
+        {paths ? (
           <CollectionView<TreeFileRow>
             label="分支文件"
             manual
@@ -703,6 +717,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
             onSearchChange={handleSearchInputChange}
             searchPlaceholder="搜索文件或料号"
             columns={branchColumns}
+            visibleColumns={branchVisibleColumns}
+            onVisibleColumnsChange={setBranchVisibleColumns}
             modes={DISPLAY_MODES}
             displayMode={displayMode}
             onDisplayModeChange={setDisplayMode}
@@ -717,55 +733,57 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
             density="compact"
             tableEngine="grid"
           />
-        </div>
-      ) : (
-        <CollectionView<PlmVaultFile>
-          label="受控电子仓"
-          manual
-          items={filteredFiles}
-          getItemId={(file) => file.fileId}
-          totalCount={resolvedTotal}
-          pageSize={pageSize}
-          offset={offset}
-          onPageChange={handleOffsetChange}
-          sidebar={sidebar}
-          sidebarCollapsible={Boolean(sidebar)}
-          sidebarTitle={sidebarTitle}
-          sidebarActiveLabel={sidebarActiveLabel}
-          sidebarActive={sidebarActive}
-          contextBar={contextBar}
-          searchable={Boolean(onSearchChange)}
-          search={searchQuery}
-          onSearchChange={handleSearchInputChange}
-          searchPlaceholder="搜索文件或料号"
-          filters={VAULT_FILTERS}
-          filterValues={filterValues}
-          onFilterValuesChange={handleFilterValuesChange}
-          onClearAllFilters={handleClearAllFilters}
-          columns={vaultColumns}
-          modes={DISPLAY_MODES}
-          displayMode={displayMode}
-          onDisplayModeChange={setDisplayMode}
-          renderers={{ cards: renderVaultCards }}
-          activeId={activePreview ? activePreview.fileId : null}
-          onActiveIdChange={(id) => {
-            if (!id) {
-              select(undefined);
-              return;
-            }
-            const target = filteredFiles.find((f) => f.fileId === id);
-            if (target) open(target);
-          }}
-          loading={loading}
-          loadingMessage="正在加载受控电子仓…"
-          error={errorMsg}
-          onRetry={onRetry}
-          emptyTitle="当前筛选条件下暂无受控文件"
-          emptyDescription="可切换左侧目录、调整搜索关键词或清空筛选条件"
-          actions={toolbarActions}
-          density="compact"
-        />
-      )}
+        ) : (
+          <CollectionView<PlmVaultFile>
+            label="受控电子仓"
+            manual
+            items={filteredFiles}
+            getItemId={(file) => file.fileId}
+            totalCount={resolvedTotal}
+            pageSize={pageSize}
+            offset={offset}
+            onPageChange={handleOffsetChange}
+            sidebar={sidebar}
+            sidebarCollapsible={Boolean(sidebar)}
+            sidebarTitle={sidebarTitle}
+            sidebarActiveLabel={sidebarActiveLabel}
+            sidebarActive={sidebarActive}
+            contextBar={contextBar}
+            searchable={Boolean(onSearchChange)}
+            search={searchQuery}
+            onSearchChange={handleSearchInputChange}
+            searchPlaceholder="搜索文件或料号"
+            filters={VAULT_FILTERS}
+            filterValues={filterValues}
+            onFilterValuesChange={handleFilterValuesChange}
+            onClearAllFilters={handleClearAllFilters}
+            columns={vaultColumns}
+            visibleColumns={vaultVisibleColumns}
+            onVisibleColumnsChange={setVaultVisibleColumns}
+            modes={DISPLAY_MODES}
+            displayMode={displayMode}
+            onDisplayModeChange={setDisplayMode}
+            renderers={{ cards: renderVaultCards }}
+            activeId={activePreview ? activePreview.fileId : null}
+            onActiveIdChange={(id) => {
+              if (!id) {
+                select(undefined);
+                return;
+              }
+              const target = filteredFiles.find((f) => f.fileId === id);
+              if (target) open(target);
+            }}
+            loading={loading}
+            loadingMessage="正在加载受控电子仓…"
+            error={errorMsg}
+            onRetry={onRetry}
+            emptyTitle="当前筛选条件下暂无受控文件"
+            emptyDescription="可切换左侧目录、调整搜索关键词或清空筛选条件"
+            actions={toolbarActions}
+            density="compact"
+          />
+        )}
+      </div>
     </div>
   );
 }
