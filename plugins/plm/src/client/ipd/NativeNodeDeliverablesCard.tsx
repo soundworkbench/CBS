@@ -1,16 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Input } from '@soundworkbench/workbench-kit/patterns';
-import { Download, Eye, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import { errorText } from '../api/feedback';
 import { deferPanel } from '../deferPanel';
 import { RdSelect } from '../ui/RdSelect';
+import { readDeliverable } from './DeliverableActions';
 import {
-  DeliverableActions,
-  DeliverableAttachmentList,
-  downloadMarkdownDeliverable,
-  readDeliverable,
-} from './DeliverableActions';
+  NativeDeliverableRow,
+  PrecheckFailureBanner,
+  type NativeDeliverableRowModel,
+} from './NativeDeliverableRow';
 import type { PreviewModalItem } from './ProjectDocsWorkspace.js';
 
 const DeliverablePreviewModal = deferPanel(() =>
@@ -53,7 +52,7 @@ import {
   saveIpdDeliverableContent,
 } from './ipdEngineApi.js';
 import type { NodeAgentSectionsApi } from './NodeAgentSections.js';
-import { compactButtonStyle, fieldControlStyle, IPD_TOKENS } from './ipdStyles.js';
+import { fieldControlStyle, IPD_TOKENS } from './ipdStyles.js';
 
 export interface NativeDeliverableDisplayItem {
   name: string;
@@ -199,15 +198,7 @@ export function NativeNodeDeliverablesCard({
     for (const item of agentDeliverables) {
       byName.set(item.deliverableName.trim(), item);
     }
-    const merged: Array<{
-      key: string;
-      name: string;
-      status: string;
-      blocked: boolean;
-      artifactRefId?: string;
-      subtitle?: string | null;
-      agentItem?: IpdAgentDeliverableRecord;
-    }> = [];
+    const merged: NativeDeliverableRowModel[] = [];
     const seen = new Set<string>();
 
     for (let idx = 0; idx < initialItems.length; idx += 1) {
@@ -469,36 +460,7 @@ export function NativeNodeDeliverablesCard({
           {errorMsg}
         </div>
       )}
-      {precheckFailure && (
-        <div
-          role="alert"
-          data-testid="native-deliverable-precheck-issues"
-          style={{
-            fontSize: 12,
-            color: IPD_TOKENS.errText,
-            padding: '8px 10px',
-            borderRadius: 'var(--radius-sm)',
-            border: '1px solid var(--destructive)',
-            background: 'var(--card)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-          }}
-        >
-          <div style={{ fontWeight: 600 }}>
-            「{precheckFailure.name}」资料预检未达标，请补全后重新上传
-          </div>
-          {precheckFailure.issues.length > 0 ? (
-            <ul style={{ margin: 0, paddingLeft: 16 }}>
-              {precheckFailure.issues.map((issue, i) => (
-                <li key={i}>{issue}</li>
-              ))}
-            </ul>
-          ) : (
-            <div>{precheckFailure.summary}</div>
-          )}
-        </div>
-      )}
+      {precheckFailure && <PrecheckFailureBanner failure={precheckFailure} />}
       {noticeMsg && (
         <div role="status" data-testid="native-deliverable-notice" style={{ fontSize: 12, color: IPD_TOKENS.okText }}>
           {noticeMsg}
@@ -510,190 +472,42 @@ export function NativeNodeDeliverablesCard({
           当前节点暂无配置交付件清单。
         </div>
       ) : (
-        rows.map((row, idx) => {
-          const agentItem = row.agentItem;
-          const hasAttachments = Boolean(agentItem?.attachments?.length);
-          const hasLegacyMarkdown = !hasAttachments && Boolean(agentItem?.contentMarkdown?.trim());
-          return (
-            <div
-              key={row.key}
-              data-testid={
-                plmBind && row.artifactRefId
-                  ? `drawer-deliverable-${row.artifactRefId}`
-                  : `native-deliverable-row-${row.key}`
-              }
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                padding: '6px 0',
-                borderTop: idx > 0 ? '1px solid var(--border)' : undefined,
-                fontSize: 12,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontWeight: 500 }}>{row.name}</span>
-                  {row.subtitle && (
-                    <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{row.subtitle}</div>
-                  )}
-                </div>
-                <span style={{ color: row.blocked ? 'var(--destructive)' : 'var(--foreground)' }}>
-                  {row.status}
-                </span>
-              </div>
-
-              {!effectiveReadonly && agentItem && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <DeliverableActions
-                    name={agentItem.deliverableName}
-                    disabled={savingKey !== null}
-                    onUpload={(file) => void handleAction(agentItem, file)}
-                    onSubmit={() => void handleAction(agentItem, 'submitted')}
-                    onVerify={(status) => {
-                      if (status === 'blocked' && !isReviewNodeKey(nodeKey)) {
-                        setRejectingKey(row.key);
-                        setRejectionReason('');
-                      } else {
-                        void handleAction(agentItem, status);
-                      }
-                    }}
-                  />
-                </div>
-              )}
-
-              {effectiveReadonly &&
-                canSpotCheck &&
-                !isReviewNodeKey(nodeKey) &&
-                agentItem &&
-                agentItem.status === 'verified' && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      data-testid={`native-deliverable-spot-reject-${row.key}`}
-                      disabled={savingKey !== null}
-                      style={{ ...compactButtonStyle, height: '24px', fontSize: '11.5px', color: 'var(--destructive)' }}
-                      onClick={() => {
-                        setRejectingKey(row.key);
-                        setRejectionReason('');
-                      }}
-                    >
-                      抽查退回
-                    </button>
-                  </div>
-                )}
-
-              {rejectingKey === row.key && agentItem && (
-                <div
-                  data-testid={`native-deliverable-reject-form-${row.key}`}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    flexWrap: 'wrap',
-                    padding: '6px 8px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border)',
-                    background: 'var(--muted)',
-                  }}
-                >
-                  <Input
-                    type="text"
-                    aria-label="整改意见"
-                    placeholder="填写整改意见（必填）"
-                    value={rejectionReason}
-                    maxLength={1000}
-                    disabled={savingKey !== null}
-                    onChange={(e) => setRejectionReason(e.target.value)}
-                    style={{
-                      flex: '1 1 180px',
-                      height: '26px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    data-testid={`native-deliverable-reject-confirm-${row.key}`}
-                    disabled={savingKey !== null || !rejectionReason.trim()}
-                    style={{ ...compactButtonStyle, height: '26px', fontSize: '11.5px', color: 'var(--destructive)' }}
-                    onClick={() =>
-                      void handleAction(agentItem, {
-                        status: 'blocked',
-                        rejectionReason: rejectionReason.trim(),
-                      })
-                    }
-                  >
-                    确认退回
-                  </button>
-                  <button
-                    type="button"
-                    disabled={savingKey !== null}
-                    style={{ ...compactButtonStyle, height: '26px', fontSize: '11.5px' }}
-                    onClick={() => {
-                      setRejectingKey(null);
-                      setRejectionReason('');
-                    }}
-                  >
-                    取消
-                  </button>
-                </div>
-              )}
-
-              {agentItem && (agentItem.status === 'blocked' || agentItem.lastVerifiedStatus === 'fail') && (
-                <div
-                  data-testid="native-deliverable-rejection-reason"
-                  style={{ fontSize: 11.5, color: 'var(--destructive)', fontWeight: 500 }}
-                >
-                  已退回，请整改重传{agentItem.rejectionReason ? `：${agentItem.rejectionReason}` : ''}
-                </div>
-              )}
-
-              {agentItem?.quickPrecheck && !agentItem.quickPrecheck.passed && (
-                <div style={{ fontSize: 11.5, color: IPD_TOKENS.errText }}>
-                  预检未达标：{agentItem.quickPrecheck.issues.join('；') || agentItem.quickPrecheck.summary}
-                </div>
-              )}
-
-              {agentItem && (
-                <DeliverableAttachmentList
-                  attachments={agentItem.attachments}
-                  canDelete={!effectiveReadonly && isReviewNodeKey(nodeKey)}
-                  disabled={savingKey !== null}
-                  onPreview={(id) => openPreviewByKey(`att:${id}`)}
-                  onDownload={(id, filename) =>
-                    void downloadDeliverable(id, filename).catch(() => {
-                      if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
-                    })
-                  }
-                  onDelete={(id) => void handleAction(agentItem, { deleteAttachmentId: id })}
-                />
-              )}
-
-              {hasLegacyMarkdown && agentItem && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    data-testid={`native-deliverable-preview-md-${row.key}`}
-                    style={{ ...compactButtonStyle, maxWidth: '100%', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                    onClick={() => openPreviewByKey(`md:${String(agentItem.id ?? agentItem.deliverableName)}`)}
-                  >
-                    <Eye size={12} aria-hidden="true" />
-                    <span>{agentItem.deliverableName}.md</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid={`native-deliverable-export-md-${row.key}`}
-                    style={{ ...compactButtonStyle, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                    onClick={() => downloadMarkdownDeliverable(agentItem.deliverableName, agentItem.contentMarkdown!)}
-                  >
-                    <Download size={11} aria-hidden="true" />
-                    <span>下载 {agentItem.deliverableName}.md</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })
+        rows.map((row, idx) => (
+          <NativeDeliverableRow
+            key={row.key}
+            row={row}
+            index={idx}
+            nodeKey={nodeKey}
+            hasPlmBind={Boolean(plmBind)}
+            effectiveReadonly={effectiveReadonly}
+            canSpotCheck={canSpotCheck}
+            saving={savingKey !== null}
+            isRejecting={rejectingKey === row.key}
+            rejectionReason={rejectionReason}
+            onRejectionReasonChange={setRejectionReason}
+            onStartReject={() => {
+              setRejectingKey(row.key);
+              setRejectionReason('');
+            }}
+            onCancelReject={() => {
+              setRejectingKey(null);
+              setRejectionReason('');
+            }}
+            onUpload={(item, file) => void handleAction(item, file)}
+            onSubmit={(item) => void handleAction(item, 'submitted')}
+            onVerify={(item, status) => void handleAction(item, status)}
+            onConfirmReject={(item, reason) =>
+              void handleAction(item, { status: 'blocked', rejectionReason: reason })
+            }
+            onPreviewByKey={openPreviewByKey}
+            onDownloadAttachment={(id, filename) =>
+              void downloadDeliverable(id, filename).catch(() => {
+                if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
+              })
+            }
+            onDeleteAttachment={(item, id) => void handleAction(item, { deleteAttachmentId: id })}
+          />
+        ))
       )}
 
       {previewOpen && previewItems.length > 0 && (
