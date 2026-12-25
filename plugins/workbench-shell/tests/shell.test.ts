@@ -450,7 +450,7 @@ describe('shell resource authorization', () => {
       'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet', 'blueprintAsset',
       'feedbackCreate', 'feedbackListMine', 'feedbackList', 'feedbackGet', 'feedbackTriage',
       'platformConfigRuntime', 'platformConfigList', 'platformConfigChange', 'platformConfigHistory', 'platformConfigRollback',
-      'studioTicket', 'studioExchange', 'studioAuthorize',
+      'studioTicket', 'studioExchange', 'studioAuthorize', 'studioLogout',
     ]);
     for (const resourceName of ['wb_platform_configs', 'nested.wb_platform_config_snapshots']) {
       await expect(use.mock.calls[0]![0]({
@@ -471,7 +471,7 @@ describe('shell resource authorization', () => {
         const anonymous = { ...request('POST'), state: undefined };
         await handler(anonymous, next);
         expect(anonymous).toMatchObject({ status: 401, body: { error: { message: 'Invalid bearer' } } });
-      } else if (['studioTicket', 'studioExchange', 'studioAuthorize'].includes(name)) {
+      } else if (['studioTicket', 'studioExchange', 'studioAuthorize', 'studioLogout'].includes(name)) {
         const anonymous = { ...request(name === 'studioAuthorize' ? 'GET' : 'POST'), state: undefined };
         await handler(anonymous, next);
         expect(anonymous).toMatchObject({ status: 503, body: { code: 'STUDIO_DISABLED' } });

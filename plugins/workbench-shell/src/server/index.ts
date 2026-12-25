@@ -414,6 +414,16 @@ export class WorkbenchShellPlugin extends Plugin {
       }) as Handler,
     };
     this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName === 'auth' && ctx.action.actionName === 'signOut' && ctx.request.method === 'POST') {
+        // The host may clear currentUser while handling sign-out.
+        const userId = ctx.state?.currentUser?.id;
+        const result = await next();
+        if ((typeof userId === 'string' || typeof userId === 'number') &&
+          (ctx.status === undefined || (ctx.status >= 200 && ctx.status < 300))) {
+          studio.revokeUserSessions(String(userId));
+        }
+        return result;
+      }
       if (ctx.action?.resourceName?.split('.').some(name => platformTables.includes(name))) {
         ctx.throw(403, 'Use scoped platform configuration actions');
       }
