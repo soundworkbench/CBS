@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { waitFor } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -331,10 +332,12 @@ describe('BomRollupPanel UI & Static Constraints', () => {
     expect(container.textContent).toContain('当前为研发只读视图');
 
     // Ordinary R&D must NOT see admin write buttons, exact CNY totals/prices, or exact cost shares
+    await waitFor(() => {
+      expect(container.textContent).toContain('区间受控');
+      expect(container.textContent).toContain('脱敏受控');
+    });
     expect(container.textContent).not.toContain('设定整机目标成本');
     expect(container.textContent).not.toContain('维护参考价');
-    expect(container.textContent).toContain('区间受控');
-    expect(container.textContent).toContain('脱敏受控');
     expect(container.textContent).toContain('轻度超基线');
     expect(container.textContent).toContain('精确金额仅管理员可见');
     expect(container.textContent).not.toContain('1,920.50');
@@ -351,9 +354,11 @@ describe('BomRollupPanel UI & Static Constraints', () => {
     await act(async () => {
       eolFilterBtn!.click();
     });
-    const rows = container.querySelectorAll('tbody tr');
-    expect(rows.length).toBe(1);
-    expect(rows[0]!.textContent).toContain('7004001257');
+    await waitFor(() => {
+      const rows = container.querySelectorAll('[role="row"][row-id]');
+      expect(rows.length).toBe(1);
+      expect(rows[0]!.textContent).toContain('7004001257');
+    });
   });
 
   it('allows admin to edit product BOM target cost, edit part engineering cost, and save snapshot', async () => {
@@ -409,10 +414,13 @@ describe('BomRollupPanel UI & Static Constraints', () => {
     });
 
     // Open part cost modal for 7004003435 and submit
-    const editBtns = Array.from(container.querySelectorAll('button')).filter(
-      (b) => b.textContent?.trim() === '维护参考价',
-    );
-    expect(editBtns.length).toBe(3);
+    let editBtns: HTMLButtonElement[] = [];
+    await waitFor(() => {
+      editBtns = Array.from(container.querySelectorAll('button')).filter(
+        (b) => b.textContent?.trim() === '维护参考价',
+      );
+      expect(editBtns.length).toBe(3);
+    });
     await act(async () => {
       editBtns[2]!.click();
     });
