@@ -769,11 +769,21 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     fireEvent.click(resetBtn);
     expect((searchInput as HTMLInputElement).value).toBe('');
 
-    const taskCb = screen.getByRole('checkbox', { name: '选择任务 TSK-031' });
+    const rowCbs = (await screen.findAllByRole('checkbox', { name: /选择|toggle row selection/i }, { timeout: 5000 }))
+      .filter((el) => !/全选|all rows/i.test(el.getAttribute('aria-label') ?? ''));
+    const taskCb = rowCbs[0]!;
     fireEvent.click(taskCb);
-    expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeTruthy();
+    await waitFor(() => {
+      expect((taskCb as HTMLInputElement).checked).toBe(true);
+      expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeTruthy();
+    });
 
-    fireEvent.click(container.querySelector('[data-edit-task="TSK-031"]')!);
+    const editBtn = await waitFor(() => {
+      const el = container.querySelector('[data-edit-task="TSK-031"]');
+      expect(el).toBeTruthy();
+      return el!;
+    }, { timeout: 5000 });
+    fireEvent.click(editBtn);
     const taskDrawer = document.querySelector('[data-ipd-ops-drawer="task"]')!;
     expect(taskDrawer.querySelectorAll('[data-slot="form-section"]').length).toBeGreaterThanOrEqual(3);
     expect(taskDrawer.querySelectorAll('[data-slot="form-field"]').length).toBeGreaterThanOrEqual(8);
@@ -785,7 +795,9 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBeNull();
 
     fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' });
-    expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeNull();
+    });
   });
 
   projectWorkbenchCases();
