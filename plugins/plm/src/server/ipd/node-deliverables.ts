@@ -43,6 +43,15 @@ export function slotName(name: string) {
   return currentReviewText(name.normalize('NFKC').replace(/[\s\u200b]+/g, '')).toLowerCase();
 }
 
+// Old node snapshots and stored templates can still request these slots.
+// Match by node as well as name: other reviews still require 新增物料清单.
+const retiredSlots = new Map([
+  ['node_3_22', new Set(['研发沟通要素表', '财经沟通要素表', '计划资源沟通要素表', '决策评审要素表', '内部项目合同书'])],
+  ['node_4_17', new Set([slotName('研发决策评审（原型机评审）报告')])],
+  ['node_5_24', new Set(['研发交付评审报告'])],
+  ['node_6_15', new Set(['新增物料清单', '转量产评审报告'])],
+]);
+
 function names(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const unique = new Map<string, string>();
@@ -119,8 +128,11 @@ export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
   const stage = raw?.preReviewStage ?? node?.preReviewStage ?? node?.phaseLabel;
   const catalog = template?.deliverables.filter(spec => spec.stage === stage) ?? [];
   const code = String(row.code || node?.code || '');
+  const retired = retiredSlots.get(String(row.node_key ?? raw?.k));
   return outputs.flatMap((name, i) => {
-    const matches = catalog.filter(spec => slotName(spec.name) === slotName(name));
+    const key = slotName(name);
+    if (retired?.has(key)) return [];
+    const matches = catalog.filter(spec => slotName(spec.name) === key);
     const spec = matches.find(d => d.description?.startsWith(code + ' ')) ?? matches[0];
     if (spec && !spec.isRequired && spec.deliveryTiming !== 'post_review_auto_archive') return [];
     return [{
@@ -144,6 +156,7 @@ export function resolveNodeDeliverables(
   const isGate = row.node_type === 'gate' || raw?.g === 1 || raw?.preReviewStage;
   const expected = configured.length || (emptyList && isGate) ? configured :
     standardNames(templateKey, nodeKey, row.code || raw?.t, row.name || raw?.n, emptyList, template);
+  const retired = retiredSlots.get(nodeKey);
   const byName = new Map<string, IpdNodeDeliverable>();
   // Both queries order bindings by id, so the most recent real binding wins.
   for (const item of records) {
@@ -152,7 +165,7 @@ export function resolveNodeDeliverables(
   }
   function addDocument(name: string, isRequired: boolean, ref = '') {
     const key = slotName(name);
-    if (!key || byName.has(key)) return;
+    if (!key || byName.has(key) || (!ref && retired?.has(key))) return;
     byName.set(key, {
       projectWorkItemId: String(row.project_work_item_id), nodeKey, deliverableName: name,
       artifactKind: 'document', artifactRefId: ref, isRequired, lastVerifiedStatus: 'pending',

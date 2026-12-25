@@ -9,6 +9,7 @@ import { forProjectViewer } from '../src/server/project-scope';
 import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
 import { updateWorkflowNode } from '../src/server/ipd/workflow-node-service';
 import { loadNodeAgentDrawer, saveNodeDeliverableContent } from '../src/server/ipd/node-agent-drawer-service';
+import { resolveNodeDeliverables, reviewDeliverables } from '../src/server/ipd/node-deliverables';
 import { getFormalReview, signFormalReview, startFormalReview, summarizeReview } from '../src/server/ipd/formal-review';
 import { rounds, signatures } from '../src/server/ipd/formal-review-state';
 import { getReviewRolePolicy, saveReviewRolePolicy } from '../src/server/ipd/review-role-policy-service';
@@ -73,19 +74,19 @@ async function fixture(source = 'meegle') {
   return { db, app, send, member, rows, model, mock };
 }
 
-async function decisionFixture() {
+async function decisionFixture(nodeKey = 'node_1_13') {
   const f = await fixture('native');
   const { db, app, rows } = f;
   for (const definition of configCollections) db.collection(definition);
-  const nodeKey = 'node_1_13';
-  const name = '任务书评审决议';
-  rows(rounds).splice(0);
+  const [template] = await listIpdTemplatesAdmin(db);
+  const node = template.nodes.find(n => n.nodeKey === nodeKey)!;
+  const name = node.name + '决议';
+  if (nodeKey === 'node_1_13') rows(rounds).splice(0);
   for (const check of rows('rd_prereview_checklists')) Object.assign(check, { node_key: nodeKey, verdict: 'pass' });
   for (const run of rows('rd_ai_prereview_runs')) run.stage_code = nodeKey;
   Object.assign(rows('rd_workflow_nodes')[0], {
-    node_key: nodeKey, name: '任务书评审', raw_json: { preReviewStage: '立项', deliverables: [name] },
+    node_key: nodeKey, name: node.name, raw_json: { preReviewStage: node.preReviewStage, deliverables: [name] },
   });
-  const [template] = await listIpdTemplatesAdmin(db);
   rows('rd_projects')[0].template_key = template.templateKey;
   const files = db.collection({ name: 'sw_attachments', fields:
     ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'deleted_at', 'created_at']
@@ -107,12 +108,71 @@ async function decisionFixture() {
 }
 
 describe('正式评审', () => {
+  it.each([
+    { nodeKey: 'node_1_13', retired: [], decision: '任务书评审决议' },
+    { nodeKey: 'node_3_22', retired: ['研发沟通要素表', '财经沟通要素表', '计划资源沟通要素表', '决策评审要素表', '内部项目合同书'], decision: '研发评审决议' },
+    { nodeKey: 'node_4_17', retired: ['研发决策评审（原型机评审）报告'] },
+    { nodeKey: 'node_5_24', retired: ['研发交付评审报告'] },
+    { nodeKey: 'node_6_15', retired: ['新增物料清单', '转量产评审报告'] },
+  ])('$nodeKey 存量节点不再要求退役材料，抽屉隐藏会后空槽并保留全部历史附件', async ({ nodeKey, retired, decision }) => {
+    const { db, rows, model, template, unregister } = await decisionFixture();
+    const node = template.nodes.find(n => n.nodeKey === nodeKey)!;
+    const current = node.deliverables!;
+    const catalog = template.deliverables.filter(d => d.description?.startsWith(node.code + ' ')).map(d => d.name);
+    expect(catalog).toEqual(current);
+    for (const name of retired) expect(current).not.toContain(name);
+    if (decision) expect(current).toContain(decision);
+    if (nodeKey === 'node_4_17' || nodeKey === 'node_5_24') expect(current).toContain('新增物料清单');
+
+    const row = rows('rd_workflow_nodes')[0];
+    const legacy = [...current, ...retired];
+    Object.assign(row, { node_key: nodeKey, name: node.name, code: node.code,
+      raw_json: { preReviewStage: node.preReviewStage, deliverables: legacy } });
+    expect(reviewDeliverables(template, row).map(d => d.name)).toEqual(current);
+    expect(resolveNodeDeliverables(template.templateKey, row, []).deliverables.map(d => d.deliverableName)).toEqual(current);
+    const drawer = async () => (await loadNodeAgentDrawer(db, { ...target, nodeKey })).deliverables;
+    expect((await drawer()).map(d => d.deliverableName)).toEqual(current.filter(name => name !== decision));
+
+    const history = [];
+    for (const deliverableName of retired) {
+      const { id } = await model('rd_node_deliverables').create({
+        ...scope, node_key: nodeKey, deliverable_name: deliverableName, artifact_kind: 'document', artifact_ref_id: deliverableName,
+      });
+      const attachment = { id: randomUUID(), filename: deliverableName + '.pdf' };
+      await model('sw_attachments').create({ ...attachment, domain: 'rd_deliverables', entity_type: 'node_deliverable',
+        entity_id: String(id), visibility: 'domain', deleted_at: null });
+      history.push({ id, deliverableName, attachments: [attachment] });
+    }
+    expect((await drawer()).filter(d => d.id != null)).toMatchObject(history);
+    expect(rows('rd_node_deliverables')).toHaveLength(retired.length);
+    expect(rows('sw_attachments')).toHaveLength(retired.length);
+    unregister();
+  });
+
+  it.each([['node_1_13', '任务书评审决议'], ['node_3_22', '研发评审决议']])('%s 最后一签后抽屉展示归档决议及附件', async (key, title) => {
+    const { db, rows, app, start, vote, store, unregister } = await decisionFixture(key);
+    const drawer = async () => (await loadNodeAgentDrawer(db, { ...target, nodeKey: key })).deliverables;
+    await startFormalReview(db, start, owner, app);
+    await signFormalReview(db, vote, first);
+    await signFormalReview(db, vote, second);
+    expect(await drawer()).toEqual([]);
+    await signFormalReview(db, { ...vote, itemKey: 'r' }, first);
+    expect(rows('rd_node_deliverables')).toMatchObject([{ deliverable_name: title, status: 'verified' }]);
+    expect(store.size).toBe(1);
+    const [[id, body]] = store;
+    expect(body.toString()).toContain('## 评审结论\n\n通过');
+    expect(await drawer()).toMatchObject([{ id: rows('rd_node_deliverables')[0].id, deliverableName: title,
+      attachments: [{ id, filename: title + '.md' }] }]);
+    unregister();
+  });
+
   it('决议会后归档，显式切回会前必交时同时拦截两条发起路径', async () => {
     const { db, nodeKey, name, template, start, app, unregister } = await decisionFixture();
     const ready = () => evaluateTrGateReadiness(db, start.projectId, nodeKey);
     expect((await ready()).canPass).toBe(true);
     template.deliverables.find(d => d.name === name)!.deliveryTiming = 'pre_review_required';
     await saveIpdTemplateAdmin(db, template, '7');
+    expect((await loadNodeAgentDrawer(db, { ...target, nodeKey })).deliverables).toMatchObject([{ id: null, deliverableName: name }]);
     expect((await ready()).blockers).toMatchObject([{ source: 'deliverable' }]);
     await expect(startFormalReview(db, start, owner, app)).rejects.toMatchObject({ code: 'DELIVERABLE_REQUIRED' });
     unregister();

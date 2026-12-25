@@ -1,4 +1,4 @@
-// Auto-generated neutral standard IPD template (产品开发流程, 6 stages / 144 nodes / 17 reviews / 189 deliverables).
+// Auto-generated neutral standard IPD template (产品开发流程, 6 stages / 144 nodes / 17 reviews / 180 deliverables).
 import type { IpdTemplateDeliverableSpec, IpdTemplateNode, IpdTemplatePhase } from './types';
 
 export const PRODUCT_DEV_FLOW_TEMPLATE_KEY = 'ipd_product_dev_flow_20260923';
@@ -1782,11 +1782,6 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
     "durationDays": 1,
     "deliverables": [
       "研发评审报告",
-      "研发沟通要素表",
-      "财经沟通要素表",
-      "计划资源沟通要素表",
-      "决策评审要素表",
-      "内部项目合同书",
       "研发评审决议"
     ]
   },
@@ -2579,7 +2574,6 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "产品定义（更新）",
       "BOM清单及成本核算",
       "风险清单",
-      "研发决策评审（原型机评审）报告",
       "销售一纸禅&售前胶片初稿、早期定价策略"
     ],
     "foolproofTip": "原型机评审"
@@ -3915,8 +3909,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "风险清单",
       "BOM清单及成本核算",
       "新增物料清单",
-      "产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）",
-      "研发交付评审报告"
+      "产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）"
     ],
     "foolproofTip": "验证阶段收口评审，通过后进入发布阶段（含PVT小批试产）"
   },
@@ -4605,9 +4598,7 @@ export const PRODUCT_DEV_FLOW_NODES: readonly IpdTemplateNode[] = [
       "材质证明",
       "产品资料（产品官方名称、价格清单、产品信息地图、产品宣传彩页、产品手册、用户手册）",
       "稳定性测试报告",
-      "新增物料清单",
       "中英文官网Blog",
-      "转量产评审报告",
       "BOM清单及成本核算",
       "CBB建议、销售工具包发布及培训",
       "产品量产准备评估"
@@ -5176,51 +5167,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "description": "3.22 研发评审"
   },
   {
-    "key": "pdf26_3_22_2",
-    "stage": "总设计方案",
-    "sortOrder": 64,
-    "name": "研发沟通要素表",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "3.22 研发评审"
-  },
-  {
-    "key": "pdf26_3_22_3",
-    "stage": "总设计方案",
-    "sortOrder": 65,
-    "name": "财经沟通要素表",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "3.22 研发评审"
-  },
-  {
-    "key": "pdf26_3_22_4",
-    "stage": "总设计方案",
-    "sortOrder": 66,
-    "name": "计划资源沟通要素表",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "3.22 研发评审"
-  },
-  {
-    "key": "pdf26_3_22_5",
-    "stage": "总设计方案",
-    "sortOrder": 67,
-    "name": "决策评审要素表",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "3.22 研发评审"
-  },
-  {
-    "key": "pdf26_3_22_6",
-    "stage": "总设计方案",
-    "sortOrder": 68,
-    "name": "内部项目合同书",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "3.22 研发评审"
-  },
-  {
     "key": "pdf26_3_22_7",
     "stage": "总设计方案",
     "sortOrder": 69,
@@ -5522,15 +5468,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "stage": "EVT",
     "sortOrder": 104,
     "name": "风险清单",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "4.17 验证评审"
-  },
-  {
-    "key": "pdf26_4_17_10",
-    "stage": "EVT",
-    "sortOrder": 105,
-    "name": "研发决策评审（原型机评审）报告",
     "isRequired": true,
     "suggestedArtifactKind": "document",
     "description": "4.17 验证评审"
@@ -6013,15 +5950,6 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "description": "5.24 研发交付评审"
   },
   {
-    "key": "pdf26_5_24_12",
-    "stage": "DVT",
-    "sortOrder": 160,
-    "name": "研发交付评审报告",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "5.24 研发交付评审"
-  },
-  {
     "key": "pdf26_6_1_1",
     "stage": "MP",
     "sortOrder": 161,
@@ -6265,30 +6193,12 @@ export const PRODUCT_DEV_FLOW_DELIVERABLES: readonly IpdTemplateDeliverableSpec[
     "description": "6.15 发布评审"
   },
   {
-    "key": "pdf26_6_15_7",
-    "stage": "MP",
-    "sortOrder": 188,
-    "name": "新增物料清单",
-    "isRequired": true,
-    "suggestedArtifactKind": "document",
-    "description": "6.15 发布评审"
-  },
-  {
     "key": "pdf26_6_15_8",
     "stage": "MP",
     "sortOrder": 189,
     "name": "中英文官网Blog",
     "isRequired": true,
     "suggestedArtifactKind": "document",
-    "description": "6.15 发布评审"
-  },
-  {
-    "key": "pdf26_6_15_9",
-    "stage": "MP",
-    "sortOrder": 190,
-    "name": "转量产评审报告",
-    "isRequired": true,
-    "suggestedArtifactKind": "release_package",
     "description": "6.15 发布评审"
   },
   {
