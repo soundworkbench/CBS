@@ -222,6 +222,7 @@ export const WARM_MAP: Record<string, WarmSpec[]> = {
   '/plm/ipd/risks': [['ipd:risks:all', 'ipdRisksList']],
   '/plm/ipd/tests': [['test-mgmt:plans:all', 'testPlansList'], ['test-mgmt:suites', 'testSuitesList']],
   '/plm/ipd/reviews': [['ipd:review-flows', 'ipdReviewFlowsList']],
+  '/plm/ipd/plan-changes': [['ipd:plan-changes:all', 'ipdPlanChangeList']],
   '/plm/ipd/schedule': [['ipd:schedule:member:all', 'ipdScheduleWeeklyLoad', { groupBy: 'member' }]],
   '/plm/plm/changes': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
   '/plm/plm/ecn': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],

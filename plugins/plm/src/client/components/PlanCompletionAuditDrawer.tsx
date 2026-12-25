@@ -231,6 +231,16 @@ export function PlanCompletionAuditDrawer({
               {summary?.t0 ?? '—'}
             </div>
           </div>
+          {!publicTask && summary && summary.changeCount > 0 && (
+            <div data-plan-audit-discount="true" style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                计划变更折算（已批准变更 {summary.changeCount} 次）
+              </div>
+              <div style={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums', marginTop: 2 }}>
+                基础完成率 {formatPlanRate(summary.baseRate)} × {summary.changeFactor}^{summary.changeCount} = {formatPlanRate(rate)}
+              </div>
+            </div>
+          )}
         </div>
 
         {loadError && (

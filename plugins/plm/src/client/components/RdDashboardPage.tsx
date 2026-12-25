@@ -360,7 +360,17 @@ export function RdDashboardPage({
                       </TableCell>
                       <TableCell>{item.productLine || '—'}</TableCell>
                       <TableCell>{item.projectGradeLabel}</TableCell>
-                      <TableCell style={NUM_CELL_STYLE}>{fmtRate(item.rate)}</TableCell>
+                      <TableCell style={NUM_CELL_STYLE}>
+                        <div>{fmtRate(item.rate)}</div>
+                        {(item.changeCount ?? 0) > 0 && (
+                          <div
+                            data-plan-discount-hint={item.projectId}
+                            style={{ fontSize: 11, color: 'var(--muted-foreground)' }}
+                          >
+                            变更 {item.changeCount} 次 · ×{item.changeFactor ?? 0.9}^{item.changeCount}
+                          </div>
+                        )}
+                      </TableCell>
                       <TableCell>
                         {item.mainDelayedReview
                           ? `${item.mainDelayedReview.label}（逾期 ${item.mainDelayedReview.overdueDays} 天）`
@@ -443,7 +453,17 @@ export function RdDashboardPage({
                         </TableCell>
                         <TableCell>{item.productLine || '—'}</TableCell>
                         <TableCell>{item.projectGradeLabel}</TableCell>
-                        <TableCell style={NUM_CELL_STYLE}>{fmtRate(item.rate)}</TableCell>
+                        <TableCell style={NUM_CELL_STYLE}>
+                          <div>{fmtRate(item.rate)}</div>
+                          {(item.changeCount ?? 0) > 0 && (
+                            <div
+                              data-plan-discount-hint={item.projectId}
+                              style={{ fontSize: 11, color: 'var(--muted-foreground)' }}
+                            >
+                              变更 {item.changeCount} 次 · ×{item.changeFactor ?? 0.9}^{item.changeCount}
+                            </div>
+                          )}
+                        </TableCell>
                         <TableCell>
                           {meta ? <StatusPill tone={meta.tone}>{meta.label}</StatusPill> : '—'}
                         </TableCell>

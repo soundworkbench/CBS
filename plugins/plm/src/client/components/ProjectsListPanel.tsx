@@ -196,8 +196,10 @@ export function useProjectColumns(
         align: 'right',
         accessor: row => row.project.planCompletionRate ?? -1,
         cell: row => {
-          const text = stageTemplateKey(row.project) === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY
-            ? '不计入考核' : formatPlanRate(row.project.planCompletionRate);
+          const isPublicTask = stageTemplateKey(row.project) === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY;
+          const text = isPublicTask ? '不计入考核' : formatPlanRate(row.project.planCompletionRate);
+          const changeCount = isPublicTask ? 0 : (row.project.planCompletionSummary?.changeCount ?? 0);
+          const changeFactor = row.project.planCompletionSummary?.changeFactor ?? 0.9;
           return (
             <button
               type="button"
@@ -214,7 +216,15 @@ export function useProjectColumns(
                 onOpenPlanAuditRef.current?.(row.project);
               }}
             >
-              {text}
+              <span>{text}</span>
+              {changeCount > 0 && (
+                <span
+                  data-plan-discount-hint={row.project.id}
+                  style={{ fontSize: 11, color: 'var(--muted-foreground)', marginLeft: 4 }}
+                >
+                  ×{changeFactor}^{changeCount}
+                </span>
+              )}
             </button>
           );
         },

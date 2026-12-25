@@ -13,6 +13,7 @@ import type {
 } from '../../shared/ipd/types';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
+import { PlanChangeRulesConfigSection } from './PlanChangeRulesConfigSection';
 import { ReviewRolePolicyConfigSection } from './ReviewRolePolicyConfigSection';
 
 export interface IpdGovernanceConfigPanelProps {
@@ -513,6 +514,8 @@ export function IpdGovernanceConfigPanel({
           </Table>
         </div>
       </section>
+
+      <PlanChangeRulesConfigSection busy={busy} />
 
       <ReviewRolePolicyConfigSection
         busy={busy}

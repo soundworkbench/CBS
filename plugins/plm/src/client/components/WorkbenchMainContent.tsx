@@ -43,6 +43,7 @@ const RequirementsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').t
 const RisksView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.RisksView));
 const ScheduleView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.ScheduleView));
 const ReviewsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.ReviewsView));
+const PlanChangesPage = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m => m.PlanChangesPage));
 const TestMgmtView = deferPanel(() => import('../test-mgmt/testMgmtBundle').then(m => m.TestMgmtView));
 const WorkboxView = deferPanel(() => import('../workbox/index').then(m => m.WorkboxView));
 const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PlanningDomainContainer));
@@ -71,6 +72,7 @@ export const mainPanels = {
   timesheet: TimesheetView,
   schedule: ScheduleView,
   reviews: ReviewsView,
+  'plan-changes': PlanChangesPage,
   workbox: WorkboxView,
   flow: ProjectsView,
   waist: PlanningDomainContainer,
@@ -598,6 +600,18 @@ function renderPanel(props: WorkbenchMainContentProps) {
         roundId={props.routeQuery?.roundId}
         nodeKey={props.routeQuery?.nodeKey}
         onOpenProjectReview={props.onOpenProjectReview}
+      />
+    );
+  }
+
+  if (nav === 'plan-changes') {
+    return (
+      <PlanChangesPage
+        projectOptions={ipdOpsProjectOptions}
+        currentUserId={currentUser?.id}
+        readOnly={props.canWrite === false}
+        onOpenProject={props.onOpenProject}
+        onToast={props.onToast}
       />
     );
   }

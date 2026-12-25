@@ -159,7 +159,8 @@ export function DomainPage(props: DomainPageProps) {
     nav === 'tests' ||
     nav === 'timesheet' ||
     nav === 'schedule' ||
-    nav === 'reviews'
+    nav === 'reviews' ||
+    nav === 'plan-changes'
   ) {
     return (
       <WorkbenchPage contentHeader onToggleMobileNav={inset ? undefined : onToggleMobileNav}

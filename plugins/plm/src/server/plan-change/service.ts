@@ -31,9 +31,9 @@ function detail(row: Row) {
 
 export async function listPlanChanges(db: Database, query: unknown) {
   const { projectId, status } = validate(listQuery, query);
-  await readProject(db, projectId);
+  if (projectId) await readProject(db, projectId);
   const rows = await requireCollection(db, REQUESTS).model.findAll({
-    where: { project_id: projectId, ...(status && { status }) }, order: [['id', 'DESC']], raw: true,
+    where: { ...(projectId && { project_id: projectId }), ...(status && { status }) }, order: [['id', 'DESC']], raw: true,
   });
   return { total: rows.length, items: rows.map(row => detail(toPlainRow(row))) };
 }

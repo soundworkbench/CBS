@@ -12,7 +12,6 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     'rd-dashboard': ['plm_get_rd_dashboard'],
     projects: [
       'ipd_projects_list', 'ipd_project_detail', 'ipd_project_update', 'ipd_node_update',
-      'ipd_plan_changes_list', 'ipd_plan_change_detail', 'ipd_plan_change_draft_create',
       'ipd_deliverables_list', 'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_project_context_get', 'ipd_project_context_upsert',
       'ipd_node_skills_list', 'ipd_node_skill_upsert', 'ipd_node_task_pack_get',
       'ipd_events_poll', 'ipd_event_ack',
@@ -29,6 +28,7 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
       'ipd_reviews_list', 'ipd_review_criteria_get', 'ipd_review_findings_submit',
       'ipd_prereview_checklist_toggle', 'ipd_node_attachment_read', 'ipd_node_comment_create', 'ipd_node_comments_list',
     ],
+    'plan-changes': ['ipd_plan_changes_list', 'ipd_plan_change_detail', 'ipd_plan_change_draft_create'],
     schedule: ['schedule_capacity_list'],
     timesheet: ['ipd_timesheet_list', 'ipd_timesheet_log'],
     'plm-parts': ['plm_parts_search', 'eng_materials_search'],

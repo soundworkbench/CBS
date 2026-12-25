@@ -12,7 +12,7 @@ const requestNo = z.string().regex(/^PC-[0-9a-f-]{36}$/);
 const expectedLockVersion = z.int().positive();
 const text = z.string().trim().min(1).max(600);
 export const listQuery = z.strictObject({
-  projectId, status: z.enum(['draft', 'pending', 'approved', 'rejected', 'withdrawn']).optional(),
+  projectId: projectId.optional(), status: z.enum(['draft', 'pending', 'approved', 'rejected', 'withdrawn']).optional(),
 });
 export const detailQuery = z.strictObject({ projectId, requestNo });
 export const transition = detailQuery.extend({ expectedLockVersion });
