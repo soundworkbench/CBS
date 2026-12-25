@@ -96,7 +96,7 @@ describe('dual-source panel', () => {
     expect(internal.compareDocumentPosition(external) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('39')).toBeTruthy();
     expect(screen.getByText('立创商城 · 凭据未配置')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'SAP-A1' }).getAttribute('href')).toBe('#plm/parts/SAP-A1');
+    expect((await screen.findByRole('link', { name: 'SAP-A1' })).getAttribute('href')).toBe('#plm/parts/SAP-A1');
     expect(screen.getByRole('link', { name: COMPANY.name }).getAttribute('href')).toBe('#plm/parts/SAP-A1');
     expect(screen.queryByRole('link', { name: '物料详情' })).toBeNull();
     const searchPanel = within(screen.getByRole('region', { name: '双源检索' }));
@@ -133,7 +133,7 @@ describe('dual-source panel', () => {
     await act(async () => pending.get('MEMS:company')!.resolve({
       ...initial, company: [{ ...COMPANY, name: '核验 MEMS' }], companyTotal: 9,
     }));
-    expect(company.getByText('核验 MEMS')).toBeTruthy();
+    expect(await company.findByText('核验 MEMS')).toBeTruthy();
     expect(company.getByText('9')).toBeTruthy();
     expect(external.getByRole('status').textContent).toContain('正在检索外部器件库');
     await act(async () => pending.get('电容:company')!.resolve(initial));
@@ -145,7 +145,7 @@ describe('dual-source panel', () => {
       pending.get('MEMS:external')!.resolve(initial);
       pending.get('电容:external')!.resolve({ ...initial, external: [] });
     });
-    expect(external.getByText(EXTERNAL.mpn, { exact: false })).toBeTruthy();
+    expect(await external.findByText(EXTERNAL.mpn, { exact: false })).toBeTruthy();
     await chooseOption(screen.getByRole('combobox', { name: '封装' }), '0603');
     expect(search).toHaveBeenLastCalledWith('MEMS', expect.objectContaining({ source: 'company', packageCode: '0603', page: 1 }));
   });

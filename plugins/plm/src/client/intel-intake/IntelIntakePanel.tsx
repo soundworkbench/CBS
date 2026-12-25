@@ -1,10 +1,10 @@
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { Input } from '@soundworkbench/workbench-kit/patterns';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { signalLineLabel } from '../../shared/product-lines';
 import { usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -66,6 +66,44 @@ export interface IntelIntakePanelProps {
   apiClient?: APIClientLike | null;
   api?: IntelIntakeApiClient;
   onToast?: (msg: string) => void;
+}
+
+const LIST_ONLY_MODES = ['list'] as const;
+const getIntelRowId = (row: IntelSignalRecord) => String(row.id);
+
+interface IntelCellCtx {
+  expandedId: number | null;
+  toggleExpand: (row: IntelSignalRecord) => void;
+}
+
+const IntelCellContext = createContext<IntelCellCtx | null>(null);
+
+function IntelExpandCell({ row }: { row: IntelSignalRecord }) {
+  const ctx = useContext(IntelCellContext);
+  return (
+    <button
+      type="button"
+      ref={(el) => {
+        const gridRow = el?.closest<HTMLElement>('[role="row"][row-id]');
+        if (gridRow) gridRow.dataset.testid = `intel-row-${row.id}`;
+      }}
+      aria-label={`展开评分卡 ${row.signal_code}`}
+      data-testid={`btn-expand-${row.id}`}
+      onClick={() => ctx?.toggleExpand(row)}
+      style={{ ...BTN_SECONDARY_STYLE, padding: 3 }}
+    >
+      {ctx?.expandedId === row.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+    </button>
+  );
+}
+
+function IntelActionCell({ row }: { row: IntelSignalRecord }) {
+  const ctx = useContext(IntelCellContext);
+  return (
+    <button type="button" onClick={() => ctx?.toggleExpand(row)} style={BTN_SECONDARY_STYLE}>
+      {ctx?.expandedId === row.id ? '收起' : '评分 / 转化'}
+    </button>
+  );
 }
 
 export function IntelIntakePanel({
@@ -260,30 +298,23 @@ export function IntelIntakePanel({
   );
   const expandedDraft = expandedRow ? draftScores[expandedRow.id] : undefined;
 
-  const columns = useMemo<readonly WorkbenchColumn<IntelSignalRecord>[]>(() => [
+  const handleDelegatedRowClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header')) return;
+    const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+    if (!rowId) return;
+    const matched = signals.find((r) => String(r.id) === rowId);
+    if (matched) toggleExpand(matched);
+  }, [signals, expandedId]);
+
+  const cellCtx: IntelCellCtx = { expandedId, toggleExpand };
+
+  const columns = useMemo<readonly CollectionColumnOption<IntelSignalRecord>[]>(() => [
+    { key: 'expand', label: '', width: 52, minWidth: 44, render: (row) => <IntelExpandCell row={row} /> },
     {
-      key: 'expand',
-      header: '',
-      cell: (row) => (
-        <button
-          type="button"
-          ref={(el) => {
-            const tr = el?.closest('tr');
-            if (tr) tr.dataset.testid = `intel-row-${row.id}`;
-          }}
-          aria-label={`展开评分卡 ${row.signal_code}`}
-          data-testid={`btn-expand-${row.id}`}
-          onClick={() => toggleExpand(row)}
-          style={{ ...BTN_SECONDARY_STYLE, padding: 3 }}
-        >
-          {expandedId === row.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        </button>
-      ),
-    },
-    {
-      key: 'signal_code',
-      header: '编号 / 来源',
-      cell: (row) => (
+      key: 'signal_code', label: '编号 / 来源', width: 140, minWidth: 120,
+      render: (row) => (
         <div>
           <div style={{ fontWeight: 600, color: TEXT_PRIMARY }}>{row.signal_code}</div>
           <div style={{ fontSize: 12, color: TEXT_MUTED }}>{INTEL_SOURCE_CHANNEL_LABELS[row.source_channel]}</div>
@@ -291,9 +322,8 @@ export function IntelIntakePanel({
       ),
     },
     {
-      key: 'product_line',
-      header: '产线 / 分类',
-      cell: (row) => (
+      key: 'product_line', label: '产线 / 分类', width: 124, minWidth: 108,
+      render: (row) => (
         <div>
           <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{row.product_line}</div>
           <div style={{ fontSize: 12, color: TEXT_MUTED }}>{INTEL_CATEGORY_LABELS[row.category]}</div>
@@ -301,19 +331,13 @@ export function IntelIntakePanel({
       ),
     },
     {
-      key: 'title',
-      header: '情报与创意标题',
-      cell: (row) => (
+      key: 'title', label: '情报与创意标题', primary: true, minWidth: 220,
+      render: (row) => (
         <div>
           <div style={{ fontWeight: 500, color: TEXT_PRIMARY }}>{row.title}</div>
           {row.summary && <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{row.summary}</div>}
           {row.source_url && (
-            <a
-              href={row.source_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, color: 'var(--primary)', marginTop: 2, textDecoration: 'none' }}
-            >
+            <a href={row.source_url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, color: 'var(--primary)', marginTop: 2, textDecoration: 'none' }}>
               来源链接 <ArrowUpRight size={11} />
             </a>
           )}
@@ -321,13 +345,10 @@ export function IntelIntakePanel({
       ),
     },
     {
-      key: 'weighted_score',
-      header: '综合价值分',
-      cell: (row) => (
-        <div style={{ minWidth: 110 }}>
-          <div data-testid={`intel-score-${row.id}`} style={{ fontWeight: 600, color: TEXT_PRIMARY, marginBottom: 4 }}>
-            {row.weighted_score.toFixed(1)}
-          </div>
+      key: 'weighted_score', label: '综合价值分', width: 136, minWidth: 120,
+      render: (row) => (
+        <div style={{ minWidth: 104 }}>
+          <div data-testid={`intel-score-${row.id}`} style={{ fontWeight: 600, color: TEXT_PRIMARY, marginBottom: 4 }}>{row.weighted_score.toFixed(1)}</div>
           <div style={{ width: '100%', height: 6, borderRadius: 99, backgroundColor: 'var(--border)', overflow: 'hidden' }}>
             <div style={{ width: `${Math.min(Math.max(row.weighted_score, 0), 100)}%`, height: '100%', backgroundColor: getScoreBarColor(row.weighted_score) }} />
           </div>
@@ -335,31 +356,18 @@ export function IntelIntakePanel({
       ),
     },
     {
-      key: 'status',
-      header: '状态',
-      cell: (row) => (
+      key: 'status', label: '状态', width: 124, minWidth: 108,
+      render: (row) => (
         <div>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-            <StatusDot status={row.status} />
-            <span>{INTEL_STATUS_LABELS[row.status]}</span>
+            <StatusDot status={row.status} /><span>{INTEL_STATUS_LABELS[row.status]}</span>
           </span>
-          {row.linked_requirement_id && (
-            <div style={{ fontSize: 12, color: 'var(--primary)', marginTop: 2 }}>需求 #{row.linked_requirement_id}</div>
-          )}
+          {row.linked_requirement_id && <div style={{ fontSize: 12, color: 'var(--primary)', marginTop: 2 }}>需求 #{row.linked_requirement_id}</div>}
         </div>
       ),
     },
-    {
-      key: 'actions',
-      header: '操作',
-      align: 'right',
-      cell: (row) => (
-        <button type="button" onClick={() => toggleExpand(row)} style={BTN_SECONDARY_STYLE}>
-          {expandedId === row.id ? '收起' : '评分 / 转化'}
-        </button>
-      ),
-    },
-  ], [expandedId]);
+    { key: 'actions', label: '操作', align: 'right', width: 120, minWidth: 104, render: (row) => <IntelActionCell row={row} /> },
+  ], []);
 
   return (
     <div className="cry-rd-root" data-testid="intel-intake-panel" style={PANEL_CARD_STYLE}>
@@ -384,67 +392,13 @@ export function IntelIntakePanel({
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8, padding: 10, borderRadius: 8, border: BORDER_SUBTLE, backgroundColor: SURFACE_MUTED }}>
-        <RdSelect
-          aria-label="按产线筛选"
-          data-testid="filter-product-line"
-          value={lineFilter}
-          onValueChange={(nextValue) => setLineFilter(nextValue as IntelProductLine | 'ALL')}
-          style={INPUT_STYLE}
-          options={[
-            { value: 'ALL', label: '全部产线' },
-            ...INTEL_PRODUCT_LINES.map((line) => ({ value: line, label: INTEL_PRODUCT_LINE_LABELS[line] })),
-          ]}
-        />
-
-        <RdSelect
-          aria-label="按来源渠道筛选"
-          data-testid="filter-source-channel"
-          value={channelFilter}
-          onValueChange={(nextValue) => setChannelFilter(nextValue as IntelSourceChannel | 'ALL')}
-          style={INPUT_STYLE}
-          options={[
-            { value: 'ALL', label: '全部来源渠道' },
-            ...INTEL_SOURCE_CHANNELS.map((ch) => ({ value: ch, label: INTEL_SOURCE_CHANNEL_LABELS[ch] })),
-          ]}
-        />
-
-        <RdSelect
-          aria-label="按分类筛选"
-          data-testid="filter-category"
-          value={categoryFilter}
-          onValueChange={(nextValue) => setCategoryFilter(nextValue as IntelCategory | 'ALL')}
-          style={INPUT_STYLE}
-          options={[
-            { value: 'ALL', label: '全部分类' },
-            ...INTEL_CATEGORIES.map((cat) => ({ value: cat, label: INTEL_CATEGORY_LABELS[cat] })),
-          ]}
-        />
-
-        <RdSelect
-          aria-label="按状态筛选"
-          data-testid="filter-status"
-          value={statusFilter}
-          onValueChange={(nextValue) => setStatusFilter(nextValue as IntelStatus | 'ALL')}
-          style={INPUT_STYLE}
-          options={[
-            { value: 'ALL', label: '全部状态' },
-            ...INTEL_STATUSES.map((st) => ({ value: st, label: INTEL_STATUS_LABELS[st] })),
-          ]}
-        />
-
+        <RdSelect aria-label="按产线筛选" data-testid="filter-product-line" value={lineFilter} onValueChange={(v) => setLineFilter(v as IntelProductLine | 'ALL')} style={INPUT_STYLE} options={[{ value: 'ALL', label: '全部产线' }, ...INTEL_PRODUCT_LINES.map((line) => ({ value: line, label: INTEL_PRODUCT_LINE_LABELS[line] }))]} />
+        <RdSelect aria-label="按来源渠道筛选" data-testid="filter-source-channel" value={channelFilter} onValueChange={(v) => setChannelFilter(v as IntelSourceChannel | 'ALL')} style={INPUT_STYLE} options={[{ value: 'ALL', label: '全部来源渠道' }, ...INTEL_SOURCE_CHANNELS.map((ch) => ({ value: ch, label: INTEL_SOURCE_CHANNEL_LABELS[ch] }))]} />
+        <RdSelect aria-label="按分类筛选" data-testid="filter-category" value={categoryFilter} onValueChange={(v) => setCategoryFilter(v as IntelCategory | 'ALL')} style={INPUT_STYLE} options={[{ value: 'ALL', label: '全部分类' }, ...INTEL_CATEGORIES.map((cat) => ({ value: cat, label: INTEL_CATEGORY_LABELS[cat] }))]} />
+        <RdSelect aria-label="按状态筛选" data-testid="filter-status" value={statusFilter} onValueChange={(v) => setStatusFilter(v as IntelStatus | 'ALL')} style={INPUT_STYLE} options={[{ value: 'ALL', label: '全部状态' }, ...INTEL_STATUSES.map((st) => ({ value: st, label: INTEL_STATUS_LABELS[st] }))]} />
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-          <Search
-            size={13}
-            style={{ position: 'absolute', left: 9, color: TEXT_MUTED, pointerEvents: 'none' }}
-          />
-          <input
-            type="search"
-            aria-label="搜索情报关键词"
-            placeholder="搜索编号 / 标题..."
-            value={searchQ}
-            onChange={(e) => setSearchQ(e.target.value)}
-            style={{ ...INPUT_STYLE, paddingLeft: 28 }}
-          />
+          <Search size={13} style={{ position: 'absolute', left: 9, color: TEXT_MUTED, pointerEvents: 'none' }} />
+          <input type="search" aria-label="搜索情报关键词" placeholder="搜索编号 / 标题..." value={searchQ} onChange={(e) => setSearchQ(e.target.value)} style={{ ...INPUT_STYLE, paddingLeft: 28 }} />
         </div>
       </div>
 
@@ -460,17 +414,26 @@ export function IntelIntakePanel({
         </div>
       )}
 
-      <div style={{ overflowX: 'auto', border: BORDER_SUBTLE, borderRadius: 8 }}>
-        <WorkbenchDataTable<IntelSignalRecord>
-          label="外部情报评分池"
-          rows={signals}
-          columns={columns}
-          rowKey={(row) => row.id}
-          selected={(row) => expandedId === row.id}
-          pagination={null}
-          loading={loading && signals.length === 0}
-          empty="暂无符合条件的情报或创意，可点击右上角「+ 录入情报/创意」或同步上游洞察中心"
-        />
+      <div style={{ overflowX: 'auto', border: BORDER_SUBTLE, borderRadius: 8 }} onClick={handleDelegatedRowClick}>
+        <IntelCellContext.Provider value={cellCtx}>
+          <CollectionView<IntelSignalRecord>
+            label="外部情报评分池"
+            manual
+            items={signals}
+            getItemId={getIntelRowId}
+            totalCount={signals.length}
+            activeId={expandedId !== null ? String(expandedId) : undefined}
+            columns={columns}
+            modes={LIST_ONLY_MODES}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
+            loading={loading && signals.length === 0}
+            loadingMessage="正在加载上游洞察情报..."
+            emptyTitle="暂无符合条件的情报或创意，可点击右上角「+ 录入情报/创意」或同步上游洞察中心"
+          />
+        </IntelCellContext.Provider>
       </div>
 
       {expandedRow && expandedDraft && (() => {
