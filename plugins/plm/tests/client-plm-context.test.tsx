@@ -518,7 +518,7 @@ describe('material tabs', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
     const govTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-plm-governance-tabs] [role="tab"]'));
-    expect(govTabs.map((t) => t.textContent?.trim())).toEqual(['规格清洗', '归一优选', '呆滞治理']);
+    expect(govTabs.map((t) => t.textContent?.trim())).toEqual(['规格清洗', '归一优选', '呆滞治理', 'SAP整改']);
     expect(govTabs[0]?.getAttribute('aria-selected')).toBe('true');
     expect(await screen.findByRole('button', { name: /清洗状态/ })).toBeTruthy();
 

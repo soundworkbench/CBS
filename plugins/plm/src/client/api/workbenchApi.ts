@@ -3,6 +3,13 @@ import '../../shared/product-lines';
 import { canceled } from './feedback';
 import type { APIClientLike } from '@nocobase/client';
 import type {
+  SapRectificationCategory,
+  SapRectificationListResponse,
+  SapRectificationScanResponse,
+  SapRectificationSeverity,
+  SapRectificationStatus,
+} from '../../shared/plm/sap-rectification';
+import type {
   PlmAvlQualApproveInput,
   PlmAvlQualApproveResponse,
   PlmBaselineDiffResponse,
@@ -1385,6 +1392,51 @@ export async function deletePlmFileMarkup(
     action: 'plmFileMarkupDelete',
     method: 'POST',
     data: { markupNo },
+  });
+  return data;
+}
+
+// ==================== SAP Rectification Weekly Audit ====================
+
+export interface SapRectificationListParams {
+  category?: SapRectificationCategory | string;
+  severity?: SapRectificationSeverity | string;
+  status?: SapRectificationStatus | 'all' | string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchSapRectificationList(
+  params?: SapRectificationListParams,
+  options?: { client?: APIClientLike | null; signal?: AbortSignal },
+): Promise<SapRectificationListResponse> {
+  const { data } = await requestAction<SapRectificationListResponse>({
+    action: 'sapRectificationList',
+    method: 'GET',
+    params: {
+      category: params?.category || undefined,
+      severity: params?.severity || undefined,
+      status: params?.status || undefined,
+      search: params?.search?.trim() || undefined,
+      page: params?.page,
+      pageSize: params?.pageSize,
+    },
+    client: options?.client,
+    signal: options?.signal,
+  });
+  return data;
+}
+
+export async function triggerSapRectificationScan(
+  options?: { client?: APIClientLike | null; signal?: AbortSignal },
+): Promise<SapRectificationScanResponse> {
+  const { data } = await requestAction<SapRectificationScanResponse>({
+    action: 'sapRectificationScan',
+    method: 'POST',
+    data: {},
+    client: options?.client,
+    signal: options?.signal,
   });
   return data;
 }

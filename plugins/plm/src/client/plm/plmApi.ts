@@ -94,6 +94,10 @@ export {
   importPlmCadBom,
   // P2-G
   fetchPlmSyncHealth,
+  // SAP Rectification
+  fetchSapRectificationList,
+  triggerSapRectificationScan,
+  type SapRectificationListParams,
 } from '../api/workbenchApi';
 
 export async function fetchTrReadiness(params: {

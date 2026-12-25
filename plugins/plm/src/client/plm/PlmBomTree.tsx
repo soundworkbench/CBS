@@ -41,7 +41,11 @@ import {
 } from '../../shared/plm/index.js';
 import type { BomLinkedDocsEntry } from '../../shared/product-workbench/types';
 import type { PlmBomCatalogItem } from '../../shared/plm/bom-catalog';
-import { fetchPlmParts } from './plmApi.js';
+import type {
+  SapRectificationBomAnomalies,
+  SapRectificationCategory,
+} from '../../shared/plm/sap-rectification';
+import { fetchPlmParts, fetchSapRectificationList } from './plmApi.js';
 import { formatBomCategoryLabel, getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { PlmBomCatalogPane } from './PlmBomCatalogPane.js';
 import { PlmBomMetaRow } from './PlmBomMetaRow.js';
@@ -151,7 +155,17 @@ export interface PlmBomTreeProps {
   onProductTypeLabelsChange?: (labels: Record<string, string | undefined>) => void;
   split3dOpen?: boolean;
   onToggleSplit3d?: (open: boolean) => void;
+  sapAnomalies?: SapRectificationBomAnomalies | null;
+  onOpenSapRectification?: () => void;
 }
+
+const BOM_SAP_ANOMALY_LABELS: Record<SapRectificationCategory, string> = {
+  qty_1000x: '用量放大千倍',
+  self_reference: 'BOM 自引用',
+  unit_mismatch: '单位错配',
+  obsolete_child_in_active_bom: '在用 BOM 挂作废子件',
+  duplicate_or_single_source: '重复与高频单源',
+};
 
 const BOM_VIEW_MODES: readonly HierarchyTreeViewMode[] = ['tree', 'single', 'rollup'];
 const BOM_ROLLUP_SUM_KEYS: readonly string[] = ['qty'];
@@ -628,6 +642,8 @@ export function PlmBomTree({
   onProductTypeLabelsChange,
   split3dOpen: controlledSplit3dOpen,
   onToggleSplit3d,
+  sapAnomalies,
+  onOpenSapRectification,
 }: PlmBomTreeProps) {
   useLayoutEffect(() => {
     ensureKitRecordsStyles();
@@ -975,6 +991,61 @@ export function PlmBomTree({
   ]);
 
   const effectiveLinkedDocs = linkedDocsBySap ?? fetchedLinkedDocs;
+
+  const [fetchedSapAnomalies, setFetchedSapAnomalies] = useState<SapRectificationBomAnomalies | null>(null);
+  useEffect(() => {
+    if (sapAnomalies !== undefined || viewMode !== 'tree' || ebomSourceMode !== 'sap' || !bomResponse) {
+      return;
+    }
+    const controller = new AbortController();
+    fetchSapRectificationList(
+      { status: 'open', page: 1, pageSize: 1 },
+      { client: apiClient, signal: controller.signal },
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setFetchedSapAnomalies(res?.bomAnomalies ?? null);
+      })
+      .catch(() => {
+        // Silent fallback: SAP rectification fetch failure must never disrupt BOM rendering.
+      });
+    return () => controller.abort();
+  }, [apiClient, bomResponse?.bom?.id, ebomSourceMode, sapAnomalies, viewMode]);
+
+  const effectiveSapAnomalies = sapAnomalies !== undefined ? sapAnomalies : fetchedSapAnomalies;
+
+  const getSapAnomalyHit = useCallback(
+    (sapCode: string) => {
+      if (!effectiveSapAnomalies) return null;
+      const sap = String(sapCode ?? '').trim();
+      if (!sap) return null;
+      const parentHit = effectiveSapAnomalies.byParentSap?.[sap];
+      const childHit = effectiveSapAnomalies.byChildSap?.[sap];
+      if (!parentHit && !childHit) return null;
+      const p0 = (parentHit?.p0 ?? 0) + (childHit?.p0 ?? 0);
+      const p1 = (parentHit?.p1 ?? 0) + (childHit?.p1 ?? 0);
+      const count = (parentHit?.count ?? 0) + (childHit?.count ?? 0);
+      const categories = Array.from(
+        new Set<SapRectificationCategory>([
+          ...(parentHit?.categories ?? []),
+          ...(childHit?.categories ?? []),
+        ]),
+      );
+      return { p0, p1, count, categories };
+    },
+    [effectiveSapAnomalies],
+  );
+
+  const handleClickSapAnomaly = useCallback(
+    (sapCode: string, hit: { p0: number; p1: number; count: number; categories: SapRectificationCategory[] }) => {
+      const catText = hit.categories.map((c) => BOM_SAP_ANOMALY_LABELS[c] ?? c).join('、');
+      onToast?.(
+        `物料 ${sapCode} 命中 ${hit.count} 项 SAP 异常（P0 ${hit.p0} · P1 ${hit.p1}）：${catText}`,
+      );
+      onOpenSapRectification?.();
+    },
+    [onOpenSapRectification, onToast],
+  );
 
   const diffCounts = bomDiff?.counts;
   const changedCount = diffCounts ? diffCounts.added + diffCounts.modified + diffCounts.removed : 0;
@@ -1403,6 +1474,38 @@ export function PlmBomTree({
                   替{subCount}
                 </button>
               )}
+              {(() => {
+                const anomaly = getSapAnomalyHit(row.sap);
+                if (!anomaly) return null;
+                const isP0 = anomaly.p0 > 0;
+                const catText = anomaly.categories
+                  .map((c) => BOM_SAP_ANOMALY_LABELS[c] ?? c)
+                  .join('、');
+                return (
+                  <button
+                    type="button"
+                    data-plm-bom-sap-anomaly={row.sap}
+                    data-severity={isP0 ? 'P0' : 'P1'}
+                    title={`SAP 异常（P0 ${anomaly.p0} · P1 ${anomaly.p1}）：${catText}，点击查看整改清单`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: 0,
+                      border: 0,
+                      background: 'transparent',
+                      cursor: 'pointer',
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleClickSapAnomaly(row.sap, anomaly);
+                    }}
+                  >
+                    <StatusPill tone={isP0 ? 'danger' : 'warn'}>
+                      {isP0 ? 'SAP异常 P0' : 'SAP异常'}
+                    </StatusPill>
+                  </button>
+                );
+              })()}
             </span>
           );
         },
@@ -1850,6 +1953,8 @@ export function PlmBomTree({
     ];
   }, [
     expandedAttachedSet,
+    getSapAnomalyHit,
+    handleClickSapAnomaly,
     handleClickSapLink,
     toggleAttachedRow,
     bomResponse?.productTypeLabels,
