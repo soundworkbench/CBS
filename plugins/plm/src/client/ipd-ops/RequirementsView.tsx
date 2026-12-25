@@ -1,14 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
-  Checkbox,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
@@ -17,8 +10,10 @@ import {
   type CollectionFilterDef,
   type CollectionFilterValues,
   type CollectionViewPreset,
+  type HierarchyTreeColumn,
+  type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
   IPD_REQ_LAYERS,
   IPD_REQ_LAYER_LABELS,
@@ -47,7 +42,6 @@ import {
 } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { RequirementsDrawer } from './RequirementsDrawer';
-import { computeOutlineNumbers, computeTreeGuides, TreeGuidesOverlay } from './TaskWbsTable';
 
 export interface IpdProjectOption {
   projectId: string;
@@ -91,10 +85,6 @@ const REQ_STATUS_TONE: Record<IpdReqStatus, 'ok' | 'info' | 'warn' | 'quiet'> = 
   pending_requester_acceptance: 'warn',
   已发布: 'ok',
 };
-
-function stopClick(event: React.MouseEvent) {
-  event.stopPropagation();
-}
 
 function projectLabelFor(projectId: string | null | undefined, map: Map<string, string>): string {
   return formatProjectDisplayName(projectId, projectId ? map.get(projectId) : undefined);
@@ -150,7 +140,6 @@ export function RequirementsView({
   const [visibleColumnKeys, setVisibleColumnKeys] = useState<readonly string[]>(DEFAULT_VISIBLE_COLUMNS);
   const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
-  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerSession, setDrawerSession] = useState(0);
@@ -231,27 +220,62 @@ export function RequirementsView({
     setSelectedIds(new Set());
   }, [filterKey, offset]);
 
-  const visibleFlat = useMemo(() => {
-    const out: Array<{ item: IpdRequirementRecord; depth: 0 | 1; childCount: number }> = [];
+  const pagedItems = useMemo(() => {
+    const out: IpdRequirementRecord[] = [];
     for (const node of pagedRoots) {
-      out.push({ item: node.item, depth: 0, childCount: node.children.length });
-      if (node.children.length > 0 && !collapsedIds.has(node.item.id)) {
-        for (const child of node.children) {
-          out.push({ item: child, depth: 1, childCount: 0 });
-        }
-      }
+      out.push(node.item);
+      for (const child of node.children) out.push(child);
     }
     return out;
-  }, [pagedRoots, collapsedIds]);
+  }, [pagedRoots]);
 
-  const outlineNos = useMemo(
-    () => computeOutlineNumbers(visibleFlat.map((r) => r.depth)),
-    [visibleFlat],
+  const treeNodes = useMemo<HierarchyTreeNode<IpdRequirementRecord>[]>(() =>
+    pagedRoots.map((node) => ({
+      id: String(node.item.id),
+      title: node.item.title,
+      subtitle: node.children.length > 0 ? `${node.children.length} 项子需求` : undefined,
+      data: node.item,
+      ...(node.children.length > 0
+        ? {
+            children: node.children.map((child) => ({
+              id: String(child.id),
+              title: child.title,
+              data: child,
+            })),
+          }
+        : {}),
+    })),
+  [pagedRoots]);
+
+  const allExpandableIds = useMemo(
+    () => pagedRoots.filter((node) => node.children.length > 0).map((node) => String(node.item.id)),
+    [pagedRoots],
   );
-  const guideInfos = useMemo(
-    () => computeTreeGuides(visibleFlat.map((r) => ({ depth: r.depth, rowKey: String(r.item.id) }))),
-    [visibleFlat],
+  const expandedIds = useMemo(
+    () => allExpandableIds.filter((id) => !collapsedIds.has(Number(id))),
+    [allExpandableIds, collapsedIds],
   );
+  const handleExpandedIdsChange = useCallback(
+    (nextIds: readonly string[]) => {
+      const nextSet = new Set(nextIds);
+      const nextCollapsed = new Set<number>();
+      for (const id of allExpandableIds) {
+        if (!nextSet.has(id)) nextCollapsed.add(Number(id));
+      }
+      setCollapsedIds(nextCollapsed);
+    },
+    [allExpandableIds],
+  );
+
+  const selectedIdStrings = useMemo(() => Array.from(selectedIds, (id) => String(id)), [selectedIds]);
+  const handleSelectedIdsChange = useCallback((ids: readonly string[]) => {
+    const next = new Set<number>();
+    for (const raw of ids) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) next.add(n);
+    }
+    setSelectedIds(next);
+  }, []);
 
   const resetFilters = () => {
     setQuery('');
@@ -262,37 +286,17 @@ export function RequirementsView({
     if (!projectId) setProjectFilter([]);
   };
 
-  const allSelected = visibleFlat.length > 0 && visibleFlat.every((r) => selectedIds.has(r.item.id));
-  const toggleSelectAll = (checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const row of visibleFlat) {
-        if (checked) next.add(row.item.id);
-        else next.delete(row.item.id);
-      }
-      return next;
-    });
-  };
-  const toggleSelectRow = (id: number, checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-
   const openCreate = () => {
     setEditing(null);
     setDrawerSession((n) => n + 1);
     setDrawerOpen(true);
   };
 
-  const openEdit = (item: IpdRequirementRecord) => {
+  const openEdit = useCallback((item: IpdRequirementRecord) => {
     setEditing(item);
     setDrawerSession((n) => n + 1);
     setDrawerOpen(true);
-  };
+  }, []);
 
   const handleCreated = (created: IpdRequirementRecord) => {
     setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
@@ -407,9 +411,60 @@ export function RequirementsView({
     if (!projectId) setProjectFilter([...(next.project ?? [])]);
   };
 
-  const visibleColumnSet = useMemo(() => new Set([...visibleColumnKeys, 'title']), [visibleColumnKeys]);
-  const visibleColumns = useMemo(() => REQ_COLUMNS.filter((col) => visibleColumnSet.has(col.key)), [visibleColumnSet]);
-  const visibleItems = useMemo(() => visibleFlat.map((r) => r.item), [visibleFlat]);
+  const treeColumns = useMemo<HierarchyTreeColumn<IpdRequirementRecord>[]>(() => [
+    {
+      key: 'project',
+      label: '所属项目',
+      render: (item) => <span className="rd-col-nowrap">{projectLabelFor(item.projectId, projectMap)}</span>,
+    },
+    {
+      key: 'reqLayer',
+      label: '层级',
+      render: (item) => <span className="rd-col-nowrap">{IPD_REQ_LAYER_LABELS[item.reqLayer]}</span>,
+    },
+    {
+      key: 'source',
+      label: '来源',
+      render: (item) => <span className="rd-col-nowrap">{item.source}</span>,
+    },
+    {
+      key: 'priority',
+      label: '优先级',
+      render: (item) => (
+        <span className="rd-col-nowrap">
+          <StatusPill tone={REQ_PRIORITY_TONE[item.priority]}>{item.priority}</StatusPill>
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      label: '状态',
+      render: (item) => (
+        <span
+          className="rd-col-nowrap"
+          data-req-row={item.reqCode}
+          onClick={(e) => {
+            e.stopPropagation();
+            openEdit(item);
+          }}
+          style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}
+        >
+          <StatusPill tone={REQ_STATUS_TONE[item.status]}>{requirementStatusLabel(item.status)}</StatusPill>
+        </span>
+      ),
+    },
+    {
+      key: 'linkedTaskCount',
+      label: '关联任务',
+      align: 'right',
+      render: (item) => <span className="rd-col-nowrap rd-align-right">{item.linkedTaskCount}</span>,
+    },
+    {
+      key: 'owner',
+      label: '负责人',
+      render: (item) => <span className="rd-col-nowrap">{item.ownerName || '—'}</span>,
+    },
+  ], [openEdit, projectMap]);
 
   return (
     <section className={embedded ? 'rd-ipd-embedded' : 'rd-ipd-page'} data-ipd-view="requirements">
@@ -428,9 +483,20 @@ export function RequirementsView({
       <CollectionView<IpdRequirementRecord>
         label="需求"
         manual
-        items={visibleItems}
+        modes={['tree']}
+        defaultDisplayMode="tree"
+        tableEngine="grid"
+        density="compact"
+        gridHeight="max(480px, calc(100vh - 280px))"
+        items={pagedItems}
         totalCount={filteredItems.length}
         getItemId={(item) => String(item.id)}
+        activeId={drawerOpen && editing ? String(editing.id) : null}
+        onActiveIdChange={(id) => {
+          if (!id) return;
+          const found = allItems.find((r) => String(r.id) === id);
+          if (found) openEdit(found);
+        }}
         views={collectionViews}
         defaultViewId="all"
         savedViews={[]}
@@ -451,6 +517,9 @@ export function RequirementsView({
         columns={REQ_COLUMNS}
         visibleColumns={visibleColumnKeys}
         onVisibleColumnsChange={setVisibleColumnKeys}
+        selectedIds={selectedIdStrings}
+        onSelectedIdsChange={handleSelectedIdsChange}
+        bulkActions={() => null}
         loading={loading && !data}
         loadingMessage="正在加载需求数据…"
         error={errorMsg || undefined}
@@ -464,81 +533,16 @@ export function RequirementsView({
             </Button>
           ) : undefined
         }
-        renderers={{
-          list: () => (
-            <div className="rd-ledger-table-wrap">
-              <Table className="rd-ledger-table" aria-label="需求列表">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="rd-col-check" onClick={stopClick}>
-                      <Checkbox
-                        aria-label="全选需求"
-                        disabled={!visibleFlat.length}
-                        checked={allSelected}
-                        onCheckedChange={(v) => toggleSelectAll(v === true)}
-                      />
-                    </TableHead>
-                    {visibleColumns.map((col) => (
-                      <TableHead
-                        key={col.key}
-                        className={col.key === 'linkedTaskCount' ? 'rd-align-right' : undefined}
-                      >
-                        {col.label}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visibleFlat.map(({ item, depth, childCount }, idx) => {
-                    const isCollapsed = collapsedIds.has(item.id);
-                    const rowKey = String(item.id);
-                    const outlineNo = outlineNos[idx] ?? String(idx + 1);
-                    const guideInfo = guideInfos[idx] ?? { hasVisibleChildren: false, stemLeft: null, passThroughs: [], elbow: null };
-                    const hasToggle = depth === 0 && childCount > 0;
-                    const contentPadLeft = depth === 0 ? 12 : 12 + depth * 22 + 14;
-                    return (
-                      <TableRow key={item.id} className={depth === 1 ? 'rd-subrow' : undefined} data-req-row={item.reqCode}
-                        data-req-outline={outlineNo} data-clickable="true" onClick={() => openEdit(item)}
-                        onMouseEnter={() => setHoveredRowKey(rowKey)} onMouseLeave={() => setHoveredRowKey(null)}>
-                        <TableCell className="rd-col-check" onClick={stopClick}>
-                          <Checkbox aria-label={`选择需求 ${item.reqCode}`} data-req-select={item.id}
-                            checked={selectedIds.has(item.id)} onCheckedChange={(v) => toggleSelectRow(item.id, v === true)} />
-                        </TableCell>
-                        {visibleColumnSet.has('title') && (
-                          <TableCell className="tree-cell rd-tree-cell" style={{ paddingLeft: 0 }}>
-                            <TreeGuidesOverlay guideInfo={guideInfo} depth={depth} rowKey={rowKey} hoveredRowKey={hoveredRowKey} contentPadLeft={contentPadLeft} />
-                            <div className="tree-content" style={{ paddingLeft: `${contentPadLeft}px` }}>
-                              {hasToggle ? (
-                                <button type="button" className="rd-tree-toggle" aria-expanded={!isCollapsed}
-                                  aria-label={`${isCollapsed ? '展开' : '折叠'}子需求 ${item.title}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setCollapsedIds((prev) => { const next = new Set(prev); if (next.has(item.id)) next.delete(item.id); else next.add(item.id); return next; });
-                                  }}>
-                                  {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                                </button>
-                              ) : null}
-                              <div style={{ minWidth: 0 }}>
-                                <div className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</div>
-                                {childCount > 0 ? <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{childCount} 项子需求</div> : null}
-                              </div>
-                            </div>
-                          </TableCell>
-                        )}
-                        {visibleColumnSet.has('project') && <TableCell className="rd-col-nowrap">{projectLabelFor(item.projectId, projectMap)}</TableCell>}
-                        {visibleColumnSet.has('reqLayer') && <TableCell className="rd-col-nowrap">{IPD_REQ_LAYER_LABELS[item.reqLayer]}</TableCell>}
-                        {visibleColumnSet.has('source') && <TableCell className="rd-col-nowrap">{item.source}</TableCell>}
-                        {visibleColumnSet.has('priority') && <TableCell className="rd-col-nowrap"><StatusPill tone={REQ_PRIORITY_TONE[item.priority]}>{item.priority}</StatusPill></TableCell>}
-                        {visibleColumnSet.has('status') && <TableCell className="rd-col-nowrap"><StatusPill tone={REQ_STATUS_TONE[item.status]}>{requirementStatusLabel(item.status)}</StatusPill></TableCell>}
-                        {visibleColumnSet.has('linkedTaskCount') && <TableCell className="rd-col-nowrap rd-align-right">{item.linkedTaskCount}</TableCell>}
-                        {visibleColumnSet.has('owner') && <TableCell className="rd-col-nowrap">{item.ownerName || '—'}</TableCell>}
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          ),
+        tree={{
+          'aria-label': '需求列表',
+          firstColumnLabel: '需求标题',
+          nodes: treeNodes,
+          columns: treeColumns,
+          stickyFirstColumn: true,
+          showOutline: false,
+          showCounts: true,
+          expandedIds,
+          onExpandedIdsChange: handleExpandedIdsChange,
         }}
         footer={!errorMsg && !(loading && !data) ? (
           <LedgerFooter

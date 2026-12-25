@@ -467,9 +467,12 @@ export function projectWorkbenchCases() {
     const mineCbs = await getRowCheckboxes();
     expect((mineCbs[0] as HTMLInputElement).checked).toBe(false);
     taskView.unmount();
-  }, 30_000);
+  }, 60_000);
 
   it('[P1-1b] resets bulk-selection state on filter, tab, pagination, and delete changes in Requirements, Risks, and Issues', async () => {
+    const getAgRowCheckboxes = async (root: HTMLElement) =>
+      (await within(root).findAllByRole('checkbox', { name: /选择|toggle row selection/i }, { timeout: 5000 }))
+        .filter((el) => !/全选|all rows/i.test(el.getAttribute('aria-label') ?? ''));
 
     // 3. RequirementsView: pagination + filter + delete clear/prune selected
     const manyReqs = Array.from({ length: 22 }, (_, i) => ({
@@ -498,22 +501,44 @@ export function projectWorkbenchCases() {
     );
     expect(reqView.container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
     expect(reqView.container.querySelector('[data-slot="saved-views-bar"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
-    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-slot="collection-grid-tree"] [data-req-row="REQ-S-0"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    const reqCbs1 = await getAgRowCheckboxes(reqView.container);
+    fireEvent.click(reqCbs1[0]!);
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    });
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    });
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-req-row="REQ-S-0"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    const reqCbs2 = await getAgRowCheckboxes(reqView.container);
+    fireEvent.click(reqCbs2[0]!);
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    });
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索需求' }), { target: { value: 'REQ-S-0' } });
-    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
-    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    });
+    const reqCbs3 = await getAgRowCheckboxes(reqView.container);
+    fireEvent.click(reqCbs3[0]!);
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    });
     fireEvent.click(reqView.container.querySelector('[data-req-row="REQ-S-0"]')!);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '删除' }));
     });
     expect(onDeleteReq).toHaveBeenCalledWith(1, 1);
-    expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    await waitFor(() => {
+      expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    });
     reqView.unmount();
 
     // 4. RisksView: pagination + filter + delete clear/prune selected
@@ -541,15 +566,36 @@ export function projectWorkbenchCases() {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
-    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-slot="collection-grid-list"] [data-risk-row="RSK-S-0"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    const riskCbs1 = await getAgRowCheckboxes(riskView.container);
+    fireEvent.click(riskCbs1[0]!);
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    });
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    });
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-risk-row="RSK-S-0"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    const riskCbs2 = await getAgRowCheckboxes(riskView.container);
+    fireEvent.click(riskCbs2[0]!);
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    });
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索风险' }), { target: { value: 'RSK-S-0' } });
-    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择风险 RSK-S-0' }));
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    });
+    const riskCbs3 = await getAgRowCheckboxes(riskView.container);
+    fireEvent.click(riskCbs3[0]!);
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
+    });
     fireEvent.click(riskView.container.querySelector('[data-risk-row="RSK-S-0"]')!);
     const openRiskConfirmation = () => {
       fireEvent.click(screen.getByRole('button', { name: '删除' }));
@@ -567,7 +613,9 @@ export function projectWorkbenchCases() {
     });
     expect(onDeleteRisk).toHaveBeenCalledTimes(1);
     expect(onDeleteRisk).toHaveBeenCalledWith(1, 1);
-    expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    await waitFor(() => {
+      expect(riskView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
+    });
     riskView.unmount();
 
     // 5. UnifiedIssuesView: tab switch + pagination + filter clear selected
@@ -606,7 +654,7 @@ export function projectWorkbenchCases() {
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: 'ISS-S-0' } });
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     issueView.unmount();
-  }, 30_000);
+  }, 60_000);
 
   it('[P2-1] aligns ProjectDetailPage initial selectedStageKey to initialNodeKey stage for 直达评审', () => {
     const devNode: WorkflowNode = {

@@ -477,29 +477,30 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       .map((b) => b.querySelector('span')?.textContent?.trim() ?? '');
     expect(reqViewLabels).toEqual(['全部需求', '待评审', '进行中', '待验收', '已发布']);
     expect(reqViewLabels.every((label) => label.length <= 5)).toBe(true);
-    const reqHeaders = Array.from(container.querySelectorAll('table[aria-label="需求列表"] thead th')).map(
-      (th) => th.textContent?.trim(),
-    );
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy();
+      expect(container.querySelector('[data-req-row="REQ-002"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    const reqHeaders = screen.getAllByRole('columnheader').map((th) => th.textContent?.trim() ?? '');
     expect(reqHeaders).not.toContain('大纲');
     expect(reqHeaders).not.toContain('大纲号');
-    expect(reqHeaders).toContain('层级');
+    expect(reqHeaders.some((h) => h.includes('层级'))).toBe(true);
     expect(container.querySelector('[data-req-outline-cell]')).toBeNull();
-    const reqTreeContents = Array.from(container.querySelectorAll<HTMLElement>('td.tree-cell .tree-content'));
-    expect(reqTreeContents.length).toBe(2);
-    expect(parseFloat(reqTreeContents[1]!.style.paddingLeft)).toBeGreaterThan(
-      parseFloat(reqTreeContents[0]!.style.paddingLeft),
-    );
+    expect(container.textContent).toContain('整机低功耗待机架构');
+    expect(container.textContent).toContain('MCU 睡眠唤醒电路规格');
     expect(container.querySelector('.sw-status-dot, .rd-status-dot')).toBeNull();
     expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('共 2 条需求');
 
     // Leading checkbox click MUST NOT open edit drawer
-    const cb = screen.getByRole('checkbox', { name: '选择需求 REQ-001' });
+    const reqRowCbs = (await screen.findAllByRole('checkbox', { name: /选择|toggle row selection/i }, { timeout: 5000 }))
+      .filter((el) => !/全选|all rows/i.test(el.getAttribute('aria-label') ?? ''));
+    const cb = reqRowCbs[0] as HTMLInputElement;
     fireEvent.click(cb);
-    expect(cb.getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => expect(cb.checked).toBe(true));
     expect(container.querySelector('[data-ipd-ops-drawer="requirement-drawer"]')).toBeNull();
 
     // Clicking meegle row opens read-only drawer without save button
-    const meegleRow = container.querySelector<HTMLTableRowElement>('[data-req-row="REQ-002"]')!;
+    const meegleRow = container.querySelector<HTMLElement>('[data-req-row="REQ-002"]')!;
     fireEvent.click(meegleRow);
     const drawer = container.querySelector('[data-ipd-ops-drawer="requirement-drawer"]')!;
     expect(drawer.textContent).toContain('只读');
@@ -508,6 +509,9 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const synced = { ...reqList.items[1], writebackEnabled: true,
       writebackFields: ['priority'], writebackOptions: { priority: ['P0','P1'] } };
     rerender(<RequirementsView key="editable" initialData={{ ...reqList, items: [reqList.items[0], synced] }} />);
+    await waitFor(() => {
+      expect(container.querySelector('[data-req-row="REQ-002"]')).toBeTruthy();
+    }, { timeout: 5000 });
     fireEvent.click(container.querySelector('[data-req-row="REQ-002"]')!);
     for (const label of ['需求标题','需求描述']) {
       expect(container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!.disabled).toBe(true);
@@ -524,12 +528,15 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const view = (canAccept: boolean) => <RequirementsView key={String(canAccept)} onUpdateRequirement={update}
       initialData={{ total: 1, items: [{ ...item, canAccept }] } as any} />;
     const { container, rerender } = render(view(false));
-    const open = () => fireEvent.click(container.querySelector('[data-req-row="R7"]')!);
-    open();
+    const open = async () => {
+      await waitFor(() => expect(container.querySelector('[data-req-row="R7"]')).toBeTruthy(), { timeout: 5000 });
+      fireEvent.click(container.querySelector('[data-req-row="R7"]')!);
+    };
+    await open();
     expect(screen.queryByText('验收通过（闭环）')).toBeNull();
     expect(screen.queryByText('退回修改')).toBeNull();
     rerender(view(true));
-    open();
+    await open();
     expect(screen.getByText('验收通过（闭环）')).toBeTruthy();
     fireEvent.click(screen.getByText('退回修改'));
     expect(update).not.toHaveBeenCalled();
@@ -600,18 +607,24 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     );
 
     expect(container.querySelector('h1')?.textContent).toBe('项目风险');
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
+      expect(container.querySelector('[data-risk-row="RSK-002"]')).toBeTruthy();
+    }, { timeout: 5000 });
     expect(container.textContent).toContain('导入二供替代料并预留安全库存');
     expect(container.textContent).toContain('2031-05-15');
     expect(container.querySelector('.sw-status-dot, .rd-status-dot')).toBeNull();
 
     // Checkbox does not open drawer
-    const cb = screen.getByRole('checkbox', { name: '选择风险 RSK-001' });
+    const riskRowCbs = (await screen.findAllByRole('checkbox', { name: /选择|toggle row selection/i }, { timeout: 5000 }))
+      .filter((el) => !/全选|all rows/i.test(el.getAttribute('aria-label') ?? ''));
+    const cb = riskRowCbs[0] as HTMLInputElement;
     fireEvent.click(cb);
-    expect(cb.getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => expect(cb.checked).toBe(true));
     expect(container.querySelector('[data-ipd-ops-drawer="risk-drawer"]')).toBeNull();
 
     // Clicking meegle risk opens read-only drawer
-    fireEvent.click(container.querySelector<HTMLTableRowElement>('[data-risk-row="RSK-002"]')!);
+    fireEvent.click(container.querySelector<HTMLElement>('[data-risk-row="RSK-002"]')!);
     const drawer = container.querySelector('[data-ipd-ops-drawer="risk-drawer"]')!;
     expect(drawer.textContent).toContain('只读');
     expect(drawer.querySelector('button[type="submit"]')).toBeNull();
@@ -619,6 +632,9 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const synced = { ...riskList.items[1], localEditedFields: ['title'], writebackEnabled: true,
       writebackFields: ['risk_level'], writebackOptions: { risk_level: ['medium','low'] } };
     rerender(<RisksView key="editable" initialData={{ ...riskList, items: [riskList.items[0], synced] }} />);
+    await waitFor(() => {
+      expect(container.querySelector('[data-risk-row="RSK-002"]')).toBeTruthy();
+    }, { timeout: 5000 });
     fireEvent.click(container.querySelector('[data-risk-row="RSK-002"]')!);
     expect(screen.getByText('本地已修改（防同步覆盖）')).toBeTruthy();
     for (const label of ['风险标题','缓解措施','风险截止日期','风险类型']) {

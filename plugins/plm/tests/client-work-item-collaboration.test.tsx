@@ -337,6 +337,7 @@ describe('Work item collaboration frontend wiring (Batch 2)', () => {
     setWorkItemCollabApiClient({ request: collabReq } as any);
 
     const { container } = render(<RisksView projectId="PRJ-01" initialData={baseRiskData} />);
+    await vi.waitFor(() => expect(container.querySelector('[data-risk-row="RSK-2026-091"]')).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(container.querySelector('[data-risk-row="RSK-2026-091"]')!);
 
     const riskDialog = await screen.findByRole('dialog', { name: 'RSK-2026-091 · 风险详情' });
