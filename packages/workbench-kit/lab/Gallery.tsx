@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Search, X } from '../src/shared-icons'
+import { AnnotationCanvasOverlay, useAnnotations } from './Annotations'
 import { CollectionSample } from './Collection'
 import { FeedSample } from './Feed'
 import { Foundation } from './Foundation'
@@ -199,6 +200,7 @@ export function Gallery({ initialPage = 'foundation', standalone = false }: {
   standalone?: boolean
 }) {
   const { page, scene: chosen, open, setScene, getParam, setParam } = useNavigation(initialPage)
+  const annotations = useAnnotations()
   const [retrying, setRetrying] = React.useState(false)
   const scene = retrying ? 'loading' : chosen
   const frame = React.useRef<HTMLDivElement>(null)
@@ -231,24 +233,33 @@ export function Gallery({ initialPage = 'foundation', standalone = false }: {
     opened.current = false
   }, [page, target])
 
+  const openPage = React.useCallback((next: PageKey, link?: Parameters<typeof open>[1]) => {
+    if (next === page && !link) return
+    opened.current = pageHref(next, link) !== location.search + location.hash
+    open(next, link)
+  }, [open, page])
+
+  React.useEffect(() => {
+    annotations?.syncNavigation(page, openPage)
+  }, [annotations, page, openPage])
+
   const showcase: Showcase = {
     page, standalone, scene, setScene, getParam, setParam,
     retry: () => setRetrying(true),
-    open(next, link) {
-      if (next === page && !link) return
-      opened.current = pageHref(next, link) !== location.search + location.hash
-      open(next, link)
-    },
+    open: openPage,
   }
   const Main = standalone ? 'main' : 'div'
 
   return <ShowcaseContext.Provider value={showcase}>
     <div className="lab-frame" ref={frame}>
       <Navigation page={page} />
-      <Main className="lab-content" id="lab-content" tabIndex={-1} ref={main as React.Ref<never>}>
-        {/* Each scene starts afresh, so an example can take its data from the scene it mounts with. */}
-        <Content key={page + ':' + scene} />
-      </Main>
+      <div className="sw-ann-stage">
+        <Main className="lab-content" id="lab-content" tabIndex={-1} ref={main as React.Ref<never>}>
+          {/* Each scene starts afresh, so an example can take its data from the scene it mounts with. */}
+          <Content key={page + ':' + scene} />
+        </Main>
+        <AnnotationCanvasOverlay page={page} canvasRef={main} />
+      </div>
     </div>
   </ShowcaseContext.Provider>
 }
