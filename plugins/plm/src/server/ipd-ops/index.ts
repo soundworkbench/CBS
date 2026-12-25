@@ -1,5 +1,5 @@
 export * from './actions';
-export { deleteIpdIssue, deleteIpdProject } from './soft-delete';
+export { batchDeleteIpdProjects, deleteIpdIssue, deleteIpdProject, listIpdProjectRecycleBin, restoreIpdProject } from './soft-delete';
 export * from './collections';
 export * from './derive-service';
 export * from './entity-links';

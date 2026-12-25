@@ -609,6 +609,23 @@ describe('Path A server outbox', () => {
     await expect(edit('Stale')).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
   });
 
+  it('rejects writeback enqueue and dispatch for a deleted project and protects restore audits', async () => {
+    await enable();
+    await edit();
+    await pg.exec("UPDATE rd_projects SET deleted_at=now()");
+    await pg.transaction(tx => enqueueEdits(db, tx, actor, [{
+      kind: 'project', row: { source: 'meegle', data_source: 'live', work_item_id: 'P1', name: 'Changed' },
+      patch: { name: 'Next', lock_version: 3 },
+    }]));
+    expect(await jobs()).toHaveLength(1);
+    expect(await claimWriteback(db, {})).toEqual([]);
+    await pg.exec("INSERT INTO rd_node_audit_logs (action) VALUES ('project_restored')");
+    await expect(pg.exec("UPDATE rd_node_audit_logs SET action='update' WHERE action='project_restored'"))
+      .rejects.toThrow('immutable deletion');
+    await expect(pg.exec("DELETE FROM rd_node_audit_logs WHERE action='project_restored'"))
+      .rejects.toThrow('immutable deletion');
+  });
+
   it('rejects wrong space, type, delete and non-allowlisted fields in PG and before dispatch', async () => {
     await enable();
     await updateIpdProject(db, { projectId: 'P1', expectedLockVersion: 1, name: 'New', grade: 'S' }, actor);

@@ -14,6 +14,13 @@ export async function projectBlockers(db: Database, project: Row, nodes: Row[], 
   const checks: [string, string, Row][] = [
     ...Object.entries({ tasks: '任务', issues: '问题', risks: '风险', requirements: '需求', timesheets: '工时' })
       .map(([name, label]): [string, string, Row] => ['rd_ipd_' + name, label, { project_id: code }]),
+    ['rd_ipd_formal_review_rounds', '正式评审轮次', { project_id: code }],
+    ['rd_ipd_formal_review_items', '正式评审会签', { project_id: code }],
+    ['rd_ipd_project_contexts', '项目定稿基线', { project_id: code }],
+    ['rd_ipd_review_findings', '评审发现', { project_id: code }],
+    ['rd_plm_draft_boms', '草稿 EBOM', { project_id: code }],
+    ...['launch_plans', 'value_propositions', 'sales_kits', 'first_orders']
+      .map((name): [string, string, Row] => ['rd_gtm_' + name, 'GTM', { project_id: project.id }]),
     ['rd_test_plans', '测试计划', { project_id: code }],
     ['rd_prereview_runs', '审批评审', { project_work_item_id: code }],
     ['rd_node_deliverables', 'BOM/图档或交付物', { project_work_item_id: code }],
@@ -46,14 +53,16 @@ export async function projectBlockers(db: Database, project: Row, nodes: Row[], 
   });
   if (checklists?.map(toPlain).some(r => r.is_checked || r.checked_at || r.evidence_note ||
     (r.verdict && r.verdict !== 'pending'))) found.add('审批评审');
-  const activeLeafCount = nodes.filter(n => !n.is_summary && n.status === 'in_progress').length;
-  if (activeLeafCount > 1 || nodes.some(n =>
-    n.source !== 'native' ||
+  const active = nodes.filter(n => !n.archived && !n.deleted_at);
+  const activeLeafCount = active.filter(n => !n.is_summary && ['in_progress', 'doing'].includes(n.status)).length;
+  if (activeLeafCount > 1 || active.some(n =>
+    (n.source !== 'native' && !(project.source === 'meegle' && n.source === 'meegle')) ||
+    Boolean(n.raw_json?.af || n.raw_json?.as || n.raw_json?.dv?.some((item: Row) => item.f?.length)) ||
     Boolean(n.actual_end) ||
     Boolean(n.completed_at) ||
     Number(n.progress_done ?? 0) > 0 ||
     Number(n.actual_progress ?? 0) > 0 ||
-    !['not_started', 'in_progress', 'skipped'].includes(String(n.status ?? ''))
+    !['not_started', 'in_progress', 'doing', 'skipped'].includes(String(n.status ?? ''))
   )) found.add('已有流程进展');
   const targets = new Set(nodes.map(n => String(n.id)));
   const cards = await db.getCollection('rd_feishu_approval_cards')?.model.findAll({

@@ -114,9 +114,9 @@ export async function insertEvents(db: Database, transaction: unknown, events: (
       e.parent_external_id,e.local_version,e.operation,e.changed_fields_json,e.before_json,e.after_json,
       e.actor_user_id,e.source_channel,e.echo_fingerprint,e.idempotency_key
     FROM jsonb_populate_recordset(NULL::rd_meegle_writeback_outbox,$1::jsonb) e
-    JOIN rd_projects p ON p.work_item_id=e.project_id AND p.source='meegle' AND p.data_source='live'
+    JOIN rd_projects p ON p.work_item_id=e.project_id AND p.source='meegle' AND p.data_source='live' AND p.deleted_at IS NULL
     WHERE e.operation IN ('update','create','update_node') OR EXISTS (
-      SELECT 1 FROM rd_ipd_tasks t WHERE t.source_system='meegle' AND t.external_item_type='04'
+      SELECT 1 FROM rd_ipd_tasks t WHERE t.deleted_at IS NULL AND t.source_system='meegle' AND t.external_item_type='04'
         AND t.project_id=e.project_id AND t.external_work_item_id=e.parent_external_id)
     ON CONFLICT (idempotency_key) DO NOTHING`, { transaction, bind: [JSON.stringify(events)] });
 }

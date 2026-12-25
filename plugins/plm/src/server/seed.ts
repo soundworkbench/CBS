@@ -108,7 +108,7 @@ export async function seedWorkbenchCollections(
   // 2. Idempotent RD seed: ONLY when rd_projects count === 0 (NEVER overwrite live Meegle data!)
   const projCol = db.getCollection('rd_projects');
   if (projCol) {
-    const existingProjCount = await projCol.model.count();
+    const existingProjCount = await (projCol.model.unscoped?.() ?? projCol.model).count();
     if (existingProjCount === 0) {
       const rdSeed = loadBundledJson<RdSnapshotPayload>('dev-meegle-snapshot.json');
       const roadmapById = new Map<string, RoadmapItem>(

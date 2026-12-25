@@ -227,6 +227,13 @@ export class ProjectScope {
   denied = false;
   constructor(readonly source: Database, private viewer: ProjectViewer) {}
 
+  // Deleted projects are intentionally absent from the active membership cache.
+  async allowsDeletedProject(project: Row) {
+    const { displayName } = await this.visible();
+    return participatesInProject(project, { ...this.viewer, displayName }) ||
+      str(project.deleted_by_user_id) === this.viewer.userId;
+  }
+
   canWriteDeliverables(userId = this.viewer.userId) {
     return userId === this.viewer.userId && WORKBENCH_WRITE_ALLOWED_ROLES.some(role => this.viewer.roles.includes(role));
   }

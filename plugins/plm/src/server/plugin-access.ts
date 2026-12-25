@@ -35,6 +35,10 @@ import { QMS_BRIDGE_ACTION_NAMES, QMS_BRIDGE_READ_ROLES } from './qms-bridge';
 import { SAP_RECTIFICATION_ACTION_NAMES } from '../shared/plm/sap-rectification';
 import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 
+export const PROJECT_DELETION_ACTIONS = [
+  'ipdProjectDelete', 'ipdProjectBatchDelete', 'ipdProjectRestore', 'ipdProjectRecycleBinList',
+];
+
 export const WORKBENCH_RESOURCE = 'plmWorkbench';
 // Compatibility alias for at least seven days after release (keep until 2026-12-31 or later) for schedulers, scripts and cached clients.
 export const LEGACY_WORKBENCH_RESOURCE = 'rdWorkbench';
@@ -97,7 +101,7 @@ export const LOGGED_IN_ACTIONS = [
   ...IPD_LOGGED_IN_ACTION_NAMES,
   // IPD-Ops (WBS Tasks, Unified Issues, Lightweight Daily Timesheet, Requirements, Risks, Reviews, Weekly Schedule)
   'ipdTasksList', 'ipdTasksCreate', 'ipdTasksUpdate', 'ipdTasksDelete',
-  'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesDelete', 'ipdProjectDelete', 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
+  'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesDelete', ...PROJECT_DELETION_ACTIONS, 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
   'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
   'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
   'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
@@ -151,7 +155,7 @@ export const PUBLIC_CALLBACK_ACTIONS = [
 // Only handlers with configurable role checks need a policy snapshot. In particular, static
 // blueprints and unrelated cached summaries must never depend on the platform config table.
 export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
-  ...ACCESS_CONTROL_ACTION_NAMES.filter(name => name !== 'accessProfileMe'),
+  ...ACCESS_CONTROL_ACTION_NAMES,
   ...configActions, ...complaintActions, ...reminderActions, ...PART_SELECTOR_ACTION_NAMES,
   ...GIT_VAULT_ACTION_NAMES, ...QMS_BRIDGE_ACTION_NAMES, ...BATCH_SPEC_ACTIONS, ...ALL_TEST_MGMT_ACTION_NAMES,
   'mcpKeysList', 'mcpAdminKeysList', 'mcpAdminKeyRevoke', 'mcpAdminAuditList',
@@ -167,7 +171,7 @@ export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
   'ipdNodeUpdate', 'ipdDeliverableBind', 'ipdPreReviewToggle', 'ipdFormalReviewStart', 'ipdFormalReviewSubmit',
   'ipdFormalReviewGet', 'ipdProjectTeamSave', 'ipdTrDecide', 'ipdFeishuCardSend',
   'ipdProjectRematch', 'ipdProjectRematchRollback', 'ipdReviewRolePolicySave', 'ipdReviewRolePolicyGet',
-  'ipdTasksDelete', 'ipdIssuesDelete', 'ipdProjectDelete', 'ipdTasksCreate', 'ipdTasksUpdate',
+  'ipdTasksDelete', 'ipdIssuesDelete', ...PROJECT_DELETION_ACTIONS, 'ipdTasksCreate', 'ipdTasksUpdate',
   'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition', 'ipdWorkItemHistory', 'ipdIssueDueRemindersRun',
   'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
   'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',

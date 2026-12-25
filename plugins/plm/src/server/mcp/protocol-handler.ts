@@ -37,7 +37,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '1. 权限实时继承自您的数据库账号角色，变更或降权立即生效；只读角色仅暴露查询工具，财务受控域仅向授权财务视图角色开放。',
   '2. 所有编辑工具须先查询获取最新 lockVersion / expectedLockVersion（乐观锁并发控制），严禁提交个人邮箱、手机号或个人标识。',
   '3. 对飞书同步项目与任务的编辑会自动写入 local_edited_fields 防覆盖保护，后续同步不会覆盖本地修改。',
-  '4. 硬删除、权限/白名单变更、系统配置及密钥签发吊销均属安全红线，永久禁止经由 MCP 执行。',
+  '4. 硬删除、项目软删除、批量删除与回收站恢复、权限/白名单变更、系统配置及密钥签发吊销均属安全红线，永久禁止经由 MCP 执行。',
 ].join('\n');
 
 export interface McpProtocolHandlerOptions {

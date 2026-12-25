@@ -131,6 +131,28 @@ describe('PLM platform access policies', () => {
     }
   });
 
+  it('returns the current project deletion capability and protects all recycle actions', async () => {
+    const db = createWiringMockDb();
+    const app = { ...createWiringMockApp(db), resourceManager: {} };
+    const plugin = new PluginRdWorkbenchServer(app);
+    await plugin.load();
+    try {
+      for (const name of ['ipdProjectDelete', 'ipdProjectRestore', 'ipdProjectBatchDelete', 'ipdProjectRecycleBinList']) {
+        expect(PLM_POLICY_ACTIONS.has(name)).toBe(true);
+        expect((await app.invokeAction(name, { user: null })).status).toBe(401);
+      }
+      const profile = async () => (await app.invokeAction('accessProfileMe')).body.capabilities;
+      expect(await profile()).toMatchObject({ canDeleteProject: true, canManageAccess: false });
+      const original = db.sequelize.query;
+      Object.assign(db.sequelize, { query: (sql: string, options?: { bind?: unknown[] }) =>
+        sql.includes('rbac_policies') ? [[{ payload: { rules: [rule('ipd.project_delete', [])] } }], {}]
+          : original(sql, options) });
+      expect(await profile()).toMatchObject({ canDeleteProject: false, canManageAccess: false });
+    } finally {
+      await plugin.afterDisable();
+    }
+  });
+
   it('rechecks policy before serving a warm read and skips unrelated actions', async () => {
     const db = createWiringMockDb();
     const app = { ...createWiringMockApp(db), resourceManager: {} };

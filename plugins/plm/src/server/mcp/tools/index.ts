@@ -265,6 +265,7 @@ const assigneeProperties = {
 /**
  * Complete governed MCP tool catalog.
  * HARD-BLOCKED REDLINES (NEVER REGISTERED):
+ * - 项目软删除、批量删除与回收站恢复永久禁止经 MCP 调用
  * - ZERO hard-delete / drop tools
  * - ZERO access-control / role / allowlist mutation tools
  * - ZERO system-config / sunset-command tools

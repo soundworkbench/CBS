@@ -77,6 +77,7 @@ export interface WorkbenchCapabilities {
   canManageAccess: boolean;
   canViewBlueprint: boolean;
   canViewBusinessFinancials: boolean;
+  canDeleteProject: boolean;
   canFreezeBaseline: boolean;
   canManageCapacity: boolean;
   canManageTrl: boolean;
@@ -96,6 +97,7 @@ export const DEFAULT_READONLY_CAPABILITIES: Readonly<WorkbenchCapabilities> = Ob
   canManageAccess: false,
   canViewBlueprint: false,
   canViewBusinessFinancials: false,
+  canDeleteProject: false,
   canFreezeBaseline: false,
   canManageCapacity: false,
   canManageTrl: false,
@@ -218,6 +220,7 @@ export function computeWorkbenchCapabilities(
     canManageAccess: isAdmin,
     canViewBlueprint,
     canViewBusinessFinancials,
+    canDeleteProject: false, // Only the server can evaluate the configured project policy.
     canFreezeBaseline: isAdmin || isPmo,
     canManageCapacity: isAdmin || isPmo,
     canManageTrl: isAdmin || isPmo || isPlmAdmin,

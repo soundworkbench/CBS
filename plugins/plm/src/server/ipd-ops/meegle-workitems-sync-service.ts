@@ -21,14 +21,14 @@ const ISSUE_TYPE_TO_SOURCE: Record<'06' | '10' | '11', 'software_bug' | 'hardwar
   '11': 'customer_complaint',
 };
 
-function isNativeProjectId(
+function isProtectedProject(
   projectId: string | null | undefined,
-  nativeProjectIds: ReadonlySet<string>,
+  protectedProjects: ReadonlySet<string>,
 ): boolean {
   const clean = (projectId ?? '').trim();
   if (!clean) return false;
   if (clean.toUpperCase().startsWith('NAT-')) return true;
-  return nativeProjectIds.has(clean);
+  return protectedProjects.has(clean);
 }
 
 function isNativeCode(code: string | null | undefined): boolean {
@@ -40,24 +40,24 @@ function makeCode(prefix: string, externalId: string, maxLen = 60): string {
   return `${prefix}-${safe}`.slice(0, maxLen);
 }
 
-async function loadNativeProjectIds(
+async function loadProtectedProjects(
   db: Database,
   txOpts: Record<string, unknown>,
 ): Promise<Set<string>> {
   const out = new Set<string>();
   const col = db.getCollection('rd_projects');
   if (!col?.model || typeof col.model.findAll !== 'function') return out;
-  try {
-    const rows = await col.model.findAll(txOpts);
-    for (const r of rows) {
-      const p = toPlain(r);
-      const isNative = p.source === 'native' || p.data_source === 'native';
-      if (!isNative) continue;
-      if (p.work_item_id) out.add(String(p.work_item_id).trim());
-      if (p.id !== undefined && p.id !== null) out.add(String(p.id).trim());
-    }
-  } catch {
-    // Graceful fallback: NAT-* prefix check still applies
+  // A concurrent delete must wait until the incoming links commit and become visible to its blockers.
+  const model = col.model.unscoped?.() ?? col.model;
+  const rows = await model.findAll({
+    ...txOpts, attributes: ['id', 'work_item_id', 'source', 'data_source', 'deleted_at'],
+    order: [['work_item_id', 'ASC']], lock: txOpts.transaction ? 'SHARE' : false,
+  });
+  for (const r of rows) {
+    const p = toPlain(r);
+    if (p.deleted_at == null && p.source !== 'native' && p.data_source !== 'native') continue;
+    if (p.work_item_id) out.add(String(p.work_item_id).trim());
+    if (p.id != null) out.add(String(p.id).trim());
   }
   return out;
 }
@@ -162,7 +162,7 @@ export async function syncMeegleWorkItemsToDb(
     const txOpts = transaction ? { transaction } : {};
     // Keep omitted assignment fields undefined on updates. Only inserts need a default name.
     const assignment = incomingAssignments(db, transaction);
-    const nativeProjectIds = await loadNativeProjectIds(db, txOpts);
+    const protectedProjects = await loadProtectedProjects(db, txOpts);
 
     // ---- Stream 1: Requirements (02) ----
     if (payload.requirements && payload.requirements.length > 0) {
@@ -198,11 +198,12 @@ export async function syncMeegleWorkItemsToDb(
       }> = [];
 
       for (const [index, item] of payload.requirements.entries()) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.reqCode)) {
+        const existingMeegle = byExtId.get(item.externalWorkItemId);
+        if (isProtectedProject(item.projectId, protectedProjects) ||
+            isProtectedProject(existingMeegle?.project_id, protectedProjects) || isNativeCode(item.reqCode)) {
           reqCounts.skipped += 1;
           continue;
         }
-        const existingMeegle = byExtId.get(item.externalWorkItemId);
         const reqCode =
           existingMeegle?.req_code ||
           item.reqCode ||
@@ -343,11 +344,12 @@ export async function syncMeegleWorkItemsToDb(
       }
 
       for (const [index, item] of payload.risks.entries()) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.riskCode)) {
+        const existingMeegle = byExtId.get(item.externalWorkItemId);
+        if (isProtectedProject(item.projectId, protectedProjects) ||
+            isProtectedProject(existingMeegle?.project_id, protectedProjects) || isNativeCode(item.riskCode)) {
           riskCounts.skipped += 1;
           continue;
         }
-        const existingMeegle = byExtId.get(item.externalWorkItemId);
         const riskCode =
           existingMeegle?.risk_code ||
           item.riskCode ||
@@ -468,11 +470,12 @@ export async function syncMeegleWorkItemsToDb(
       const candidateLinkRows: Record<string, any>[] = [];
 
       for (const item of orderedTasks) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.taskCode)) {
+        const existingMeegle = byExtId.get(item.externalWorkItemId);
+        if (isProtectedProject(item.projectId, protectedProjects) ||
+            isProtectedProject(existingMeegle?.project_id, protectedProjects) || isNativeCode(item.taskCode)) {
           taskCounts.skipped += 1;
           continue;
         }
-        const existingMeegle = byExtId.get(item.externalWorkItemId);
         if (!existingMeegle && item.externalItemType === '12' &&
             deferredParents.has(item.externalParentWorkItemId ?? '')) {
           deferRead(taskCounts, item.externalWorkItemId);
@@ -601,7 +604,7 @@ export async function syncMeegleWorkItemsToDb(
       // Also pick up pre-existing DB meegle subtasks whose parent was upserted in THIS batch
       // (both unlinked subtasks awaiting parent arrival AND linked subtasks whose parent moved projects)
       for (const existingRow of existingRaw) {
-        if (existingRow.source_system !== 'meegle') continue;
+        if (existingRow.source_system !== 'meegle' || isProtectedProject(existingRow.project_id, protectedProjects)) continue;
         const extId = existingRow.external_work_item_id
           ? String(existingRow.external_work_item_id)
           : '';
@@ -688,11 +691,12 @@ export async function syncMeegleWorkItemsToDb(
       }
 
       for (const [index, item] of payload.issues.entries()) {
-        if (isNativeProjectId(item.projectId, nativeProjectIds) || isNativeCode(item.issueCode)) {
+        const existingMeegle = byExtId.get(item.externalWorkItemId);
+        if (isProtectedProject(item.projectId, protectedProjects) ||
+            isProtectedProject(existingMeegle?.project_id, protectedProjects) || isNativeCode(item.issueCode)) {
           issueCounts.skipped += 1;
           continue;
         }
-        const existingMeegle = byExtId.get(item.externalWorkItemId);
         const issueCode =
           existingMeegle?.issue_code ||
           item.issueCode ||
@@ -759,7 +763,9 @@ export async function syncMeegleWorkItemsToDb(
       }
     }
     if (payload.timesheets?.length) {
-      sheetCounts = await syncTimesheets(db, transaction, payload.timesheets, syncedAt);
+      const sheets = payload.timesheets.filter(item => !isProtectedProject(item.projectId, protectedProjects));
+      if (sheets.length) sheetCounts = await syncTimesheets(db, transaction, sheets, syncedAt, protectedProjects);
+      sheetCounts.skipped += payload.timesheets.length - sheets.length;
     }
   });
   invalidateMembership();

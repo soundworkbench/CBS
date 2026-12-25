@@ -39,5 +39,5 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     'eng-reuse': ['plm_reuse_list'],
     'pre-research': preResearchTools.map(tool => tool.name),
   },
-  permanentlyForbidden: ['硬删除', '权限配置', '原件下载', '密钥管理'],
+  permanentlyForbidden: ['硬删除', '项目软删除、批量删除与回收站恢复', '权限配置', '原件下载', '密钥管理'],
 } as const;

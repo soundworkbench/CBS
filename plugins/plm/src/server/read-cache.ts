@@ -247,7 +247,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'commandPaletteSearch',
   'gtmSalesKitExportCheck',
   'ipdFeishuCardPreview',
-  'ipdProjectDocsList',
+  'ipdProjectRecycleBinList', 'ipdProjectDocsList',
   'ipdStageDeliverableReviews',
   'ipdDeliverablePreview',
   'ipdStageDeliverablesZip',

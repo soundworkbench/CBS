@@ -138,7 +138,7 @@ export async function markWritable(db: Database, records: Array<{
   });
   if (!eligible.length) return;
   const [projects] = await db.sequelize.query(`SELECT work_item_id FROM rd_projects
-    WHERE source='meegle' AND data_source='live' AND work_item_id=ANY($1::text[])
+    WHERE source='meegle' AND data_source='live' AND deleted_at IS NULL AND work_item_id=ANY($1::text[])
     AND EXISTS(SELECT 1 FROM rd_meegle_writeback_config WHERE id=1 AND enabled)`,
   { bind: [eligible.map(record => record.projectId)] });
   const live = new Set(projects.map((row: Row) => row.work_item_id));
@@ -157,7 +157,7 @@ export async function issueCreateOptions(db: Database, projectId: string) {
   if (!route || !kinds.length || /^NAT-/i.test(projectId)) return;
   const [active] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_config WHERE id=1 AND enabled
     AND ($1::text='' OR EXISTS (SELECT 1 FROM rd_projects WHERE work_item_id=$1
-      AND source='meegle' AND data_source='live'))`, { bind: [projectId] });
+      AND source='meegle' AND data_source='live' AND deleted_at IS NULL))`, { bind: [projectId] });
   if (active.length) return Object.fromEntries(kinds.map(kind => [workItems[kind].source, route.items[kind].options]));
 }
 
@@ -197,7 +197,7 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   }
   const projectId = patch?.project_id ?? row.project_id;
   const [projects] = await db.sequelize.query(`SELECT work_item_id FROM rd_projects
-    WHERE work_item_id=ANY($1::text[]) AND source='meegle' AND data_source='live' FOR SHARE`,
+    WHERE work_item_id=ANY($1::text[]) AND source='meegle' AND data_source='live' AND deleted_at IS NULL FOR SHARE`,
   { transaction, bind: [[row.project_id, projectId]] });
   const live = new Set(projects.map((p: Row) => p.work_item_id));
   if (!live.has(projectId) || !live.has(row.project_id) || /^NAT-/i.test(projectId)) {
