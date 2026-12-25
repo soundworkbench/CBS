@@ -358,6 +358,7 @@ export function PlmBomCatalogPane({
       aria-label="工程 BOM 目录"
     >
       <div
+        className="plm-bom-catalog-tree"
         ref={treeWrapRef}
         onChange={handleTreeSearchChange}
         onClick={handleTreeSearchClick}

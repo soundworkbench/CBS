@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlmBomCatalogTree } from '../src/shared/plm/bom-catalog';
 import { PlmBomCatalogPane } from '../src/client/plm/PlmBomCatalogPane';
 import { PLM_EBOM_MODE_OPTIONS, PlmEbomModeBar } from '../src/client/plm/PlmEbomModeSection';
+import { PLM_UI_CSS } from '../src/client/plm/plm-ui.theme';
 import * as api from '../src/client/plm/plmApi';
 
 vi.mock('../src/client/plm/plmApi', async (importOriginal) => ({
@@ -426,6 +427,18 @@ describe('PlmBomCatalogPane', () => {
       el.textContent?.trim(),
     );
     expect(validSpans).toEqual(['9001000004', '工厂 1101', 'v02', '18 行']);
+  });
+
+  it('uses L0-L3 frameless 1px hairline sidebar CSS matching CollectionView without card box framing', () => {
+    expect(PLM_UI_CSS).toMatch(
+      /\.cry-rd-root\s+\.plm-bom-catalog-pane\s*\{[^}]*border:\s*0;[^}]*border-inline-end:\s*1px solid[^;]+;[^}]*border-radius:\s*0;[^}]*background:\s*transparent;/s,
+    );
+    expect(PLM_UI_CSS).toMatch(
+      /\.cry-rd-root\s+\.plm-bom-catalog-header\s*\{[^}]*background:\s*transparent;/s,
+    );
+    expect(PLM_UI_CSS).toMatch(
+      /\.cry-rd-root\s+\.plm-bom-catalog-item\s*\{[^}]*background:\s*transparent;/s,
+    );
   });
 });
 
