@@ -9,6 +9,10 @@ import { DesignShowcaseView } from '../src/showcase'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const community = { AllCommunityModule: {}, themeQuartz: { withParams: (params: object) => params } }
+  const AgGridReact = () => <div role="grid" />
+  vi.stubGlobal('requirejs', ([id]: string[], loaded: (provider: object) => void) =>
+    loaded(id === 'ag-grid-react' ? { AgGridReact } : community))
 })
 
 afterEach(() => {
@@ -63,7 +67,7 @@ it('renders the lazy entry and all nine consolidated components without errors',
   expect(screen.queryByRole('img', { name: '锁定' })).toBeNull()
   expect(screen.queryByRole('button', { name: /BOM|产品目录/ })).toBeNull()
   fireEvent.click(screen.getByRole('radio', { name: '树表视图' }))
-  expect(screen.getByRole('treegrid', { name: '研发项目树表' })).toBeTruthy()
+  expect(await screen.findByRole('region', { name: '研发项目树表' })).toBeTruthy()
   fireEvent.click(screen.getByRole('radio', { name: '看板视图' }))
   expect(screen.getByRole('region', { name: '待评审' })).toBeTruthy()
   fireEvent.click(screen.getByRole('radio', { name: '甘特图视图' }))

@@ -57,7 +57,7 @@ const columns: CollectionColumnOption<Task>[] = [
 
 function setup(props: Partial<CollectionViewProps<Task>> = {}) {
   const view = (next = props) => <CollectionView<Task> label="任务" items={tasks} getItemId={task => task.id}
-    views={views} filters={filters} columns={columns}
+    tableEngine="native" views={views} filters={filters} columns={columns}
     sortOptions={[{ key: 'hours', label: '工时' }, { key: 'due', label: '截止日期' }]} {...next} />
   const result = render(view())
   return { ...result, user: userEvent.setup(), update: (next: Partial<CollectionViewProps<Task>>) => result.rerender(view(next)) }
@@ -133,7 +133,7 @@ it('gives a new view its own id next to persisted views', async () => {
   let current: CollectionSavedView[] = []
   function Persisted() {
     const [saved, setSaved] = React.useState(current)
-    return <CollectionView<Task> label="任务" items={tasks} getItemId={task => task.id} views={views}
+    return <CollectionView<Task> label="任务" items={tasks} getItemId={task => task.id} tableEngine="native" views={views}
       savedViews={saved} onSavedViewsChange={next => { current = next; setSaved(next) }} />
   }
   const save = (name: string) => {
@@ -470,7 +470,7 @@ it('updates a saved view in place and leaves locked and read-only views alone', 
   const save = vi.fn()
   function Host({ locked, readOnly }: { locked?: boolean; readOnly?: boolean }) {
     const [saved, setSaved] = React.useState<readonly CollectionSavedView[]>([mine])
-    return <CollectionView<Task> label="任务" items={tasks} getItemId={task => task.id} views={views} filters={filters}
+    return <CollectionView<Task> label="任务" items={tasks} getItemId={task => task.id} tableEngine="native" views={views} filters={filters}
       columns={columns} defaultViewId="own" savedViews={saved.map(view => ({ ...view, locked }))}
       onSavedViewsChange={readOnly ? undefined : next => { save(next); setSaved(next) }} />
   }
@@ -541,7 +541,7 @@ it('shows server pages as they are, asks for page one once and drops the selecti
     return <>
       <button onClick={() => setQuery({ offset: 0, filters: {} })}>浏览器后退</button>
       <output data-testid="selected">{selected.join()}</output>
-      <CollectionView<Task> label="任务" items={tasks} getItemId={task => task.id} columns={columns} filters={filters} manual
+      <CollectionView<Task> label="任务" items={tasks} getItemId={task => task.id} tableEngine="native" columns={columns} filters={filters} manual
         modes={['list', 'cards']} totalCount={12} pageSize={2} offset={query.offset} {...archive(run)}
         onPageChange={offset => setQuery(previous => ({ ...previous, offset }))} filterValues={query.filters}
         onFilterValuesChange={next => setQuery(previous => ({ ...previous, filters: next }))}
@@ -652,7 +652,7 @@ it('returns to the row that opened the drawer, or to the list once the row has g
 
 it('clears only the list in use with Escape', async () => {
   const user = userEvent.setup()
-  render(<>{['甲组', '乙组'].map(label => <CollectionView<Task> key={label} label={label} items={tasks} columns={columns}
+  render(<>{['甲组', '乙组'].map(label => <CollectionView<Task> key={label} label={label} items={tasks} tableEngine="native" columns={columns}
     getItemId={task => task.id} {...archive(vi.fn())} />)}</>)
   const box = (label: string) => within(screen.getByRole('table', { name: label })).getByRole('checkbox', { name: '选择校准光路' })
   await user.click(box('甲组'))

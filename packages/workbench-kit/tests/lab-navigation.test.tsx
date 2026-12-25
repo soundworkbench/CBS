@@ -8,6 +8,12 @@ import { groups, pageDef } from '../lab/navigation'
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   HTMLElement.prototype.scrollIntoView = vi.fn()
+  const community = { AllCommunityModule: {}, themeQuartz: { withParams: (params: object) => params } }
+  const AgGridReact = (props: { rowData?: any[] }) => (
+    <div role="grid" data-row-count={props.rowData?.length ?? 0} />
+  )
+  vi.stubGlobal('requirejs', ([id]: string[], loaded: (provider: object) => void) =>
+    loaded(id === 'ag-grid-react' ? { AgGridReact } : community))
 })
 
 afterEach(() => {
@@ -304,7 +310,7 @@ it('clears activeId when switching between ledger and catalog layouts and handle
   scene('未保存草稿')
   expect(screen.queryByText(/抽屉里已有未保存的指标/)).toBeNull()
   expect(screen.getByText(/带左侧目录形态以只读目录检索为主/)).toBeTruthy()
-  expect(main().getByRole('table', { name: '零件' })).toBeTruthy()
+  expect(main().getByRole('region', { name: '零件' })).toBeTruthy()
 
   // Switching back to regular ledger clears activeId cleanly
   fireEvent.click(screen.getByRole('radio', { name: '常规台账' }))

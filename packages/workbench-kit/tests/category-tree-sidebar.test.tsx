@@ -468,6 +468,7 @@ function setupView(props: Partial<CollectionViewProps<File>> = {}, initial: stri
   function Host(extra: Partial<CollectionViewProps<File>>) {
     const [selectedId, setSelectedId] = React.useState(initial)
     return <CollectionView<File> label="文件" items={files} getItemId={file => file.id}
+      tableEngine="native"
       columns={[{ key: 'name', label: '名称' }]}
       sidebar={<CategoryTreeSidebar title="文件目录" nodes={nodes} selectedId={selectedId} onSelect={setSelectedId} {...tree} />}
       sidebarActiveLabel={selectedId === 'record' ? '记录表单' : selectedId ?? undefined} {...props} {...extra} />

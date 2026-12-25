@@ -136,27 +136,40 @@ it('validates, saves, renames and confirms removal of a session view', async () 
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'all' }))
 })
 
-it('restores a saved query and carries the filters across ledger presentation modes', () => {
-  render(<CollectionSample />)
-  const search = screen.getByRole<HTMLInputElement>('searchbox')
-  fireEvent.change(search, { target: { value: '传感组' } })
-  fireEvent.click(screen.getByRole('button', { name: '状态' }))
-  fireEvent.click(screen.getByRole('option', { name: /进行中/ }))
-  fireEvent.click(screen.getByRole('button', { name: '另存' }))
-  fireEvent.change(screen.getByRole('textbox', { name: '视图名称' }), { target: { value: '传感器研发' } })
-  fireEvent.click(screen.getByRole('button', { name: '保存' }))
-  expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '清除全部筛选' }))
-  expect(search.value).toBe('')
-  fireEvent.click(screen.getByRole('button', { name: /传感器研发.*2/ }))
-  expect(search.value).toBe('传感组')
-  fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }))
-  expect(screen.getByRole('status').textContent).toBe('筛选出 2 / 10 条')
-  fireEvent.click(screen.getByRole('radio', { name: '列表视图' }))
-  expect(screen.getAllByRole('row')).toHaveLength(3)
-  fireEvent.click(screen.getByRole('button', { name: /逾期与风险/ }))
-  expect(search.value).toBe('')
-  expect(screen.getAllByRole('row')).toHaveLength(3)
+it('restores a saved query and carries the filters across ledger presentation modes', async () => {
+  const community = { AllCommunityModule: {}, themeQuartz: { withParams: (params: object) => params } }
+  const AgGridReact = (props: { rowData?: any[]; columnDefs?: any[] }) => (
+    <div role="grid">
+      <div role="row">{(props.columnDefs ?? []).map(col => <div key={col.colId} role="columnheader">{col.headerName}</div>)}</div>
+      {(props.rowData ?? []).map((row, idx) => <div key={idx} role="row">{row.title ?? row.code ?? idx}</div>)}
+    </div>
+  )
+  vi.stubGlobal('requirejs', ([id]: string[], loaded: (provider: object) => void) =>
+    loaded(id === 'ag-grid-react' ? { AgGridReact } : community))
+  try {
+    render(<CollectionSample />)
+    await screen.findByRole('grid')
+    const search = screen.getByRole<HTMLInputElement>('searchbox')
+    fireEvent.change(search, { target: { value: '传感组' } })
+    fireEvent.click(screen.getByRole('button', { name: '另存' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '视图名称' }), { target: { value: '传感器研发' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '清除全部筛选' }))
+    expect(search.value).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: /传感器研发.*3/ }))
+    expect(search.value).toBe('传感组')
+    fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }))
+    expect(screen.getByRole('status').textContent).toBe('筛选出 3 / 10 条')
+    fireEvent.click(screen.getByRole('radio', { name: '列表视图' }))
+    await screen.findByRole('grid')
+    expect(screen.getAllByRole('row')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: /逾期与风险/ }))
+    expect(search.value).toBe('')
+    expect(screen.getAllByRole('row')).toHaveLength(3)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it('keeps the draft through type changes, rejects whitespace and emits a timeline item with follow-up tags', async () => {

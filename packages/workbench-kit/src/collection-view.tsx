@@ -1,9 +1,10 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Lock, PanelLeft, Plus, Search,
+  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Columns3, Download, Filter, Lock, PanelLeft, Pin, Plus, RotateCcw, Search,
   SlidersHorizontal, X,
 } from 'lucide-react'
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
+import type { CollectionGridController, CollectionGridFilterPill } from './collection-grid-adapter'
 import { WorkbenchPagination } from './content'
 import { Button, Checkbox, Input } from './controls'
 import type { GanttTimelineProps } from './gantt-timeline'
@@ -67,18 +68,39 @@ export interface CollectionSortOption<T = any> {
   compare?(a: T, b: T): number
 }
 
+export interface CollectionCellValueChangedEvent<T = any> {
+  data: T
+  columnKey: string
+  oldValue: unknown
+  newValue: unknown
+}
+
 export interface CollectionColumnOption<T = any> {
   key: string
   label: string
   align?: 'left' | 'center' | 'right'
   /** Reads `item[key]` when omitted. */
   render?(item: T): React.ReactNode
+  /** Custom cell renderer for pinned bottom summary rows in AG Grid mode. */
+  renderSummary?(item: T): React.ReactNode
+  /** Raw value getter for AG Grid filtering, sorting, CSV export and inline editing. */
+  valueGetter?(item: T): CollectionValue
+  /** Value formatter for AG Grid CSV export and fallback text rendering. */
+  valueFormatter?(value: CollectionValue, item: T): string
   /** Opens the record and cannot be hidden. Defaults to the first column. */
   primary?: boolean
   locked?: boolean
   defaultHidden?: boolean
   /** The sort option its header applies. Defaults to the option with the same key. */
   sortKey?: string
+  /** AG Grid native column filter type. Defaults to auto-detected type; pass false to disable. */
+  filter?: 'text' | 'number' | 'date' | false
+  /** Enables inline double-click editing in AG Grid mode. */
+  editable?: boolean | ((item: T) => boolean)
+  /** Built-in AG Grid Community cell editor type. */
+  cellEditor?: 'select' | 'number' | 'text'
+  /** Select options when `cellEditor` is `'select'`. */
+  cellEditorOptions?: readonly string[]
   /** Fixed column width in pixels (AG Grid engine). Omits flex sizing when set. */
   width?: number
   /** Minimum column width in pixels (AG Grid engine). */
@@ -233,12 +255,20 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   density?: 'comfortable' | 'compact'
   /** Keeps the header of the list and tree in view while the records scroll in their own frame. */
   stickyHeader?: boolean
-  /** Table rendering engine for list and tree modes. Defaults to `'native'`. */
+  /** Table rendering engine for list and tree modes. Defaults to `'grid'` (AG Grid Community v37). */
   tableEngine?: 'native' | 'grid'
   /** Explicit height for the AG Grid engine. Omit to auto-size to content. */
   gridHeight?: React.CSSProperties['height']
   /** Fires when a user finishes resizing a column in AG Grid list mode. */
   onColumnResized?: (columnKey: string, width: number) => void
+  /** Fires when a user edits a cell inline via double-click in AG Grid mode. */
+  onCellValueChanged?: (event: CollectionCellValueChangedEvent<T>) => void
+  /** Pinned bottom summary rows in AG Grid list mode, or a callback computed from currently visible rows. */
+  pinnedBottomRowData?: readonly T[] | ((visibleItems: readonly T[]) => readonly T[])
+  /** Default visibility of the AG Grid floating filter row. Defaults to false. */
+  defaultFloatingFilter?: boolean
+  /** Filename for AG Grid native CSV export. */
+  csvExportFileName?: string
   className?: string
 }
 
@@ -582,6 +612,88 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
   </DropdownMenu>
 }
 
+/** Column visibility & pinning panel for AG Grid mode (`setColumnsVisible` / `setColumnsPinned` / `resetColumnState`). */
+function GridColumnMenu({
+  columns,
+  defaultColumns,
+  pinnedColumns,
+  onToggleVisible,
+  onPinChange,
+  onReset,
+}: {
+  columns: readonly { key: string; label: string; locked: boolean; visible: boolean; defaultPinned?: 'left' | 'right' }[]
+  defaultColumns: readonly string[]
+  pinnedColumns: Readonly<Record<string, 'left' | 'right' | null>>
+  onToggleVisible(key: string, visible: boolean): void
+  onPinChange(key: string, pinned: 'left' | 'right' | null): void
+  onReset(): void
+}) {
+  const hasCustomPin = Object.keys(pinnedColumns).length > 0
+  const isDefault = !hasCustomPin && columns.every(({ key, locked, visible }) => locked || visible === defaultColumns.includes(key))
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="outline" data-slot="collection-grid-columns-trigger">
+          <Columns3 size={15} aria-hidden />列设置
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-label="列显隐与冻结" className="sw-cv-col-panel" data-slot="collection-grid-columns-panel">
+        <div className="sw-cv-col-panel-head">
+          <span>列显隐与冻结</span>
+          {!isDefault && (
+            <button type="button" className="sw-cv-col-reset" onClick={onReset}>
+              <RotateCcw size={13} aria-hidden />重置列
+            </button>
+          )}
+        </div>
+        <div className="sw-cv-col-panel-list" role="group" aria-label="列配置">
+          {columns.map(column => {
+            const currentPin = column.key in pinnedColumns ? pinnedColumns[column.key] : (column.defaultPinned ?? null)
+            return (
+              <div key={column.key} className="sw-cv-col-row" data-col-id={column.key}>
+                <label className="sw-cv-col-check">
+                  <Checkbox
+                    checked={column.visible}
+                    disabled={column.locked}
+                    aria-label={`显示列 ${column.label}`}
+                    onCheckedChange={checked => onToggleVisible(column.key, checked === true)}
+                  />
+                  <span className="sw-cv-col-label">{column.label}</span>
+                  {column.locked && <Lock size={12} aria-hidden className="sw-cv-col-lock" />}
+                </label>
+                <div className="sw-cv-col-pins" role="group" aria-label={`冻结 ${column.label}`}>
+                  <button
+                    type="button"
+                    className="sw-cv-pin-btn"
+                    data-active={currentPin === 'left' || undefined}
+                    aria-pressed={currentPin === 'left'}
+                    aria-label={`固定 ${column.label} 到左侧`}
+                    title={currentPin === 'left' ? '取消左侧固定' : '固定到左侧'}
+                    onClick={() => onPinChange(column.key, currentPin === 'left' ? null : 'left')}
+                  >
+                    <Pin size={12} aria-hidden />左
+                  </button>
+                  <button
+                    type="button"
+                    className="sw-cv-pin-btn"
+                    data-active={currentPin === 'right' || undefined}
+                    aria-pressed={currentPin === 'right'}
+                    aria-label={`固定 ${column.label} 到右侧`}
+                    title={currentPin === 'right' ? '取消右侧固定' : '固定到右侧'}
+                    onClick={() => onPinChange(column.key, currentPin === 'right' ? null : 'right')}
+                  >
+                    <Pin size={12} aria-hidden />右
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 const modeOptions: Record<CollectionDisplayMode, { label: string; text: string }> = {
   list: { label: '列表视图', text: '列表' },
   cards: { label: '卡片视图', text: '卡片' },
@@ -718,7 +830,8 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
     columns, modes = ['list'], tree, board, gantt, renderers, pageSize, footer, bulkActions, actions, density, className,
     renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
-    tableEngine = 'native', gridHeight, onColumnResized,
+    tableEngine = 'grid', gridHeight, onColumnResized, onCellValueChanged, pinnedBottomRowData,
+    defaultFloatingFilter = false, csvExportFileName,
     emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel,
     sidebarActive = !!sidebarActiveLabel, contextBar, contextKey, onClearAllFilters, searchMode,
   } = props
@@ -756,6 +869,11 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const [offset, setOffset] = useControlled(props.offset, 0, props.onPageChange)
   const [editing, setEditing] = React.useState<string>()
   const [treeOrder, setTreeOrder] = React.useState<readonly string[]>()
+  const [floatingFilter, setFloatingFilter] = React.useState(defaultFloatingFilter)
+  const [gridFilterPills, setGridFilterPills] = React.useState<readonly CollectionGridFilterPill[]>([])
+  const [gridFilteredCount, setGridFilteredCount] = React.useState<number | null>(null)
+  const [pinnedColumns, setPinnedColumns] = React.useState<Record<string, 'left' | 'right' | null>>({})
+  const gridControllerRef = React.useRef<CollectionGridController | null>(null)
   // The order in force when a view without its own sorting was opened.
   const [carriedSort, setCarriedSort] = React.useState(sort)
   const toolbar = React.useRef<HTMLDivElement>(null)
@@ -799,6 +917,21 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   }
 
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0]
+  const isGridMode = tableEngine === 'grid' && (mode === 'list' || (mode === 'tree' && !!tree)) && !renderers?.[mode]
+  const usesMinimalGridToolbar = isGridMode && defs.length === 0
+
+  React.useEffect(() => {
+    setGridFilterPills([])
+    setGridFilteredCount(null)
+  }, [mode])
+
+  const handleGridFilterChange = React.useCallback(
+    (pills: readonly CollectionGridFilterPill[], filteredCount: number) => {
+      setGridFilterPills(pills)
+      setGridFilteredCount(pills.length > 0 ? filteredCount : null)
+    },
+    [],
+  )
 
   /* Query ------------------------------------------------------------------ */
 
@@ -1005,6 +1138,12 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             selectable={!!bulkActions}
             selectedIds={context.selectedIds}
             onSelectedIdsChange={context.onSelectedIdsChange}
+            floatingFilter={floatingFilter}
+            quickFilterText={manual ? undefined : search}
+            onGridFilterChange={handleGridFilterChange}
+            pinnedColumns={pinnedColumns}
+            controllerRef={gridControllerRef}
+            csvExportFileName={csvExportFileName}
           />
         </React.Suspense>
       }
@@ -1069,6 +1208,14 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           density={density}
           height={gridHeight}
           onColumnResized={onColumnResized}
+          floatingFilter={floatingFilter}
+          quickFilterText={manual ? undefined : search}
+          onGridFilterChange={handleGridFilterChange}
+          onCellValueChanged={onCellValueChanged}
+          pinnedBottomRowData={pinnedBottomRowData}
+          pinnedColumns={pinnedColumns}
+          controllerRef={gridControllerRef}
+          csvExportFileName={csvExportFileName}
         />
       </React.Suspense>
     }
@@ -1080,15 +1227,33 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const total = manual ? totalCount ?? items.length : items.length
   const firstPreset = presets[0]
   const hasViewsBar = !!firstPreset
-  const isFiltered = conditions > 0 || (!manual && matched.length < total)
+  const hasGridFilters = isGridMode && gridFilterPills.length > 0
+  const isFiltered = conditions > 0 || hasGridFilters || (!manual && matched.length < total)
   const hideCount = failed || (loading && !items.length)
-    || (hasViewsBar && !queryChanged && conditions === 0 && (manual || matched.length === total))
+    || (hasViewsBar && !queryChanged && conditions === 0 && !hasGridFilters && (manual || matched.length === total))
+  const effectiveMatchedCount = hasGridFilters && gridFilteredCount != null ? gridFilteredCount : matched.length
   const countText = hideCount ? '' : isFiltered
-    ? (manual ? `筛选出 ${total} 条` : `筛选出 ${matched.length} / ${total} 条`)
+    ? (manual ? `筛选出 ${total} 条` : `筛选出 ${effectiveMatchedCount} / ${total} 条`)
     : `共 ${total} 条`
   const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>
+  const handleToggleGridColumnVisible = (key: string, nextVisible: boolean) => {
+    const nextKeys = nextVisible
+      ? columnOptions.filter(col => visibleKeys.includes(col.key) || col.key === key).map(col => col.key)
+      : visibleKeys.filter(entry => entry !== key)
+    setVisibleKeys(nextKeys)
+    gridControllerRef.current?.setColumnVisible(key, nextVisible)
+  }
+  const handleGridColumnPinChange = (key: string, pinned: 'left' | 'right' | null) => {
+    setPinnedColumns(prev => ({ ...prev, [key]: pinned }))
+    gridControllerRef.current?.setColumnPinned(key, pinned)
+  }
+  const handleResetGridColumns = () => {
+    setVisibleKeys(defaults.columns)
+    setPinnedColumns({})
+    gridControllerRef.current?.resetColumns()
+  }
   const main = <div className="sw-cv-main">
     {firstPreset && <SavedViewsBar<CollectionViewState> label={`${label}视图`} saveLabel="保存视图" density={density}
       presets={[firstPreset, ...presets.slice(1)]} activeId={view?.id} onChange={selectView}
@@ -1138,16 +1303,86 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       </div>
       <div className="sw-cv-controls">
         {countText && <span className="sw-cv-count" role="status">{countText}</span>}
-        {(sortOptions.length > 0 || menuColumns.length > 0) && <DisplayMenu sortOptions={sortOptions} sort={sort}
-          showSort={!sortedInHeader} onSortChange={changeSort} defaultColumns={defaults.columns}
-          columns={menuColumns.map(column => ({
-            key: column.key, label: column.label, locked: locked(column), visible: visible.includes(column),
-          }))}
-          onColumnsChange={keys => setVisibleKeys(columnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))} />}
+        {isGridMode && (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              className="sw-cv-grid-toolbar-btn"
+              data-slot="collection-floating-filter-toggle"
+              data-active={floatingFilter || undefined}
+              aria-pressed={floatingFilter}
+              onClick={() => setFloatingFilter(prev => !prev)}
+            >
+              <Filter size={14} aria-hidden />列筛选行
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="sw-cv-grid-toolbar-btn"
+              data-slot="collection-export-csv"
+              onClick={() => gridControllerRef.current?.exportCsv(csvExportFileName ?? `${label}.csv`)}
+            >
+              <Download size={14} aria-hidden />导出 CSV
+            </Button>
+          </>
+        )}
+        {usesMinimalGridToolbar ? (
+          menuColumns.length > 0 && (
+            <GridColumnMenu
+              columns={menuColumns.map(column => ({
+                key: column.key,
+                label: column.label,
+                locked: locked(column),
+                visible: visible.includes(column),
+                defaultPinned: column.pinned,
+              }))}
+              defaultColumns={defaults.columns}
+              pinnedColumns={pinnedColumns}
+              onToggleVisible={handleToggleGridColumnVisible}
+              onPinChange={handleGridColumnPinChange}
+              onReset={handleResetGridColumns}
+            />
+          )
+        ) : (
+          (sortOptions.length > 0 || menuColumns.length > 0) && <DisplayMenu sortOptions={sortOptions} sort={sort}
+            showSort={!sortedInHeader} onSortChange={changeSort} defaultColumns={defaults.columns}
+            columns={menuColumns.map(column => ({
+              key: column.key, label: column.label, locked: locked(column), visible: visible.includes(column),
+            }))}
+            onColumnsChange={keys => setVisibleKeys(columnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))} />
+        )}
         {modes.length > 1 && <ModeSwitch modes={modes} value={mode} onChange={setMode} />}
         {actions}
       </div>
     </div>
+
+    {hasGridFilters && (
+      <div className="sw-cv-grid-filters" role="group" aria-label="列筛选条件" data-slot="collection-grid-filters">
+        {gridFilterPills.map(pill => (
+          <span key={pill.colId} className="sw-cv-pill" data-slot="collection-grid-filter-pill" data-col-id={pill.colId}>
+            <span className="sw-cv-grid-filter-text">{pill.label}：<strong>{pill.summary}</strong></span>
+            <button
+              type="button"
+              aria-label={`移除${pill.label}筛选`}
+              onClick={() => gridControllerRef.current?.clearFilter(pill.colId)}
+            >
+              <X size={13} aria-hidden />
+            </button>
+          </span>
+        ))}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            gridControllerRef.current?.resetAllFilters()
+            if (search) changeSearch('')
+          }}
+        >
+          重置全部筛选
+        </Button>
+      </div>
+    )}
 
     {contextBar && <div className="sw-cv-context" data-slot="collection-context">{contextBar}</div>}
 

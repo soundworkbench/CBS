@@ -87,7 +87,7 @@ it('tells zero from a missing value in every shared table', () => {
   const parts: Part[] = [{ id: 'a', name: '甲', stock: 0 }, { id: 'b', name: '乙' }]
   const empties = (table: HTMLElement) => Array.from(table.querySelectorAll('[data-slot="cell-empty"]'), entry =>
     entry.closest('tr')!.textContent)
-  render(<CollectionView<Part> label="集合" items={parts} getItemId={part => part.id}
+  render(<CollectionView<Part> label="集合" items={parts} getItemId={part => part.id} tableEngine="native"
     columns={[{ key: 'name', label: '名称' }, { key: 'stock', label: '库存', align: 'right' }]} />)
   expect(within(screen.getByRole('table')).getByText('0')).toBeTruthy()
   expect(empties(screen.getByRole('table'))).toEqual(['乙—'])
@@ -109,12 +109,31 @@ it('tells zero from a missing value in every shared table', () => {
   expect(empties(screen.getByRole('table'))).toHaveLength(1)
 })
 
-it('shows long models, zeros, missing values and statuses side by side in the lab', () => {
+it('shows long models, zeros, missing values and statuses side by side in the lab', async () => {
+  const community = { AllCommunityModule: {}, themeQuartz: { withParams: (params: object) => params } }
+  const AgGridReact = (props: { rowData?: any[]; columnDefs?: any[] }) => (
+    <div role="grid">
+      <div role="row">
+        {(props.columnDefs ?? []).map(col => <div key={col.colId} role="columnheader">{col.headerName}</div>)}
+      </div>
+      {(props.rowData ?? []).map((row, idx) => (
+        <div key={idx} role="row" data-body-row="true">
+          {(props.columnDefs ?? []).map(col => (
+            <div key={col.colId} role="gridcell" data-align={col.type === 'rightAligned' ? 'right' : ''}>
+              {col.cellRenderer ? col.cellRenderer({ data: row, value: row?.[col.colId], node: { rowPinned: null } }) : String(row?.[col.colId] ?? '')}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+  vi.stubGlobal('requirejs', ([id]: string[], loaded: (provider: object) => void) =>
+    loaded(id === 'ag-grid-react' ? { AgGridReact } : community))
   render(<CatalogSample />)
-  const table = screen.getByRole('table', { name: '零件' })
-  const headings = within(table).getAllByRole('columnheader').map(cell => cell.textContent)
-  const rows = Array.from(table.querySelectorAll('tbody tr'), row => {
-    const cells = Array.from((row as HTMLTableRowElement).cells)
+  const grid = await screen.findByRole('grid')
+  const headings = within(grid).getAllByRole('columnheader').map(cell => cell.textContent)
+  const rows = Array.from(grid.querySelectorAll('[data-body-row="true"]'), row => {
+    const cells = Array.from(row.querySelectorAll<HTMLElement>('[role="gridcell"]'))
     return (label: string) => cells[headings.indexOf(label)]!
   })
   const long = rows[0]!('型号').querySelector<HTMLElement>('[data-slot="cell-code"]')!
@@ -123,7 +142,7 @@ it('shows long models, zeros, missing values and statuses side by side in the la
   expect(rows[1]!('型号').textContent).toMatch(/^000/)
   expect(rows[2]!('型号').querySelector('[data-slot="cell-empty"]')).toBeTruthy()
   expect(rows[0]!('库存').textContent).toBe('0')
-  expect(rows[0]!('库存').align).toBe('right')
+  expect(rows[0]!('库存').dataset.align).toBe('right')
   expect(rows[0]!('等级').querySelector('[data-slot="status-pill"]')).toBeTruthy()
-  expect(table.querySelector('code')).toBeNull()
+  expect(grid.querySelector('code')).toBeNull()
 })

@@ -632,7 +632,7 @@ it('shares its values with the filters of the collection', () => {
   const items = [{ id: '1', name: '甲', kind: 'new' }, { id: '2', name: '乙', kind: 'bid' }]
   function Host() {
     const [value, setValue] = React.useState<CollectionFilterValues>({})
-    return <CollectionView label="动态" items={items} getItemId={item => item.id} columns={[{ key: 'name', label: '名称' }]}
+    return <CollectionView label="动态" items={items} getItemId={item => item.id} tableEngine="native" columns={[{ key: 'name', label: '名称' }]}
       filters={[{ key: 'kind', label: '类型', options: groups[0]!.options.map(({ value: key, label }) => ({ value: key, label })) }]}
       filterValues={value} onFilterValuesChange={setValue}
       contextBar={<QuickFilterStrip groups={groups.slice(0, 1)} value={value} onChange={setValue} />} />
@@ -660,7 +660,7 @@ it('follows one rule for a single choice, whichever control was used', () => {
   function Host() {
     const [value, setValue] = React.useState<CollectionFilterValues>({})
     const change = (next: CollectionFilterValues) => setValue(current => settleQuickFilters(groups, current, next))
-    return <CollectionView label="动态" items={[{ id: '1', name: '甲', channel: 'site' }]} getItemId={item => item.id}
+    return <CollectionView label="动态" items={[{ id: '1', name: '甲', channel: 'site' }]} getItemId={item => item.id} tableEngine="native"
       columns={[{ key: 'name', label: '名称' }]} filters={[{ key: 'channel', label: '渠道', options: groups[1]!.options.map(({ value: key, label }) => ({ value: key, label })) }]}
       filterValues={value} onFilterValuesChange={change} contextBar={<QuickFilterStrip groups={groups} value={value} onChange={change} />} />
   }

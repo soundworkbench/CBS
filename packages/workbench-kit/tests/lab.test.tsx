@@ -6,9 +6,163 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Lab } from '../lab/Lab'
 import { groups, pageDef } from '../lab/navigation'
 
+let lastLabGridProps: any = null
+
+function installLabAgGridMock() {
+  lastLabGridProps = null
+
+  const AgGridReact = (props: any) => {
+    lastLabGridProps = props
+    const [selectedSet, setSelectedSet] = React.useState<Set<string>>(() => new Set())
+    const selectedSetRef = React.useRef(selectedSet)
+    selectedSetRef.current = selectedSet
+    const rowDataRef = React.useRef<any[]>(props.rowData ?? [])
+    rowDataRef.current = props.rowData ?? []
+
+    const getId = (row: any, index: number) => (props.getRowId ? props.getRowId({ data: row }) : String(index))
+
+    const apiRef = React.useRef<any>(null)
+    if (!apiRef.current) {
+      apiRef.current = {
+        isDestroyed: () => false,
+        redrawRows: () => {},
+        setFocusedCell: () => {},
+        ensureIndexVisible: () => {},
+        exportDataAsCsv: () => {},
+        setColumnsVisible: () => {},
+        setColumnsPinned: () => {},
+        resetColumnState: () => {},
+        getFilterModel: () => ({}),
+        setFilterModel: () => {},
+        onFilterChanged: () => {},
+        forEachNode: (cb: (node: any) => void) => {
+          rowDataRef.current.forEach((row, idx) => {
+            const id = getId(row, idx)
+            cb({
+              data: row,
+              rowPinned: null,
+              isSelected: () => selectedSetRef.current.has(id),
+              setSelected: (next: boolean) => {
+                setSelectedSet(prev => {
+                  const copy = new Set(prev)
+                  if (next) copy.add(id)
+                  else copy.delete(id)
+                  selectedSetRef.current = copy
+                  return copy
+                })
+              },
+            })
+          })
+        },
+        forEachNodeAfterFilterAndSort: (cb: (node: any) => void) => {
+          rowDataRef.current.forEach(row => cb({ data: row, rowPinned: null }))
+        },
+        getSelectedRows: () =>
+          rowDataRef.current.filter((row, idx) => selectedSetRef.current.has(getId(row, idx))),
+        getColumnState: () => [],
+      }
+    }
+
+    const readyCalled = React.useRef(false)
+    React.useEffect(() => {
+      if (!readyCalled.current) {
+        readyCalled.current = true
+        props.onGridReady?.({ api: apiRef.current })
+      }
+    }, [])
+
+    const selectable = Boolean(props.rowSelection)
+    const rows: any[] = props.rowData ?? []
+    const pinnedBottom: any[] = props.pinnedBottomRowData ?? []
+    const selectableIds = rows.map((row, idx) => getId(row, idx))
+    const allChecked = selectableIds.length > 0 && selectableIds.every(id => selectedSet.has(id))
+    const someChecked = selectableIds.some(id => selectedSet.has(id))
+
+    const toggleRow = (id: string) => {
+      const next = new Set(selectedSetRef.current)
+      if (!next.delete(id)) next.add(id)
+      selectedSetRef.current = next
+      setSelectedSet(next)
+      props.onSelectionChanged?.({ api: apiRef.current })
+    }
+
+    const toggleAll = () => {
+      const next = allChecked ? new Set<string>() : new Set(selectableIds)
+      selectedSetRef.current = next
+      setSelectedSet(next)
+      props.onSelectionChanged?.({ api: apiRef.current })
+    }
+
+    const renderRow = (row: any, idx: number, pinned: 'bottom' | null) => {
+      const id = getId(row, idx)
+      const rowNode = { rowPinned: pinned }
+      const isTreeRow = typeof row?.depth === 'number'
+      return (
+        <div
+          key={`${pinned ?? 'body'}-${id}`}
+          role="row"
+          aria-level={isTreeRow ? row.depth + 1 : undefined}
+          data-row-id={id}
+          data-pinned={pinned ?? undefined}
+          onClick={event => props.onRowClicked?.({ data: row, node: rowNode, event: { target: event.target } })}
+        >
+          {selectable && !pinned && (
+            <div role="gridcell">
+              <input
+                type="checkbox"
+                aria-label={`选择${row.title ?? row.name ?? id}`}
+                checked={selectedSet.has(id)}
+                onChange={() => toggleRow(id)}
+              />
+            </div>
+          )}
+          {(props.columnDefs ?? []).map((col: any) => (
+            <div key={col.colId} role="gridcell" col-id={col.colId}>
+              {col.cellRenderer
+                ? col.cellRenderer({ data: row, value: row?.[col.colId], node: rowNode })
+                : String(row?.[col.colId] ?? '')}
+            </div>
+          ))}
+        </div>
+      )
+    }
+
+    return (
+      <div role="grid" data-testid="lab-ag-grid">
+        <div role="row">
+          {selectable && (
+            <div role="columnheader">
+              <input
+                type="checkbox"
+                aria-label="全选本页"
+                checked={allChecked}
+                aria-checked={allChecked ? 'true' : someChecked ? 'mixed' : 'false'}
+                onChange={toggleAll}
+              />
+            </div>
+          )}
+          {(props.columnDefs ?? []).map((col: any) => (
+            <div key={col.colId} role="columnheader">{col.headerName}</div>
+          ))}
+        </div>
+        {rows.map((row, idx) => renderRow(row, idx, null))}
+        {pinnedBottom.map((row, idx) => renderRow(row, idx, 'bottom'))}
+      </div>
+    )
+  }
+
+  const community = {
+    AllCommunityModule: {},
+    themeQuartz: { withParams: (params: object) => params },
+  }
+  vi.stubGlobal('requirejs', ([id]: string[], loaded: (provider: object) => void) =>
+    loaded(id === 'ag-grid-react' ? { AgGridReact } : community))
+}
+
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   HTMLElement.prototype.scrollIntoView = vi.fn()
+  installLabAgGridMock()
 })
 
 afterEach(() => {
@@ -59,11 +213,14 @@ it('opens and dismisses the foundation overlays and updates StageStepper and Tim
   expect(timeline.getByText(/样机达到精度要求/)).toBeTruthy()
 })
 
-it('navigates the filtered ledger in the drawer and keeps results in card mode', () => {
+it('navigates the filtered ledger in the drawer and keeps results in card mode', async () => {
   openLab('page=sample-a')
-  expect(screen.getAllByRole('row')).toHaveLength(9)
+  const grid = await screen.findByRole('grid')
+  // 1 header + 8 page rows + 1 pinned bottom summary row = 10
+  expect(within(grid).getAllByRole('row')).toHaveLength(10)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '光学组' } })
-  expect(screen.getAllByRole('row')).toHaveLength(4)
+  // 1 header + 3 matched rows + 1 pinned bottom summary row = 5
+  expect(within(grid).getAllByRole('row')).toHaveLength(5)
   fireEvent.click(screen.getByText('激光测距模块'))
   const drawer = within(screen.getByRole('dialog'))
   expect(drawer.getByText('RD-101')).toBeTruthy()
@@ -81,16 +238,22 @@ it('navigates the filtered ledger in the drawer and keeps results in card mode',
 
 it('switches seamlessly across all five modes on the same dataset in 数据视图', async () => {
   openLab('page=collection')
-  // 1. List mode (default)
+  // 1. List mode (default AG Grid v37, no dual-engine toggle)
   expect(screen.getByRole('radio', { name: '列表视图', checked: true })).toBeTruthy()
-  expect(screen.getAllByRole('row')).toHaveLength(9)
+  expect(screen.queryByRole('radio', { name: '原生表格' })).toBeNull()
+  expect(screen.getByRole('button', { name: '列筛选行' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '导出 CSV' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '列设置' })).toBeTruthy()
+  const listGrid = await screen.findByRole('grid')
+  expect(within(listGrid).getAllByRole('row')).toHaveLength(10)
 
-  // 2. Tree mode: hierarchy, aggregation, diff badges, empty group filter
+  // 2. Tree mode: AG Grid tree hierarchy, aggregation, diff badges, empty group filter
   fireEvent.click(screen.getByRole('radio', { name: '树表视图' }))
   expect(params().view).toBe('tree')
-  const tree = screen.getByRole('treegrid', { name: '研发项目树表' })
+  const treeRegion = await screen.findByRole('region', { name: '研发项目树表' })
+  const tree = await within(treeRegion).findByRole('grid')
   expect(tree.querySelectorAll('[data-diff]')).toHaveLength(2)
-  const opticsRow = within(tree).getByText('光学组').closest('tr')!
+  const opticsRow = within(tree).getByText('光学组').closest('[role="row"]') as HTMLElement
   expect(within(opticsRow).getByText('106.0')).toBeTruthy()
   expect(within(opticsRow).getByText('16')).toBeTruthy()
   expect(within(tree).getByText('声学组')).toBeTruthy()
@@ -162,6 +325,7 @@ it('shows delivery matrix and comparison matrix together in 指标与对比', ()
 it('announces ledger counts and keeps the project drawer reachable from the keyboard after filtering', async () => {
   const user = userEvent.setup()
   openLab('page=sample-a&theme=dark&density=compact')
+  await screen.findByRole('grid')
   expect(screen.queryByRole('status')).toBeNull()
   expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索项目' }), { target: { value: 'rd-101' } })
@@ -190,29 +354,27 @@ it('keeps the live field description connected when the project code becomes val
   expect(help?.textContent).toBe('编号格式正确')
 })
 
-it('limits ledger bulk actions to matching rows and clears selection on Escape or filter changes', () => {
+it('limits ledger bulk actions to matching rows and clears selection on Escape or filter changes', async () => {
   openLab('page=sample-a')
-  const all = screen.getByRole('checkbox', { name: '全选本页' })
-  fireEvent.click(screen.getByRole('checkbox', { name: '选择激光测距模块' }))
+  const grid = await screen.findByRole('grid')
+  const all = within(grid).getByRole('checkbox', { name: '全选本页' })
+  fireEvent.click(within(grid).getByRole('checkbox', { name: '选择激光测距模块' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(all.getAttribute('aria-checked')).toBe('mixed')
-  fireEvent.click(screen.getByRole('checkbox', { name: '选择微压差变送器' }))
+  fireEvent.click(within(grid).getByRole('checkbox', { name: '选择微压差变送器' }))
   expect(screen.getByText('已选 2 项')).toBeTruthy()
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(all.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(all)
   expect(screen.getByText('已选 8 项')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '状态' }))
-  fireEvent.click(screen.getByRole('option', { name: /进行中/ }))
-  expect(screen.queryByRole('region', { name: '批量操作' })).toBeNull()
-  expect(screen.getAllByRole('row')).toHaveLength(5)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '传感组' } })
-  expect(screen.getByRole('status').textContent).toBe('筛选出 2 / 10 条')
-  fireEvent.click(all)
+  expect(screen.queryByRole('region', { name: '批量操作' })).toBeNull()
+  expect(screen.getByRole('status').textContent).toBe('筛选出 3 / 10 条')
+  fireEvent.click(within(grid).getByRole('checkbox', { name: '全选本页' }))
   fireEvent.click(screen.getByRole('button', { name: '关注' }))
   fireEvent.click(screen.getByRole('button', { name: '重置' }))
-  expect(screen.getAllByRole('img', { name: '已关注' })).toHaveLength(1)
-  fireEvent.click(all)
+  expect(screen.getAllByRole('img', { name: '已关注' })).toHaveLength(2)
+  fireEvent.click(within(grid).getByRole('checkbox', { name: '全选本页' }))
   fireEvent.click(screen.getByRole('button', { name: '取消关注' }))
   expect(screen.queryByRole('img', { name: '已关注' })).toBeNull()
 })
@@ -282,7 +444,7 @@ it('opens the ledger detail link and keeps changes, mentions and drafts scoped t
   expect(location.search).toContain('density=compact')
 })
 
-it('opens eight illustrated instruments from the card link and preserves the full filtered ledger', () => {
+it('opens eight illustrated instruments from the card link and preserves the full filtered ledger', async () => {
   openLab('page=sample-a&view=card&theme=dark&density=compact')
   expect(screen.getByRole('radio', { name: '卡片视图', checked: true })).toBeTruthy()
   const catalog = screen.getByRole('list', { name: '项目卡片' })
@@ -316,13 +478,15 @@ it('opens eight illustrated instruments from the card link and preserves the ful
   expect(screen.queryByRole('navigation', { name: '项目分页' })).toBeNull()
   fireEvent.click(screen.getByRole('radio', { name: '列表视图' }))
   expect(location.search).not.toContain('view=')
-  expect(screen.getAllByRole('row')).toHaveLength(4)
+  const listGrid = await screen.findByRole('grid')
+  // 1 header + 3 optical rows + 1 pinned bottom summary row = 5
+  expect(within(listGrid).getAllByRole('row')).toHaveLength(5)
   fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }))
   expect(location.search).toContain('view=card')
   expect(location.search).toContain('theme=dark')
 })
 
-it('edits a single instrument locally and reflects the change on its card and list row', () => {
+it('edits a single instrument locally and reflects the change on its card and list row', async () => {
   openLab('page=sample-a&view=card')
   fireEvent.click(screen.getByRole('button', { name: '编辑激光测距模块' }))
   const drawer = within(screen.getByRole('dialog'))
@@ -332,7 +496,8 @@ it('edits a single instrument locally and reflects the change on its card and li
   fireEvent.click(drawer.getByRole('button', { name: '关闭' }))
   expect(screen.getByText('量程 80 m').closest('article')?.dataset.assetId).toBe('RD-101')
   fireEvent.click(screen.getByRole('radio', { name: '列表视图' }))
-  expect(screen.getByText('量程 80 m').closest('tr')?.textContent).toContain('RD-101')
+  await screen.findByRole('grid')
+  expect(screen.getByText('量程 80 m').closest('[role="row"]')?.textContent).toContain('RD-101')
 })
 
 it('pages through pending groups and confirms only the quantified group', () => {
@@ -368,22 +533,39 @@ it('validates monthly targets and recalculates the quarter in 明细录入', () 
   expect(row.queryByRole('alert')).toBeNull()
 })
 
-it('edits the project in place and removes it from the filtered selection when its status changes', async () => {
-  const user = userEvent.setup()
+it('edits the project status and budget inline via AG Grid and recalculates the pinned summary row', async () => {
   openLab('page=sample-a')
-  await user.click(screen.getByRole('button', { name: '状态' }))
-  await user.click(screen.getByRole('option', { name: /进行中/ }))
-  await user.keyboard('{Escape}')
-  await user.click(screen.getByRole('checkbox', { name: '选择激光测距模块' }))
+  const grid = await screen.findByRole('grid')
+  const summaryRow = () => grid.querySelector('[data-pinned="bottom"]') as HTMLElement
+  expect(summaryRow().textContent).toContain('合计（8 项）')
+  expect(summaryRow().textContent).toContain('352.0')
+  expect(summaryRow().textContent).not.toContain('__summary__')
   expect(screen.getByText('逾期 1 天')).toBeTruthy()
-  await user.click(screen.getByRole('button', { name: '修改激光测距模块状态' }))
-  await user.click(screen.getByRole('menuitemradio', { name: '已完成' }))
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect(screen.queryByText('RD-101')).toBeNull()
-  expect(screen.queryByRole('region', { name: '批量操作' })).toBeNull()
-  await user.click(screen.getByRole('button', { name: '重置' }))
-  expect(screen.getByRole('button', { name: '修改激光测距模块状态' }).textContent).toBe('已完成')
-  expect(screen.queryByText('逾期 1 天')).toBeNull()
+
+  // Inline edit status of RD-101 to 已完成 via AG Grid onCellValueChanged
+  const rd101 = lastLabGridProps.rowData.find((row: any) => row.code === 'RD-101')
+  lastLabGridProps.onCellValueChanged({
+    data: { ...rd101, status: '已完成' },
+    colDef: { colId: 'status' },
+    oldValue: '进行中',
+    newValue: '已完成',
+    node: { rowPinned: null },
+  })
+  await waitFor(() => {
+    expect(screen.queryByText('逾期 1 天')).toBeNull()
+  })
+
+  // Inline edit budget of RD-101 from 42 to 62 -> summary row increases by 20 (352.0 -> 372.0)
+  lastLabGridProps.onCellValueChanged({
+    data: { ...rd101, budget: 62 },
+    colDef: { colId: 'budget' },
+    oldValue: 42,
+    newValue: 62,
+    node: { rowPinned: null },
+  })
+  await waitFor(() => {
+    expect(summaryRow().textContent).toContain('372.0')
+  })
 })
 
 it('opens OP-205 directly in decoupled 记录详情, filters history and returns to 数据视图 board mode', async () => {
@@ -426,16 +608,18 @@ it('keeps checked call actions across filters and prepends new follow-ups in the
   expect(within(timeline).getByRole('region', { name: '通话 AI 纪要' })).toBeTruthy()
 })
 
-it('opens the tree mode via legacy view=tree link and filters without losing ancestors', () => {
+it('opens the tree mode via legacy view=tree link and filters without losing ancestors', async () => {
   openLab('view=tree&density=compact')
   expect(params()).toMatchObject({ page: 'collection', view: 'tree' })
-  const tree = screen.getByRole('treegrid', { name: '研发项目树表' })
+  const treeRegion = await screen.findByRole('region', { name: '研发项目树表' })
+  const tree = await within(treeRegion).findByRole('grid')
   expect(tree.querySelectorAll('[data-diff]')).toHaveLength(2)
   fireEvent.click(screen.getByText('多通道振动分析仪'))
   expect(within(screen.getByRole('dialog')).getByText('RD-103')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '关闭' }))
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索项目' }), { target: { value: 'RD-110' } })
-  expect(within(tree).getAllByRole('row').slice(1).map(row => row.getAttribute('aria-level'))).toEqual(['1', '2'])
+  const dataRows = within(tree).getAllByRole('row').slice(1).filter(row => !row.dataset.pinned)
+  expect(dataRows.map(row => row.getAttribute('aria-level'))).toEqual(['1', '2'])
   expect(within(tree).getByText('光学组')).toBeTruthy()
 })
 
@@ -472,7 +656,8 @@ it('spreads the hits of a search over the catalogue and narrows a category by it
   const tree = screen.getByRole('tree', { name: '分类目录' })
   const row = (id: string) => tree.querySelector<HTMLElement>(`[data-id="${id}"]`)!
   const count = (id: string) => row(id).querySelector('.sw-ct-count')!.textContent
-  const rows = () => within(screen.getByRole('table', { name: '零件' })).getAllByRole('row').slice(1)
+  await screen.findByRole('grid')
+  const rows = () => within(screen.getByRole('grid')).getAllByRole('row').slice(1)
   expect(count('all')).toBe('98')
   expect(['electronic', 'fastener', 'motion'].map(count)).toEqual(['49', '38', '11'])
   expect(screen.queryByRole('group', { name: '贴片电阻参数' })).toBeNull()

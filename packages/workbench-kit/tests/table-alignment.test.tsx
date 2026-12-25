@@ -48,19 +48,36 @@ it('aligns the numeric headings of the tree table with their numbers and hangs t
   expect(note.heading.hasAttribute('data-hang-end')).toBe(false)
 })
 
-it('aligns all numeric columns of the collection tree mode', () => {
-  render(<ShowcaseContext.Provider value={{
-    page: 'collection', standalone: false, scene: 'normal', setScene() {}, retry() {}, open() {},
-    getParam: key => key === 'view' ? 'tree' : null, setParam() {},
-  }}>
-    <CollectionSample />
-  </ShowcaseContext.Provider>)
-  const rows = screen.getAllByRole('row').length - 1
-  for (const name of ['预算（万元）', '投入（人）']) expectNumeric(name, rows)
+it('aligns all numeric columns of the collection tree mode', async () => {
+  let capturedCols: Array<{ headerName?: string; type?: string; cellClass?: string; headerClass?: string }> = []
+  const community = { AllCommunityModule: {}, themeQuartz: { withParams: (params: object) => params } }
+  const AgGridReact = (props: { columnDefs?: typeof capturedCols }) => {
+    capturedCols = props.columnDefs ?? []
+    return <div role="grid" />
+  }
+  vi.stubGlobal('requirejs', ([id]: string[], loaded: (provider: object) => void) =>
+    loaded(id === 'ag-grid-react' ? { AgGridReact } : community))
+  try {
+    render(<ShowcaseContext.Provider value={{
+      page: 'collection', standalone: false, scene: 'normal', setScene() {}, retry() {}, open() {},
+      getParam: key => key === 'view' ? 'tree' : null, setParam() {},
+    }}>
+      <CollectionSample />
+    </ShowcaseContext.Provider>)
+    expect(await screen.findByRole('grid')).toBeTruthy()
+    for (const name of ['预算（万元）', '投入（人）']) {
+      const col = capturedCols.find(entry => entry.headerName === name)
+      expect(col?.type).toBe('rightAligned')
+      expect(col?.cellClass).toBe('sw-cv-grid-cell-right')
+      expect(col?.headerClass).toBe('sw-cv-grid-header-right')
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it('aligns collection headings with their cells', () => {
-  render(<CollectionView<Item> label="物料" items={items} getItemId={item => item.id} columns={[
+  render(<CollectionView<Item> label="物料" items={items} getItemId={item => item.id} tableEngine="native" columns={[
     { key: 'name', label: '名称' }, { key: 'price', label: '单价（元）', align: 'right' },
     { key: 'quantity', label: '数量', align: 'right' },
   ]} />)
