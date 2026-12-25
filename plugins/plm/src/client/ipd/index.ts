@@ -28,7 +28,6 @@ export {
   type NativeNodeDeliverablesCardProps,
 } from './NativeNodeDeliverablesCard.js';
 export {
-  NodeAgentSections,
   type NodeAgentSectionsApi,
   type NodeAgentSectionsProps,
 } from './NodeAgentSections.js';

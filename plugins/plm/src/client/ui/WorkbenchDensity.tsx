@@ -5,6 +5,7 @@ import kitRecordsCss from '../../../../../packages/workbench-kit/src/records.css
 export const KIT_RECORDS_STYLE_ID = 'swb-rd-kit-records-styles';
 
 export function ensureKitRecordsStyles(): void {
+  if (!kitRecordsCss) return;
   if (typeof document === 'undefined' || !document.head) return;
   if (document.getElementById(KIT_RECORDS_STYLE_ID)) return;
   const records = document.createElement('style');
