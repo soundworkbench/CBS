@@ -17,7 +17,12 @@ import { useWorkbenchCapabilities } from '../access-control/AccessControlContext
 import { fetchIpdProjectRecycleBin } from '../ipd/ipdEngineApi';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
-import { ProjectsListPanel, useProjectColumns, useProjectLedger } from './ProjectsListPanel';
+import { useProjectColumns, useProjectLedger } from './ProjectsListPanel';
+import {
+  BatchDeleteProjectsDialog,
+  DeleteProjectConfirmDialog,
+  type DeleteProjectTarget,
+} from './BatchDeleteProjectsDialog';
 import { ProjectRecycleBinDrawer } from './ProjectRecycleBinDrawer';
 import { useProjectEdits } from './ProjectInlineEdit';
 import { resolveProjectGradeLabel, PLAN_STAGE_OPTIONS } from '../../shared/projectStages';
@@ -104,7 +109,7 @@ const states = [
   ...['延期阻塞', '待核验', '正常'].map(value => ({ value, label: value })),
 ];
 
-const SORTABLE_COLUMN_KEYS = ['project', 'productLine', 'owner', 'planCompletionRate', 'date'] as const;
+const BATCH_DELETE_LIMIT = 20;
 
 function compareText(a: string, b: string) {
   return a.localeCompare(b, 'zh-CN', { numeric: true });
@@ -149,7 +154,14 @@ function compareProjectRows(
   }
 }
 
-function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
+function useProjectsCollection(
+  props: ProjectsBaseProps,
+  isListMode: boolean,
+  listOptions?: {
+    canDeleteProject?: boolean;
+    onRequestDeleteProject?: (project: RdProject) => void;
+  },
+) {
   const {
     roadmap, workflows, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
     onChangeRmLevel, onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open,
@@ -165,12 +177,12 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
   const currentFilters = listFilters ?? localFilters;
   const latestFiltersRef = useRef(currentFilters);
   latestFiltersRef.current = currentFilters;
-  const patchFilters = (patch: Partial<ProjectsListFilterState>) => {
+  const patchFilters = React.useCallback((patch: Partial<ProjectsListFilterState>) => {
     const next = { ...latestFiltersRef.current, ...patch };
     latestFiltersRef.current = next;
     if (onListFiltersChange) onListFiltersChange(next);
     else setLocalFilters(next);
-  };
+  }, [onListFiltersChange]);
   const hasError = error != null && error !== false && error !== '';
   const { projects, editor, error: editError } = useProjectEdits(
     props.projects, isListMode && props.canWrite === true && !loading && !hasError, props.onWeeklySaved,
@@ -211,11 +223,20 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
   const ledger = useProjectLedger(flow, visibility ?? (currentFilters.savedId ? {} : undefined),
     () => patchFilters({ visibility: undefined, savedId: null }));
   const categoriesConfig = useDictionary('project_category');
+  const categoryItems = categoriesConfig.items;
   const flowRows = useMemo(() => flow === '全部' ? all : all.filter(row => projectFlow(row.project) === flow), [all, flow]);
-  const categoryChoices = categoriesConfig.choices(PROJECT_CATEGORIES.map(value => ({ value, label: value })));
+  const categoryChoices = useMemo(
+    () => categoriesConfig.choices(PROJECT_CATEGORIES.map(value => ({ value, label: value }))),
+    [categoryItems],
+  );
   const { columns, allColumns } = useProjectColumns(flowRows, safeOpen, ledger.visibility, ledger.change, flow, {
     dateStage,
-    onOpenPlanAudit: setAuditProject, editor, categories: categoryChoices,
+    onOpenPlanAudit: setAuditProject,
+    editor,
+    categories: categoryChoices,
+    canDeleteProject: listOptions?.canDeleteProject,
+    onRequestDeleteProject: listOptions?.onRequestDeleteProject,
+    usePrimaryLinkSpan: hasDetailDrawer,
   });
   const scopeBaseRows = useMemo(
     () => all.filter(({ project: p }) => ovShowTest || !p.tst),
@@ -262,12 +283,18 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     })),
   ];
   const term = query.trim().toLowerCase();
-  const filtered = baseRows.filter(({ project: p, risk, owner, category }) =>
-    (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || resolveProjectGradeLabel(p) === rmLevel)
-    && (!categories.length || categories.includes(category))
-    && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
-    && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term)));
-  const visible = filtered.filter(row => !selectedStage || row.stageKey === selectedStage.key);
+  const filtered = useMemo(
+    () => baseRows.filter(({ project: p, risk, owner, category }) =>
+      (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || resolveProjectGradeLabel(p) === rmLevel)
+      && (!categories.length || categories.includes(category))
+      && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
+      && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term))),
+    [baseRows, lines, rmLevel, categories, status, term],
+  );
+  const visible = useMemo(
+    () => filtered.filter(row => !selectedStage || row.stageKey === selectedStage.key),
+    [filtered, selectedStage],
+  );
   const sortedVisible = useMemo(
     () => sort ? [...visible].sort((a, b) => compareProjectRows(a, b, sort, stageOrder)) : visible,
     [visible, sort, stageOrder],
@@ -443,15 +470,33 @@ export function ProjectsView(props: ProjectsViewProps) {
   const canDeleteProject = props.canDeleteProject ?? capabilities.canDeleteProject;
   const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   const [recycleBinCount, setRecycleBinCount] = useState<number | null>(null);
+  const [pendingDeleteProject, setPendingDeleteProject] = useState<DeleteProjectTarget | null>(null);
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState('');
   const displayMode: 'list' | 'board' = projTab === 'board' ? 'board' : 'list';
   const isList = displayMode === 'list';
-  const state = useProjectsCollection(props, isList);
+
+  const handleRequestDeleteProject = React.useCallback((project: RdProject) => {
+    setPendingDeleteProject({
+      projectId: project.id,
+      name: project.n,
+      lockVersion: project.lockVersion ?? 1,
+      source: project.source,
+    });
+  }, []);
+
+  const state = useProjectsCollection(props, isList, {
+    canDeleteProject,
+    onRequestDeleteProject: handleRequestDeleteProject,
+  });
 
   const refreshRecycleBinCount = React.useCallback(async () => {
     if (!canDeleteProject) return;
     try {
       const res = await fetchIpdProjectRecycleBin({ page: 1, pageSize: 1 });
-      if (typeof res?.total === 'number') setRecycleBinCount(res.total);
+      if (typeof res?.total === 'number') {
+        setRecycleBinCount(prev => (prev === null && res.total === 0 ? prev : res.total));
+      }
     } catch {
       // Non-blocking badge count fetch.
     }
@@ -479,6 +524,31 @@ export function ProjectsView(props: ProjectsViewProps) {
       if (matched) state.safeOpen(matched.project);
     }
   };
+
+  const selectedSet = state.currentFilters.selected;
+  const selectedIds = useMemo(
+    () => (selectedSet ? Array.from(selectedSet) : []),
+    [selectedSet],
+  );
+  const chosenRows = useMemo(
+    () => (selectedSet?.size ? state.sortedVisible.filter(row => selectedSet.has(row.project.id)) : []),
+    [state.sortedVisible, selectedSet],
+  );
+  const handleSelectedIdsChange = React.useCallback((ids: readonly string[]) => {
+    setBulkNotice('');
+    state.patchFilters({ selected: new Set(ids) });
+  }, [state.patchFilters]);
+
+  const prevListItemsRef = useRef<ProjectRow[]>([]);
+  const rawListItems = isList ? state.rows : state.sortedVisible;
+  const listItems = useMemo(() => {
+    const prev = prevListItemsRef.current;
+    if (prev.length === rawListItems.length && prev.every((row, index) => row === rawListItems[index])) {
+      return prev;
+    }
+    prevListItemsRef.current = rawListItems;
+    return rawListItems;
+  }, [rawListItems]);
 
   return (
     <>
@@ -509,7 +579,11 @@ export function ProjectsView(props: ProjectsViewProps) {
       <CollectionView<ProjectRow>
         label="项目"
         manual
-        items={isList ? state.rows : state.sortedVisible}
+        tableEngine="grid"
+        density="compact"
+        gridHeight="max(480px, calc(100vh - 280px))"
+        exportable
+        items={listItems}
         totalCount={isList ? state.displayTotal : state.sortedVisible.length}
         getItemId={row => row.project.id}
         views={state.collectionViews}
@@ -532,6 +606,50 @@ export function ProjectsView(props: ProjectsViewProps) {
         columns={isList ? state.allColumns : undefined}
         visibleColumns={isList ? state.visibleColumnKeys : undefined}
         onVisibleColumnsChange={isList ? state.handleVisibleColumnsChange : undefined}
+        selectedIds={isList ? selectedIds : undefined}
+        onSelectedIdsChange={isList ? handleSelectedIdsChange : undefined}
+        bulkActions={isList ? (selectedItems) => {
+          const target = chosenRows.length >= selectedItems.length ? chosenRows : selectedItems;
+          return (
+            <>
+              <Button variant="outline" size="sm" onClick={() => {
+                setBulkNotice('');
+                state.patchFilters({ selected: new Set(state.sortedVisible.map(row => row.project.id)) });
+              }}>选中全部筛选结果</Button>
+              <Button variant="ghost" size="sm" onClick={async () => {
+                const data = target.map(({ project, owner, end, risk }) =>
+                  [project.id, project.n, project.ln, owner, end, risk].map(value => String(value ?? '').replace(/[\t\r\n]/g, ' ')).join('\t'));
+                try {
+                  await navigator.clipboard.writeText(data.join('\n'));
+                  setBulkNotice('已复制 ' + target.length + ' 个项目');
+                } catch {
+                  setBulkNotice('无法复制，请检查剪贴板权限');
+                }
+              }}>复制项目清单</Button>
+              {canDeleteProject && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-batch-delete-projects="true"
+                  style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}
+                  onClick={() => {
+                    if (!target.length) return;
+                    if (target.length > BATCH_DELETE_LIMIT) {
+                      setBulkNotice(`单批最多删除 ${BATCH_DELETE_LIMIT} 个项目，当前已选 ${target.length} 个，请分批操作`);
+                      return;
+                    }
+                    setBulkNotice('');
+                    setBatchDeleteOpen(true);
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  移入回收站
+                </Button>
+              )}
+              {bulkNotice && <span role="status">{bulkNotice}</span>}
+            </>
+          );
+        } : undefined}
         actions={isList ? (
           <div
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, whiteSpace: 'nowrap' }}
@@ -555,7 +673,7 @@ export function ProjectsView(props: ProjectsViewProps) {
         onRetry={onRetry}
         emptyTitle="当前筛选条件下暂无项目"
         activeId={state.hasDetailDrawer ? state.activeId : null}
-        onActiveIdChange={handleActiveIdChange}
+        onActiveIdChange={isList && !state.hasDetailDrawer ? undefined : handleActiveIdChange}
         renderDetail={renderProjectDetail
           ? ((row, helpers) => <React.Fragment key={row.project.id}>{renderProjectDetail(row, helpers)}</React.Fragment>)
           : undefined}
@@ -574,22 +692,6 @@ export function ProjectsView(props: ProjectsViewProps) {
             { label: '计划发布', value: row.end || '待排期' },
           ],
         })}
-        renderers={{
-          list: pageRows => (
-            <ProjectsListPanel
-              rows={[...pageRows]}
-              filtered={state.sortedVisible}
-              columns={state.orderedColumns}
-              selected={state.currentFilters.selected ?? new Set()}
-              setSelected={selected => state.patchFilters({ selected })}
-              sort={state.sort}
-              sortKeys={SORTABLE_COLUMN_KEYS}
-              onSortChange={state.setSort}
-              canDeleteProject={canDeleteProject}
-              onProjectsChanged={handleProjectsMutated}
-            />
-          ),
-        }}
         footer={isList && !state.hasError && !(loading && !state.rows.length) ? (
           <div className="sw-table-toolbar-footer" data-ledger-footer="true"
             style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -598,6 +700,38 @@ export function ProjectsView(props: ProjectsViewProps) {
           </div>
         ) : undefined}
       />
+      {canDeleteProject && (
+        <DeleteProjectConfirmDialog
+          target={pendingDeleteProject}
+          onClose={() => setPendingDeleteProject(null)}
+          onDeleted={async deleted => {
+            if (selectedSet?.has(deleted.projectId)) {
+              const next = new Set(selectedSet);
+              next.delete(deleted.projectId);
+              state.patchFilters({ selected: next });
+            }
+            setBulkNotice(`已移入回收站：${deleted.name}`);
+            await handleProjectsMutated();
+          }}
+        />
+      )}
+      {canDeleteProject && (
+        <BatchDeleteProjectsDialog
+          open={batchDeleteOpen}
+          projects={chosenRows.map(row => row.project)}
+          onOpenChange={setBatchDeleteOpen}
+          onCompleted={async res => {
+            if (res.deleted.length > 0) {
+              const deletedIds = new Set(res.deleted.map(item => item.id));
+              const next = new Set([...(selectedSet ?? [])].filter(id => !deletedIds.has(id)));
+              state.patchFilters({ selected: next });
+              await handleProjectsMutated();
+            }
+            const summary = `已移入回收站 ${res.deleted.length} 项${res.failed.length > 0 ? `；被阻断 ${res.failed.length} 项` : ''}`;
+            setBulkNotice(summary);
+          }}
+        />
+      )}
       {canDeleteProject && (
         <ProjectRecycleBinDrawer
           open={recycleBinOpen}
@@ -639,43 +773,54 @@ export function ProjectsWeeklyView(props: ProjectsWeeklyViewProps) {
   return (
     <>
       <StandaloneHeading title="项目周会" />
-      <CollectionView<ProjectRow>
-        label="项目"
-        manual
-        items={state.sortedVisible}
-        totalCount={state.sortedVisible.length}
-        getItemId={row => row.project.id}
-        views={state.collectionViews}
-        defaultViewId={state.activeViewId}
-        onViewChange={view => state.setActiveViewId(view.id)}
-        searchPlaceholder="项目名称、编号或负责人"
-        search={state.query}
-        onSearchChange={state.setQuery}
-        filters={state.collectionFilters}
-        filterValues={state.collectionFilterValues}
-        onFilterValuesChange={state.handleCollectionFiltersChange}
-        sortOptions={state.sortOptions}
-        sort={state.sort}
-        onSortChange={state.setSort}
-        columns={weekly.columns}
-        visibleColumns={weekly.visibleColumns}
-        onVisibleColumnsChange={weekly.onVisibleColumnsChange}
-        actions={weekly.toolbarActions}
-        loading={loading}
-        loadingMessage={loadingMessage}
-        error={error}
-        onRetry={onRetry}
-        emptyTitle="当前筛选条件下暂无项目"
-        activeId={state.hasDetailDrawer ? state.activeId : undefined}
-        onActiveIdChange={state.hasDetailDrawer ? state.setActiveId : undefined}
-        renderDetail={renderProjectDetail
-          ? ((row, helpers) => <React.Fragment key={row.project.id}>{renderProjectDetail(row, helpers)}</React.Fragment>)
-          : undefined}
-        getDetailProps={getProjectDetailProps}
-        renderers={{
-          list: () => weekly.content,
-        }}
-      />
+      <div
+        data-weekly-table="true"
+        data-weekly-row-height={weekly.rowHeight}
+        data-weekly-group-by={weekly.groupBy}
+      >
+        <CollectionView<ProjectRow>
+          label="项目"
+          manual
+          tableEngine="grid"
+          density="compact"
+          gridHeight="max(480px, calc(100vh - 280px))"
+          exportable
+          items={weekly.rows}
+          totalCount={weekly.totalCount}
+          getItemId={row => row.project.id}
+          views={state.collectionViews}
+          defaultViewId={state.activeViewId}
+          onViewChange={view => state.setActiveViewId(view.id)}
+          searchPlaceholder="项目名称、编号或负责人"
+          search={state.query}
+          onSearchChange={state.setQuery}
+          filters={state.collectionFilters}
+          filterValues={state.collectionFilterValues}
+          onFilterValuesChange={state.handleCollectionFiltersChange}
+          sortOptions={state.sortOptions}
+          sort={state.sort}
+          onSortChange={state.setSort}
+          columns={weekly.columns}
+          visibleColumns={weekly.visibleColumns}
+          onVisibleColumnsChange={weekly.onVisibleColumnsChange}
+          onColumnResized={weekly.onColumnResized}
+          actions={weekly.toolbarActions}
+          loading={loading || weekly.loading}
+          loadingMessage={weekly.loading ? '正在加载周快照…' : loadingMessage}
+          error={weekly.error || error}
+          onRetry={onRetry}
+          emptyTitle={weekly.emptyTitle}
+          activeId={state.hasDetailDrawer ? state.activeId : undefined}
+          onActiveIdChange={state.hasDetailDrawer ? state.setActiveId : undefined}
+          renderDetail={renderProjectDetail
+            ? ((row, helpers) => <React.Fragment key={row.project.id}>{renderProjectDetail(row, helpers)}</React.Fragment>)
+            : undefined}
+          getDetailProps={getProjectDetailProps}
+          renderers={weekly.groupedTable ? { list: () => weekly.groupedTable } : undefined}
+          footer={weekly.footer}
+        />
+      </div>
+      {weekly.drawer}
     </>
   );
 }

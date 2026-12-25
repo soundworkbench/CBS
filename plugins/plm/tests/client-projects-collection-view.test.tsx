@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_PROJECTS_LIST_FILTERS,
@@ -95,8 +95,16 @@ function renderHarness(props: {
   return { ...result, onClickProjectRow };
 }
 
+function visibleProjectIds(container: HTMLElement) {
+  return Array.from(container.querySelectorAll('[data-open-proj]'))
+    .sort((a, b) =>
+      Number(a.closest('[role="row"]')?.getAttribute('row-index') ?? 0)
+      - Number(b.closest('[role="row"]')?.getAttribute('row-index') ?? 0))
+    .map(el => el.getAttribute('data-open-proj'));
+}
+
 describe('ProjectsView CollectionView pilot', () => {
-  it('supports server-controlled manual pagination without double-slicing current page items', () => {
+  it('supports server-controlled manual pagination without double-slicing current page items', async () => {
     const pageTwoRows = Array.from({ length: 5 }, (_, i) =>
       makeProject({ id: `SRV-${21 + i}`, n: `服务端分页项目 ${21 + i}` }),
     );
@@ -120,6 +128,9 @@ describe('ProjectsView CollectionView pilot', () => {
       initialFilters: { page: { filterKey, offset: 20 } },
     });
 
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-open-proj]').length).toBe(5);
+    });
     const renderedIds = Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
     expect(renderedIds).toEqual(['SRV-21', 'SRV-22', 'SRV-23', 'SRV-24', 'SRV-25']);
     expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('共 45 个项目');
@@ -127,68 +138,77 @@ describe('ProjectsView CollectionView pilot', () => {
     expect(screen.getByRole('button', { name: '下一页' })).toBeTruthy();
   });
 
-  it('enforces single-select stage switching and clears back to all projects', () => {
+  it('enforces single-select stage switching and clears back to all projects', async () => {
     const projects = [
       makeProject({ id: 'ST-1', n: '立项项目', st: '立项' }),
       makeProject({ id: 'ST-2', n: '开发项目', st: '开发' }),
       makeProject({ id: 'ST-3', n: '验证项目', st: '验证' }),
     ];
     const { container } = renderHarness({ projects });
-    const ids = () => Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
+    const ids = () => visibleProjectIds(container);
+    await waitFor(() => expect(ids()).toEqual(['ST-1', 'ST-2', 'ST-3']));
 
     fireEvent.click(screen.getByRole('button', { name: '阶段' }));
     fireEvent.click(screen.getByRole('option', { name: /立项/ }));
-    expect(ids()).toEqual(['ST-1']);
+    await waitFor(() => expect(ids()).toEqual(['ST-1']));
 
     // Selecting a second stage replaces the first (single-select, not union).
     fireEvent.click(screen.getByRole('option', { name: /开发EVT/ }));
-    expect(ids()).toEqual(['ST-2']);
+    await waitFor(() => expect(ids()).toEqual(['ST-2']));
 
     fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
-    expect(ids()).toEqual(['ST-1', 'ST-2', 'ST-3']);
+    await waitFor(() => expect(ids()).toEqual(['ST-1', 'ST-2', 'ST-3']));
   });
 
-  it('supports 3-state header sorting (asc -> desc -> none) and keeps unscheduled dates last', () => {
+  it('supports 3-state header sorting (asc -> desc -> none) and keeps unscheduled dates last', async () => {
     const projects = [
       makeProject({ id: 'S-2', n: '项目 B', rel: '2031-08-01' }),
       makeProject({ id: 'S-3', n: '项目 C', rel: null }),
       makeProject({ id: 'S-1', n: '项目 A', rel: '2031-03-01' }),
     ];
     const { container } = renderHarness({ projects });
-    const ids = () => Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
+    const ids = () => visibleProjectIds(container);
+    await waitFor(() => expect(ids()).toEqual(['S-2', 'S-3', 'S-1']));
 
-    const nameSortBtn = screen.getByRole('button', { name: '项目' });
-    const nameTh = nameSortBtn.closest('th')!;
-    expect(nameTh.getAttribute('aria-sort')).toBeNull();
+    const headerFor = (colId: string) => container.querySelector<HTMLElement>(`[role="columnheader"][col-id="${colId}"]`)!;
+    const sortLabelFor = (colId: string) => headerFor(colId).querySelector<HTMLElement>('.ag-header-cell-label')!;
 
-    fireEvent.click(nameSortBtn);
-    expect(nameTh.getAttribute('aria-sort')).toBe('ascending');
-    expect(ids()).toEqual(['S-1', 'S-2', 'S-3']);
+    expect(headerFor('project').getAttribute('aria-sort')).toBe('none');
 
-    fireEvent.click(nameSortBtn);
-    expect(nameTh.getAttribute('aria-sort')).toBe('descending');
-    expect(ids()).toEqual(['S-3', 'S-2', 'S-1']);
+    fireEvent.click(sortLabelFor('project'));
+    await waitFor(() => {
+      expect(headerFor('project').getAttribute('aria-sort')).toBe('ascending');
+      expect(ids()).toEqual(['S-1', 'S-2', 'S-3']);
+    });
 
-    fireEvent.click(nameSortBtn);
-    expect(nameTh.getAttribute('aria-sort')).toBeNull();
-    expect(ids()).toEqual(['S-2', 'S-3', 'S-1']);
+    fireEvent.click(sortLabelFor('project'));
+    await waitFor(() => {
+      expect(headerFor('project').getAttribute('aria-sort')).toBe('descending');
+      expect(ids()).toEqual(['S-3', 'S-2', 'S-1']);
+    });
+
+    fireEvent.click(sortLabelFor('project'));
+    await waitFor(() => {
+      expect(headerFor('project').getAttribute('aria-sort')).toBe('none');
+      expect(ids()).toEqual(['S-2', 'S-3', 'S-1']);
+    });
 
     // Date sort keeps unscheduled (S-3) last in both ascending and descending order.
-    const dateSortBtn = screen.getByRole('button', { name: '计划发布与延期' });
-    fireEvent.click(dateSortBtn);
-    expect(ids()).toEqual(['S-1', 'S-2', 'S-3']);
-    fireEvent.click(dateSortBtn);
-    expect(ids()).toEqual(['S-2', 'S-1', 'S-3']);
+    fireEvent.click(sortLabelFor('date'));
+    await waitFor(() => expect(ids()).toEqual(['S-1', 'S-2', 'S-3']));
+    fireEvent.click(sortLabelFor('date'));
+    await waitFor(() => expect(ids()).toEqual(['S-2', 'S-1', 'S-3']));
   });
 
-  it('shows view modified state when query/sort diverges and discards back to preset baseline', () => {
+  it('shows view modified state when query/sort diverges and discards back to preset baseline', async () => {
     const projects = [
       makeProject({ id: 'V-1', n: '正常项目', od: 0 }),
       makeProject({ id: 'V-2', n: '延期项目', od: 6 }),
       makeProject({ id: 'V-3', n: '待核验项目', ws: { total: 4, done: 1, doing: 2, delay: 0, suspect: 1, req_t: 0, req_f: 0 } }),
     ];
     const { container } = renderHarness({ projects });
-    const ids = () => Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
+    const ids = () => visibleProjectIds(container);
+    await waitFor(() => expect(ids()).toEqual(['V-1', 'V-2', 'V-3']));
 
     expect(screen.queryByRole('img', { name: '已修改' })).toBeNull();
 
@@ -196,26 +216,26 @@ describe('ProjectsView CollectionView pilot', () => {
     const search = screen.getByRole('searchbox', { name: '搜索项目' });
     fireEvent.change(search, { target: { value: '延期' } });
     expect(screen.getByRole('img', { name: '已修改' })).toBeTruthy();
-    expect(ids()).toEqual(['V-2']);
+    await waitFor(() => expect(ids()).toEqual(['V-2']));
 
     fireEvent.click(screen.getByRole('button', { name: '放弃更改' }));
     expect(screen.queryByRole('img', { name: '已修改' })).toBeNull();
-    expect(ids()).toEqual(['V-1', 'V-2', 'V-3']);
+    await waitFor(() => expect(ids()).toEqual(['V-1', 'V-2', 'V-3']));
 
     // Switch to 延期与风险 preset view -> matches 延期阻塞 & 待核验
     fireEvent.click(screen.getByRole('button', { name: /延期与风险/ }));
     expect(screen.queryByRole('img', { name: '已修改' })).toBeNull();
-    expect(ids()).toEqual(['V-2', 'V-3']);
+    await waitFor(() => expect(ids()).toEqual(['V-2', 'V-3']));
 
     // Sort on top of preset -> marks modified; discard restores preset baseline
-    fireEvent.click(screen.getByRole('button', { name: '项目' }));
-    expect(screen.getByRole('img', { name: '已修改' })).toBeTruthy();
+    fireEvent.click(container.querySelector<HTMLElement>('[role="columnheader"][col-id="project"] .ag-header-cell-label')!);
+    await waitFor(() => expect(screen.getByRole('img', { name: '已修改' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: '放弃更改' }));
     expect(screen.queryByRole('img', { name: '已修改' })).toBeNull();
-    expect(ids()).toEqual(['V-2', 'V-3']);
+    await waitFor(() => expect(ids()).toEqual(['V-2', 'V-3']));
   });
 
-  it('preserves default test-project exclusion and status/risk matching semantics', () => {
+  it('preserves default test-project exclusion and status/risk matching semantics', async () => {
     const projects = [
       makeProject({ id: 'R-OPEN', n: '在研正常', od: 0 }),
       makeProject({ id: 'R-DELAY', n: '在研延期', od: 8 }),
@@ -224,27 +244,30 @@ describe('ProjectsView CollectionView pilot', () => {
       makeProject({ id: 'R-TEST', n: '测试验证项目', tst: 1 }),
     ];
     const { container } = renderHarness({ projects });
-    const ids = () => Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
+    const ids = () => visibleProjectIds(container);
 
     // Test project excluded by default
-    expect(ids()).toEqual(['R-OPEN', 'R-DELAY', 'R-WARN', 'R-DONE']);
+    await waitFor(() => expect(ids()).toEqual(['R-OPEN', 'R-DELAY', 'R-WARN', 'R-DONE']));
 
     // Include test projects via + 筛选 -> 包含范围
     fireEvent.click(screen.getByRole('button', { name: '添加筛选' }));
     fireEvent.click(screen.getByRole('option', { name: /包含范围/ }));
     fireEvent.click(screen.getByRole('option', { name: /含测试项目/ }));
-    expect(ids()).toContain('R-TEST');
+    await waitFor(() => expect(ids()).toContain('R-TEST'));
     fireEvent.keyDown(screen.getByRole('option', { name: /含测试项目/ }), { key: 'Escape' });
 
     // Filter by 延期阻塞 risk via 进展/风险
     fireEvent.click(screen.getByRole('button', { name: '进展/风险' }));
     fireEvent.click(screen.getByRole('option', { name: /延期阻塞/ }));
-    expect(ids()).toEqual(['R-DELAY']);
+    await waitFor(() => expect(ids()).toEqual(['R-DELAY']));
 
     // Switch to 已完结
+    if (!screen.queryByRole('button', { name: '清空已选' })) {
+      fireEvent.click(screen.getByRole('button', { name: /进展\/风险/ }));
+    }
     fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
     fireEvent.click(screen.getByRole('option', { name: /已完结/ }));
-    expect(ids()).toEqual(['R-DONE']);
+    await waitFor(() => expect(ids()).toEqual(['R-DONE']));
   });
 
   it('enforces the 6 CollectionView standardization rules across list and board modes', async () => {
@@ -281,6 +304,7 @@ describe('ProjectsView CollectionView pilot', () => {
     }
 
     const { container } = render(<TabHarness />);
+    await waitFor(() => expect(container.querySelector('[data-slot="collection-grid-list"] [data-open-proj]')).toBeTruthy());
 
     // 1. No standalone flow pill bar; 项目类型 is the 1st pinned facet filter; 包含范围 is unpinned with only 含测试项目.
     expect(container.querySelector('.rd-project-flows')).toBeNull();
@@ -293,7 +317,7 @@ describe('ProjectsView CollectionView pilot', () => {
     const flowOpts = screen.getAllByRole('option').map(o => o.textContent);
     expect(flowOpts).toEqual(['产品开发1', '趋势开发0', '产品改进0', '预研开发0', '应用开发0', '软研1', 'CBB0']);
     fireEvent.click(screen.getByRole('option', { name: /软研/ }));
-    expect(Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'))).toEqual(['N-SW']);
+    await waitFor(() => expect(Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'))).toEqual(['N-SW']));
     fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
     fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
 
@@ -306,9 +330,9 @@ describe('ProjectsView CollectionView pilot', () => {
     fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
 
     // 2. Field naming alignment: 项目状态 in header and DisplayMenu sort options (no 项目类别 / 状态/风险).
-    const thTexts = Array.from(container.querySelectorAll('thead th'), th => th.textContent);
-    expect(thTexts).toContain('项目状态');
-    expect(thTexts).not.toContain('项目类别');
+    const headerTexts = () => Array.from(container.querySelectorAll('[role="columnheader"]'), th => th.textContent?.trim());
+    expect(headerTexts()).toContain('项目状态');
+    expect(headerTexts()).not.toContain('项目类别');
 
     // 3. No 仅看公司级重点 switch anywhere.
     expect(screen.queryByRole('switch')).toBeNull();
@@ -325,9 +349,9 @@ describe('ProjectsView CollectionView pilot', () => {
     const projectCol = screen.getByRole('menuitemcheckbox', { name: '项目' });
     expect(projectCol.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '产品线' }));
-    expect(Array.from(container.querySelectorAll('thead th'), th => th.textContent)).not.toContain('产品线');
+    await waitFor(() => expect(headerTexts()).not.toContain('产品线'));
     fireEvent.click(screen.getByRole('menuitem', { name: '恢复默认列' }));
-    expect(Array.from(container.querySelectorAll('thead th'), th => th.textContent)).toContain('产品线');
+    await waitFor(() => expect(headerTexts()).toContain('产品线'));
 
     // 5. No outer WorkbenchDataCard wrapper.
     expect(container.querySelector('[data-slot="data-card"]')).toBeNull();
@@ -343,7 +367,7 @@ describe('ProjectsView CollectionView pilot', () => {
     expect(screen.queryByRole('button', { name: '今天' })).toBeNull();
   });
 
-  it('isolates detail drawer draft state across project switches and guards loading/error states', () => {
+  it('isolates detail drawer draft state across project switches and guards loading/error states', async () => {
     const projects = [
       makeProject({ id: 'D-1', n: '详情项目甲' }),
       makeProject({ id: 'D-2', n: '详情项目乙' }),
@@ -365,7 +389,7 @@ describe('ProjectsView CollectionView pilot', () => {
       getProjectDetailProps: row => ({ title: row.project.n }),
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '详情项目甲' }));
+    fireEvent.click(await screen.findByRole('button', { name: '详情项目甲' }));
     expect(screen.getByTestId('detail-project-id').textContent).toBe('D-1');
     const inputA = screen.getByRole('textbox', { name: '项目备注' }) as HTMLInputElement;
     fireEvent.change(inputA, { target: { value: '甲项目未保存草稿' } });

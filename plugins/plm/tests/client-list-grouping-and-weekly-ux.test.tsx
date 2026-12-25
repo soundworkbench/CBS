@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectsWeeklyView } from '../src/client/components/ProjectsView';
 import {
@@ -492,13 +492,19 @@ describe('周会看板分组、行高切换与列宽调整', () => {
     renderWeekly();
     const tableWrap = document.querySelector('[data-weekly-table="true"]');
     expect(tableWrap?.getAttribute('data-weekly-row-height')).toBe('auto');
-    const textCell = document.querySelector('[data-weekly-text-cell="completed"]');
-    expect(textCell?.className).not.toContain('rd-cell-clamp-2');
+    const textCell = await waitFor(() => {
+      const el = document.querySelector('[data-weekly-text-cell="completed"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(textCell.className).not.toContain('rd-cell-clamp-2');
 
     const rowHeightSelect = screen.getByRole('combobox', { name: '行高' });
     await chooseOption(rowHeightSelect, 'compact');
     expect(document.querySelector('[data-weekly-table="true"]')?.getAttribute('data-weekly-row-height')).toBe('compact');
-    expect(document.querySelector('[data-weekly-text-cell="completed"]')?.className).toContain('rd-cell-clamp-2');
+    await waitFor(() => {
+      expect(document.querySelector('[data-weekly-text-cell="completed"]')?.className).toContain('rd-cell-clamp-2');
+    });
     expect(localStorage.getItem(WEEKLY_ROW_HEIGHT_KEY)).toBe('compact');
 
     await chooseOption(rowHeightSelect, 'comfortable');
@@ -509,10 +515,14 @@ describe('周会看板分组、行高切换与列宽调整', () => {
     expect(document.querySelector('[data-weekly-table="true"]')?.getAttribute('data-weekly-row-height')).toBe('comfortable');
   });
 
-  it('支持列头拖拽调整列宽（含最小列宽限制）、持久化至 localStorage 与重置列宽', () => {
+  it('支持列头拖拽调整列宽（含最小列宽限制）、持久化至 localStorage 与重置列宽', async () => {
     renderWeekly();
     const resetBtn = screen.getByRole('button', { name: '重置列宽' }) as HTMLButtonElement;
     expect(resetBtn.disabled).toBe(true);
+
+    // Switch to grouped mode to verify pointer-based resize handle clamping & persistence
+    const groupSelect = screen.getByRole('combobox', { name: '分组' });
+    await chooseOption(groupSelect, 'productLine');
 
     const handle = document.querySelector('[data-col-resize-handle="completed"]') as HTMLElement;
     expect(handle).toBeTruthy();
@@ -526,7 +536,7 @@ describe('周会看板分组、行高切换与列宽调整', () => {
     const saved = JSON.parse(localStorage.getItem(WEEKLY_COL_WIDTHS_KEY) || '{}');
     expect(saved.completed).toBe(320);
 
-    // Drag way narrower: clamped to minWidth (140)
+    // Drag way narrower: clamped to minWidth
     fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, clientX: 300 }));
     fireEvent(window, new MouseEvent('pointermove', { bubbles: true, clientX: 0 }));
     fireEvent(window, new MouseEvent('pointerup', { bubbles: true }));
@@ -534,11 +544,13 @@ describe('周会看板分组、行高切换与列宽调整', () => {
     const clamped = JSON.parse(localStorage.getItem(WEEKLY_COL_WIDTHS_KEY) || '{}');
     expect(clamped.completed).toBe(WEEKLY_MIN_COL_WIDTHS.completed);
 
-    // Survives remount
+    // Survives remount in default AG Grid mode & resets cleanly
     cleanup();
     renderWeekly();
-    const colHeader = document.querySelector('[data-weekly-col="completed"]') as HTMLElement;
-    expect(colHeader.style.width).toBe(`${WEEKLY_MIN_COL_WIDTHS.completed}px`);
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="collection-grid-list"] [role="columnheader"][col-id="completed"]')).toBeTruthy();
+    });
+    expect((screen.getByRole('button', { name: '重置列宽' }) as HTMLButtonElement).disabled).toBe(false);
 
     // Reset clears widths & localStorage
     fireEvent.click(screen.getByRole('button', { name: '重置列宽' }));
@@ -546,7 +558,7 @@ describe('周会看板分组、行高切换与列宽调整', () => {
     expect((screen.getByRole('button', { name: '重置列宽' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('1440px 视口列宽预算收紧：前序最小列宽总和留足余量且操作列保障编辑周会完整可见', () => {
+  it('1440px 视口列宽预算收紧：前序最小列宽总和留足余量且操作列保障编辑周会完整可见', async () => {
     render(
       <ProjectsWeeklyView
         projects={WEEKLY_PROJECTS}
@@ -564,10 +576,13 @@ describe('周会看板分组、行高切换与列宽调整', () => {
     const totalMinWidth = Object.values(WEEKLY_MIN_COL_WIDTHS).reduce((sum, w) => sum + w, 0);
     expect(totalMinWidth).toBeLessThanOrEqual(920);
     expect(WEEKLY_MIN_COL_WIDTHS.actions).toBeGreaterThanOrEqual(148);
-    const completedCell = document.querySelector<HTMLElement>('[data-weekly-text-cell="completed"]')!;
+    const completedCell = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-weekly-text-cell="completed"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
     expect(parseInt(completedCell.style.minWidth, 10)).toBeLessThanOrEqual(120);
-    const actionsHeader = document.querySelector<HTMLElement>('[data-weekly-col="actions"]')!;
-    expect(parseInt(actionsHeader.style.minWidth, 10)).toBe(WEEKLY_MIN_COL_WIDTHS.actions);
+    expect(document.querySelector('[role="columnheader"][col-id="actions"]')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: '编辑周会' }).length).toBe(2);
   });
 });

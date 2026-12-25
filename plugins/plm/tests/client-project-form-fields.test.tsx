@@ -260,7 +260,7 @@ describe('Issue #171 Client UI: Product Line, Project Manager Combobox, Project 
     });
   });
 
-  it('ProjectsView links 公司级 priority switch/badge and suppresses overdue for 已结项 projects', () => {
+  it('ProjectsView links 公司级 priority switch/badge and suppresses overdue for 已结项 projects', async () => {
     function Harness() {
       const [rmLevel, setRmLevel] = React.useState<'ALL' | '公司级' | '部门级'>('ALL');
       return (
@@ -284,16 +284,20 @@ describe('Issue #171 Client UI: Product Line, Project Manager Combobox, Project 
     const { container } = render(<Harness />);
 
     // 公司级 project has company-priority indicator; 进行中 overdue shows 延期 12 天; 已结项 does NOT show 延期 30 天
-    expect(container.querySelector('[data-open-proj="PRJ-KEY-1"]')?.getAttribute('data-company-priority')).toBe('true');
+    await waitFor(() => {
+      expect(container.querySelector('[data-open-proj="PRJ-KEY-1"]')?.getAttribute('data-company-priority')).toBe('true');
+    });
     expect(screen.getByText('延期 12 天')).toBeTruthy();
     expect(screen.queryByText('延期 30 天')).toBeNull();
 
     // No standalone 仅看公司级重点 switch; use 公司级重点 preset view -> only PRJ-KEY-1 remains
     expect(screen.queryByRole('switch')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^公司级重点/ }));
-    expect(screen.getByText('数采公司级重点项目')).toBeTruthy();
-    expect(screen.queryByText('声像已结项项目')).toBeNull();
-    expect(screen.queryByText('存量旧产品线项目')).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByText('数采公司级重点项目')).toBeTruthy();
+      expect(screen.queryByText('声像已结项项目')).toBeNull();
+      expect(screen.queryByText('存量旧产品线项目')).toBeNull();
+    });
   });
 
   it('ProjectDetailPage displays 项目经理, 公司级重点, 项目类别 and suppresses overdue on 已结项', () => {

@@ -169,6 +169,94 @@ export function BatchDeleteProjectsDialog({
   );
 }
 
+export interface DeleteProjectTarget {
+  projectId: string;
+  name: string;
+  lockVersion: number;
+  source?: 'native' | 'meegle' | string;
+}
+
+export interface DeleteProjectConfirmDialogProps {
+  target: DeleteProjectTarget | null;
+  onClose: () => void;
+  onDeleted: (target: DeleteProjectTarget) => Promise<void> | void;
+}
+
+export function DeleteProjectConfirmDialog({
+  target,
+  onClose,
+  onDeleted,
+}: DeleteProjectConfirmDialogProps) {
+  const [busy, setBusy] = useState(false);
+  const [confirmName, setConfirmName] = useState('');
+  const [error, setError] = useState('');
+  const open = target !== null;
+  const projectId = target?.projectId ?? '';
+  const name = target?.name ?? '';
+  const lockVersion = target?.lockVersion ?? 1;
+  const isMeegle = (target?.source ?? 'native') === 'meegle';
+
+  useEffect(() => {
+    if (target) {
+      setConfirmName('');
+      setError('');
+      setBusy(false);
+    }
+  }, [target?.projectId, target?.lockVersion]);
+
+  async function remove() {
+    if (!target || busy || confirmName !== name || !name) return;
+    setBusy(true);
+    setError('');
+    try {
+      await deleteIpdProject({ projectId, confirmName, lockVersion });
+      onClose();
+      await onDeleted(target);
+    } catch (err) {
+      setError(errorText(err, '移入回收站失败'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={value => { if (!value && !busy) onClose(); }}>
+      <AlertDialogContent style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <AlertDialogTitle style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span>确认移入回收站？</span>
+          <StatusPill tone={isMeegle ? 'info' : 'quiet'}>{isMeegle ? '飞书同步' : '原生项目'}</StatusPill>
+        </AlertDialogTitle>
+        <AlertDialogDescription style={{ margin: 0 }}>
+          {isMeegle
+            ? '仅在本工作台隐藏，不改动飞书项目，可随时从回收站恢复。'
+            : '项目及默认流程节点将移入回收站隐藏，可随时从回收站恢复。'}
+          请输入原项目名称「{name}」确认。
+        </AlertDialogDescription>
+        <Input
+          aria-label="确认项目名称"
+          placeholder={name}
+          autoComplete="off"
+          value={confirmName}
+          disabled={busy}
+          onChange={event => setConfirmName(event.target.value)}
+        />
+        {error && <p role="alert" style={{ margin: 0, color: 'var(--color-danger)', fontSize: 13 }}>{error}</p>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
+          <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+          <Button
+            type="button"
+            disabled={busy || !name || confirmName !== name}
+            data-confirm-delete-project="true"
+            onClick={remove}
+          >
+            {busy ? '处理中…' : '确认移入回收站'}
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function RowDeleteProjectButton({
   projectId,
   name,
