@@ -2,7 +2,7 @@ import React from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { Button, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@soundworkbench/workbench-kit/patterns';
 import { hasRdGovernanceRole } from '../../shared/shell-domain';
-import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { canConfigureGovernance, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { deferPanel } from '../deferPanel';
 import { WorkbenchPage } from './WorkbenchPage';
 import { ADMIN_TABS, isAdminTab } from './workbenchNavigation';
@@ -32,10 +32,10 @@ interface AdminPageProps {
 }
 
 export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPageProps) {
-  const { loading, roles, standardRoles, capabilities, userId } = useWorkbenchCapabilities();
+  const access = useWorkbenchCapabilities();
+  const { loading, roles, capabilities, userId } = access;
   const canManageAccess = capabilities.canManageAccess === true;
-  const isPmo = standardRoles.includes('rd_pmo') || roles.some(role => /^(rd_)?pmo$/i.test(role.trim()));
-  const canConfigure = canManageAccess || isPmo;
+  const canConfigure = canConfigureGovernance(access);
   const active = isAdminTab(tab) ? tab : canManageAccess ? 'access' : 'sunset';
   const restricted = active === 'access' || active === 'audit';
 

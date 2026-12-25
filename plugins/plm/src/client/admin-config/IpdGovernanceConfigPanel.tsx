@@ -1,4 +1,5 @@
 import { ReviewReferenceEditor } from './ReviewReferenceEditor';
+import { configParam, setConfigParam } from './configQuery';
 import React, { useEffect, useState } from 'react';
 import {
   Button, Input, StatusPill, Switch,
@@ -119,9 +120,11 @@ export function IpdGovernanceConfigPanel({
         if (!active) return;
         const items = Array.isArray(list) ? list : [];
         setTemplates(items);
-        const first = items[0] ?? null;
-        setSelectedKey(first?.templateKey ?? '');
-        setTplDraft(first ? structuredClone(first) : null);
+        const requested = configParam('template');
+        const selected = items.find(t => t.templateKey === requested) ?? items[0];
+        setSelectedKey(selected?.templateKey ?? '');
+        setTplDraft(selected ? structuredClone(selected) : null);
+        if (selected) setConfigParam('template', selected.templateKey);
       })
       .catch(e => { if (active) setTplError(e instanceof Error ? e.message : '暂时无法加载流程模板'); })
       .finally(() => { if (active) setTplLoading(false); });
@@ -142,6 +145,7 @@ export function IpdGovernanceConfigPanel({
     : unusedPhases[0]?.value;
 
   function selectTemplate(key: string) {
+    setConfigParam('template', key);
     setSelectedKey(key);
     setTplMessage('');
     setTplError('');
@@ -328,6 +332,7 @@ export function IpdGovernanceConfigPanel({
               </div>
             </div>
             <ReviewReferenceEditor key={selectedKey} template={tplDraft} disabled={busy || tplSaving || uploading}
+              focused={configParam('focus') === 'review-references'}
               onBusy={setUploading} onChange={(key, referenceTemplate) => {
                 setTplMessage('');
                 setTplError('');

@@ -593,6 +593,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
   if (nav === 'reviews') {
     return (
       <ReviewsView
+        onNavigatePath={props.onNavigatePath}
         projectOptions={ipdOpsProjectOptions}
         roundId={props.routeQuery?.roundId}
         nodeKey={props.routeQuery?.nodeKey}

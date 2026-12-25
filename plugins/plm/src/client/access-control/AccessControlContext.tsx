@@ -232,6 +232,11 @@ export function useWorkbenchCapabilities(): WorkbenchCapabilitiesContextValue {
   return useContext(AccessControlContext);
 }
 
+export function canConfigureGovernance({ capabilities, standardRoles, roles }: WorkbenchCapabilitiesContextValue) {
+  return capabilities.canManageAccess === true || standardRoles.includes('rd_pmo') ||
+    roles.some(role => /^(rd_)?pmo$/i.test(role.trim()));
+}
+
 export function useWorkbenchRoleAccess(allowedRoles: readonly string[]): boolean {
   const { roles } = useWorkbenchCapabilities();
   return roles.some((role) => allowedRoles.includes(role));

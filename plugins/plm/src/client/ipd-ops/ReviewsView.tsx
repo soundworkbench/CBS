@@ -12,8 +12,9 @@ import {
   type StageStep,
 } from '@soundworkbench/workbench-kit';
 import { Alert, Button, DetailDrawer, StatusPill, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, FileText } from 'lucide-react';
 import { defaultHidden, headings, locked } from '../../shared/adminConfig';
+import { canConfigureGovernance, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { columnWidth, useLedger } from '../admin-config/runtime';
 import { deferPanel } from '../deferPanel';
 import { fetchIpdFormalReview, submitIpdFormalReview } from '../ipd/ipdEngineApi';
@@ -133,6 +134,7 @@ function buildCriteriaRows(criteria: IpdReviewCriteriaListResponse | null): Revi
 }
 
 export interface ReviewsViewProps {
+  onNavigatePath?: (path: string) => void;
   projectOptions?: IpdProjectOption[];
   initialFlows?: IpdReviewFlowsListResponse;
   initialCriteria?: IpdReviewCriteriaListResponse;
@@ -147,6 +149,7 @@ export interface ReviewsViewProps {
 }
 
 export function ReviewsView({
+  onNavigatePath,
   projectOptions = [],
   initialFlows,
   initialCriteria,
@@ -160,6 +163,7 @@ export function ReviewsView({
   onOpenProjectReview,
 }: ReviewsViewProps) {
   useIpdWave2bStyles();
+  const canConfigure = canConfigureGovernance(useWorkbenchCapabilities());
   const swrScopeKey = useSwrScopeKey();
   const useDefaultFlows = onFetchFlows === fetchIpdReviewFlows;
   const useDefaultCriteria = onFetchCriteria === fetchIpdReviewCriteria;
@@ -542,7 +546,11 @@ export function ReviewsView({
 
   return (
     <section className="rd-ipd-page" data-ipd-view="reviews">
-      <WorkbenchPageHeader title="阶段评审" />
+      <WorkbenchPageHeader title="阶段评审" actions={canConfigure && onNavigatePath && (
+        <Button variant="secondary" onClick={() => onNavigatePath('/plm/admin?tab=config&section=governance&focus=review-references')}>
+          <FileText size={16} aria-hidden="true" />参考模板管理
+        </Button>
+      )} />
 
       {resolvedRoundId && (
         <DetailDrawer

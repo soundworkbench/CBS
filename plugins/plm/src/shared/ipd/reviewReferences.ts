@@ -1,4 +1,5 @@
 import type { IpdTemplate, IpdTemplateNode } from './templateTypes';
+import { normalizeSlotName, retiredSlots } from './retiredSlots';
 
 export const referenceDomain = 'plm_review_ref_templates';
 export const referenceEntity = 'review_template';
@@ -16,7 +17,9 @@ export function referenceMime(filename: string) {
 // catalog identifies the owner by code. Legacy stage-only templates omit it.
 export function reviewReferenceSlots(template: IpdTemplate, node: IpdTemplateNode) {
   if (node.nodeType !== 'gate') return [];
+  const retired = retiredSlots.get(node.nodeKey);
   return template.deliverables.filter(d => {
+    if (d.deliveryTiming === 'post_review_auto_archive' || retired?.has(normalizeSlotName(d.name))) return false;
     if (node.deliverables && !node.deliverables.includes(d.name)) return false;
     if (d.description?.startsWith(node.code + ' ')) return true;
     if (d.stage !== node.preReviewStage) return false;
