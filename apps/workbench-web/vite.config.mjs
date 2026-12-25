@@ -86,7 +86,9 @@ function workbenchWebVirtualStylesPlugin() {
   const kitSource = path.join(repoRoot, 'packages/workbench-kit/src');
   const kitProviderFile = path.join(kitSource, 'provider.ts');
   const recordsRaw = normalizePath(path.join(kitSource, 'records.css')) + '?raw';
-  // Both the global stylesheet and RD's text injection need a self-contained sheet.
+  // Records styles are already compiled into src/styles.css (index.css) for the standalone web app.
+  // Export an empty string for records.css?raw in web builds so PLM lazy chunks do not duplicate
+  // the ~19 KB gzip stylesheet (native plugin builds are untouched).
   const recordsStyles = () => compileScopedStyles({
     raw: '@import "./records.css";', base: kitSource, scope: '.sw-workbench-root',
   });
@@ -108,7 +110,7 @@ function workbenchWebVirtualStylesPlugin() {
       return null;
     },
     async load(id) {
-      if (id === recordsRaw) return `export default ${JSON.stringify(await recordsStyles())};`;
+      if (id === recordsRaw) return 'export default "";';
       if (!id.startsWith('\0virtual:')) return null;
       const spec = id.slice('\0virtual:'.length);
       if (EMPTY_STYLE_MODULES.has(spec)) {
