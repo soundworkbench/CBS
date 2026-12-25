@@ -37,7 +37,9 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from './ipd-mappers';
-import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
+import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables, reviewDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
+import { loadIpdTemplate } from './pmo-prereview-seed';
+import { archiveSlots } from './review-archive';
 
 export type AgentDeliverableStatus = (typeof deliverableStatuses)[number];
 export type ReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
@@ -252,18 +254,25 @@ export async function loadNodeAgentDrawer(
   ).map(toPlainRow);
 
   const templateKey = projectTemplateKey(project);
+  const template = isReviewNodeKey(nodeKey) || node.node_type === 'gate'
+    ? await loadIpdTemplate(db, templateKey) : null;
   const { deliverables: resolved } = resolveNodeDeliverables(
     templateKey,
     node,
     savedRows.map(mapDeliverableRow),
+    templateKey ? template : null,
   );
 
   const items: NodeAgentDeliverableDto[] = savedRows.map(mapAgentDeliverableRow);
   const files = await filesByDeliverable(db, savedRows);
   for (const item of items) item.attachments = files.get(String(item.id)) ?? [];
-  const existingNames = new Set(items.map((item) => item.deliverableName.trim()));
+  // Only suppress placeholders. A signed decision is already in savedRows with its attachments.
+  const skipPlaceholders = new Set(items.map(item => slotName(item.deliverableName)));
+  if (template) {
+    for (const slot of archiveSlots(reviewDeliverables(template, node))) skipPlaceholders.add(slotName(slot.name));
+  }
   for (const item of resolved) {
-    if (item.id == null && !existingNames.has(item.deliverableName.trim())) {
+    if (item.id == null && !skipPlaceholders.has(slotName(item.deliverableName))) {
       items.push({
         id: null,
         projectId,

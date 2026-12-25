@@ -506,7 +506,7 @@ export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
     category: 'PDP',
     version: PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
     isActive: true,
-    description: '产品开发流程（6阶段·144节点）· 17 阶段评审 · 189 交付物',
+    description: '产品开发流程（6阶段·144节点）· 17 阶段评审 · 180 交付物',
     phases: [...PRODUCT_DEV_FLOW_PHASES],
     lanes: [...IPD_STANDARD_LANES],
     nodes: [...PRODUCT_DEV_FLOW_NODES],
