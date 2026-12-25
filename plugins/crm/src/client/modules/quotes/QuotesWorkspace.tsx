@@ -95,8 +95,19 @@ export function QuotesWorkspace({ onOpenAccount }: QuotesWorkspaceProps) {
   const [editorDirty, setEditorDirty] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const deepLinkAppliedRef = useRef(false);
+  const quoteDetailSeqRef = useRef(0);
+  const quoteDetailAbortRef = useRef<AbortController | null>(null);
+
+  const cancelPendingQuoteDetail = useCallback(() => {
+    quoteDetailSeqRef.current += 1;
+    quoteDetailAbortRef.current?.abort();
+    quoteDetailAbortRef.current = null;
+  }, []);
+
+  useEffect(() => () => cancelPendingQuoteDetail(), [cancelPendingQuoteDetail]);
 
   const handleUnauthorized = useCallback(() => {
+    cancelPendingQuoteDetail();
     setQuotes([]);
     setChannels([]);
     setActiveQuote(null);
@@ -104,20 +115,28 @@ export function QuotesWorkspace({ onOpenAccount }: QuotesWorkspaceProps) {
     setFullPageOpen(false);
     if (onOpenAccount) onOpenAccount('/signin');
     else if (typeof window !== 'undefined') window.location.assign('/signin');
-  }, [onOpenAccount]);
+  }, [cancelPendingQuoteDetail, onOpenAccount]);
 
-  const handleForbidden = useCallback((message: string) => {
-    setQuotes([]);
-    setChannels([]);
-    setActiveQuote(null);
-    setDrawerOpen(false);
-    setFullPageOpen(false);
-    setForbiddenMessage(message);
-  }, []);
+  const handleForbidden = useCallback(
+    (message: string) => {
+      cancelPendingQuoteDetail();
+      setQuotes([]);
+      setChannels([]);
+      setActiveQuote(null);
+      setDrawerOpen(false);
+      setFullPageOpen(false);
+      setForbiddenMessage(message);
+    },
+    [cancelPendingQuoteDetail],
+  );
 
-  const handleTabChange = useCallback((next: QuotesTab) => {
-    setActiveTab(next);
-  }, []);
+  const handleTabChange = useCallback(
+    (next: QuotesTab) => {
+      cancelPendingQuoteDetail();
+      setActiveTab(next);
+    },
+    [cancelPendingQuoteDetail],
+  );
 
   const isQuoteReadOnly = useMemo(
     () =>
@@ -233,39 +252,51 @@ export function QuotesWorkspace({ onOpenAccount }: QuotesWorkspaceProps) {
 
   const openQuoteRecord = useCallback(
     async (row: QuoteRecord) => {
+      cancelPendingQuoteDetail();
+      const seq = quoteDetailSeqRef.current;
+      const controller = new AbortController();
+      quoteDetailAbortRef.current = controller;
       setActiveQuote(row);
       setDrawerOpen(true);
       setFullPageOpen(false);
       try {
-        const detail = await fetchQuoteDetail(row.id);
+        const detail = await fetchQuoteDetail(row.id, controller.signal);
+        if (seq !== quoteDetailSeqRef.current || controller.signal.aborted) return;
         setActiveQuote(detail);
       } catch (err) {
+        if (seq !== quoteDetailSeqRef.current || controller.signal.aborted) return;
+        if ((err as { name?: string })?.name === 'AbortError') return;
         if (isQuotesUnauthorized(err)) handleUnauthorized();
         else if (isQuotesForbidden(err)) handleForbidden(err.message);
       }
     },
-    [handleUnauthorized, handleForbidden],
+    [cancelPendingQuoteDetail, handleUnauthorized, handleForbidden],
   );
 
   const handleOpenNewQuote = useCallback(() => {
     if (!canCreateQuote) return;
+    cancelPendingQuoteDetail();
     setActiveQuote(null);
     setFullPageOpen(false);
     setDrawerOpen(true);
-  }, [canCreateQuote]);
+  }, [canCreateQuote, cancelPendingQuoteDetail]);
 
-  const handleQuoteSaved = useCallback((saved: QuoteRecord) => {
-    setQuotes(prev => {
-      const idx = prev.findIndex(item => item.id === saved.id);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = { ...next[idx], ...saved };
-        return next;
-      }
-      return [saved, ...prev];
-    });
-    setActiveQuote(prev => (prev && prev.id === saved.id ? { ...prev, ...saved } : saved));
-  }, []);
+  const handleQuoteSaved = useCallback(
+    (saved: QuoteRecord) => {
+      cancelPendingQuoteDetail();
+      setQuotes(prev => {
+        const idx = prev.findIndex(item => item.id === saved.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...saved };
+          return next;
+        }
+        return [saved, ...prev];
+      });
+      setActiveQuote(prev => (prev && prev.id === saved.id ? { ...prev, ...saved } : saved));
+    },
+    [cancelPendingQuoteDetail],
+  );
 
   const handleQuoteConfirmed = useCallback(
     async (dealId: string) => {
@@ -357,43 +388,39 @@ export function QuotesWorkspace({ onOpenAccount }: QuotesWorkspaceProps) {
     return base;
   }, [isQuoteReadOnly, dealMap]);
 
-  if (forbiddenMessage) {
-    return (
-      <WorkbenchPage className="sw-crm-quotes">
-        <style>{quotesStyles}</style>
-        <WorkbenchPageHeader title="报价与渠道报备" />
-        <WorkbenchForbidden message={forbiddenMessage} />
-      </WorkbenchPage>
-    );
-  }
-
   return (
     <WorkbenchPage className="sw-crm-quotes">
       <style>{quotesStyles}</style>
       <WorkbenchPageHeader
         title="报价与渠道报备"
         actions={
-          <div className="sw-crm-quotes-header-actions">
-            <WorkbenchTabs
-              label="报价工作台页签"
-              items={WORKSPACE_TABS}
-              value={activeTab}
-              onChange={handleTabChange}
-            />
-            {isQuoteReadOnly && isChannelReadOnly && (
-              <StatusPill tone="neutral">全量只读</StatusPill>
-            )}
-          </div>
+          forbiddenMessage ? undefined : (
+            <div className="sw-crm-quotes-header-actions">
+              <WorkbenchTabs
+                label="报价工作台页签"
+                items={WORKSPACE_TABS}
+                value={activeTab}
+                onChange={handleTabChange}
+              />
+              {isQuoteReadOnly && isChannelReadOnly && (
+                <StatusPill tone="neutral">全量只读</StatusPill>
+              )}
+            </div>
+          )
         }
       />
 
-      {deepLinkNotice && (
-        <Alert>
-          <AlertDescription>{deepLinkNotice}</AlertDescription>
-        </Alert>
-      )}
+      {forbiddenMessage ? (
+        <WorkbenchForbidden message={forbiddenMessage} />
+      ) : (
+        <>
+          {deepLinkNotice && (
+            <Alert>
+              <AlertDescription>{deepLinkNotice}</AlertDescription>
+            </Alert>
+          )}
 
-      {activeTab === 'quotes' ? (
+          {activeTab === 'quotes' ? (
         fullPageOpen ? (
           <div className="sw-crm-quotes-surface" style={{ padding: 16 }}>
             <QuoteEditorPanel
@@ -444,6 +471,7 @@ export function QuotesWorkspace({ onOpenAccount }: QuotesWorkspaceProps) {
               activeId={drawerOpen ? activeQuote?.id ?? null : null}
               onActiveIdChange={id => {
                 if (!id) {
+                  cancelPendingQuoteDetail();
                   setDrawerOpen(false);
                   return;
                 }
@@ -468,7 +496,10 @@ export function QuotesWorkspace({ onOpenAccount }: QuotesWorkspaceProps) {
 
             <DetailDrawer
               open={drawerOpen}
-              onOpenChange={setDrawerOpen}
+              onOpenChange={open => {
+                if (!open) cancelPendingQuoteDetail();
+                setDrawerOpen(open);
+              }}
               size="xl"
               dirty={editorDirty}
               title={activeQuote ? `报价单 ${activeQuote.quoteNo}` : '新建报价草稿'}
@@ -521,6 +552,8 @@ export function QuotesWorkspace({ onOpenAccount }: QuotesWorkspaceProps) {
           onUnauthorized={handleUnauthorized}
           onForbidden={handleForbidden}
         />
+      )}
+        </>
       )}
     </WorkbenchPage>
   );

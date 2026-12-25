@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CategoryTreeSidebar,
+  CategoryTreeSidebar as ProductCategoryTree,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -171,7 +171,7 @@ export function QuoteEditorPanel({
   const [latestSnapshot, setLatestSnapshot] = useState<QuoteRecord | null>(null);
   const [exportedDoc, setExportedDoc] = useState<QuoteExportDocument | null>(null);
 
-  const [voidDialogOpen, setVoidDialogOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<{ id: string; lockVersion: number } | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
@@ -501,7 +501,7 @@ export function QuoteEditorPanel({
   }, [record?.id, record?.lockVersion, nextLineKey, onSaved, handleApiError]);
 
   const handleConfirmVoid = useCallback(async () => {
-    if (!record?.id || record.lockVersion == null) return;
+    if (!voidTarget) return;
     const trimmed = voidReason.trim();
     if (!trimmed) {
       setFieldErrors({ voidReason: '请填写作废原因' });
@@ -512,13 +512,13 @@ export function QuoteEditorPanel({
     setActionNotice(null);
     try {
       const voided = await voidQuote({
-        id: record.id,
-        lockVersion: record.lockVersion,
+        id: voidTarget.id,
+        lockVersion: voidTarget.lockVersion,
         reason: trimmed,
         confirmed: true,
       });
-      setRecord(prev => ({ ...(prev ?? voided), ...voided }));
-      setVoidDialogOpen(false);
+      setRecord(prev => (prev && prev.id === voided.id ? { ...prev, ...voided } : prev));
+      setVoidTarget(null);
       setVoidReason('');
       setDirty(false);
       setActionNotice('报价单已作废');
@@ -528,7 +528,7 @@ export function QuoteEditorPanel({
     } finally {
       setBusyAction(null);
     }
-  }, [record?.id, record?.lockVersion, voidReason, onSaved, handleApiError]);
+  }, [voidTarget, voidReason, onSaved, handleApiError]);
 
   const handleOfficialAction = useCallback(
     async (kind: 'export' | 'send') => {
@@ -696,9 +696,10 @@ export function QuoteEditorPanel({
                 <DropdownMenuItem
                   variant="destructive"
                   onSelect={() => {
+                    if (!record?.id || record.lockVersion == null) return;
+                    setVoidTarget({ id: record.id, lockVersion: record.lockVersion });
                     setVoidReason('');
                     setFieldErrors({});
-                    setVoidDialogOpen(true);
                   }}
                 >
                   作废报价单
@@ -885,7 +886,7 @@ export function QuoteEditorPanel({
       <div className={canEdit ? 'sw-crm-quotes-editor-layout' : 'sw-crm-quotes-editor'}>
         {canEdit && (
           <div className="sw-crm-quotes-tree-box" data-testid="quote-product-tree">
-            <CategoryTreeSidebar
+            <ProductCategoryTree
               title="只读产品树"
               shortcuts={[{ id: 'all', label: '全部产品', count: scopedProducts.length }]}
               nodes={treeNodes}
@@ -1134,7 +1135,12 @@ export function QuoteEditorPanel({
       </div>
 
       {/* Void confirmation dialog with required reason */}
-      <Dialog open={voidDialogOpen} onOpenChange={setVoidDialogOpen}>
+      <Dialog
+        open={voidTarget !== null}
+        onOpenChange={open => {
+          if (!open) setVoidTarget(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>确认作废报价单</DialogTitle>
@@ -1158,7 +1164,7 @@ export function QuoteEditorPanel({
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setVoidDialogOpen(false)}>
+            <Button variant="outline" onClick={() => setVoidTarget(null)}>
               取消
             </Button>
             <Button

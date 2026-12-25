@@ -147,6 +147,7 @@ function setupDefaultRouter(handlers: {
   onExport?: (body: Record<string, unknown>) => Promise<Response> | Response;
   onSend?: (body: Record<string, unknown>) => Promise<Response> | Response;
   onGetQuote?: (id: string) => Promise<Response> | Response;
+  onGetChannel?: (id: string) => Promise<Response> | Response;
   onChannelCheck?: (body: Record<string, unknown>, callIndex: number) => Promise<Response> | Response;
   onChannelSubmit?: (body: Record<string, unknown>) => Promise<Response> | Response;
   onChannelApprove?: (body: Record<string, unknown>) => Promise<Response> | Response;
@@ -258,6 +259,7 @@ function setupDefaultRouter(handlers: {
     }
     if (url.includes('/api/crmChannelRegistrations:get')) {
       const id = new URL(url, 'http://localhost').searchParams.get('id') ?? '';
+      if (handlers.onGetChannel) return handlers.onGetChannel(id);
       const found = channels.find(item => item.id === id) ?? channels[0];
       return jsonResponse(found);
     }
@@ -665,6 +667,130 @@ describe('quotes-frontend', () => {
     render(<QuotesWorkspace onOpenAccount={onOpenAccount} />);
     await waitFor(() => {
       expect(onOpenAccount).toHaveBeenCalledWith('/signin');
+    });
+  });
+
+  it('discards stale channel detail response and binds reject confirmation to the opened record', async () => {
+    const channelA = makeChannel({ id: '201', customerName: '甲渠道客户' });
+    const channelB = makeChannel({ id: '202', customerName: '乙渠道客户' });
+    let resolveChannelA!: (res: Response) => void;
+    const rejectPayloads: Record<string, unknown>[] = [];
+
+    setupDefaultRouter({
+      channels: [channelA, channelB],
+      onGetChannel: id => {
+        if (id === '201') {
+          return new Promise<Response>(resolve => {
+            resolveChannelA = resolve;
+          });
+        }
+        return jsonResponse(channelB);
+      },
+      onChannelReject: body => {
+        rejectPayloads.push(body);
+        return jsonResponse(
+          makeChannel({
+            id: String(body.id),
+            customerName: '乙渠道客户',
+            status: 'rejected',
+            reason: String(body.reason ?? ''),
+            allowedActions: ['get'],
+          }),
+        );
+      },
+    });
+
+    render(<QuotesWorkspace />);
+    fireEvent.click(await screen.findByRole('tab', { name: '渠道报备' }));
+    const channelTab = await screen.findByTestId('channel-registration-tab');
+
+    // Open A (detail fetch hangs), then switch to B and open B's reject dialog.
+    fireEvent.click(await within(channelTab).findByText('CH-201'));
+    fireEvent.click(within(channelTab).getByText('CH-202'));
+
+    const rejectBtn = await screen.findByRole('button', { name: '驳回报备' });
+    fireEvent.click(rejectBtn);
+    fireEvent.change(await screen.findByLabelText('驳回原因'), {
+      target: { value: '针对乙渠道的驳回原因' },
+    });
+
+    // Stale detail response for A arrives while B's reject dialog is open; must be ignored.
+    resolveChannelA(jsonResponse({ ...channelA, customerName: '甲渠道详情延迟返回' }));
+    await Promise.resolve();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认驳回' }));
+    await waitFor(() => {
+      expect(rejectPayloads).toEqual([{ id: '202', reason: '针对乙渠道的驳回原因' }]);
+    });
+  });
+
+  it('discards stale quote detail response and binds void confirmation to the opened record', async () => {
+    const quoteA = makeQuote({
+      id: '1',
+      quoteNo: 'Q-2026121601',
+      lockVersion: 1,
+      status: 'draft',
+    });
+    const quoteB = makeQuote({
+      id: '2',
+      quoteNo: 'Q-2026121602',
+      lockVersion: 3,
+      status: 'draft',
+    });
+    let resolveQuoteA!: (res: Response) => void;
+    const voidPayloads: Record<string, unknown>[] = [];
+
+    setupDefaultRouter({
+      quotes: [quoteA, quoteB],
+      onGetQuote: id => {
+        if (id === '1') {
+          return new Promise<Response>(resolve => {
+            resolveQuoteA = resolve;
+          });
+        }
+        return jsonResponse(quoteB);
+      },
+      onVoid: body => {
+        voidPayloads.push(body);
+        return jsonResponse(
+          makeQuote({
+            id: String(body.id),
+            quoteNo: 'Q-2026121602',
+            lockVersion: 4,
+            status: 'void',
+            reason: String(body.reason ?? ''),
+            allowedActions: ['get'],
+          }),
+        );
+      },
+    });
+
+    render(<QuotesWorkspace />);
+    const listSection = await screen.findByTestId('quotes-list-section');
+
+    // Open quote A (detail fetch hangs), then switch to quote B and open B's void dialog.
+    fireEvent.click(await within(listSection).findByText('Q-2026121601'));
+    fireEvent.click(within(listSection).getByText('Q-2026121602'));
+
+    const editor = await screen.findByTestId('quote-editor-panel');
+    const moreBtn = await within(editor).findByRole('button', { name: '更多操作' });
+    fireEvent.keyDown(moreBtn, { key: 'Enter' });
+    const voidItem = await screen.findByText('作废报价单');
+    fireEvent.click(voidItem);
+
+    fireEvent.change(await screen.findByLabelText('作废原因'), {
+      target: { value: '针对B单的作废原因' },
+    });
+
+    // Stale detail response for A arrives while B's void dialog is open; must be ignored.
+    resolveQuoteA(jsonResponse({ ...quoteA, lockVersion: 9 }));
+    await Promise.resolve();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认作废' }));
+    await waitFor(() => {
+      expect(voidPayloads).toEqual([
+        { id: '2', lockVersion: 3, reason: '针对B单的作废原因', confirmed: true },
+      ]);
     });
   });
 

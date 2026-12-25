@@ -118,6 +118,8 @@ export function ChannelRegistrationTab({
   const [checkStatus, setCheckStatus] = useState<'idle' | 'checking' | 'done' | 'error'>('idle');
   const [checkError, setCheckError] = useState<string | null>(null);
   const checkSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+  const detailAbortRef = useRef<AbortController | null>(null);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -125,9 +127,17 @@ export function ChannelRegistrationTab({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [duplicatePrompt, setDuplicatePrompt] = useState(false);
 
-  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<ChannelRegistrationRecord | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
+
+  const cancelPendingDetail = useCallback(() => {
+    detailSeqRef.current += 1;
+    detailAbortRef.current?.abort();
+    detailAbortRef.current = null;
+  }, []);
+
+  useEffect(() => () => cancelPendingDetail(), [cancelPendingDetail]);
 
   const cityOptions = useMemo(() => getCityOptions(form.province), [form.province]);
   const productOptions = useMemo(
@@ -252,6 +262,7 @@ export function ChannelRegistrationTab({
   const openCreate = useCallback(
     (seed?: ChannelRegistrationRecord) => {
       if (!canCreate) return;
+      cancelPendingDetail();
       checkSeqRef.current += 1;
       setConflict(null);
       setCheckStatus('idle');
@@ -280,11 +291,15 @@ export function ChannelRegistrationTab({
       setSelectedRecord(seed ?? null);
       setDrawerOpen(true);
     },
-    [canCreate, products],
+    [canCreate, cancelPendingDetail, products],
   );
 
   const openDetail = useCallback(
     async (record: ChannelRegistrationRecord) => {
+      cancelPendingDetail();
+      const seq = detailSeqRef.current;
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
       setDrawerMode('detail');
       setSelectedRecord(record);
       setActionError(null);
@@ -293,14 +308,17 @@ export function ChannelRegistrationTab({
       setDirty(false);
       setDrawerOpen(true);
       try {
-        const fresh = await fetchChannelDetail(record.id);
+        const fresh = await fetchChannelDetail(record.id, controller.signal);
+        if (seq !== detailSeqRef.current || controller.signal.aborted) return;
         setSelectedRecord(fresh);
       } catch (err) {
+        if (seq !== detailSeqRef.current || controller.signal.aborted) return;
+        if ((err as { name?: string })?.name === 'AbortError') return;
         if (isQuotesUnauthorized(err)) onUnauthorized();
         else if (isQuotesForbidden(err)) onForbidden(err.message);
       }
     },
-    [onUnauthorized, onForbidden],
+    [cancelPendingDetail, onUnauthorized, onForbidden],
   );
 
   const handleSubmit = useCallback(async () => {
@@ -354,12 +372,14 @@ export function ChannelRegistrationTab({
 
   const handleApprove = useCallback(async () => {
     if (!selectedRecord) return;
+    const targetId = selectedRecord.id;
+    cancelPendingDetail();
     setBusyAction('approve');
     setActionError(null);
     setActionNotice(null);
     try {
-      const approved = await approveChannelRegistration({ id: selectedRecord.id });
-      setSelectedRecord(approved);
+      const approved = await approveChannelRegistration({ id: targetId });
+      setSelectedRecord(prev => (prev && prev.id === approved.id ? approved : prev));
       setDuplicatePrompt(false);
       setActionNotice(
         `已批准报备，保护期：${formatShortDate(approved.startsAt)} 至 ${formatShortDate(approved.expiresAt)}`,
@@ -383,25 +403,27 @@ export function ChannelRegistrationTab({
     } finally {
       setBusyAction(null);
     }
-  }, [selectedRecord, onRefresh, onUnauthorized, onForbidden]);
+  }, [selectedRecord, cancelPendingDetail, onRefresh, onUnauthorized, onForbidden]);
 
   const handleConfirmReject = useCallback(async () => {
-    if (!selectedRecord) return;
+    if (!rejectTarget) return;
     const trimmed = rejectReason.trim();
     if (!trimmed) {
       setRejectError('驳回原因不能为空');
       return;
     }
+    const targetId = rejectTarget.id;
+    cancelPendingDetail();
     setBusyAction('reject');
     setRejectError(null);
     setActionError(null);
     try {
       const rejected = await rejectChannelRegistration({
-        id: selectedRecord.id,
+        id: targetId,
         reason: trimmed,
       });
-      setSelectedRecord(rejected);
-      setRejectDialogOpen(false);
+      setSelectedRecord(prev => (prev && prev.id === rejected.id ? rejected : prev));
+      setRejectTarget(null);
       setRejectReason('');
       setActionNotice(`已驳回报备：${rejected.reason ?? trimmed}`);
       onRefresh();
@@ -418,7 +440,7 @@ export function ChannelRegistrationTab({
     } finally {
       setBusyAction(null);
     }
-  }, [selectedRecord, rejectReason, onRefresh, onUnauthorized, onForbidden]);
+  }, [rejectTarget, rejectReason, cancelPendingDetail, onRefresh, onUnauthorized, onForbidden]);
 
   const columns = useMemo<CollectionColumnOption<ChannelRegistrationRecord>[]>(() => {
     const base: CollectionColumnOption<ChannelRegistrationRecord>[] = [
@@ -528,6 +550,7 @@ export function ChannelRegistrationTab({
         activeId={drawerOpen && drawerMode === 'detail' ? selectedRecord?.id ?? null : null}
         onActiveIdChange={id => {
           if (!id) {
+            cancelPendingDetail();
             setDrawerOpen(false);
             return;
           }
@@ -550,7 +573,10 @@ export function ChannelRegistrationTab({
 
       <DetailDrawer
         open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+        onOpenChange={open => {
+          if (!open) cancelPendingDetail();
+          setDrawerOpen(open);
+        }}
         size="lg"
         dirty={drawerMode === 'create' && dirty}
         title={drawerMode === 'create' ? '新建国内渠道报备' : '渠道报备详情'}
@@ -819,9 +845,10 @@ export function ChannelRegistrationTab({
                     variant="outline"
                     disabled={busyAction !== null}
                     onClick={() => {
+                      if (!selectedRecord) return;
+                      setRejectTarget(selectedRecord);
                       setRejectReason('');
                       setRejectError(null);
-                      setRejectDialogOpen(true);
                     }}
                   >
                     <X size={14} aria-hidden />
@@ -839,7 +866,12 @@ export function ChannelRegistrationTab({
         </div>
       </DetailDrawer>
 
-      <Dialog open={rejectDialogOpen} onOpenChange={setRejectDialogOpen}>
+      <Dialog
+        open={rejectTarget !== null}
+        onOpenChange={open => {
+          if (!open) setRejectTarget(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>驳回渠道报备</DialogTitle>
@@ -859,7 +891,7 @@ export function ChannelRegistrationTab({
             {rejectError && <span className="sw-crm-quotes-field-error">{rejectError}</span>}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRejectDialogOpen(false)}>
+            <Button variant="outline" onClick={() => setRejectTarget(null)}>
               取消
             </Button>
             <Button
