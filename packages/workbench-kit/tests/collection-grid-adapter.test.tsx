@@ -9,8 +9,16 @@ import {
   CollectionGridTree,
   buildListRowClassRules,
   buildTreeRowClassRules,
+  compareDateFilterValue,
+  formatAgFilterSummary,
 } from '../src/collection-grid-adapter'
-import { CollectionView, type CollectionColumnOption, type HierarchyTreeColumn, type HierarchyTreeNode } from '../src/records'
+import {
+  CollectionView,
+  resolveTableEngine,
+  type CollectionColumnOption,
+  type HierarchyTreeColumn,
+  type HierarchyTreeNode,
+} from '../src/records'
 
 interface MockGridProps {
   rowData?: any[]
@@ -24,9 +32,13 @@ interface MockGridProps {
   domLayout?: string
   rowHeight?: number
   headerHeight?: number
+  quickFilterText?: string
+  suppressCellFocus?: boolean
   onGridReady?: (event: { api: any }) => void
-  onRowClicked?: (event: { data: any; event?: { target: EventTarget | null } }) => void
+  onRowClicked?: (event: { data: any; node?: { rowPinned?: string | null }; event?: { target: EventTarget | null } }) => void
   onCellKeyDown?: (event: { data: any; rowIndex: number; api: any; event: KeyboardEvent }) => void
+  onCellValueChanged?: (event: { data: any; node?: { rowPinned?: string | null }; colDef: { colId?: string; field?: string }; oldValue: unknown; newValue: unknown }) => void
+  onFilterChanged?: (event: { api: any }) => void
   onSortChanged?: (event: { api: any }) => void
   onSelectionChanged?: (event: { api: any }) => void
   onColumnResized?: (event: any) => void
@@ -36,22 +48,48 @@ let lastGridProps: MockGridProps | null = null
 const mockRedrawRows = vi.fn()
 const mockSetFocusedCell = vi.fn()
 const mockEnsureIndexVisible = vi.fn()
+const mockExportDataAsCsv = vi.fn()
+const mockSetFilterModel = vi.fn()
+const mockOnFilterChanged = vi.fn()
+const mockApplyColumnState = vi.fn()
 let mockSelectedRows: any[] = []
 let mockColumnState: Array<{ colId: string; sort: 'asc' | 'desc' | null }> = []
+let mockFilterModel: Record<string, unknown> = {}
+let mockFilteredRows: any[] | null = null
 
 function installAgGridMock() {
   lastGridProps = null
   mockRedrawRows.mockClear()
   mockSetFocusedCell.mockClear()
   mockEnsureIndexVisible.mockClear()
+  mockExportDataAsCsv.mockClear()
+  mockSetFilterModel.mockClear()
+  mockOnFilterChanged.mockClear()
+  mockApplyColumnState.mockClear()
   mockSelectedRows = []
   mockColumnState = []
+  mockFilterModel = {}
+  mockFilteredRows = null
 
   const api = {
     isDestroyed: () => false,
     redrawRows: (...args: unknown[]) => mockRedrawRows(...args),
     setFocusedCell: (...args: unknown[]) => mockSetFocusedCell(...args),
     ensureIndexVisible: (...args: unknown[]) => mockEnsureIndexVisible(...args),
+    exportDataAsCsv: (...args: unknown[]) => mockExportDataAsCsv(...args),
+    getFilterModel: () => mockFilterModel,
+    setFilterModel: (next: Record<string, unknown> | null) => {
+      mockSetFilterModel(next)
+      mockFilterModel = next ?? {}
+    },
+    onFilterChanged: () => mockOnFilterChanged(),
+    applyColumnState: (...args: unknown[]) => mockApplyColumnState(...args),
+    forEachNodeAfterFilter: (cb: (node: { data: any }) => void) => {
+      const source = mockFilteredRows ?? lastGridProps?.rowData ?? []
+      for (const row of source) {
+        cb({ data: row })
+      }
+    },
     forEachNode: (cb: (node: { data: any; isSelected: () => boolean; setSelected: (v: boolean) => void }) => void) => {
       for (const row of lastGridProps?.rowData ?? []) {
         let selected = mockSelectedRows.includes(row)
@@ -1085,5 +1123,199 @@ describe('CollectionGridTree HierarchyTreeTable parity capabilities', () => {
     // ArrowLeft on expanded SUB-1 -> collapses SUB-1
     fireEvent.keyDown(screen.getByTestId('grid-row-SUB-1'), { key: 'ArrowLeft' })
     expect(onExpandedIdsChange).toHaveBeenCalledWith(['ASM-1'])
+  })
+
+  it('resolves tableEngine to grid in browsers/Playwright and native only in JSDOM when unspecified', () => {
+    expect(resolveTableEngine('grid', 'Mozilla/5.0 jsdom/24.0.0')).toBe('grid')
+    expect(resolveTableEngine('native', 'Mozilla/5.0 Chrome/120.0.0.0')).toBe('native')
+    expect(resolveTableEngine(undefined, 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36')).toBe('grid')
+    expect(resolveTableEngine(undefined, 'Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/120.0.0.0')).toBe('grid')
+    expect(resolveTableEngine(undefined, '')).toBe('grid')
+    expect(resolveTableEngine(undefined, 'Mozilla/5.0 (linux) AppleWebKit/537.36 jsdom/24.1.0')).toBe('native')
+  })
+
+  it('avoids double-filtering via quickFilterText when getSearchText matches non-displayed fields', async () => {
+    installAgGridMock()
+    interface SecretItem extends Item {
+      hiddenTag: string
+    }
+    const secretItems: SecretItem[] = [
+      { ...sampleItems[0]!, hiddenTag: 'ALPHA-ONLY' },
+      { ...sampleItems[1]!, hiddenTag: 'BETA-ONLY' },
+    ]
+    const visibleCols: CollectionColumnOption<SecretItem>[] = [
+      { key: 'title', label: '项目名称', primary: true },
+      { key: 'status', label: '状态' },
+    ]
+
+    const { rerender } = render(
+      <CollectionView<SecretItem>
+        label="机密项目"
+        tableEngine="grid"
+        items={secretItems}
+        getItemId={item => item.id}
+        columns={visibleCols}
+        getSearchText={item => `${item.title} ${item.hiddenTag}`}
+        search="ALPHA-ONLY"
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    expect(screen.queryByTestId('grid-row-RD-102')).toBeNull()
+    expect(lastGridProps?.quickFilterText).toBeUndefined()
+
+    // Manual mode also disables quickFilterText
+    rerender(
+      <CollectionView<SecretItem>
+        label="机密项目"
+        tableEngine="grid"
+        manual
+        items={secretItems}
+        getItemId={item => item.id}
+        columns={visibleCols}
+        search="激光"
+      />,
+    )
+    expect(lastGridProps?.quickFilterText).toBeUndefined()
+
+    // Default (no manual, no custom getSearchText) forwards search to quickFilterText
+    rerender(
+      <CollectionView<SecretItem>
+        label="机密项目"
+        tableEngine="grid"
+        items={secretItems}
+        getItemId={item => item.id}
+        columns={visibleCols}
+        search="激光"
+      />,
+    )
+    expect(lastGridProps?.quickFilterText).toBe('激光')
+
+    // Tree mode with custom getSearchText also omits quickFilterText
+    const secretTreeNodes: HierarchyTreeNode<SecretItem>[] = [
+      { id: 'RD-101', title: '激光测距模块', data: secretItems[0]! },
+      { id: 'RD-102', title: '微压差变送器', data: secretItems[1]! },
+    ]
+    rerender(
+      <CollectionView<SecretItem>
+        label="机密项目"
+        tableEngine="grid"
+        modes={['tree']}
+        displayMode="tree"
+        items={secretItems}
+        getItemId={item => item.id}
+        tree={{ nodes: secretTreeNodes, columns: [{ key: 'status', label: '状态', render: i => i.status }] }}
+        getSearchText={item => `${item.title} ${item.hiddenTag}`}
+        search="ALPHA-ONLY"
+      />,
+    )
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    expect(lastGridProps?.quickFilterText).toBeUndefined()
+  })
+
+  it('supports native AG Grid column filters, floatingFilter toggle, active pills, CSV export, inline editing and live pinnedBottomRowData', async () => {
+    const { api } = installAgGridMock()
+    const onCellValueChanged = vi.fn()
+    const richColumns: CollectionColumnOption<Item>[] = [
+      { key: 'title', label: '项目名称', primary: true, pinned: 'left', filter: 'text' },
+      { key: 'status', label: '状态', filter: 'text', editable: true, editor: 'select', editorOptions: ['待评审', '进行中', '已完成'] },
+      { key: 'budget', label: '预算', align: 'right', filter: 'number', editable: true, editor: 'number', summary: 'sum', summaryFormat: v => `${v.toFixed(1)}` },
+      { key: 'due', label: '计划日期', filter: 'date', filterValue: item => item.due },
+    ]
+
+    render(
+      <CollectionGridList<Item>
+        label="研发台账"
+        items={sampleItems}
+        getItemId={item => item.id}
+        columns={richColumns}
+        primaryKey="title"
+        sort={null}
+        sortKeys={['budget', 'due']}
+        onSortChange={vi.fn()}
+        selectable={false}
+        canOpen
+        activeId={null}
+        onOpen={vi.fn()}
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        summaryRow={{ label: '合计' }}
+        onCellValueChanged={onCellValueChanged}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+
+    // 1. Native filter types & Chinese date comparator
+    const colDefs = lastGridProps?.columnDefs ?? []
+    expect(colDefs.find(c => c.colId === 'title')?.filter).toBe('agTextColumnFilter')
+    expect(colDefs.find(c => c.colId === 'budget')?.filter).toBe('agNumberColumnFilter')
+    expect(colDefs.find(c => c.colId === 'due')?.filter).toBe('agDateColumnFilter')
+    expect(compareDateFilterValue(new Date(2026, 5, 4), '2026-06-03')).toBe(-1)
+    expect(compareDateFilterValue(new Date(2026, 5, 4), '2026-06-04')).toBe(0)
+    expect(compareDateFilterValue(new Date(2026, 5, 4), '2026-06-06')).toBe(1)
+
+    // 2. Floating filter toggle
+    const floatingBtn = screen.getByRole('button', { name: '列筛选行' })
+    expect(floatingBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(colDefs.every(c => c.floatingFilter === false)).toBe(true)
+    fireEvent.click(floatingBtn)
+    expect(floatingBtn.getAttribute('aria-pressed')).toBe('true')
+    expect((lastGridProps?.columnDefs ?? []).every(c => c.floatingFilter === true)).toBe(true)
+
+    // 3. Real-time pinnedBottomRowData summary (42 + 18 + 86 = 146.0)
+    expect(screen.getByTestId('ag-grid-pinned-bottom').textContent).toContain('合计（3 项）')
+    expect(screen.getByTestId('ag-grid-pinned-bottom').textContent).toContain('146.0')
+
+    // 4. Active column filter pills + real-time summary recalculation + reset
+    mockFilterModel = { budget: { filterType: 'number', type: 'greaterThan', filter: 40 } }
+    mockFilteredRows = [sampleItems[0]!, sampleItems[2]!]
+    lastGridProps?.onFilterChanged?.({ api })
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: '已启用的列筛选' }).textContent).toContain('预算：大于 40')
+    })
+    // Summary updates to 2 filtered rows (42 + 86 = 128.0)
+    expect(screen.getByTestId('ag-grid-pinned-bottom').textContent).toContain('合计（2 项）')
+    expect(screen.getByTestId('ag-grid-pinned-bottom').textContent).toContain('128.0')
+
+    // Remove individual pill / reset
+    fireEvent.click(screen.getByRole('button', { name: '重置列筛选' }))
+    expect(mockSetFilterModel).toHaveBeenCalledWith(null)
+    expect(screen.queryByRole('group', { name: '已启用的列筛选' })).toBeNull()
+    expect(screen.getByTestId('ag-grid-pinned-bottom').textContent).toContain('146.0')
+
+    // 5. Native CSV export
+    fireEvent.click(screen.getByRole('button', { name: '导出 CSV' }))
+    expect(mockExportDataAsCsv).toHaveBeenCalledWith({
+      fileName: '研发台账.csv',
+      columnKeys: ['title', 'status', 'budget', 'due'],
+    })
+
+    // 6. Inline editing config & onCellValueChanged callback
+    expect(lastGridProps?.suppressCellFocus).toBe(false)
+    expect(colDefs.find(c => c.colId === 'status')?.cellEditor).toBe('agSelectCellEditor')
+    expect(colDefs.find(c => c.colId === 'budget')?.cellEditor).toBe('agNumberCellEditor')
+    lastGridProps?.onCellValueChanged?.({
+      data: sampleItems[0],
+      colDef: { colId: 'budget' },
+      oldValue: 42,
+      newValue: 55,
+    })
+    expect(onCellValueChanged).toHaveBeenCalledWith({
+      item: sampleItems[0],
+      itemId: 'RD-101',
+      columnKey: 'budget',
+      oldValue: 42,
+      newValue: 55,
+    })
+
+    // 7. Compound filter summary formatting helper
+    expect(formatAgFilterSummary({
+      operator: 'AND',
+      conditions: [
+        { type: 'greaterThanOrEqual', filter: 20 },
+        { type: 'lessThan', filter: 80 },
+      ],
+    })).toBe('≥ 20 且 小于 80')
   })
 })
