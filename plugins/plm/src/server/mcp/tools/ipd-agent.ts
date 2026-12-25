@@ -37,7 +37,9 @@ import { runtimeSettings } from '../../admin-config/runtime';
 import type { McpRolePolicy } from '../../../shared/adminConfig';
 import { IPD_AGENT_ROLE, McpServiceError, type McpActionKind, type McpAuthenticatedContext } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
-import { uploadNodeAttachment } from './node-attachment-upload';
+import { maxDeliverableBytes } from '../../../shared/ipd/deliverableFiles';
+import { issueTransfer } from '../attachment-grants';
+import { initNodeAttachment, uploadNodeAttachment } from './node-attachment-upload';
 
 const documents = 'rd_node_deliverables';
 const contexts = 'rd_ipd_project_contexts';
@@ -466,18 +468,108 @@ function formatReviewCommentBody(rawBody: string): string {
   return prefixed;
 }
 
-const maxAttachmentReadBytes = 30 * 1024 * 1024;
+const inlineReadLimit = 3 * 1024 * 1024;
 const attachmentReadInput = z.strictObject({
   ...nodeSchema.shape,
   attachment_id: text,
   deliverable_id: deliverableId.optional(),
 });
 
+export async function resolveNodeAttachment(
+  db: Database, input: z.infer<typeof attachmentReadInput>, auth: McpAuthenticatedContext,
+) {
+  const { project_id, node_key, attachment_id, deliverable_id } = input;
+  await projectScope(db)?.requireProject(project_id);
+  await projectRow(db, project_id);
+  await nodeRows(db, project_id, node_key);
+
+  const delivWhere = {
+    ...nodeWhere(project_id, node_key),
+    ...(deliverable_id !== undefined ? { id: deliverable_id } : {}),
+  };
+  const delivRows = (await list(db, documents, delivWhere)).filter(row =>
+    row.project_work_item_id === project_id
+    && row.node_key === node_key
+    && (deliverable_id === undefined || String(row.id) === String(deliverable_id)),
+  );
+  if (deliverable_id !== undefined && !delivRows.length) {
+    throw new McpServiceError('DELIVERABLE_NOT_FOUND', 404, '节点下不存在该交付件');
+  }
+  if (!delivRows.length) {
+    throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
+  }
+
+  const detailsByDeliv = await fileDetailsByDeliverable(db, delivRows);
+  let matchedDeliverable: Row | undefined;
+  let matchedFile: { id: string; filename: string; mimeType: string; sizeBytes: number; createdAt: string | null } | undefined;
+  for (const deliv of delivRows) {
+    const found = (detailsByDeliv.get(String(deliv.id)) ?? []).find(item => item.id === attachment_id);
+    if (found) {
+      matchedDeliverable = deliv;
+      matchedFile = found;
+      break;
+    }
+  }
+  if (!matchedDeliverable || !matchedFile) {
+    throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
+  }
+  if (matchedFile.sizeBytes > maxDeliverableBytes) {
+    throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（200 MB）');
+  }
+
+  if (matchedDeliverable.artifact_kind === 'vault_file_3d' || matchedDeliverable.auto_check_rule === 'vault_released') {
+    throw new McpServiceError('ATTACHMENT_FORBIDDEN', 403, '受控图档不可通过节点附件读取');
+  }
+  const syntheticCtx = {
+    state: {
+      currentUser: { id: auth.userId },
+      currentRole: auth.roles.length > 1 ? '__union__' : auth.roles[0],
+      currentRoles: [...auth.roles],
+    },
+  };
+  const file = await readDeliverableFileForMcp(
+    db,
+    syntheticCtx,
+    auth.userId,
+    String(matchedDeliverable.id),
+    matchedFile.id,
+  );
+  const { record } = file;
+  if (
+    record.domain !== 'rd_deliverables'
+    || record.entityType !== 'node_deliverable'
+    || String(record.entityId) !== String(matchedDeliverable.id)
+  ) {
+    throw new McpServiceError('ATTACHMENT_FORBIDDEN', 403, '仅允许读取当前项目流程节点的交付件附件');
+  }
+  if (file.size > maxDeliverableBytes) {
+    throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（200 MB）');
+  }
+
+  if (file.size !== matchedFile.sizeBytes) {
+    throw new McpServiceError('INVALID_ATTACHMENT', 409, '附件长度不符');
+  }
+  const filename = String(record.filename || matchedFile.filename || 'attachment');
+  const mimeType = String(record.mimeType || matchedFile.mimeType || 'application/octet-stream');
+  return { file, filename, mimeType, matchedFile, matchedDeliverable };
+}
+
+export class SignedNodeRead {
+  constructor(readonly data: Record<string, unknown>, readonly download_url: string, readonly sha256: string) {}
+}
+
 const attachmentUploadInput = z.strictObject({
   project_id: text.max(120), node_key: nodeKey, deliverable_id: deliverableId,
   status: z.enum(['submitted', 'draft']).optional(),
   file_name: z.string().min(1).max(180), content_base64: z.string().min(1),
   mime_type: text.optional(), note: z.string().trim().max(500).optional(), lock_version: version,
+});
+
+const attachmentInitInput = attachmentUploadInput.pick({
+  project_id: true, node_key: true, deliverable_id: true, file_name: true, mime_type: true,
+}).extend({
+  file_size: z.int().min(1).max(maxDeliverableBytes),
+  status: z.enum(['submitted', 'draft']).default('submitted'),
 });
 
 const commentNode = { project_id: text.max(128), node_key: nodeKey };
@@ -947,7 +1039,7 @@ export const ipdReviewEventTools = [
 
   {
     name: 'ipd_node_attachment_read',
-    description: '按项目、节点和附件编号只读读取不超过 30 MB 的节点交付件附件（文本/Markdown/JSON/CSV 返回 UTF-8，PDF/图片等返回 base64）。',
+    description: '按项目与节点读取交付件附件，最多 200 MB，下载链接有效期 10 分钟。3 MB 以内同时返回 UTF-8 文本或 base64。',
     actionKind: 'read' as const,
     accessTier: 'read' as const,
     policyAction: 'mcp.review.event' as const,
@@ -959,73 +1051,13 @@ export const ipdReviewEventTools = [
       if (!parsed.success) {
         throw new McpServiceError('INVALID_INPUT', 400, '工具参数不符合输入约束');
       }
-      const { project_id, node_key, attachment_id, deliverable_id } = parsed.data;
-      await projectScope(db)?.requireProject(project_id);
-      await projectRow(db, project_id);
-      await nodeRows(db, project_id, node_key);
-
-      const delivWhere = {
-        ...nodeWhere(project_id, node_key),
-        ...(deliverable_id !== undefined ? { id: deliverable_id } : {}),
-      };
-      const delivRows = (await list(db, documents, delivWhere)).filter(row =>
-        row.project_work_item_id === project_id
-        && row.node_key === node_key
-        && (deliverable_id === undefined || String(row.id) === String(deliverable_id)),
-      );
-      if (deliverable_id !== undefined && !delivRows.length) {
-        throw new McpServiceError('DELIVERABLE_NOT_FOUND', 404, '节点下不存在该交付件');
-      }
-      if (!delivRows.length) {
-        throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
-      }
-
-      const detailsByDeliv = await fileDetailsByDeliverable(db, delivRows);
-      let matchedDeliverable: Row | undefined;
-      let matchedFile: { id: string; filename: string; mimeType: string; sizeBytes: number; createdAt: string | null } | undefined;
-      for (const deliv of delivRows) {
-        const found = (detailsByDeliv.get(String(deliv.id)) ?? []).find(item => item.id === attachment_id);
-        if (found) {
-          matchedDeliverable = deliv;
-          matchedFile = found;
-          break;
-        }
-      }
-      if (!matchedDeliverable || !matchedFile) {
-        throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
-      }
-      if (matchedFile.sizeBytes > maxAttachmentReadBytes) {
-        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（30 MB）');
-      }
-
-      const syntheticCtx = {
-        state: {
-          currentUser: { id: auth.userId },
-          currentRole: auth.roles.length > 1 ? '__union__' : auth.roles[0],
-          currentRoles: [...auth.roles],
-        },
-      };
-      const { record, content } = await readDeliverableFileForMcp(
-        db,
-        syntheticCtx,
-        auth.userId,
-        String(matchedDeliverable.id),
-        matchedFile.id,
-      );
-      if (
-        record.domain !== 'rd_deliverables'
-        || record.entityType !== 'node_deliverable'
-        || String(record.entityId) !== String(matchedDeliverable.id)
-      ) {
-        throw new McpServiceError('ATTACHMENT_FORBIDDEN', 403, '仅允许读取当前项目流程节点的交付件附件');
-      }
-      const body = Buffer.isBuffer(content) ? content : Buffer.from(content);
-      if (body.length > maxAttachmentReadBytes) {
-        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（30 MB）');
-      }
-
-      const filename = String(record.filename || matchedFile.filename || 'attachment');
-      const mimeType = String(record.mimeType || matchedFile.mimeType || 'application/octet-stream');
+      const { project_id, node_key } = parsed.data;
+      const { file, filename, mimeType, matchedDeliverable, matchedFile } = await resolveNodeAttachment(db, parsed.data, auth);
+      const body = file.inline && file.size <= inlineReadLimit ? Buffer.from(file.inline) : undefined;
+      const { url, expires_at } = issueTransfer(db, auth, { method: 'GET', input: {
+        project_id, node_key, attachment_id: matchedFile.id, deliverable_id: matchedDeliverable.id as string | number,
+        sha256: file.sha256,
+      } });
       const isText = isUtf8Attachment(filename, mimeType);
       const targetId = `${project_id}:${node_key}:${matchedFile.id}`;
 
@@ -1051,7 +1083,7 @@ export const ipdReviewEventTools = [
         targetEntity: 'sw_attachments',
         targetId,
         auditRecorded,
-        data: {
+        data: new SignedNodeRead({
           project_id,
           node_key,
           deliverable_id: matchedDeliverable.id,
@@ -1059,11 +1091,12 @@ export const ipdReviewEventTools = [
           attachment_id: matchedFile.id,
           filename,
           mime_type: mimeType,
-          size_bytes: body.length,
+          size_bytes: file.size, expires_at,
           created_at: matchedFile.createdAt,
-          encoding: isText ? 'utf-8' : 'base64',
-          ...(isText ? { content_text: body.toString('utf8') } : { content_base64: body.toString('base64') }),
-        },
+          ...(!body ? { inline_omitted_reason: '附件超过 3 MB，请使用签名链接下载' }
+            : isText ? { encoding: 'utf-8', content_text: body.toString('utf8') }
+            : { encoding: 'base64', content_base64: body.toString('base64') }),
+        }, url, file.sha256),
       };
     },
   },
@@ -1172,6 +1205,12 @@ export const ipdReviewEventTools = [
 ];
 
 export const ipdAgentTools = [
+  writeTool({
+    name: 'ipd_node_attachment_upload_init',
+    description: '为已有节点交付件签发一次性 PUT 链接，10 分钟有效，最多 200 MB。默认 submitted，可指定 draft。',
+    policyAction: 'mcp.deliverable', targetEntity: 'sw_attachments', invalidateNamespaces: [],
+  }, attachmentInitInput, initNodeAttachment),
+
   writeTool({
     name: 'ipd_node_attachment_upload',
     description: '个人密钥按项目写权限向已有节点交付件上传附件。Base64 或 data URI 解码后最多 3.5 MB。默认 submitted，传 draft 可在上游未签批时保存草稿。不会自动核验通过。',

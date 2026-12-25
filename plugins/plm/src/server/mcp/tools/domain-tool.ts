@@ -78,31 +78,38 @@ export function writeTool<T>(
     ...meta, actionKind: 'write', accessTier: 'write', inputSchema: inputSchema(schema),
     async execute(db, args, auth, signal, app) {
       const input = validate(schema, args);
-      const start = Date.now();
-      let onCommit: (() => Promise<unknown> | void) | undefined;
-      let onRollback: (() => Promise<unknown> | void) | undefined;
-      try {
-        const out = await db.sequelize.transaction(async (tx: unknown) => {
-          const { onCommit: commitHook, onRollback: rollbackHook, ...result } = await run(db, input, auth, tx, app);
-          onCommit = commitHook;
-          onRollback = rollbackHook;
-          signal.throwIfAborted();
-          await appendMcpAuditLog(db, {
-            keyId: auth.keyId, userId: auth.userId, actionKind: 'write', toolName: meta.name,
-            targetEntity: meta.targetEntity, targetId: result.targetId, status: 'ok',
-            deniedReason: '', durationMs: Date.now() - start,
-          }, start, tx);
-          signal.throwIfAborted();
-          return { ...result, targetEntity: meta.targetEntity, auditRecorded: true };
-        });
-        await onCommit?.();
-        return out;
-      } catch (err) {
-        await onRollback?.();
-        throw err;
-      }
+      return auditedWrite(db, meta.name, meta.targetEntity, auth, signal, tx => run(db, input, auth, tx, app));
     },
   };
+}
+
+export async function auditedWrite<T>(
+  db: Database, name: string, targetEntity: string, auth: McpAuthenticatedContext, signal: AbortSignal,
+  run: (tx: unknown) => Promise<{ data: T; targetId: string; onCommit?: () => Promise<unknown> | void; onRollback?: () => Promise<unknown> | void }>,
+) {
+  const start = Date.now();
+  let onCommit: (() => Promise<unknown> | void) | undefined;
+  let onRollback: (() => Promise<unknown> | void) | undefined;
+  try {
+    const out = await db.sequelize.transaction(async (tx: unknown) => {
+      const { onCommit: commitHook, onRollback: rollbackHook, ...result } = await run(tx);
+      onCommit = commitHook;
+      onRollback = rollbackHook;
+      signal.throwIfAborted();
+      await appendMcpAuditLog(db, {
+        keyId: auth.keyId, userId: auth.userId, actionKind: 'write', toolName: name,
+        targetEntity, targetId: result.targetId, status: 'ok',
+        deniedReason: '', durationMs: Date.now() - start,
+      }, start, tx);
+      signal.throwIfAborted();
+      return { ...result, targetEntity, auditRecorded: true };
+    });
+    await onCommit?.();
+    return out;
+  } catch (err) {
+    await onRollback?.();
+    throw err;
+  }
 }
 
 export function buildProductActor(auth: McpAuthenticatedContext): ProductWorkbenchActor {

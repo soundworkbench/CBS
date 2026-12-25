@@ -1,6 +1,8 @@
 import type { Database } from '@nocobase/database';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { signedAttachmentMiddleware } from '../src/server/mcp/signed-attachments';
+import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { LocalAttachmentStorage } from '../../workbench-shell/src/server/attachment-storage';
@@ -967,7 +969,7 @@ describe('IPD 节点 MCP', () => {
       .rejects.toMatchObject({ status: 409, code: 'PREREVIEW_STALE' });
   });
 
-  it.each(['native', 'meegle'])('stores scoped PDF and PPTX uploads on disk and reads them via the review tool (%s)', async source => {
+  async function attachmentSetup(source: string) {
     const { db, model, rows, call } = await setup();
     const { deliverable_id } = await call('ipd_deliverable_upsert', draft);
     await model('rd_projects').update({ source }, { where: { work_item_id: 'A' } });
@@ -1011,6 +1013,149 @@ describe('IPD 节点 MCP', () => {
       return { id };
     });
     bindings.service = { register, get, delete: remove, list: vi.fn(), thumbnail: vi.fn() };
+    return { db, model, rows, call, deliverable_id, register, remove, storage, records,
+      async close() {
+        unregister();
+        await rm(root, { recursive: true, force: true });
+      } };
+  }
+
+  const initUpload = 'ipd_node_attachment_upload_init';
+  function transferFor(db: Awaited<ReturnType<typeof setup>>['db']) {
+    const handler = signedAttachmentMiddleware(db as unknown as Database, new RdReadCache());
+    return async (url: string, chunks?: Buffer[]) => {
+      const [path, query] = url.split('?');
+      const headers: Record<string, string> = {};
+      const ctx = {
+        method: chunks ? 'PUT' : 'GET', path, query: Object.fromEntries(new URLSearchParams(query)),
+        get: (name: string) => name === 'Content-Type' ? 'application/octet-stream' : '',
+        set: (name: string, value: string) => { headers[name] = value; },
+        status: 0, req: Readable.from(chunks ?? []), body: undefined as any,
+      };
+      await handler(ctx, async () => { throw new Error('unexpected fallthrough'); });
+      return { status: ctx.status, headers, body: ctx.body };
+    };
+  }
+
+  it('requires personal write access, valid size, extension and upstream review for signed submissions', async () => {
+    const { db, call, model, rows } = await setup();
+    const node_key = 'node_2_1';
+    await model('rd_workflow_nodes').create({ project_work_item_id: 'A', node_key, node_type: 'activity',
+      raw_json: { deliverables: [draft.deliverable_name] } });
+    const { deliverable_id } = await call('ipd_deliverable_upsert', { ...draft, node_key });
+    const args = { ...node, node_key, deliverable_id, file_name: 'model.stp', file_size: 209715200 };
+    for (const roles of [['rd_viewer'], agent, [...agent, 'rd_member']]) {
+      await expect(call(initUpload, args, roles)).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(call(initUpload, { ...args, project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    for (const patch of [{ file_size: 0 }, { file_size: 209715201 }, { file_size: 1.5 }, { status: 'verified' },
+      { file_name: 'bad.exe' }, { file_name: '../bad.pdf' }]) {
+      await expect(call(initUpload, { ...args, ...patch })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(call(initUpload, args)).rejects.toMatchObject({ status: 409, code: 'UPSTREAM_REVIEW_REQUIRED' });
+    const init = await call(initUpload, { ...args, status: 'draft' });
+    expect(init).toMatchObject({ method: 'PUT', max_bytes: 209715200, status: 'draft',
+      required_headers: { 'Content-Type': 'application/octet-stream' } });
+    expect(rows('rd_node_deliverables')[0].lock_version).toBe(1);
+    expect(rows('rd_node_audit_logs')).toHaveLength(0);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(init.expires_at));
+    try {
+      expect((await transferFor(db)(init.upload_url, [])).status).toBe(401);
+    } finally { now.mockRestore(); }
+  });
+
+  it('discards invalid streams and rejects tampering, stale slots, role loss and replay', async () => {
+    const { db, call, rows, model, deliverable_id, register, close } = await attachmentSetup('native');
+    const transfer = transferFor(db);
+    const init = async (file_size = 5, file_name = 'test.pdf') =>
+      (await call(initUpload, { ...node, deliverable_id, file_name, file_size, status: 'draft' })).upload_url;
+    const dirs = async () => (await readdir(tmpdir())).filter(name => name.startsWith('plm-transfer-')).sort();
+    const before = await dirs();
+    try {
+      await model('rolesUsers').create({ userId: '7', roleName: 'rd_member' });
+      const content = Buffer.from('%PDF-');
+      const invalid = await init();
+      expect((await transfer(invalid, [Buffer.from('wrong')])).status).toBe(400);
+      expect((await transfer(invalid, [content])).status).toBe(401);
+      expect((await transfer(await init(), [content, Buffer.of(0)])).status).toBe(413);
+      expect((await transfer(await init(), [content.subarray(0, 4)])).status).toBe(400);
+      const cad = Buffer.alloc(200010, 32);
+      cad.write('ISO-10303-21;');
+      cad.write('<script>', 199997);
+      expect((await transfer(await init(cad.length, 'part.step'), [cad])).status).toBe(400);
+      expect(await dirs()).toEqual(before);
+      expect(register).not.toHaveBeenCalled();
+      const url = await init();
+      const stale = await init();
+      const forged = url.slice(0, -1) + (url.endsWith('0') ? '1' : '0');
+      expect((await transfer(forged, [content])).status).toBe(401);
+      const [saved, replay] = await Promise.all([transfer(url, [content]), transfer(url, [content])]);
+      expect(saved).toMatchObject({ status: 200, body: { status: 'draft', file_name: 'test.pdf' } });
+      expect(replay.status).toBe(401);
+      expect((await transfer(stale, [content])).status).toBe(409);
+      expect(rows('rd_ipd_agent_events')).toHaveLength(0);
+      const revoked = await init();
+      rows('rolesUsers')[0].roleName = 'rd_viewer';
+      expect((await transfer(revoked, [content])).status).toBe(403);
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(await dirs()).toEqual(before);
+    } finally { await close(); }
+  });
+
+  it.each([3 * 1024 * 1024, 3 * 1024 * 1024 + 1, 5 * 1024 * 1024 + 71])(
+    'streams signed uploads and downloads with intact bytes and active slot checks (%i)', async size => {
+      const { db, call, model, rows, deliverable_id, records, close } = await attachmentSetup('meegle');
+      const transfer = transferFor(db);
+      try {
+        for (const roleName of ['rd_member', 'rd_line_owner']) await model('rolesUsers').create({ userId: '7', roleName });
+        const data = Buffer.alloc(size, 32);
+        data.write('%PDF-1.7');
+        data.write('%%EOF', size - 5);
+        const sha256 = createHash('sha256').update(data).digest('hex');
+        const start = Date.now();
+        const init = await call(initUpload, { ...node, deliverable_id, file_name: '样例.pdf', file_size: size });
+        expect(init.status).toBe('submitted');
+        expect(init.upload_url).toContain('/api/rdWorkbench:nodeAttachmentSignedUpload?');
+        expect(Date.parse(init.expires_at)).toBeGreaterThanOrEqual(start + 600000);
+        expect(Date.parse(init.expires_at)).toBeLessThanOrEqual(Date.now() + 600000);
+        const saved = await transfer(init.upload_url, [data.subarray(0, 3), data.subarray(3, 65536), data.subarray(65536)]);
+        expect(saved).toMatchObject({ status: 200, body: { deliverable_id, file_name: '样例.pdf',
+          status: 'submitted', size_bytes: size, sha256 } });
+        const { attachment_id } = saved.body;
+        expect(rows('rd_node_deliverables')[0].active_attachment_ids).toEqual([attachment_id]);
+        expect(rows('rd_workflow_nodes')[0].local_edited_fields).toEqual(['progress_done', 'progress_total']);
+        expect(rows('rd_node_audit_logs').at(-1)?.after_json).toMatchObject({ sha256, attachmentId: attachment_id });
+        expect([...records.values()].every(record => record.sizeBytes <= 5 * 1024 * 1024)).toBe(true);
+        const read = () => call('ipd_node_attachment_read', { ...node, deliverable_id, attachment_id }, ['rd_line_owner']);
+        const link = await read();
+        expect(link.download_url).toContain('/api/rdWorkbench:nodeAttachmentSignedDownload?');
+        expect(link).toMatchObject({ size_bytes: size, sha256 });
+        if (size <= 3 * 1024 * 1024) expect(link.content_base64).toBe(data.toString('base64'));
+        else {
+          expect(link).not.toHaveProperty('content_base64');
+          expect(link.inline_omitted_reason).toBeTruthy();
+        }
+        const output = await transfer(link.download_url);
+        expect(output.status).toBe(200);
+        expect(output.headers['Content-Disposition']).toMatch(/^attachment;/);
+        expect(output.headers['X-Content-Type-Options']).toBe('nosniff');
+        expect(output.body).toBeInstanceOf(Readable);
+        const digest = createHash('sha256');
+        for await (const bytes of output.body) digest.update(bytes);
+        expect(digest.digest('hex')).toBe(sha256);
+        expect(rows('rd_mcp_audit_logs').at(-1)).toMatchObject({ tool_name: 'nodeAttachmentSignedDownload', target_id: attachment_id });
+        expect((await transfer(link.download_url + 'x')).status).toBe(401);
+        rows('rd_node_deliverables')[0].artifact_kind = 'vault_file_3d';
+        await expect(read()).rejects.toMatchObject({ status: 403 });
+        expect((await transfer(link.download_url)).status).toBe(403);
+        rows('rd_node_deliverables')[0].artifact_kind = 'document';
+        rows('rd_node_deliverables')[0].active_attachment_ids = [];
+        expect((await transfer(link.download_url)).status).toBe(404);
+      } finally { await close(); }
+    });
+
+  it.each(['native', 'meegle'])('stores scoped PDF and PPTX uploads on disk and reads them via the review tool (%s)', async source => {
+    const { model, rows, call, deliverable_id, register, remove, storage, close } = await attachmentSetup(source);
     try {
       const ids: string[] = [];
       const upload = 'ipd_node_attachment_upload';
@@ -1061,8 +1206,7 @@ describe('IPD 节点 MCP', () => {
       expect(rows('rd_node_deliverables')[0].active_attachment_ids).toEqual([ids[1], next.attachment_id]);
       expect(await storage.read('file-' + ids[0])).toBeUndefined();
     } finally {
-      unregister();
-      await rm(root, { recursive: true, force: true });
+      await close();
     }
   });
 
@@ -1137,7 +1281,7 @@ describe('IPD 节点 MCP', () => {
         await expect(upload(ext, bytes)).resolves.toMatchObject({ status: 'submitted', size_bytes: bytes.length });
       }
       await expect(upload('pdf', Buffer.concat([limit, Buffer.of(0)]))).rejects.toMatchObject({
-        code: 'ATTACHMENT_TOO_LARGE', status: 413, message: expect.stringMatching(/3\.5 MB.*网页.*签名直传/),
+        code: 'ATTACHMENT_TOO_LARGE', status: 413, message: expect.stringMatching(/3\.5 MB.*网页.*ipd_node_attachment_upload_init.*签名直传/),
       });
       for (const [ext, bytes] of [['step', iges], ['igs', step], ['stp', Buffer.from('ISO-10303-21;\n<script>')],
         ['iges', Buffer.from('<svg>'.padEnd(72) + 'S      1')], ['stl', stl.subarray(0, 133)],
@@ -1199,7 +1343,7 @@ describe('IPD 节点 MCP', () => {
     });
 
     const mdContent = Buffer.from('# 声学设计草稿\n\n参数 A=1.2', 'utf8');
-    const maxBytes = 30 * 1024 * 1024;
+    const maxBytes = 200 * 1024 * 1024;
     const pdfContent = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
     const contentById = new Map<string, { record: Record<string, unknown>; content: Buffer }>([
       ['att-md-1', {
@@ -1328,15 +1472,24 @@ describe('IPD 节点 MCP', () => {
       expect(get).not.toHaveBeenCalled();
 
       const file = contentById.get('att-md-1')!;
-      const bytes = Buffer.alloc(maxBytes + 1, 'a');
-      rows('sw_attachments').find(row => row.id === 'att-md-1')!.size_bytes = maxBytes;
-      file.record.sizeBytes = maxBytes;
-      file.content = bytes.subarray(0, maxBytes);
+      const inlineLimit = 3 * 1024 * 1024;
+      const bytes = Buffer.alloc(inlineLimit + 1, 'a');
+      const metadata = rows('sw_attachments').find(row => row.id === 'att-md-1')!;
+      metadata.size_bytes = file.record.sizeBytes = inlineLimit;
+      file.content = bytes.subarray(0, inlineLimit);
       const read = () => call('ipd_node_attachment_read', { ...node, attachment_id: 'att-md-1' }, agent);
       const atLimit = await read();
-      expect(atLimit.size_bytes).toBe(maxBytes);
-      expect(atLimit.content_text.length).toBe(maxBytes);
+      expect(atLimit.size_bytes).toBe(inlineLimit);
+      expect(atLimit.content_text.length).toBe(inlineLimit);
+      metadata.size_bytes = file.record.sizeBytes = bytes.length;
       file.content = bytes;
+      const link = await read();
+      expect(link.inline_omitted_reason).toBeTruthy();
+      expect(link).not.toHaveProperty('content_text');
+      expect(link).not.toHaveProperty('content_base64');
+      expect(link.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+      metadata.size_bytes = file.record.sizeBytes = maxBytes;
+      file.content = Buffer.alloc(maxBytes + 1);
       await expect(read()).rejects.toMatchObject({ status: 413, code: 'ATTACHMENT_TOO_LARGE' });
     } finally {
       unregister();

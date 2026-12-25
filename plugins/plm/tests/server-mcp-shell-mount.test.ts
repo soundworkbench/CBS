@@ -31,7 +31,7 @@ async function mount() {
   const db = createWiringMockDb();
   // The in-memory host uses a model for the audit table created by SQL on PostgreSQL.
   db.collection(rdMcpAuditLogsCollection);
-  const app = { ...createWiringMockApp(db), resourceManager: {} };
+  const app = { ...createWiringMockApp(db), resourceManager: {}, use: vi.fn() };
   const plugin = new PluginRdWorkbenchServer(app);
   await plugin.load();
   const registry = serverMcpRegistry({ resourceManager: app.resourceManager });
@@ -70,27 +70,33 @@ describe('RD tools in the shared MCP gateway', () => {
 
   it('mounts once, resolves every original name and unregisters on disable and removal', async () => {
     const { app, plugin, registry } = await mount();
+    expect(app.use).toHaveBeenCalledWith(expect.any(Function), {
+      tag: 'plm-signed-upload', before: ['logger', 'bodyParser', 'dataWrapping'],
+    });
     expect(app._resources.get('plmWorkbench')?.mcp).toBeTypeOf('function');
     plugin.afterLoad();
     plugin.beforeStart();
     const admin = actor('admin');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '8');
     const tools = registry.listToolsForActor(admin);
-    expect(tools).toHaveLength(68);
+    expect(tools).toHaveLength(69);
     expect(tools.map(t => t.name)).toContain('ipd_member_directory_list');
     expect(tools.filter(t => t.tier === 'read')).toHaveLength(44);
-    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(24);
+    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(25);
     expect(tools.some(t => t.name.startsWith('rd_pre_research_'))).toBe(false);
     expect(registry.resolveTool('rd_pre_research_get_document', admin).status).toBe('denied');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '7');
     const all = registry.listToolsForActor(admin);
-    expect(all).toHaveLength(72);
+    expect(all).toHaveLength(73);
     expect(all.filter(t => t.tier === 'read')).toHaveLength(47);
-    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(25);
+    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(26);
     const agent = actor('rd_ipd_agent', 9);
     expect(registry.resolveTool('ipd_node_attachment_upload', actor('rd_member')).status).toBe('ok');
     expect(registry.resolveTool('ipd_node_attachment_upload', actor('rd_viewer')).status).toBe('denied');
     expect(registry.resolveTool('ipd_node_attachment_upload', agent).status).toBe('denied');
+    expect(registry.resolveTool('ipd_node_attachment_upload_init', actor('rd_member')).status).toBe('ok');
+    expect(registry.resolveTool('ipd_node_attachment_upload_init', actor('rd_viewer')).status).toBe('denied');
+    expect(registry.resolveTool('ipd_node_attachment_upload_init', agent).status).toBe('denied');
     const restricted = [
       'ipd_review_findings_submit',
       'ipd_prereview_checklist_toggle',
@@ -124,9 +130,9 @@ describe('RD tools in the shared MCP gateway', () => {
     const replacement = new PluginRdWorkbenchServer(app);
     await replacement.load();
     await plugin.remove();
-    expect(registry.listToolsForActor(admin)).toHaveLength(72);
+    expect(registry.listToolsForActor(admin)).toHaveLength(73);
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '');
-    expect(registry.listToolsForActor(admin)).toHaveLength(68);
+    expect(registry.listToolsForActor(admin)).toHaveLength(69);
     await replacement.remove();
     replacement.afterLoad();
     expect(registry.listToolsForActor(admin)).toEqual([]);
