@@ -28,6 +28,7 @@ import {
 import { createHmacProvider, createNonceStore } from './workpartner-auth';
 import { createPartnerBridge } from './workpartner-http';
 import { createPartnerService } from './workpartner-service';
+import { registerQuotes, upgradeQuotes } from './modules/quotes';
 import { todayFocusActions } from './modules/today-focus/today-focus-actions';
 
 export { CRM_BLUEPRINT_SPEC };
@@ -75,6 +76,7 @@ function runMonitors(app: HostEvents, monitors: Monitor[]) {
 }
 
 export default class CrmServer extends Plugin {
+  async upgrade() { await upgradeQuotes(this.db); }
   private readonly cleanup: Array<() => void> = [];
 
   async beforeLoad() {
@@ -125,9 +127,14 @@ export default class CrmServer extends Plugin {
       ...dealActions(read, colleague, deals), ...poolActions(read, pool), ...partnerUiActions(read, partner, accounts),
       ...todayFocusActions(this.db, read),
     };
+    const registerGovernance = await (await import('./modules/account-governance')).install(this.db, this.app.acl, actions, accounts, deals, read, unionId);
+    const samples = await (await import('./modules/deal-samples-forecast')).prepare(this, read, deals, actions);
     this.app.resourceManager.define({ name: RESOURCE, only: Object.keys(actions), actions });
     this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');
     this.unregister();
+    this.cleanup.push(await registerQuotes(this, read));
+    this.cleanup.push(registerGovernance());
+    this.cleanup.push(samples.register());
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
     this.cleanup.push(registerCrmMcp(this.app, { db: this.db, read, partner }));
