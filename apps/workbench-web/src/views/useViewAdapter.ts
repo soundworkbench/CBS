@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { workbenchRegistry } from '../../../../plugins/workbench-shell/src/shared/browser-registry';
-import { workbenchDomainSchema } from '../../../../plugins/workbench-shell/src/shared/registration';
+import { workbenchDomainSchema } from '../../../../plugins/workbench-shell/src/shared/validation-lite';
 import { useAPIClient, type APIClient } from '../nocobase-compat';
 
 // Standalone views mount without running the native plugins' load() hooks.

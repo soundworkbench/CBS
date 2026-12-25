@@ -70,6 +70,21 @@ describe('workbench-web vite.config.mjs aliases and styles.css', () => {
     }
   });
 
+  it('exports empty string for @workbench-shell/style while keeping full shell styles in src/styles.css', async () => {
+    const styles = viteConfig.plugins.find((plugin: { name: string }) => plugin.name === 'workbench-web-virtual-styles');
+    const resolved = styles.resolveId('@workbench-shell/style');
+    expect(resolved).toBe('\0virtual:@workbench-shell/style');
+    expect(await styles.load(resolved)).toBe('export default "";');
+
+    const global = await styles.transform('', path.join(appRoot, 'src/styles.css'));
+    expect(global.code).toMatch(/\.sw-shell-root\[data-theme=["']?dark["']?\]/);
+    expect(global.code).toMatch(/\.sw-shell-root\[data-theme=["']?light["']?\]/);
+    expect(global.code).toContain('.sw-bootstrap');
+    expect(global.code).toMatch(/max-width:\s*959px/);
+    expect(global.code).toMatch(/max-width:\s*760px/);
+    expect(global.code).toContain('--sw-accent:');
+  });
+
   it('imports controls.css, content.css, and records.css in order in src/styles.css', () => {
     const css = readFileSync(path.join(appRoot, 'src/styles.css'), 'utf8');
     const controlsIdx = css.indexOf('@import "../../../packages/workbench-kit/src/controls.css";');

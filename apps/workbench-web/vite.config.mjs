@@ -8,16 +8,12 @@ import { compileScopedStyles } from '../../scripts/build-workbench-plugin.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 
+// Shell styles are already compiled into src/styles.css (index.css) for the standalone web app.
+// Export an empty string for @workbench-shell/style in web builds so WorkbenchShell does not
+// duplicate the ~237 KB stylesheet inside the entry JS chunk (native plugin builds are untouched).
+const EMPTY_STYLE_MODULES = new Set(['@workbench-shell/style']);
+
 const VIRTUAL_STYLE_MODULES = {
-  '@workbench-shell/style': {
-    file: path.join(repoRoot, 'plugins/workbench-shell/src/client/styles.css'),
-    scope: '.sw-shell-root',
-    sourceDirs: [
-      path.join(repoRoot, 'plugins/workbench-shell/src/client'),
-      path.join(repoRoot, 'packages/workbench-kit/src'),
-      path.join(__dirname, 'src'),
-    ],
-  },
   '@hub/style': {
     file: path.join(repoRoot, 'plugins/hub/src/client/styles.css'),
     scope: '.sw-hub',
@@ -100,7 +96,7 @@ function workbenchWebVirtualStylesPlugin() {
     name: 'workbench-web-virtual-styles',
     enforce: 'pre',
     resolveId(source, importer) {
-      if (Object.hasOwn(VIRTUAL_STYLE_MODULES, source)) {
+      if (EMPTY_STYLE_MODULES.has(source) || Object.hasOwn(VIRTUAL_STYLE_MODULES, source)) {
         return `\0virtual:${source}`;
       }
       if (importer && (source === './provider' || source === './provider.ts' || source === './provider.js')) {
@@ -115,6 +111,9 @@ function workbenchWebVirtualStylesPlugin() {
       if (id === recordsRaw) return `export default ${JSON.stringify(await recordsStyles())};`;
       if (!id.startsWith('\0virtual:')) return null;
       const spec = id.slice('\0virtual:'.length);
+      if (EMPTY_STYLE_MODULES.has(spec)) {
+        return 'export default "";';
+      }
       const entry = VIRTUAL_STYLE_MODULES[spec];
       if (!entry) return null;
       if (!compiledCache.has(spec)) {
