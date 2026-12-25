@@ -87,6 +87,7 @@ import {
 } from '../deal-helpers';
 import { formatProductLineLabel, formatShortDate, type PillTone } from '../lead-helpers';
 import { DealDetailContent } from './DealDetailContent';
+import { DealSamplesSection } from '../modules/deal-samples-forecast';
 
 type CoreFieldKey =
   | 'amount'
@@ -1415,6 +1416,16 @@ export function DealFullDetailPanel({
                   : undefined
               }
               emptyText="暂未关联联系人"
+            />
+            <DealSamplesSection
+              dealId={deal.id}
+              defaultAssigneeId={deal.ownerId ?? null}
+              readOnly={readOnly}
+              canWrite={canWrite}
+              onMutated={() => {
+                void refreshTimelineQuietly();
+                onDealMutated();
+              }}
             />
           </div>
         }

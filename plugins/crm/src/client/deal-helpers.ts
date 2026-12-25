@@ -231,6 +231,7 @@ const TIMELINE_KIND_LABELS: Record<string, string> = {
   blocker_create: '发起跨部门卡点',
   blocker_nudge: '催办跨部门卡点',
   blocker_resolve: '解决跨部门卡点',
+  sample_return: '样机归还',
   note: '跟进与评论',
 };
 

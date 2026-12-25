@@ -25,6 +25,7 @@ import {
   hasDealAction,
 } from '../deal-helpers';
 import { DealDetailContent } from './DealDetailContent';
+import { DealSamplesSection } from '../modules/deal-samples-forecast';
 
 export interface DealDetailDrawerProps {
   open: boolean;
@@ -62,6 +63,7 @@ export function DealDetailDrawer({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [samplesDirty, setSamplesDirty] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const seqRef = useRef(0);
 
@@ -71,6 +73,7 @@ export function DealDetailDrawer({
       setTimeline([]);
       setLoadError(null);
       setDirty(false);
+      setSamplesDirty(false);
       return;
     }
 
@@ -107,6 +110,7 @@ export function DealDetailDrawer({
   const openBlockers = detail?.blockers.filter(b => b.status === 'open') ?? [];
   const closed = activeDeal ? isClosed(activeDeal.stage) : false;
   const canStage = !readOnly && hasDealAction(metadata, 'deal.stage');
+  const canWrite = !readOnly && hasDealAction(metadata, 'deal.write');
   const canReopen = !readOnly && hasDealAction(metadata, 'deal.reopen');
 
   const stageOptions = activeDeal
@@ -140,7 +144,7 @@ export function DealDetailDrawer({
       position={position}
       onPrev={onPrev}
       onNext={onNext}
-      dirty={dirty}
+      dirty={dirty || samplesDirty}
       onOpenFullDetail={activeDeal ? () => onOpenFullDetail(activeDeal.id) : undefined}
       footer={
         activeDeal ? (
@@ -192,18 +196,31 @@ export function DealDetailDrawer({
           onRetry={() => setReloadTick(t => t + 1)}
         />
       ) : detail ? (
-        <DealDetailContent
-          detail={detail}
-          timeline={timeline}
-          metadata={metadata}
-          readOnly={readOnly}
-          onDirtyChange={setDirty}
-          onReload={() => {
-            setReloadTick(t => t + 1);
-            onDealMutated();
-          }}
-          onDealPatched={patched => onDealMutated(patched)}
-        />
+        <div className="sw-crm-stack">
+          <DealDetailContent
+            detail={detail}
+            timeline={timeline}
+            metadata={metadata}
+            readOnly={readOnly}
+            onDirtyChange={setDirty}
+            onReload={() => {
+              setReloadTick(t => t + 1);
+              onDealMutated();
+            }}
+            onDealPatched={patched => onDealMutated(patched)}
+          />
+          <DealSamplesSection
+            dealId={detail.deal.id}
+            defaultAssigneeId={detail.deal.ownerId ?? null}
+            readOnly={readOnly}
+            canWrite={canWrite}
+            onDirtyChange={setSamplesDirty}
+            onMutated={() => {
+              setReloadTick(t => t + 1);
+              onDealMutated();
+            }}
+          />
+        </div>
       ) : null}
     </DetailDrawer>
   );
