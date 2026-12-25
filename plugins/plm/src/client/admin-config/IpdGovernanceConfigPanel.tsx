@@ -14,6 +14,7 @@ import type {
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
 import { ReviewRolePolicyConfigSection } from './ReviewRolePolicyConfigSection';
+import { PlanChangeRulesConfigSection } from './PlanChangeRulesConfigSection';
 
 export interface IpdGovernanceConfigPanelProps {
   aiPolicy: IpdAiPrereviewPolicy;
@@ -526,6 +527,8 @@ export function IpdGovernanceConfigPanel({
           await onSavePolicy('ipd_ai_prereview_policy', 'save', next);
         }}
       />
+
+      <PlanChangeRulesConfigSection busy={busy} />
     </div>
   );
 }

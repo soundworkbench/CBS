@@ -508,6 +508,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
       ['issues', '问题缺陷', '/plm/ipd/issues'],
       ['tests', '测试验证', '/plm/ipd/tests'],
       ['reviews', '阶段评审', '/plm/ipd/reviews'],
+      ['plan-changes', '计划变更', '/plm/ipd/plan-changes'],
       ['schedule', '人员排期', '/plm/ipd/schedule'],
       ['timesheet', '研发工时', '/plm/ipd/timesheet'],
     ]);

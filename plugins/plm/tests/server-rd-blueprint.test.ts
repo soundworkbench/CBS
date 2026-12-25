@@ -52,9 +52,9 @@ it('aligns all 29 modules with the owner menu and platform and keeps every view 
   }
   const flat = flattenBlueprintTree(spec.nodes);
   expect(flat.filter(item => item.depth === 0)).toHaveLength(5);
-  expect(flat.filter(item => item.depth === 1)).toHaveLength(29);
-  expect(flat.filter(item => item.depth === 2)).toHaveLength(94);
-  expect(flat.filter(item => item.isLeaf)).toHaveLength(202);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(30);
+  expect(flat.filter(item => item.depth === 2)).toHaveLength(97);
+  expect(flat.filter(item => item.isLeaf)).toHaveLength(205);
   expect(flat.filter(({ node }) => node.id.endsWith('-area-mcp'))).toHaveLength(0);
   expect(flat.filter(({ node, isLeaf }) => isLeaf && node.viewForm === '个人 MCP')).toHaveLength(0);
   expect(flat.filter(({ node, isLeaf }) => isLeaf && node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
@@ -298,7 +298,7 @@ it('retains the original planning checks without promoting partial coverage to l
 
 it('keeps the projects hierarchy, tool evidence and benchmark slots stable for overlays', () => {
   const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'dev')!.children!;
-  expect(modules.map(module => module.id)).toEqual(['rd-dashboard', 'projects', 'weekly', 'tasks', 'risks', 'issues', 'tests', 'reviews', 'schedule', 'timesheet']);
+  expect(modules.map(module => module.id)).toEqual(['rd-dashboard', 'projects', 'weekly', 'tasks', 'risks', 'issues', 'tests', 'reviews', 'plan-changes', 'schedule', 'timesheet']);
   expect(modules.map(module => module.children!.map(group => [group.id, group.children!.map(node => node.id)]))).toEqual([
     [
       ['rd-dashboard-overview', ['rd-dashboard-line-overview']],
@@ -341,6 +341,11 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
       ['reviews-ai-redteam', ['reviews-ai-commercial-redteam', 'reviews-ai-tech-reconcile', 'reviews-ai-release-audit']],
     ],
     [
+      ['plan-changes-proposal', ['plan-changes-draft-submit']],
+      ['plan-changes-approval', ['plan-changes-decide-withdraw']],
+      ['plan-changes-discount', ['plan-changes-rate-discount']],
+    ],
+    [
       ['schedule-weekly-load', ['schedule-sixweek-load']],
       ['schedule-dept-capacity', ['schedule-dept-fte-heatmap']],
       ['schedule-milestone-baseline', ['schedule-baseline-variance']],
@@ -353,8 +358,8 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
   ]);
   const flat = flattenBlueprintTree(modules);
   const leaves = flat.filter(item => item.isLeaf);
-  expect(flat.filter(item => item.depth === 1)).toHaveLength(30);
-  expect(leaves).toHaveLength(44);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(33);
+  expect(leaves).toHaveLength(47);
   expect(leaves.flatMap(({ node }) => node.entryCoverage!.mcp === '不适用' ? [] : node.entryCoverage!.mcp!.split(', ')))
     .toHaveLength(43);
   for (const [id, drawer] of [
@@ -388,7 +393,7 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
     ['projects-wizard-create', 'ipd_project_update'],
     [
       'projects-detail-cockpit',
-      'ipd_project_detail, ipd_node_update, ipd_plan_changes_list, ipd_plan_change_detail, ipd_plan_change_draft_create, ipd_deliverables_list, ipd_deliverable_upsert, ipd_node_attachment_upload, ipd_node_attachment_upload_init, ipd_project_context_get, ipd_project_context_upsert',
+      'ipd_project_detail, ipd_node_update, ipd_deliverables_list, ipd_deliverable_upsert, ipd_node_attachment_upload, ipd_node_attachment_upload_init, ipd_project_context_get, ipd_project_context_upsert',
     ],
     [
       'projects-node-skill-pack',
@@ -404,6 +409,7 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
     ['tests-rtm-gap-fill', 'ipd_rtm_and_complaints_get'],
     ['reviews-criteria-library', 'ipd_reviews_list, ipd_review_criteria_get, ipd_prereview_checklist_toggle, ipd_node_attachment_read, ipd_node_comment_create, ipd_node_comments_list'],
     ['reviews-ai-commercial-redteam', 'ipd_review_findings_submit'],
+    ['plan-changes-draft-submit', 'ipd_plan_changes_list, ipd_plan_change_detail, ipd_plan_change_draft_create'],
     ['schedule-sixweek-load', 'schedule_capacity_list'],
     ['timesheet-quick-daily-log', 'ipd_timesheet_list, ipd_timesheet_log'],
   ]);
@@ -676,7 +682,7 @@ it('keeps all 163 implemented v7.0 actions at L1 until live re-verification and 
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(202);
+  expect(count).toBe(205);
   expect(leaves.filter(({ node }) => node.viewForm === '个人 MCP')).toHaveLength(0);
   expect(leaves.filter(({ node }) => node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
   expect(leaves.filter(({ node }) => node.entryCoverage!.page === '仅通过 MCP 调用')).toHaveLength(0);
@@ -736,13 +742,13 @@ it('keeps all 163 implemented v7.0 actions at L1 until live re-verification and 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: 163,
+    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: 166,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(163);
+  expect(metrics.l1UnitOnlyCount).toBe(166);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 0, needsEvidenceCount: 163, tabCompliantModules: count,
+    verifiedCount: 0, needsEvidenceCount: 166, tabCompliantModules: count,
   })]);
 });

@@ -180,6 +180,13 @@ export function PlanCompletionAuditDrawer({
           {warningInfo.tone ? (
             <StatusPill tone={warningInfo.tone}>{warningInfo.label}</StatusPill>
           ) : null}
+          {!publicTask && summary && summary.changeCount > 0 ? (
+            <span data-plan-audit-discount-pill="true">
+              <StatusPill tone="warn">
+                变更 {summary.changeCount} 次 · ×{summary.changeFactor}^{summary.changeCount}
+              </StatusPill>
+            </span>
+          ) : null}
         </div>
       }
       title="计划完成率核算明细"
@@ -231,6 +238,14 @@ export function PlanCompletionAuditDrawer({
               {summary?.t0 ?? '—'}
             </div>
           </div>
+          {!publicTask && summary && summary.changeCount > 0 && (
+            <div data-plan-audit-discount="true">
+              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>变更折算（3.22 研发评审后 {summary.changeCount} 次）</div>
+              <div style={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums', marginTop: 2 }}>
+                {formatPlanRate(summary.baseRate)} × {summary.changeFactor}^{summary.changeCount} = {formatPlanRate(summary.rate)}
+              </div>
+            </div>
+          )}
         </div>
 
         {loadError && (

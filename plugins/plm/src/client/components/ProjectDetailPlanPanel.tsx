@@ -8,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Switch,
 } from '@soundworkbench/workbench-kit';
 import { Button, EmptyState, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
@@ -55,6 +54,9 @@ import {
 
 const LazyPlanCompletionAuditDrawer = React.lazy(async () => ({
   default: (await import('./PlanCompletionAuditDrawer')).PlanCompletionAuditDrawer,
+}));
+const LazyPlanChangeApplyDrawer = React.lazy(async () => ({
+  default: (await import('../ipd-ops/ipdWave2bBundle')).PlanChangeApplyDrawer,
 }));
 
 export type PlanFilterScope = 'all' | 'mkt_plan' | 'eng_plan' | 'decision_review';
@@ -147,6 +149,11 @@ export function ProjectDetailPlanView({
     open: false,
     tab: 'audit',
   });
+  const [applyDrawer, setApplyDrawer] = useState<{
+    open: boolean;
+    initialNodeKey?: string;
+    initialPlannedEnd?: string;
+  }>({ open: false });
 
   // Stage baseline edit modal state
   const [editStageKey, setEditStageKey] = useState<StageKey | null>(null);
@@ -160,12 +167,12 @@ export function ProjectDetailPlanView({
     actualEnd: false,
   });
   const [editReason, setEditReason] = useState('');
-  const [editApproved, setEditApproved] = useState(false);
   const [editApprovalNote, setEditApprovalNote] = useState('');
   const [savingBaseline, setSavingBaseline] = useState(false);
   const [refreshingBaseline, setRefreshingBaseline] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isConflict, setIsConflict] = useState(false);
+  const [needPlanChangeApproval, setNeedPlanChangeApproval] = useState(false);
 
   const loadBaseline = useCallback(
     async (signal?: AbortSignal) => {
@@ -338,6 +345,10 @@ export function ProjectDetailPlanView({
   const warningInfo = warningLevelMeta(warning);
   const gradeLabel = baselineData?.projectGradeLabel ?? resolveProjectGradeLabel(project);
   const isCompanyGrade = gradeLabel === '公司级';
+  const post322ChangeCount = summary?.changeCount ?? 0;
+  const changeFactor = summary?.changeFactor ?? 0.9;
+  const effectiveProjectLockVersion =
+    baselineData?.lockVersion ?? (typeof project.lockVersion === 'number' ? project.lockVersion : 1);
 
   const passedCount = summary ? summary.items.filter((i) => i.passed).length : 0;
   const currentItem = summary?.items.find((i) => i.isCurrent) ?? null;
@@ -367,10 +378,10 @@ export function ProjectDetailPlanView({
     setEditInitialActualEnd(initialActual);
     setEditDirtyFields({ plannedEnd: false, actualEnd: false });
     setEditReason('');
-    setEditApproved(false);
     setEditApprovalNote('');
     setSaveError(sourceLockVersion == null ? '尚未获取到有效基线版本，请先刷新最新' : null);
     setIsConflict(sourceLockVersion == null);
+    setNeedPlanChangeApproval(false);
   };
 
   const handlePlannedEndChange = (value: string) => {
@@ -466,7 +477,7 @@ export function ProjectDetailPlanView({
         stageKey: editStageKey,
         expectedLockVersion,
         reason: combinedReason,
-        approved: isCompanyGrade ? editApproved : false,
+        approved: false,
       };
       if (plannedChanged) payload.plannedEnd = normalizedPlanned;
       if (actualChanged) payload.actualEnd = normalizedActual;
@@ -486,7 +497,9 @@ export function ProjectDetailPlanView({
       onToast?.(`${PLAN_STAGE_LABELS[editStageKey]}阶段基线已更新`);
       await onDataChanged?.();
     } catch (err: any) {
-      if (err?.status === 409 || err?.code === 'VERSION_CONFLICT') {
+      if (err?.code === 'PLAN_CHANGE_APPROVAL_REQUIRED') {
+        setNeedPlanChangeApproval(true);
+      } else if (err?.status === 409 || err?.code === 'VERSION_CONFLICT') {
         setIsConflict(true);
       }
       setSaveError(errorText(err, '保存阶段基线失败'));
@@ -539,6 +552,13 @@ export function ProjectDetailPlanView({
                   —
                 </span>
               )}
+              {!publicTask && post322ChangeCount > 0 && (
+                <span data-plan-change-discount-badge="true">
+                  <StatusPill tone="warn">
+                    3.22 研发评审后变更 {post322ChangeCount} 次 · ×{changeFactor}^{post322ChangeCount}
+                  </StatusPill>
+                </span>
+              )}
             </div>
           </div>
 
@@ -571,6 +591,15 @@ export function ProjectDetailPlanView({
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {canEdit && !publicTask && (
+            <Button
+              size="sm"
+              data-plan-open-apply-change="true"
+              onClick={() => setApplyDrawer({ open: true })}
+            >
+              <span>申请延期变更</span>
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -976,6 +1005,30 @@ export function ProjectDetailPlanView({
         </React.Suspense>
       ) : null}
 
+      {/* Lazy Plan Change Apply Drawer */}
+      {applyDrawer.open ? (
+        <React.Suspense fallback={null}>
+          <LazyPlanChangeApplyDrawer
+            open
+            projectId={project.id}
+            projectName={project.n}
+            projectGradeLabel={gradeLabel}
+            projectLockVersion={effectiveProjectLockVersion}
+            stageBaselines={stageBaselines}
+            currentChangeCount={post322ChangeCount}
+            currentBaseRate={summary?.baseRate ?? null}
+            initialNodeKey={applyDrawer.initialNodeKey}
+            initialPlannedEnd={applyDrawer.initialPlannedEnd}
+            onClose={() => setApplyDrawer({ open: false })}
+            onSaved={async () => {
+              await loadBaseline();
+              await onDataChanged?.();
+            }}
+            onToast={onToast}
+          />
+        </React.Suspense>
+      ) : null}
+
       {/* Stage Baseline Manual Edit Dialog */}
       <Dialog
         open={Boolean(editStageKey)}
@@ -1049,14 +1102,6 @@ export function ProjectDetailPlanView({
 
             {isCompanyGrade && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 4 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ fontSize: 12.5 }}>是否已通过评审审批</span>
-                  <Switch
-                    aria-label="是否已审批"
-                    checked={editApproved}
-                    onCheckedChange={setEditApproved}
-                  />
-                </div>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
                   <span>审批说明</span>
                   <Input
@@ -1079,9 +1124,32 @@ export function ProjectDetailPlanView({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 8,
+                  flexWrap: 'wrap',
                 }}
               >
                 <span>{saveError}</span>
+                {needPlanChangeApproval && editStageKey && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-open-plan-change-from-409="true"
+                    onClick={() => {
+                      const reviewNode = PLAN_REVIEW_BY_STAGE.get(editStageKey)?.nodeKey;
+                      const nextPlanned = editPlannedEnd.trim() || undefined;
+                      setEditStageKey(null);
+                      setEditLockVersion(null);
+                      setNeedPlanChangeApproval(false);
+                      setSaveError(null);
+                      setApplyDrawer({
+                        open: true,
+                        initialNodeKey: reviewNode,
+                        initialPlannedEnd: nextPlanned,
+                      });
+                    }}
+                  >
+                    前往申请延期变更
+                  </Button>
+                )}
                 {isConflict && (
                   <Button
                     type="button"
