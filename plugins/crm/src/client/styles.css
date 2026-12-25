@@ -1202,7 +1202,11 @@
 }
 
 /* 3-column Account Panorama Cockpit */
-.sw-crm-account-cockpit .sw-rc-activity > .sw-crm-mid-top {
+.sw-crm-account-cockpit .sw-rc-activity > [data-slot="record-detail-focus"] {
+  order: -2;
+}
+
+.sw-crm-account-cockpit .sw-rc-activity > [data-slot="account-quick-followup"] {
   order: -1;
 }
 
@@ -1225,9 +1229,14 @@
 
 .sw-crm-quick-actions-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: 6px;
   width: 100%;
+  align-items: stretch;
+}
+
+.sw-crm-quick-bar-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .sw-crm-quick-action-tile {
@@ -1364,11 +1373,68 @@
   border-radius: 6px;
   border: 1px solid var(--sw-border, var(--border));
   background: var(--background, var(--sw-surface));
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted-foreground, var(--sw-muted-text));
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.sw-crm-ai-banner-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sw-crm-erp-penetration {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--sw-border, var(--border));
+  background: var(--background, var(--sw-surface));
+}
+
+.sw-crm-timeline-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sw-crm-deal-mini-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.sw-crm-deal-mini-stepper .sw-rc-lifecycle-list {
+  gap: 4px;
+}
+
+.sw-crm-deal-mini-stepper .sw-rc-lifecycle-label {
+  font-size: 13px;
+}
+
+.sw-crm-entity-tree-item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sw-crm-entity-tree-item[data-depth="1"] {
+  padding-inline-start: 10px;
+}
+
+.sw-crm-entity-tree-item[data-depth="2"] {
+  padding-inline-start: 20px;
+}
+
+.sw-crm-entity-tree-item[data-current="true"] .sw-crm-entity-tree-name {
+  font-weight: 600;
+  color: var(--sw-accent, var(--primary));
 }
 
 .sw-crm-ai-ask-row {

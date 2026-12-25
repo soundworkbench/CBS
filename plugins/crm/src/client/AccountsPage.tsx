@@ -673,6 +673,8 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
           readOnly={readOnly}
           canEdit={canEdit}
           canApprove={canApprove}
+          roles={roles}
+          access={access}
           onOpenAccount={openFullDetail}
           onBack={() => {
             clearLinkedAccountId();

@@ -7,6 +7,8 @@ import { AccountsPage } from '../src/client/AccountsPage';
 import { buildAccountRiskInsight } from '../src/client/components/AccountFullDetailPanel';
 import {
   accountHealth,
+  buildAccountEntityTree,
+  buildAccountTimeline,
   buildHierarchyTreeNodes,
   formatAccountIdentity,
   formatLatestFollow,
@@ -588,10 +590,13 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     await screen.findByText('核心属性');
     expect(screen.getByText('AI 10 秒近况速览')).toBeTruthy();
     expect(screen.queryByText('静态主档与原地编辑')).toBeNull();
-    expect(screen.getByText('在跟商机')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /360 概况/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /在跟商机/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /互动时间轴/ })).toBeTruthy();
+    const dealsSection = document.querySelector('[data-slot="account-open-deals-section"]') as HTMLElement;
+    expect(within(dealsSection).getByText('在跟商机')).toBeTruthy();
     expect(screen.getByText('三层签约主体与代采路径')).toBeTruthy();
     expect(screen.getByText('示例系统集成')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /全部动态/ })).toBeTruthy();
 
     // Edit master profile via "更多" -> "编辑主档" -> hit VERSION_CONFLICT -> auto rollback with friendly Chinese prompt
     const moreBtn = screen.getByRole('button', { name: '更多操作' });
@@ -1167,9 +1172,10 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       render(<AccountsPage onOpenBlueprint={() => {}} />);
       await screen.findByText('核心属性');
 
-      // 1. Wide AI 10-second summary lives in middle column with evidence toggle & ask bar
+      // 1. Wide AI 10-second summary lives in RecordFocusBanner with evidence toggle & ask bar
       const aiPanel = document.querySelector('[data-slot="account-ai-summary"]') as HTMLElement;
       expect(aiPanel).toBeTruthy();
+      expect(aiPanel.querySelector('[data-slot="record-focus-banner"]')).toBeTruthy();
       expect(within(aiPanel).getByText('AI 10 秒近况速览')).toBeTruthy();
       fireEvent.click(within(aiPanel).getByRole('button', { name: /依据来源/ }));
       expect(document.querySelector('[data-slot="account-ai-evidence"]')).toBeTruthy();
@@ -1186,10 +1192,14 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       fireEvent.click(primaryBtn);
       await screen.findByText('已记入统一时间轴并刷新末次跟进时间。');
 
-      // 3. Single-column core properties with inline edit & parent jump link
+      // 3. Left column v2 primitives: RecordMiniMetrics, RecordQuickActions, RecordPropertyGroup & InlineStatusSelect
+      expect(document.querySelector('[data-slot="record-mini-metrics"]')).toBeTruthy();
+      expect(document.querySelector('[data-slot="record-quick-actions"]')).toBeTruthy();
       const basicInfo = document.querySelector('[data-slot="account-basic-info"]') as HTMLElement;
       expect(basicInfo).toBeTruthy();
+      expect(basicInfo.querySelector('[data-slot="record-property-group"]')).toBeTruthy();
       expect(basicInfo.classList.contains('sw-crm-kv-grid')).toBe(false);
+      expect(within(basicInfo).getByRole('button', { name: '切换客户状态' })).toBeTruthy();
       expect([...basicInfo.querySelectorAll('dt')].map(el => el.textContent)).toEqual([
         '客户分级',
         '上级集团',
@@ -1206,14 +1216,17 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       expect(within(basicInfo).getByText('示例销售')).toBeTruthy();
       expect(within(basicInfo).getByText('示例声学研究所有限公司')).toBeTruthy();
 
-      // 4. Right column: Open Deals with 5-step mini stage bar & 3-tier entity tree
+      // 4. Right column: collapsible toggle preserves tree nodes, Open Deals with read-only RecordDetailStepper & 3-tier entity tree
       const dealsSection = document.querySelector('[data-slot="account-open-deals-section"]') as HTMLElement;
       expect(dealsSection).toBeTruthy();
+      expect(within(dealsSection).getByText('在跟商机')).toBeTruthy();
       const dealLink = within(dealsSection).getByRole('link', { name: '产线声学测试升级项目' });
       expect(dealLink.getAttribute('href')).toBe('/crm/deals/601');
       expect(within(dealsSection).getByText('¥128万')).toBeTruthy();
       expect(within(dealsSection).getByText('方案技术 · 停留 4 天')).toBeTruthy();
-      expect([...dealsSection.querySelectorAll('.sw-crm-stage-mini-step')].map(el => el.textContent)).toEqual([
+      const miniStepper = dealsSection.querySelector('[data-slot="record-detail-stepper"][data-readonly="true"]') as HTMLElement;
+      expect(miniStepper).toBeTruthy();
+      expect([...miniStepper.querySelectorAll('.sw-rc-lifecycle-label')].map(el => el.textContent)).toEqual([
         '初步', '需求', '方案', '样机', '商务',
       ]);
 
@@ -1221,15 +1234,30 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       expect(treeSection).toBeTruthy();
       expect(within(treeSection).getByText('示例集成伙伴')).toBeTruthy();
 
-      // 5. Middle timeline: 5 tabs, 1 semantic badge per card, and 30-min undo link
-      for (const tabLabel of ['全部动态', '客户跟进', '工作伙伴留痕', '商机推进', '外部订单']) {
-        expect(screen.getByRole('tab', { name: new RegExp(tabLabel) })).toBeTruthy();
-      }
-      const timeline = document.querySelector('[data-slot="timeline-list"]') as HTMLElement;
-      expect(timeline).toBeTruthy();
-      expect(timeline.querySelectorAll('.sw-rc-event-status')).toHaveLength(0);
-      for (const li of [...timeline.querySelectorAll('li')]) {
-        expect(li.querySelectorAll('.sw-rc-tag')).toHaveLength(1);
+      // Collapse & re-expand right column without losing tree nodes
+      fireEvent.click(screen.getByRole('button', { name: '收起关联对象' }));
+      fireEvent.click(screen.getByRole('button', { name: '展开关联对象' }));
+      expect(within(treeSection).getByText('示例集成伙伴')).toBeTruthy();
+
+      // 5. Middle 3 tabs: 360 概况 (ERP penetration) / 在跟商机 / 互动时间轴 (TimelineList + filters + 30-min undo)
+      expect(screen.getByRole('tab', { name: /360 概况/ })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /在跟商机/ })).toBeTruthy();
+      const timelineTab = screen.getByRole('tab', { name: /互动时间轴/ });
+      expect(timelineTab).toBeTruthy();
+      const erpSection = document.querySelector('[data-slot="account-erp-penetration"]') as HTMLElement;
+      expect(erpSection).toBeTruthy();
+      expect(within(erpSection).getByText('近 180 天应收')).toBeTruthy();
+      expect(within(erpSection).getByText('¥32 万')).toBeTruthy();
+
+      fireEvent.mouseDown(timelineTab, { button: 0 });
+      fireEvent.click(timelineTab);
+      const timeline = await waitFor(() => {
+        const el = document.querySelector('[data-slot="timeline-list"]') as HTMLElement | null;
+        expect(el).toBeTruthy();
+        return el!;
+      });
+      for (const filterLabel of ['全部动态', '客户跟进', '工作伙伴留痕', '商机推进', '外部订单']) {
+        expect(screen.getByRole('button', { name: new RegExp(filterLabel) })).toBeTruthy();
       }
       fireEvent.click(within(timeline).getByRole('button', { name: '30 分钟内撤回' }));
       await screen.findByText(/已撤回该条工作伙伴留痕/);
@@ -1288,5 +1316,268 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       openDeals: null,
     });
     expect(buildAccountRiskInsight(inactiveNoDeals)).toBeNull();
+  });
+
+  it('deduplicates entity tree strictly by account.id, preserves same-name different-id entities, stops cycles, and keeps group/isolation badges', () => {
+    const current = makeAccount({ id: '201', name: '示例华东制造' });
+    const leaf201 = {
+      id: '201',
+      accountCode: 'AC-000201',
+      name: '示例华东制造',
+      grade: 'A' as const,
+      status: 'active' as const,
+      ownerId: '10',
+      ownershipType: 'joint_venture' as const,
+      entityIsolated: true,
+      isolation: 'joint_venture' as const,
+      signable: true,
+    };
+    const sameNameDifferentId = {
+      id: '202',
+      accountCode: 'AC-000202',
+      name: '示例华东制造',
+      grade: 'B' as const,
+      status: 'active' as const,
+      ownerId: '10',
+      ownershipType: 'wholly_owned' as const,
+      entityIsolated: false,
+      isolation: null,
+      signable: true,
+    };
+    const unauthorizedLeaf = {
+      id: '999',
+      accountCode: 'AC-000999',
+      name: '无权可见主体',
+      grade: 'C' as const,
+      status: 'active' as const,
+      ownerId: '88',
+      ownershipType: 'independent' as const,
+      entityIsolated: false,
+      isolation: null,
+      signable: true,
+    };
+
+    const roots: AccountTreeResponse['roots'] = [
+      {
+        id: '100',
+        masked: false,
+        signable: false,
+        level: 'group',
+        name: '示例母集团',
+        accounts: [
+          {
+            id: '100',
+            accountCode: 'AC-000100',
+            name: '示例母集团',
+            grade: 'A',
+            status: 'active',
+            ownerId: '10',
+            ownershipType: 'wholly_owned',
+            entityIsolated: false,
+            isolation: null,
+            signable: false,
+          },
+        ],
+        children: [
+          {
+            level: 'bg',
+            name: '智能装备 BG',
+            accounts: [],
+            children: [
+              {
+                level: 'bu',
+                name: '测试 BU',
+                accounts: [leaf201, sameNameDifferentId],
+                children: [
+                  // Ancestor back-edge to group 100 and self 201 must not cause infinite loop
+                  {
+                    level: 'legal_entity',
+                    name: '示例母集团',
+                    accounts: [
+                      {
+                        id: '100',
+                        accountCode: 'AC-000100',
+                        name: '示例母集团',
+                        grade: 'A',
+                        status: 'active',
+                        ownerId: '10',
+                        ownershipType: 'wholly_owned',
+                        entityIsolated: false,
+                        isolation: null,
+                        signable: false,
+                      },
+                    ],
+                    children: [],
+                  },
+                ],
+              },
+            ],
+          },
+          // Multi-path reflow referencing leaf201 again + unauthorized leaf999
+          {
+            level: 'bg',
+            name: '代采协作 BG',
+            accounts: [],
+            children: [
+              {
+                level: 'bu',
+                name: '联合交付 BU',
+                accounts: [leaf201, unauthorizedLeaf],
+                children: [],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const items = buildAccountEntityTree(current, null, roots, {
+      visibleAccountIds: new Set(['100', '201', '202']),
+    });
+
+    // Unauthorized account pruned
+    expect(items.some(item => item.accountId === '999')).toBe(false);
+    // Group tagged non-signable
+    expect(items.find(item => item.accountId === '100')?.tag).toBe('集团·不可签约');
+    // Same-name different-ID entities BOTH preserved as primary entities
+    const primary201 = items.filter(item => item.accountId === '201' && !item.isReference);
+    const primary202 = items.filter(item => item.accountId === '202' && !item.isReference);
+    expect(primary201).toHaveLength(1);
+    expect(primary201[0].tag).toBe('合资隔离');
+    expect(primary202).toHaveLength(1);
+    expect(primary202[0].name).toBe('示例华东制造');
+    // Second occurrence of 201 becomes a reference jump preserving relation label
+    const refs201 = items.filter(item => item.accountId === '201' && item.isReference);
+    expect(refs201).toHaveLength(1);
+    expect(refs201[0].relationLabel).toBe('业务单元引用');
+
+    // Timeline deduplicates by eventKey
+    const timeline = buildAccountTimeline(current, null, [], [
+      {
+        eventKey: 'dup-key-1',
+        source: 'note',
+        kind: 'note',
+        dealId: null,
+        actorId: '10',
+        actorName: '示例销售',
+        at: '2026-12-20T08:00:00.000Z',
+        note: '第一条记录',
+      },
+      {
+        eventKey: 'dup-key-1',
+        source: 'note',
+        kind: 'note',
+        dealId: null,
+        actorId: '10',
+        actorName: '示例销售',
+        at: '2026-12-20T08:00:00.000Z',
+        note: '重复键应被去重',
+      },
+    ]);
+    expect(timeline.filter(item => item.id === 'srv-dup-key-1')).toHaveLength(1);
+  });
+
+  it('enforces full read-only mode for crm_global_viewer with zero write/star/reveal/copy controls and zero POST requests', async () => {
+    const account = makeAccount({ id: '201', name: '示例全量只读客户' });
+    const postCalls: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (init?.method === 'POST') postCalls.push(url);
+        if (url.includes(':leadMetadata')) {
+          return jsonResponse(makeMetadata({ roles: ['crm_global_viewer'], views: ['management'] }));
+        }
+        if (url.includes(':access')) {
+          return jsonResponse(makeAccess({ roles: ['crm_global_viewer'], readOnly: true }));
+        }
+        if (url.includes(':listAccounts')) {
+          return jsonResponse({ view: 'management', page: 1, pageSize: 50, total: 1, items: [account] });
+        }
+        if (url.includes(':getAccount')) {
+          return jsonResponse({ account, parent: null, collaborators: [], partners: [] });
+        }
+        if (url.includes(':listContacts')) {
+          return jsonResponse({ accountId: '201', total: 1, items: [makeContact()] });
+        }
+        if (url.includes(':listDeals')) {
+          return jsonResponse({ view: 'management', page: 1, pageSize: 20, total: 0, items: [] });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    window.history.replaceState({}, '', '/crm/accounts/201');
+    try {
+      render(<AccountsPage onOpenBlueprint={() => {}} />);
+      await screen.findByText('核心属性');
+
+      // Zero write / edit / star / follow-up / deal / blocker / reveal / copy / AI-ask controls
+      expect(screen.queryByRole('button', { name: /收藏/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: '记跟进' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '建商机' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '挂卡点' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '记入时间轴' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '切换客户状态' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '查看明文' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '+ 添加联系人' })).toBeNull();
+      expect(screen.queryByLabelText('向 AI 追问该客户')).toBeNull();
+
+      // Masked contact remains visible without plaintext PII
+      expect(screen.getByText('138****0301')).toBeTruthy();
+      expect(postCalls).toHaveLength(0);
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('degrades AI ask to local summary on 500 and refuses contact copy when audit check fails', async () => {
+    const account = makeAccount({ id: '201', name: '示例降级验证客户' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+        if (url.includes(':access')) return jsonResponse(makeAccess());
+        if (url.includes(':listAccounts')) {
+          return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [account] });
+        }
+        if (url.includes(':getAccount')) {
+          return jsonResponse({ account, parent: null, collaborators: [], partners: [] });
+        }
+        if (url.includes(':listContacts')) {
+          return jsonResponse({ accountId: '201', total: 1, items: [makeContact()] });
+        }
+        if (url.includes(':askAccountAi')) {
+          return jsonResponse({ error: { code: 'AI_NOT_CONFIGURED' } }, 500);
+        }
+        if (url.includes(':revealContact')) {
+          return jsonResponse({ error: { code: 'CRM_ACCESS_DENIED' } }, 403);
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    window.history.replaceState({}, '', '/crm/accounts/201');
+    try {
+      render(<AccountsPage onOpenBlueprint={() => {}} />);
+      await screen.findByText('核心属性');
+
+      // AI ask degrades gracefully to local summary on 500
+      const aiPanel = document.querySelector('[data-slot="account-ai-summary"]') as HTMLElement;
+      fireEvent.change(within(aiPanel).getByLabelText('向 AI 追问该客户'), { target: { value: '账期情况' } });
+      fireEvent.click(within(aiPanel).getByRole('button', { name: '提问' }));
+      await screen.findByText(/本地摘要（AI 服务未配置或暂不可用，已自动降级）/);
+
+      // Audited contact copy fails cleanly when revealContact returns 403
+      const contactCard = screen.getByText('示例工程师').closest('[data-contact-id="301"]') as HTMLElement;
+      fireEvent.click(within(contactCard).getByRole('button', { name: '复制' }));
+      await screen.findByText(/当前账号暂无访问销售线索的权限/);
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
   });
 });

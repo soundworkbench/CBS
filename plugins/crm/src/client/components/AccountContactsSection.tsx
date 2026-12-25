@@ -59,6 +59,7 @@ export interface AccountContactsSectionProps {
   loading?: boolean;
   readOnly: boolean;
   canEdit: boolean;
+  allowCopy?: boolean;
   onChanged(): void;
 }
 
@@ -68,6 +69,7 @@ export function AccountContactsSection({
   loading = false,
   readOnly,
   canEdit,
+  allowCopy = true,
   onChanged,
 }: AccountContactsSectionProps) {
   const [addOpen, setAddOpen] = useState(false);
@@ -86,6 +88,8 @@ export function AccountContactsSection({
 
   const activeAccountRef = useRef(accountId);
   activeAccountRef.current = accountId;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   // Clear revealed secrets & drafts whenever switching account
   useEffect(() => {
@@ -98,6 +102,15 @@ export function AccountContactsSection({
     setError(null);
     setNotice(null);
   }, [accountId]);
+
+  // Clear revealed secrets immediately if permission is revoked (readOnly becomes true)
+  useEffect(() => {
+    if (!readOnly) return;
+    setRevealedMap({});
+    setAddOpen(false);
+    setEditingId(null);
+    setPendingDepartContact(null);
+  }, [readOnly]);
 
   // Invalidate cached plaintext whenever a contact is removed or its version changes
   useEffect(() => {
@@ -262,7 +275,7 @@ export function AccountContactsSection({
     setNotice(null);
     try {
       const result = await revealContact(contact.id);
-      if (activeAccountRef.current !== requestedAccountId) return;
+      if (activeAccountRef.current !== requestedAccountId || readOnlyRef.current) return;
       setRevealedMap(prev => ({ ...prev, [contact.id]: { ...result, version: contact.version } }));
       setNotice(`已记录审计日志并展示「${contact.name}」明文联系方式。`);
     } catch (err) {
@@ -274,22 +287,31 @@ export function AccountContactsSection({
   }
 
   async function handleCopy(contact: ContactRecord) {
-    const revealed = getValidRevealed(contact);
-    const parts = [
-      contact.name,
-      contact.title || '',
-      revealed?.phone ?? contact.phoneMasked ?? '',
-      revealed?.imHandle ?? contact.imHandleMasked ?? '',
-      revealed?.email ?? contact.emailMasked ?? '',
-    ].filter(Boolean);
-    const text = parts.join(' / ');
+    if (readOnly || !allowCopy || revealingId) return;
+    const requestedAccountId = accountId;
+    setRevealingId(contact.id);
+    setError(null);
+    setNotice(null);
     try {
+      const verified = await revealContact(contact.id);
+      if (activeAccountRef.current !== requestedAccountId || readOnlyRef.current) return;
+      const parts = [
+        contact.name,
+        contact.title || '',
+        verified.phone ?? contact.phoneMasked ?? '',
+        verified.imHandle ?? contact.imHandleMasked ?? '',
+        verified.email ?? contact.emailMasked ?? '',
+      ].filter(Boolean);
+      const text = parts.join(' / ');
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
       }
-      setNotice(`已复制「${contact.name}」联系方式。`);
-    } catch {
-      setNotice(`联系方式：${text}`);
+      setNotice(`已核权审计并复制「${contact.name}」联系方式。`);
+    } catch (err) {
+      if (activeAccountRef.current !== requestedAccountId) return;
+      setError(err instanceof CrmApiError ? err.message : '核权失败，无法复制联系方式');
+    } finally {
+      setRevealingId(null);
     }
   }
 
@@ -425,9 +447,23 @@ export function AccountContactsSection({
       )}
 
       {loading ? (
-        <div className="sw-crm-cell-sub">正在加载关联联系人…</div>
+        <p className="sw-rc-rel-empty-text">正在加载关联联系人…</p>
       ) : contacts.length === 0 ? (
-        <div className="sw-crm-cell-sub">暂无关联联系人，可点击右上角「+ 添加联系人」快速补录。</div>
+        !writeDisabled && !addOpen ? (
+          <button
+            type="button"
+            className="sw-rc-rel-empty-btn"
+            data-slot="record-related-empty-action"
+            onClick={() => {
+              setAddOpen(true);
+              setError(null);
+            }}
+          >
+            <span>+ 添加联系人</span>
+          </button>
+        ) : (
+          <p className="sw-rc-rel-empty-text">暂无关联联系人</p>
+        )
       ) : (
         <div className="sw-crm-contact-list">
           {contacts.map(contact => {
@@ -479,16 +515,19 @@ export function AccountContactsSection({
                         {revealed ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="复制"
-                      title="复制联系方式"
-                      onClick={() => void handleCopy(contact)}
-                    >
-                      <Copy size={14} aria-hidden />
-                    </Button>
+                    {allowCopy && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="复制"
+                        title="核权并复制联系方式"
+                        disabled={revealingId === contact.id}
+                        onClick={() => void handleCopy(contact)}
+                      >
+                        <Copy size={14} aria-hidden />
+                      </Button>
+                    )}
                     {!writeDisabled && (
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild data-slot="button">
