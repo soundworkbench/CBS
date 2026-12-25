@@ -33,7 +33,7 @@ import {
   WorkbenchPage,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
-import { ArrowUpDown, SlidersHorizontal, Star } from 'lucide-react';
+import { ArrowUpDown, BarChart3, SlidersHorizontal, Star } from 'lucide-react';
 import {
   CONTROL_LEVELS,
   isClosed,
@@ -81,6 +81,11 @@ import { DealDetailDrawer } from './components/DealDetailDrawer';
 import { DealFullDetailPanel } from './components/DealFullDetailPanel';
 import { DealIndustrialView } from './components/DealIndustrialPanel';
 import { DealCloseModal, DealCreateModal, DealReopenModal } from './components/DealStageModal';
+import { formatPeriodLabel } from './modules/deal-samples-forecast/api';
+import {
+  DealForecastDrawer,
+  type ForecastDrilldownTarget,
+} from './modules/deal-samples-forecast/DealForecastDrawer';
 
 type DealDisplayMode = 'table' | 'board' | 'industrial';
 
@@ -94,6 +99,8 @@ interface DealFilterSnapshot {
   starred: boolean;
   stagnant: boolean;
   quarterExpected: boolean;
+  reachedStage?: DealStage;
+  period?: string;
 }
 
 const EMPTY_FILTERS: DealFilterSnapshot = {
@@ -191,6 +198,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [drawerDealId, setDrawerDealId] = useState<string | null>(null);
   const [fullDetailDealId, setFullDetailDealId] = useState<string | null>(null);
+  const [forecastOpen, setForecastOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [closeModalState, setCloseModalState] = useState<{
     deal: DealRecord;
@@ -213,6 +221,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
     setBoardStages([]);
     setDrawerDealId(null);
     setFullDetailDealId(null);
+    setForecastOpen(false);
     setCheckedIds([]);
   }, []);
 
@@ -276,6 +285,8 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
         starred: filters.starred ? true : undefined,
         health: filters.stagnant ? 'stagnant' : undefined,
         keyword: filters.keyword.trim() || undefined,
+        reachedStage: filters.reachedStage,
+        period: filters.period,
         page: 1,
         pageSize: 50,
       },
@@ -320,6 +331,8 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
         starred: filters.starred ? true : undefined,
         health: filters.stagnant ? 'stagnant' : undefined,
         keyword: filters.keyword.trim() || undefined,
+        reachedStage: filters.reachedStage,
+        period: filters.period,
       },
       controller.signal,
     )
@@ -490,6 +503,16 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
     );
   }
 
+  const handleForecastDrilldown = useCallback((target: ForecastDrilldownTarget) => {
+    setFilters(prev => ({
+      ...prev,
+      ...(target.reachedStage !== undefined ? { reachedStage: target.reachedStage } : {}),
+      ...(target.period !== undefined ? { period: target.period } : {}),
+    }));
+    setDisplayMode((prev: DealDisplayMode) => (prev === 'board' ? 'table' : prev));
+    setForecastOpen(false);
+  }, []);
+
   if (bootLoading || authError || bootError || !metadata) {
     return (
       <DealsBootShell onOpenBlueprint={onOpenBlueprint}>
@@ -584,6 +607,17 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
               value={displayMode}
               onChange={setDisplayMode}
             />
+            {displayMode !== 'board' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setForecastOpen(true)}
+              >
+                <BarChart3 size={14} aria-hidden />
+                <span>预测下钻</span>
+              </Button>
+            )}
             {displayMode === 'table' && (
               <Popover>
                 <PopoverTrigger asChild>
@@ -668,7 +702,37 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
           (filters.keyDeal ? 1 : 0) +
           (filters.starred ? 1 : 0) +
           (filters.stagnant ? 1 : 0) +
-          (filters.quarterExpected ? 1 : 0)
+          (filters.quarterExpected ? 1 : 0) +
+          (filters.reachedStage ? 1 : 0) +
+          (filters.period ? 1 : 0)
+        }
+        quickFilters={
+          filters.reachedStage || filters.period
+            ? [
+                ...(filters.reachedStage
+                  ? [
+                      {
+                        id: `drill-stage-${filters.reachedStage}`,
+                        label: `到达阶段：${DEAL_STAGE_LABELS[filters.reachedStage]} ×`,
+                        selected: true,
+                        onClick: () =>
+                          setFilters(prev => ({ ...prev, reachedStage: undefined })),
+                      },
+                    ]
+                  : []),
+                ...(filters.period
+                  ? [
+                      {
+                        id: `drill-period-${filters.period}`,
+                        label: `结单区间：${formatPeriodLabel(filters.period)} ×`,
+                        selected: true,
+                        onClick: () =>
+                          setFilters(prev => ({ ...prev, period: undefined })),
+                      },
+                    ]
+                  : []),
+              ]
+            : undefined
         }
         onReset={() => {
           setFilters(EMPTY_FILTERS);
@@ -1036,6 +1100,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
             readOnly={readOnly}
             onSelectDeal={deal => setDrawerDealId(deal.id)}
             onMoveDeal={(deal, toStage) => void handleStageChange(deal, toStage)}
+            onOpenForecast={() => setForecastOpen(true)}
           />
         ))}
 
@@ -1102,6 +1167,28 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
           if (patched) patchDealInState(patched);
           setRefreshTick(t => t + 1);
         }}
+      />
+
+      {/* 预测下钻抽屉（按需加载） */}
+      <DealForecastDrawer
+        open={forecastOpen}
+        query={{
+          view,
+          stage: filters.stage,
+          controlLevel: filters.controlLevel,
+          priorityGrade: filters.priorityGrade,
+          productLine: filters.productLine,
+          keyDeal: filters.keyDeal ? true : undefined,
+          starred: filters.starred ? true : undefined,
+          health: filters.stagnant ? 'stagnant' : undefined,
+          keyword: filters.keyword.trim() || undefined,
+          reachedStage: filters.reachedStage,
+          period: filters.period,
+        }}
+        activeReachedStage={filters.reachedStage}
+        activePeriod={filters.period}
+        onClose={() => setForecastOpen(false)}
+        onDrilldown={handleForecastDrilldown}
       />
 
       {/* 新建商机弹窗 */}
