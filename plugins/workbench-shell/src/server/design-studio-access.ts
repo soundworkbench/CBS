@@ -5,17 +5,42 @@ import type { Handler, HostApp } from './index';
 import type { McpDatabase } from './mcp-keys';
 
 type Context = Parameters<Handler>[0];
-type BlacklistLookup = (token: string) => boolean | Promise<boolean>;
+type JwtPayload = { userId?: unknown; jti?: unknown };
+type BlacklistLookup = (value: string) => boolean | Promise<boolean>;
+interface Blacklist {
+  has?: BlacklistLookup;
+  isBlacklisted?: BlacklistLookup;
+  isInBlacklist?: BlacklistLookup;
+  contains?: BlacklistLookup;
+  exists?: BlacklistLookup;
+  check?: BlacklistLookup;
+}
 export interface StudioJwt {
-  verify?(token: string): { userId?: unknown } | Promise<{ userId?: unknown }>;
-  blacklistService?: {
-    has?: BlacklistLookup;
-    isBlacklisted?: BlacklistLookup;
-    isInBlacklist?: BlacklistLookup;
-    contains?: BlacklistLookup;
-    exists?: BlacklistLookup;
-    check?: BlacklistLookup;
-  };
+  verify?(token: string): JwtPayload | Promise<JwtPayload>;
+  decode?(token: string): JwtPayload | Promise<JwtPayload>;
+  blacklist?: Blacklist;
+  blacklistService?: Blacklist;
+}
+
+async function verifyJwt(jwt: StudioJwt, token: string) {
+  // NocoBase's JwtService.decode verifies the signature using instance state.
+  const verifier = typeof jwt.verify === 'function' ? jwt.verify : jwt.decode;
+  if (typeof verifier !== 'function') return;
+  const payload = await verifier.call(jwt, token);
+  return { userId: id.safeParse(payload?.userId).data, jti: payload?.jti };
+}
+
+async function checkBlacklists(jwt: StudioJwt, value: string) {
+  let hasLookup = false;
+  for (const store of [jwt.blacklist, jwt.blacklistService]) {
+    if (!store) continue;
+    const lookup = [store.has, store.isBlacklisted, store.isInBlacklist, store.contains, store.exists, store.check]
+      .find(method => typeof method === 'function');
+    if (!lookup) continue;
+    hasLookup = true;
+    if (await lookup.call(store, value)) return { blocked: true, hasLookup };
+  }
+  return { blocked: false, hasLookup };
 }
 
 export function cbsToken(ctx: Context) {
@@ -42,7 +67,8 @@ async function signOutUser(app: HostApp, ctx: Context) {
   }
   try {
     const token = cbsToken(ctx);
-    if (token) return id.safeParse((await app.authManager?.jwt?.verify?.(token))?.userId).data;
+    const jwt = app.authManager?.jwt;
+    if (token && jwt) return (await verifyJwt(jwt, token))?.userId;
   } catch {
     // Let the host handle invalid credentials without exposing token details.
   }
@@ -72,12 +98,15 @@ export async function validCbsSession(app: HostApp, token: string, userId: strin
   try {
     const jwt = app.authManager?.jwt;
     if (!jwt) return true;
-    const list = jwt.blacklistService;
-    const lookup = list?.has ?? list?.isBlacklisted ?? list?.isInBlacklist ?? list?.contains ?? list?.exists ?? list?.check;
-    if (lookup && await lookup.call(list, token)) return false;
-    if (!jwt.verify) return !!lookup;
-    const payload = await jwt.verify(token);
-    return id.safeParse(payload?.userId).data === userId;
+    const { blocked, hasLookup } = await checkBlacklists(jwt, token);
+    if (blocked) return false;
+    const payload = await verifyJwt(jwt, token);
+    if (!payload) return hasLookup;
+    if (payload.userId !== userId) return false;
+    if (typeof payload.jti === 'string' && payload.jti.trim()) {
+      if ((await checkBlacklists(jwt, payload.jti)).blocked) return false;
+    }
+    return true;
   } catch {
     return false;
   }

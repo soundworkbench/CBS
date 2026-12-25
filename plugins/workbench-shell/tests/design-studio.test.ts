@@ -192,6 +192,72 @@ describe('studio configuration and shell isolation', () => {
   });
 });
 
+describe('studio sessions with the NocoBase JwtService prototype', () => {
+  class JwtService {
+    readonly token = 'signed-viewer';
+    readonly jti = 'viewer-session';
+    readonly blacklist = new Set<string>();
+    readonly verify = undefined;
+    readonly blacklistService = undefined;
+
+    async decode(token: string) {
+      if (token !== this.token) throw new Error('Invalid or expired token');
+      return { userId: 2, jti: this.jti };
+    }
+
+    async block(value: string) {
+      this.blacklist.add(value);
+    }
+  }
+
+  async function openViewer() {
+    const jwt = new JwtService();
+    const { issue, exchange, authorize, publicSignOut } = await fixture(env, { jwt });
+    const headers = { authorization: 'Bearer ' + jwt.token };
+    const { sessionId } = await exchange(await issue(viewer, null, headers));
+    expect((await authorize(sessionId)).status).toBe(204);
+    return { jwt, headers, publicSignOut, authorizeViewer: () => authorize(sessionId) };
+  }
+
+  it.each(['bearer', 'cookie'])('revokes the viewer on public sign-out with only a %s', async source => {
+    const { jwt, headers, publicSignOut, authorizeViewer } = await openViewer();
+    const options = source === 'bearer' ? { headers } : {
+      cookies: { get: (name: string) => name === 'nocobase_token' ? jwt.token : undefined },
+    };
+    expect(await publicSignOut(options)).toBe('host response');
+    await expect(authorizeViewer()).rejects.toThrow('401');
+  });
+
+  it('ignores forged and expired sign-out tokens without revoking the viewer', async () => {
+    const { publicSignOut, authorizeViewer } = await openViewer();
+    const forged = 'fake.' + Buffer.from('{"userId":2}').toString('base64url') + '.invalid';
+    for (const token of [forged, 'expired-viewer']) {
+      expect(await publicSignOut({ headers: { authorization: 'Bearer ' + token } })).toBe('host response');
+      expect((await authorizeViewer()).status).toBe(204);
+    }
+  });
+
+  it.each(['token', 'jti'] as const)('denies a host-blocked %s even when decode succeeds', async key => {
+    const { jwt, authorizeViewer } = await openViewer();
+    await jwt.block(jwt[key]);
+    await expect(authorizeViewer()).rejects.toThrow('401');
+  });
+
+  it('prefers verify and checks both blacklist stores when both APIs exist', async () => {
+    const decode = vi.fn();
+    const verify = vi.fn(() => ({ userId: 2, jti: 'viewer-session' }));
+    const blacklistService = new Set<string>();
+    const jwt = { verify, decode, blacklist: new Set<string>(), blacklistService };
+    const { issue, exchange, authorize } = await fixture(env, { jwt });
+    const { sessionId } = await exchange(await issue(viewer, null, { authorization: 'Bearer signed-viewer' }));
+    expect((await authorize(sessionId)).status).toBe(204);
+    blacklistService.add('viewer-session');
+    await expect(authorize(sessionId)).rejects.toThrow('401');
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(decode).not.toHaveBeenCalled();
+  });
+});
+
 describe('studio ticket and session lifecycle', () => {
   it('keeps identities and artifact bindings separate even for a union viewer with another privileged grant', async () => {
     const { issue, exchange, authorize } = await fixture();
