@@ -54,7 +54,7 @@ declare module '@nocobase/server' {
     getRepository(name: string): NocoBaseRepository | undefined;
     getCollection?(name: string): NocoBaseCollection | undefined;
     sequelize?: {
-      query?(sql: string, options: { type: 'SELECT' }): Promise<unknown>;
+      query?(sql: string, options: { type: 'SELECT' } | { bind: string[] }): Promise<unknown>;
       transaction?<T>(callback: (transaction: object) => Promise<T>): Promise<T>;
     };
   }

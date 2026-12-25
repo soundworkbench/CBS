@@ -19,6 +19,7 @@ export interface DynamicAllowlistEntry {
   identifierType: DynamicAllowlistIdentifierType;
   identifierValue: string;
   defaultRole: string | null;
+  invalidDefaultRole?: true;
   status: DynamicAllowlistStatus;
 }
 
@@ -51,20 +52,26 @@ const VALID_IDENTIFIER_TYPES = new Set<string>([
   'department',
 ]);
 
-const SAFE_DYNAMIC_DEFAULT_ROLES = new Set<string>([
-  'rd_builder',
-  'rd_pmo',
-  'plm_admin',
-  'doc_control',
-  'rd_member',
-  'rd_viewer',
-]);
-
 function normalizeDynamicRole(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const lower = raw.trim().toLowerCase();
-  if (lower === 'pmo') return 'rd_pmo';
-  return SAFE_DYNAMIC_DEFAULT_ROLES.has(lower) ? lower : null;
+  switch (lower) {
+    case 'pmo':
+      return 'rd_pmo';
+    case 'rd_builder':
+    case 'rd_pmo':
+    case 'plm_admin':
+    case 'doc_control':
+    case 'rd_member':
+    case 'rd_viewer':
+    case 'design_system_viewer':
+    case 'ontology_reader':
+    case 'qms_viewer':
+    case 'crm_global_viewer':
+      return lower;
+    default:
+      return null;
+  }
 }
 
 function normalizeDynamicEntry(raw: unknown): DynamicAllowlistEntry | null {
@@ -101,18 +108,25 @@ function normalizeDynamicEntry(raw: unknown): DynamicAllowlistEntry | null {
     normalizedValue = rawVal.replace(/\s+/g, ' ');
   }
 
+  const rawRole = plain.default_role ?? plain.defaultRole;
+  const defaultRole = normalizeDynamicRole(rawRole);
   return {
     identifierType: rawType as DynamicAllowlistIdentifierType,
     identifierValue: normalizedValue,
-    defaultRole: normalizeDynamicRole(plain.default_role ?? plain.defaultRole),
+    defaultRole,
+    ...(rawRole != null && defaultRole === null ? { invalidDefaultRole: true } : {}),
     status: rawStatus as DynamicAllowlistStatus,
   };
 }
 
-export function isMissingAllowlistTableError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
+export function postgresErrorCode(err: unknown): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
   const error = err as { code?: string; original?: { code?: string }; parent?: { code?: string } };
-  return (error.code ?? error.original?.code ?? error.parent?.code) === '42P01';
+  return error.code ?? error.original?.code ?? error.parent?.code;
+}
+
+export function isMissingAllowlistTableError(err: unknown): boolean {
+  return postgresErrorCode(err) === '42P01';
 }
 
 /** Fall back to the static list only on PostgreSQL's undefined-table error. */
@@ -229,7 +243,7 @@ export function countActiveDynamicEntries(entries: readonly DynamicAllowlistEntr
  * 1. Explicit `status = 'disabled'` in DB ALWAYS denies login (403 OIDC_ALLOWLIST_DISABLED),
  *    even when the same account is present in `NOCOBASE_OIDC_ALLOWLIST`.
  * 2. Fail-closed when both env allowlist and active DB allowlist are empty (ALLOWLIST_EMPTY).
- * 3. Union allow: matches any active DB entry (returning its safe `defaultRole`) OR env allowlist.
+ * 3. An unsafe role on any matching active rule blocks both dynamic and static access.
  */
 export function evaluateCombinedAllowlist(
   user: VerifiedIdTokenUser,
@@ -268,16 +282,26 @@ export function evaluateCombinedAllowlist(
     return rank(a.identifierType) - rank(b.identifierType);
   });
 
+  let match: CombinedAllowlistEvaluation | undefined;
   for (const entry of sortedActive) {
-    if (entryMatchesUser(entry, user, { requireVerifiedEmail: true })) {
+    if (!entryMatchesUser(entry, user, { requireVerifiedEmail: true })) continue;
+    const role = normalizeDynamicRole(entry.defaultRole);
+    if (entry.invalidDefaultRole || (entry.defaultRole != null && role === null)) {
       return {
-        allowed: true,
+        allowed: false,
         matchedSource: 'dynamic',
-        matchedBy: entry.identifierType === 'email' ? 'verified_email' : 'union_id',
-        defaultRole: entry.defaultRole ?? undefined,
+        code: 'OIDC_DEFAULT_ROLE_INVALID',
+        reason: '白名单默认角色配置无效，请联系管理员处理。',
       };
     }
+    match ??= {
+      allowed: true,
+      matchedSource: 'dynamic',
+      matchedBy: entry.identifierType === 'email' ? 'verified_email' : 'union_id',
+      defaultRole: role ?? undefined,
+    };
   }
+  if (match) return match;
 
   // 4. Union fallback to existing environment variable allowlist
   if (envCount > 0) {
