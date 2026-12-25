@@ -609,3 +609,10 @@ export function ProjectsWeeklyView(props: ProjectsWeeklyViewProps) {
     </>
   );
 }
+
+export { RdDashboardPage, type RdDashboardPageProps } from './RdDashboardPage';
+export {
+  RdSubmoduleOverviewBoard,
+  type RdSubmoduleBoardKind,
+  type RdSubmoduleOverviewBoardProps,
+} from './RdSubmoduleOverviewBoard';

@@ -381,6 +381,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
   it('places 2-char 测试 strictly between 问题 and 评审 under 开发, routes /rd/ipd/tests, and warms viewer-scoped SWR cache on prefetch', async () => {
     const devMenu = RD_SHELL_DOMAIN.menus.find((m) => m.key === 'dev')!;
     expect(devMenu.children.map((c) => [c.key, c.label, c.path])).toEqual([
+      ['rd-dashboard', '研发看板', '/plm/ipd/rd-dashboard'],
       ['projects', '项目清单', '/plm/ipd/projects'],
       ['weekly', '项目周会', '/plm/ipd/weekly'],
       ['tasks', '研发任务', '/plm/ipd/tasks'],

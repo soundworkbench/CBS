@@ -81,9 +81,9 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
     expect(specs.some((s) => s[1] === 'insightsList')).toBe(false);
   });
 
-  it('PREFETCH_ROUTE_MANIFEST covers all 23 leaf routes in RD_SHELL_DOMAIN.menus', () => {
+  it('PREFETCH_ROUTE_MANIFEST covers all 24 leaf routes in RD_SHELL_DOMAIN.menus', () => {
     const leafPaths = RD_SHELL_DOMAIN.menus.flatMap((group) => group.children.map((c) => c.path));
-    expect(leafPaths.length).toBe(23);
+    expect(leafPaths.length).toBe(24);
     for (const leaf of leafPaths) {
       expect(PREFETCH_ROUTE_MANIFEST[leaf], `Missing prefetch manifest entry for ${leaf}`).toBeDefined();
       expect(PREFETCH_ROUTE_MANIFEST[leaf].preloadChunks.length).toBeGreaterThan(0);

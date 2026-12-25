@@ -151,6 +151,7 @@ export function DomainPage(props: DomainPageProps) {
     nav === 'eng-prototypes' ||
     nav === 'eng-certs' ||
     nav === 'eng-reuse' ||
+    nav === 'rd-dashboard' ||
     nav === 'tasks' ||
     nav === 'requirements' ||
     nav === 'risks' ||

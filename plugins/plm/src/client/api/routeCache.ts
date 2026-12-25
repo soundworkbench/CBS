@@ -217,6 +217,7 @@ export const WARM_MAP: Record<string, WarmSpec[]> = {
   '/plm/plan/roadmap': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList'], ['plan:roadmap-deps', 'roadmapDepsList']],
   '/plm/plan/business-case': [['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
   '/plm/plan/portfolio': [['product:catalog', 'productCatalogList', undefined, true], ['biz:overview', 'bizOverviewSummary', undefined, true], ['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
+  '/plm/ipd/rd-dashboard': [['rd-dashboard:overview', 'ipdRdDashboard', { module: 'overview' }]],
   '/plm/ipd/requirements': [['ipd:requirements:all', 'ipdRequirementsList']],
   '/plm/ipd/risks': [['ipd:risks:all', 'ipdRisksList']],
   '/plm/ipd/tests': [['test-mgmt:plans:all', 'testPlansList'], ['test-mgmt:suites', 'testSuitesList']],

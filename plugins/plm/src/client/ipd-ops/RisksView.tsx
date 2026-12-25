@@ -17,6 +17,7 @@ import {
 import {
   BulkActionBar,
   CollectionView,
+  SavedViewsBar,
   type CollectionColumnOption,
   type CollectionFilterDef,
   type CollectionFilterValues,
@@ -24,7 +25,9 @@ import {
   type CollectionSort,
   type CollectionSortOption,
   type CollectionViewPreset,
+  type SavedView,
 } from '@soundworkbench/workbench-kit';
+import { deferPanel } from '../deferPanel';
 import { useViewer } from '../viewer';
 import { matchesCell, RiskMatrix, type RiskCell } from './RiskMatrix';
 import { Plus } from 'lucide-react';
@@ -43,6 +46,8 @@ import {
   type IpdRiskUpdateInput,
   type IpdWorkItemLink,
   type IpdWorkItemLinksResponse,
+  type RdDashboardModule,
+  type RdDashboardResponse,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { pages, getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
@@ -71,7 +76,11 @@ import { RiskDrawer } from './RiskDrawer';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
 import { extractUnclosedLinksError } from './workItemLinkHelpers';
 
-type RiskViewScope = 'all' | 'open' | 'high' | 'triggered';
+type RiskViewScope = 'all' | 'open' | 'high' | 'triggered' | 'board';
+
+const RdSubmoduleOverviewBoard = deferPanel(() =>
+  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
+);
 
 const RISK_LEVEL_TONE = { high: 'danger', medium: 'warn', low: 'quiet' } as const;
 const RISK_STATUS_TONE: Record<IpdRiskStatus, 'danger' | 'warn' | 'info' | 'ok'> = {
@@ -130,6 +139,7 @@ export interface RisksViewProps {
   onCreateRisk?: (input: IpdRiskCreateInput) => Promise<IpdRiskRecord>;
   onUpdateRisk?: (id: number, input: IpdRiskUpdateInput) => Promise<IpdRiskRecord>;
   onDeleteRisk?: (id: number, lockVersion?: number) => Promise<{ deletedId: number }>;
+  onFetchDashboard?: (params: { module: RdDashboardModule; productLine?: string }) => Promise<RdDashboardResponse>;
   onNavigatePath?: (path: string) => void;
 }
 
@@ -145,6 +155,7 @@ export function RisksView({
   onCreateRisk = createIpdRiskApi,
   onUpdateRisk = updateIpdRiskApi,
   onDeleteRisk = deleteIpdRiskApi,
+  onFetchDashboard,
   onNavigatePath,
 }: RisksViewProps) {
   useIpdWave2bStyles();
@@ -485,7 +496,15 @@ export function RisksView({
     { id: 'open', label: '未关闭', count: allItems.filter((r) => r.status !== 'closed').length },
     { id: 'high', label: '高风险', count: allItems.filter((r) => r.riskLevel === 'high' && r.status !== 'closed').length },
     { id: 'triggered', label: '已触发', count: allItems.filter((r) => r.status === 'triggered').length },
+    { id: 'board', label: '看板' },
   ], [allItems]);
+  const boardPresets = useMemo<readonly [SavedView<Record<string, never>>, ...SavedView<Record<string, never>>[]]>(
+    () => collectionViews.map((v) => ({ id: v.id, label: v.label, count: v.count, value: {} })) as [
+      SavedView<Record<string, never>>,
+      ...SavedView<Record<string, never>>[],
+    ],
+    [collectionViews],
+  );
 
   const collectionFilters = useMemo<CollectionFilterDef<IpdRiskRecord>[]>(() => {
     const defs: CollectionFilterDef<IpdRiskRecord>[] = [
@@ -616,10 +635,37 @@ export function RisksView({
         </Button>}
       </BulkActionBar>
 
+      {viewScope === 'board' ? (
+        <div className="sw-cv">
+          <div className="sw-cv-main">
+            <SavedViewsBar<Record<string, never>>
+              label="风险视图"
+              density={density}
+              presets={boardPresets}
+              activeId="board"
+              currentValue={{}}
+              readOnly
+              onChange={(view) => {
+                if (view.id === 'board') return;
+                setViewScope(
+                  view.id === 'open' || view.id === 'high' || view.id === 'triggered' ? view.id : 'all',
+                );
+                setCell(null);
+              }}
+            />
+            <RdSubmoduleOverviewBoard module="risks" onFetchDashboard={onFetchDashboard} />
+          </div>
+        </div>
+      ) : (
       <CollectionView<IpdRiskRecord>
         label="风险" manual items={rows} totalCount={filteredItems.length} getItemId={(item) => String(item.id)}
-        views={collectionViews} defaultViewId="all" savedViews={savedViews} onSavedViewsChange={setSavedViews}
+        views={collectionViews} defaultViewId={viewScope} savedViews={savedViews} onSavedViewsChange={setSavedViews}
         onViewChange={(view) => {
+          if (view.id === 'board') {
+            setViewScope('board');
+            setCell(null);
+            return;
+          }
           const s = view.value.scope;
           setViewScope(s === 'open' || s === 'high' || s === 'triggered' ? s : 'all');
           setCell(null);
@@ -679,6 +725,7 @@ export function RisksView({
           />
         ) : undefined}
       />
+      )}
 
       <RiskDrawer
         open={drawerOpen}

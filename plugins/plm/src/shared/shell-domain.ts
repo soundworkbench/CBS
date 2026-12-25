@@ -31,6 +31,7 @@ export const RD_MENU_LABELS = {
     'plan-business-case': '商业论证',
   },
   dev: {
+    'rd-dashboard': '研发看板',
     projects: '项目清单',
     weekly: '项目周会',
     tasks: '研发任务',
@@ -52,6 +53,7 @@ export const RD_MENU_LABELS = {
   },
   insights: INSIGHTS_SUB_TAB_LABELS,
   ipd: {
+    'rd-dashboard': '研发看板',
     projects: '项目清单',
     weekly: '项目周会',
     tasks: '研发任务',
@@ -122,6 +124,7 @@ export const RD_SHELL_DOMAIN = {
       path: '/plm/dev',
       icon: 'ipd',
       children: [
+        { key: 'rd-dashboard', label: '研发看板', path: '/plm/ipd/rd-dashboard' },
         { key: 'projects', label: '项目清单', path: '/plm/ipd/projects' },
         { key: 'weekly', label: '项目周会', path: '/plm/ipd/weekly' },
         { key: 'tasks', label: '研发任务', path: '/plm/ipd/tasks' },
