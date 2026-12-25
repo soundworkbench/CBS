@@ -156,7 +156,14 @@ export function ProjectSheet({ snapshot, projectId, tab, nodeKey, apiClient, onC
             </> : <p>当前项目暂无流程节点</p>}
           </TabsContent>
           <TabsContent value="ai">
-            <AiPrereviewPanel initialProjectCode={project.id} apiClient={apiClient} onToast={onToast} />
+            <AiPrereviewPanel
+              initialProjectCode={project.id}
+              templateKey={project.templateKey}
+              templateName={project.tpl}
+              availableNodeKeys={nodes.map((n) => n.k)}
+              apiClient={apiClient}
+              onToast={onToast}
+            />
           </TabsContent>
         </Tabs>
       <div ref={setHost} />

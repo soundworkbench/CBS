@@ -19,6 +19,11 @@ import {
   type AiPrereviewStageCode,
   type AiPrereviewVetoItem,
 } from '../../shared/ai-prereview/index';
+import {
+  resolveDefaultReviewNode,
+  resolveGate,
+  resolveProjectReviewNodes,
+} from './prereviewStageResolver';
 import { AiPrereviewBriefView } from './AiPrereviewBriefView';
 import {
   AiPrereviewDetailsSection,
@@ -62,29 +67,11 @@ export interface AiPrereviewPanelProps {
   nodeCode?: string | null;
   reviewStage?: string | null;
   initialStageCode?: AiPrereviewStageCode;
+  templateKey?: string | null;
+  templateName?: string | null;
+  availableNodeKeys?: readonly string[];
   projects?: AiPrereviewProjectOption[];
   onToast?: (msg: string) => void;
-}
-
-// The example workflow has multiple review gates per phase. A phase alone
-// cannot distinguish the charter from the requirements checklist.
-const gateAliases = new Map<string, AiPrereviewStageCode>([
-  ['gate_charter', 'node_1_13'], ['立项', 'node_1_13'],
-  ['review_1', 'node_2_17'], ['需求', 'node_2_17'],
-  ['review_2', 'node_3_10'], ['总设计方案', 'node_3_10'],
-  ['review_3', 'node_3_22'], ['研发评审', 'node_3_22'],
-  ['review_4', 'node_4_9'], ['详细设计方案', 'node_4_9'],
-  ['review_5', 'node_4_17'], ['evt', 'node_4_17'],
-  ['dvt', 'node_5_24'], ['mp', 'node_6_15'],
-]);
-
-function resolveGate(value?: string | null) {
-  const key = value?.trim().toLowerCase() ?? '';
-  const node = key.replace(/^(\d+)\.(\d+)$/, 'node_$1_$2');
-  if (isReviewNodeKey(node)) return node;
-  const legacy = key.replace(/^gate_/, '').toUpperCase();
-  if (Object.hasOwn(AI_PREREVIEW_STAGE_LABELS, legacy)) return reviewNodeFor(legacy as AiPrereviewStageCode);
-  return gateAliases.get(key);
 }
 
 export function AiPrereviewPanel({
@@ -97,6 +84,9 @@ export function AiPrereviewPanel({
   nodeCode,
   reviewStage,
   initialStageCode,
+  templateKey,
+  templateName,
+  availableNodeKeys,
   projects: initialProjects,
   onToast,
 }: AiPrereviewPanelProps) {
@@ -110,8 +100,20 @@ export function AiPrereviewPanel({
   const { capabilities } = useWorkbenchCapabilities();
   const withProvider = useHasAccessControlProvider();
   const isReadOnly = readOnly || (withProvider && !capabilities.canWriteWorkbench);
+  const projectReviewNodes = useMemo(
+    () => resolveProjectReviewNodes(availableNodeKeys, templateKey, templateName),
+    [availableNodeKeys, templateKey, templateName],
+  );
+  const stageSelectOptions = useMemo(
+    () => REVIEW_NODE_OPTIONS.filter((opt) => projectReviewNodes.includes(opt.value)),
+    [projectReviewNodes],
+  );
+  const defaultStageNode = useMemo(
+    () => resolveDefaultReviewNode(projectReviewNodes, templateKey, templateName),
+    [projectReviewNodes, templateKey, templateName],
+  );
   const resolved = initialNodeKey === undefined
-    ? reviewNodeFor(initialStageCode ?? 'node_1_13')
+    ? reviewNodeFor(initialStageCode ?? defaultStageNode)
     : resolveGate(initialNodeKey) ?? resolveGate(nodeCode) ?? resolveGate(reviewStage) ?? resolveGate(initialStageCode);
   // Project details can arrive after history. Resolve the same gate in place so
   // that loading its criteria does not discard a history selection or error.
@@ -319,7 +321,7 @@ export function AiPrereviewPanel({
               style={INPUT_STYLE}
               value={selectedStageCode}
               onValueChange={(nextValue) => setManualStage(nextValue as AiPrereviewStageCode)}
-              options={resolved ? REVIEW_NODE_OPTIONS : [{ value: '', label: '请选择评审关口' }, ...REVIEW_NODE_OPTIONS]}
+              options={resolved ? stageSelectOptions : [{ value: '', label: '请选择评审关口' }, ...stageSelectOptions]}
             />
           </label>
 

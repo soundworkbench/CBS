@@ -56,6 +56,9 @@ const PHASE_KEYS: ReadonlyArray<{ value: IpdPhaseKey; label: string }> = [
   { value: 'release', label: 'release（发布）' }, { value: 'design', label: 'design（总体设计）' },
   { value: 'detail_design', label: 'detail_design（详细设计）' },
   { value: 'delivery', label: 'delivery（交付）' }, { value: 'closed', label: 'closed（结项）' },
+  { value: 'pr_charter', label: 'pr_charter（预研立项）' },
+  { value: 'pr_scheme', label: 'pr_scheme（预研方案）' },
+  { value: 'pr_prototype', label: 'pr_prototype（预研原型）' },
 ];
 
 function positiveInt(raw: string, fallback: number, max: number): number {

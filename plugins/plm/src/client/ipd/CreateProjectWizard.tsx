@@ -1,9 +1,9 @@
-import { PROJECT_MILESTONES } from '../../shared/ipd/projectMilestones';
 import { projectLineNames } from '../../shared/product-lines';
 import { useDictionary, useEnabledDefault, usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { Checkbox, DetailDrawer, Input } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
+import { resolvePlannedReleaseDate, resolveWizardMilestones } from './wizardMilestones.js';
 /**
  * 3-step Native IPD Project Creation Wizard Modal.
  * Aligned 100% with Track A `CreateNativeProjectInputSchema` (.strict()).
@@ -67,8 +67,6 @@ const GRADE_OPTIONS: ReadonlyArray<{ key: IpdProjectGrade; title: string; sub: s
 const STEP_LABELS = [{ step: 1, title: '基础信息' }, { step: 2, title: '流程模板与节点裁剪' }, { step: 3, title: '目标里程碑排期' }] as const;
 const EMPTY_PLANNING_PRODUCTS: PlanningProductOption[] = [];
 
-const milestones = Object.entries(PROJECT_MILESTONES);
-
 export function CreateProjectWizard({
   open,
   apiClient,
@@ -117,14 +115,20 @@ export function CreateProjectWizard({
   }, []);
 
   const resolvedFallbackMembers = useMemo(() => fallbackMembers ?? extractSnapshotMemberNames(snapshot), [fallbackMembers, snapshot]);
-  const templates = useMemo(
-    () => (providedTemplates?.length ? providedTemplates : loadedTemplates),
-    [providedTemplates, loadedTemplates],
-  );
+  const templates = useMemo(() => {
+    const raw = providedTemplates?.length ? providedTemplates : loadedTemplates;
+    const active = raw.filter((t) => t.isActive !== false);
+    return active.length > 0 ? active : raw;
+  }, [providedTemplates, loadedTemplates]);
 
   const activeTemplate = useMemo(
     () => templates.find((t) => t.templateKey === templateKey) ?? templates[0],
     [templates, templateKey],
+  );
+
+  const milestones = useMemo(
+    () => resolveWizardMilestones(activeTemplate, enabledNodeKeys, grade),
+    [activeTemplate, enabledNodeKeys, grade],
   );
 
   // Reset full wizard state cleanly on open
@@ -220,8 +224,8 @@ export function CreateProjectWizard({
         return enabledNodeKeys.length === 0 ? '至少需启用 1 个管控节点。' : null;
       }
       let previous: { label: string; date: string } | undefined;
-      for (const [key, label] of milestones) {
-        const date = dates[key];
+      for (const { nodeKey, label } of milestones) {
+        const date = dates[nodeKey];
         if (!date) continue;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return `请完善 ${label} 日期（YYYY-MM-DD）。`;
         if (previous && date < previous.date) return `${label} 日期不可早于 ${previous.label}。`;
@@ -229,7 +233,7 @@ export function CreateProjectWizard({
       }
       return null;
     },
-    [name, enabledNodeKeys, dates],
+    [name, enabledNodeKeys, dates, milestones],
   );
 
   const handleNext = useCallback(async () => {
@@ -256,7 +260,9 @@ export function CreateProjectWizard({
     const tailoredOutNodeKeys = activeTemplate.nodes
       .filter((n) => !enabledSet.has(n.nodeKey))
       .map((n) => n.nodeKey);
-    const scheduled = Object.entries(dates).filter(([, date]) => date);
+    const milestoneKeySet = new Set(milestones.map((m) => m.nodeKey));
+    const scheduled = Object.entries(dates).filter(([key, date]) => milestoneKeySet.has(key) && Boolean(date));
+    const plannedReleaseDate = resolvePlannedReleaseDate(activeTemplate, milestones, dates);
 
     const payload: CreateNativeProjectInput = {
       name: name.trim(),
@@ -267,7 +273,7 @@ export function CreateProjectWizard({
       lpdtRoleCode: lpdtRoleCode.trim() || null,
       isKeyProject: projectTier === '公司级',
       projectCategory,
-      plannedReleaseDate: dates.node_6_15 || null,
+      plannedReleaseDate,
       ...(scheduled.length > 0 && { milestonePlannedEnds: Object.fromEntries(scheduled) }),
       ...(tailoredOutNodeKeys.length > 0 ? { tailoredOutNodeKeys } : {}),
     };
@@ -283,7 +289,7 @@ export function CreateProjectWizard({
       setIsSubmitting(false);
     }
   }, [
-    step, validateStep, enabledNodeKeys, activeTemplate, grade, dates,
+    step, validateStep, enabledNodeKeys, activeTemplate, grade, dates, milestones,
     name, lineName, planningProductCode, lpdtRoleCode, projectTier, projectCategory, onSubmit, onCreated, onClose,
   ]);
 
@@ -438,18 +444,17 @@ export function CreateProjectWizard({
                 <div style={twoColGridStyle}>
                   {templates.map((tpl) => {
                     const selected = tpl.templateKey === activeTemplate.templateKey;
-                    const isSixStageTpl = tpl.templateKey === 'ipd_product_dev_flow_20260923';
+                    const phaseCount = tpl.phases?.length ?? 0;
+                    const nodeCount = tpl.nodes.length;
                     const isLegacySevenStageTpl = tpl.templateKey === DEFAULT_IPD_TEMPLATE_KEY;
-                    const suffix = isSixStageTpl
-                      ? '（6阶段·144节点）'
-                      : isLegacySevenStageTpl && !/7\s*阶段/.test(tpl.name)
-                        ? '（旧7阶段）'
-                        : '';
+                    const suffix = isLegacySevenStageTpl && !/7\s*阶段/.test(tpl.name)
+                      ? '（旧7阶段）'
+                      : `（${phaseCount}阶段·${nodeCount}节点）`;
                     const desc =
                       tpl.description ??
                       (isLegacySevenStageTpl
-                        ? `旧 7 阶段标准模板（立项至发布MP） · ${tpl.nodes.length} 管控节点`
-                        : `${tpl.phases?.length ?? 6} 阶段 · ${tpl.nodes.length} 管控节点`);
+                        ? `旧 7 阶段标准模板（立项至发布MP） · ${nodeCount} 管控节点`
+                        : `${phaseCount} 阶段 · ${nodeCount} 管控节点`);
                     return (
                       <button key={tpl.templateKey} type="button" data-testid={`wizard-template-${tpl.templateKey}`} aria-pressed={selected} onClick={() => handleSelectTemplate(tpl.templateKey)} style={selectableCardStyle(selected)}>
                         <div style={{ fontSize: '13px', fontWeight: 600, color: selected ? IPD_TOKENS.brand : IPD_TOKENS.textPrimary, marginBottom: '2px' }}>
@@ -507,16 +512,16 @@ export function CreateProjectWizard({
                 日期均可选填，请按阶段先后安排。仅保存模板中对应节点的排期，发布日同时作为项目计划发布日期。
               </div>
               <div style={twoColGridStyle}>
-                {milestones.map(([key, label]) => (
-                  <label key={key} style={fieldGroupStyle}>
+                {milestones.map(({ nodeKey, label }) => (
+                  <label key={nodeKey} style={fieldGroupStyle}>
                     <span style={fieldLabelStyle}>{label}</span>
                     <Input
                       type="date"
-                      data-testid={`wizard-milestone-${key}`}
-                      value={dates[key] ?? ''}
+                      data-testid={`wizard-milestone-${nodeKey}`}
+                      value={dates[nodeKey] ?? ''}
                       onChange={(e) => {
                         const date = e.currentTarget.value;
-                        setDates(prev => ({ ...prev, [key]: date }));
+                        setDates(prev => ({ ...prev, [nodeKey]: date }));
                         if (validationError) setValidationError(null);
                       }}
                       style={fieldControlStyle}

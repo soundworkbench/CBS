@@ -362,7 +362,10 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             <div className="rd-pd-subview-pad" style={{ paddingBottom: 0 }}>
               <AiPrereviewPanel key={JSON.stringify([project.id, checklist.gateNodeKey])}
                 lockedProjectId={project.id} nodeCode={gateCode} reviewStage={reviewStage}
-                initialNodeKey={checklist.gateNodeKey} readOnly={!canEditProject} apiClient={apiClient} onToast={onToast} />
+                initialNodeKey={checklist.gateNodeKey}
+                templateKey={project.templateKey} templateName={project.tpl}
+                availableNodeKeys={model.workflowNodes.map((n) => n.k)}
+                readOnly={!canEditProject} apiClient={apiClient} onToast={onToast} />
             </div>
           )}
 

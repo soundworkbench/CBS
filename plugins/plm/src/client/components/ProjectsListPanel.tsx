@@ -9,7 +9,7 @@ import {
 import {
   ariaSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton,
 } from '@soundworkbench/workbench-kit/table';
-import { flowStages, PROJECT_STAGES, reviewState, type OpenProject, type ProjectFlow, type ProjectRow } from './projectModel';
+import { flowStages, PROJECT_STAGES, reviewState, supportsAiPrereviewFlow, type OpenProject, type ProjectFlow, type ProjectRow } from './projectModel';
 import type { StageKey } from '../../shared/ipd/planCompletionRate';
 import type { RdProject } from '../../shared/types';
 import {
@@ -65,7 +65,7 @@ export function useProjectLedger(flow: ProjectFlow, external: Record<string, boo
       setPreferences(prev => ({ ...prev, [flow]: Object.fromEntries(stageKeys.map(key => [key, next[key] !== false])) }));
       const common = { ...ledger.visibility };
       for (const key of Object.keys(common)) {
-        if (key !== 'ai' && !key.startsWith('stage:')) common[key] = next[key] !== false;
+        if ((supportsAiPrereviewFlow(flow) || key !== 'ai') && !key.startsWith('stage:')) common[key] = next[key] !== false;
       }
       if (Object.keys(common).some(key => common[key] !== ledger.visibility[key])) ledger.change(common);
     },
@@ -226,7 +226,7 @@ export function useProjectColumns(
     </span> },
   ];
   const columns: WorkbenchColumn<ProjectRow>[] = [...core, ...reviews];
-  if (flowStages(flow) === PROJECT_STAGES) columns.push({
+  if (supportsAiPrereviewFlow(flow)) columns.push({
     key: 'ai', header: '预审', cell: (row: ProjectRow) =>
       <Button size="sm" variant="ghost" className={row.risk === '延期阻塞' ? 'rd-ai-alert' : undefined}
         onClick={() => open(row.project, 'ai')}>AI 预审</Button>,

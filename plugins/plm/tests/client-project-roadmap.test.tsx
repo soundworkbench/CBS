@@ -156,7 +156,7 @@ describe('project roadmap and list', () => {
     selectFlow('软研');
     expect(ids()).toEqual(software.slice(0, 20).map(p => p.id));
     expect(container.querySelector('.rd-project-tools')).toBeNull();
-    for (const [label, id] of [['CBB', 'code'], ['客户定制', 'custom'], ['产品开发', 'product']] as const) {
+    for (const [label, id] of [['CBB', 'code'], ['应用开发', 'custom'], ['产品开发', 'product']] as const) {
       selectFlow(label);
       expect(ids()).toEqual([id]);
     }
@@ -227,7 +227,7 @@ const task: WorkflowNode = { ...gate, k: 'task', n: '样件验证', bd: 'eng', g
 const workflows = { [project.id]: { stages:['验证'], hidden_dummy:0, nodes:[task,gate] } };
 
 const flowCases = [
-  ['客户定制', ['需求确认', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项']],
+  ['应用开发', ['需求确认', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项']],
   ['软研', ['立项', '设计', '开发', '验证', '发布']],
   ['CBB', ['立项', '详设', '成果1', '成果2', '成果3', '成果4', '交付', '发布']],
 ] as const;
@@ -318,7 +318,7 @@ it('uses template keys and labels, keeps shared filters and drops incompatible o
   expect(ids()).toEqual(['sw2']);
   selectFlow('CBB');
   expect(ids()).toEqual([]);
-  selectFlow('客户定制');
+  selectFlow('应用开发');
   clearFlow();
   expect(ids()).toEqual(['sw', 'sw2', 'cb']);
 });
