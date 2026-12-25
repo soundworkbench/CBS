@@ -138,7 +138,7 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
     qtyCells.forEach((cell) => expectRightTabular(cell));
   });
 
-  it('R01 BizOverviewView: right-aligns numeric metric columns in LineActuals and keeps text columns left-aligned', () => {
+  it('R01 BizOverviewView: right-aligns numeric metric columns in LineActuals and keeps text columns left-aligned', async () => {
     const summary: any = {
       financialsRestricted: false,
       portfolioNetRevenueK: 1200,
@@ -160,18 +160,25 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
       ],
     };
     render(<BizOverviewView canViewBusinessFinancials initialSummary={summary} initialGaps={[]} />);
-    const table = screen.getByRole('table', { name: '产品线级实绩表' });
-    const ths = Array.from(table.querySelectorAll<HTMLTableCellElement>('thead th'));
-    expect(ths[0].style.textAlign).toBe('left');
-    expect(ths[1].style.textAlign).toBe('left');
-    expectRightTabular(ths[2]);
-    expectRightTabular(ths[3]);
+    const grid = await waitForGrid('产品线级实绩表');
+    const header = (colId: string) =>
+      grid.querySelector<HTMLElement>(`[role="columnheader"][col-id="${colId}"]`);
+    expect(header('line')).toBeTruthy();
+    expect(header('line')?.className).not.toMatch(/sw-cv-grid-header-right|ag-right-aligned-header/);
+    expect(header('period')).toBeTruthy();
+    expect(header('period')?.className).not.toMatch(/sw-cv-grid-header-right|ag-right-aligned-header/);
+    expectGridHeaderRight(header('net_revenue_k'));
+    expectGridHeaderRight(header('gross_margin_pct'));
 
-    const firstRowCells = Array.from(table.querySelectorAll<HTMLTableCellElement>('tbody tr:first-child td'));
-    expect(firstRowCells[0].style.textAlign).toBe('left');
-    expect(firstRowCells[1].style.textAlign).toBe('left');
-    expectRightTabular(firstRowCells[2]);
-    expectRightTabular(firstRowCells[3]);
+    const firstRow = grid.querySelector<HTMLElement>('[role="row"][row-id="L1"]');
+    expect(firstRow).toBeTruthy();
+    const cell = (colId: string) => firstRow!.querySelector<HTMLElement>(`[role="gridcell"][col-id="${colId}"]`);
+    expect(cell('line')).toBeTruthy();
+    expect(cell('line')?.className).not.toMatch(/sw-cv-grid-cell-right|ag-right-aligned-cell/);
+    expect(cell('period')).toBeTruthy();
+    expect(cell('period')?.className).not.toMatch(/sw-cv-grid-cell-right|ag-right-aligned-cell/);
+    expectGridCellRight(cell('net_revenue_k'));
+    expectGridCellRight(cell('gross_margin_pct'));
   });
 
   it('R06 + R07 PlanPortfolioView & PlanningSchedules: right-aligns portfolio numeric columns, resource balance quarters, and baseline 偏差（天）', async () => {
