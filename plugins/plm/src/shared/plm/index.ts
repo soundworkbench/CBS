@@ -6,6 +6,7 @@ export * from './change.js';
 export * from './vault.js';
 export * from './quality.js';
 export * from './sap.js';
+export * from './sap-rectification.js';
 
 import type { PlmBom, PlmBomSummaryCard } from './bom.js';
 import type { PlmEcn } from './change.js';

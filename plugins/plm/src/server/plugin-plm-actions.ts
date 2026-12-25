@@ -4,6 +4,10 @@ import { updateBomRefDes } from './plm/bom-ref-des';
 import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
 import { PlmServiceError } from './plm/common';
 import { hasRdAccount } from './plm/signoff-access';
+import { RD_PART_MASTER_EDIT_ROLES } from '../shared/part-master';
+import { resolveTrustedAccessActor } from './access-control/auth-resolver';
+import { AccessControlError } from './access-control/errors';
+import { listSapRectifications, scanSapRectifications } from './plm/sap-rectification-service';
 import { catalogFilters } from '../shared/plm/parts-catalog';
 import { plmPartsCatalogTree, plmPartsUnifiedQuery } from './plm/parts-unified-service';
 import { invalidatePartFacets } from './plm/parts-facet-cache';
@@ -569,6 +573,70 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
             sendJson(ctx, await verifyCloseEcn(db, body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
+          }
+          await next();
+        },
+
+        // ---- SAP Rectification Weekly Audit Engine (Read-Only Query + Governance Manual Rescan) ----
+        sapRectificationList: async (ctx, next) => {
+          try {
+            const user = ctx.state?.currentUser;
+            if (!user?.id || user.isGuest || !String(user.id).trim()) {
+              sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+            } else if (!(await hasRdAccount(ctx, db))) {
+              sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
+            } else if ((ctx.request?.method ?? ctx.method ?? 'GET').toUpperCase() !== 'GET') {
+              ctx.set?.('Allow', 'GET');
+              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '仅支持 GET 请求');
+            } else {
+              const result = await listSapRectifications(db, {
+                category: getQueryString(ctx, 'category') as any,
+                severity: getQueryString(ctx, 'severity') as any,
+                status: (getQueryString(ctx, 'status') as any) ?? 'open',
+                search: getQueryString(ctx, 'search') ?? getQueryString(ctx, 'q'),
+                page: parseOptionalInt(getQueryString(ctx, 'page')),
+                pageSize: parseOptionalInt(getQueryString(ctx, 'pageSize')),
+              });
+              sendJson(ctx, result, 200);
+            }
+          } catch (err) {
+            if (err instanceof AccessControlError || err instanceof PlmServiceError) {
+              sendError(ctx, err.status, err.code, err.message, err.details);
+            } else {
+              handleActionError(ctx, err);
+            }
+          }
+          await next();
+        },
+
+        sapRectificationScan: async (ctx, next) => {
+          try {
+            const user = ctx.state?.currentUser;
+            if (!user?.id || user.isGuest || !String(user.id).trim()) {
+              sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+            } else if ((ctx.request?.method ?? ctx.method ?? 'GET').toUpperCase() !== 'POST') {
+              ctx.set?.('Allow', 'POST');
+              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '手动重扫仅支持 POST 请求');
+            } else {
+              const actor = await resolveTrustedAccessActor(ctx, db);
+              const allowed =
+                actor.rolesVerifiedFromDb &&
+                actor.effectiveRoles.some((role) =>
+                  (RD_PART_MASTER_EDIT_ROLES as readonly string[]).includes(role),
+                );
+              if (!allowed) {
+                sendError(ctx, 403, 'FORBIDDEN_SCAN_ROLE', '需要工程数据治理或管理写权限以触发 SAP 整改重扫');
+              } else {
+                const run = await scanSapRectifications(db, { triggerSource: 'manual' });
+                sendJson(ctx, { ok: true, run }, 200);
+              }
+            }
+          } catch (err) {
+            if (err instanceof AccessControlError || err instanceof PlmServiceError) {
+              sendError(ctx, err.status, err.code, err.message, err.details);
+            } else {
+              handleActionError(ctx, err);
+            }
           }
           await next();
         },

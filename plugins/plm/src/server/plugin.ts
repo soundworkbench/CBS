@@ -4,6 +4,8 @@ import { RdPolicyGateRegistry, type PolicyGateEvaluator } from './policy-gate';
 import { isSignoffSession, personalActions } from './plm/signoff-access';
 import { scheduleReminders } from './plm/signoff-reminders';
 import { scheduleIssueDueReminders } from './ipd-ops/issue-due-reminders';
+import { ensureSapRectificationSchema } from './plm/sap-rectification-schema';
+import { scheduleSapRectificationScan } from './plm/sap-rectification-service';
 import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collections';
 import type { Database } from '@nocobase/database';
 import { membershipCacheKey, projectScope } from './project-scope';
@@ -166,6 +168,7 @@ export class PluginRdWorkbenchServer extends Plugin {
   private unregisterMcp?: () => void;
   private stopReminders?: () => void;
   private stopDueReminders?: () => void;
+  private stopSapRectificationScan?: () => void;
   private lifecycleHooksRegistered = false;
   private disabled = false;
 
@@ -198,6 +201,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensureMcpTables(this.db, this.app.log);
         await ensureTestMgmtTables(this.db, this.app.log);
         await ensureGitVaultTables(this.db, this.app.log);
+        await ensureSapRectificationSchema(this.db, this.app.log);
       }
       await applyIpdAdditiveSchemaMigration(this.db);
       await applyDrawingPkgAdditiveSchemaMigration(this.db);
@@ -830,6 +834,12 @@ export class PluginRdWorkbenchServer extends Plugin {
       this.stopDueReminders ??= scheduleIssueDueReminders(this.db, this.app,
         () => this.app.log?.warn('研发问题截止提醒发送失败'));
     }
+    if (!this.disabled) {
+      this.stopSapRectificationScan ??= scheduleSapRectificationScan(
+        this.db,
+        () => this.app.log?.warn?.('SAP 整改每周自动扫描失败'),
+      );
+    }
     // Join the same in-flight request and TTL cache as the planning action.
     if (!this.disabled) void getPlanningBundle().catch(() => {
       this.app.log?.warn?.('研发规划预热失败，首次访问时将重新加载');
@@ -868,6 +878,8 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.stopReminders = undefined;
     this.stopDueReminders?.();
     this.stopDueReminders = undefined;
+    this.stopSapRectificationScan?.();
+    this.stopSapRectificationScan = undefined;
     this.readCache.clear();
     this.snapshots.clear();
     this.unregisterShell?.();
