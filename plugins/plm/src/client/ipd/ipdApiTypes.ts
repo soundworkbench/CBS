@@ -205,6 +205,12 @@ export interface SendFeishuCardResult {
 export type IpdAgentDeliverableStatus = 'pending' | 'draft' | 'submitted' | 'verified' | 'blocked';
 export type IpdReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
 
+export interface DeliverableQuickPrecheck {
+  passed: boolean;
+  summary: string;
+  issues: string[];
+}
+
 export interface IpdAgentDeliverableRecord {
   id: number | string | null;
   projectId: string;
@@ -220,6 +226,11 @@ export interface IpdAgentDeliverableRecord {
   lockVersion: number;
   lastVerifiedStatus: string;
   attachments?: { id: string; filename: string }[];
+  quickPrecheck?: DeliverableQuickPrecheck;
+  verificationSource?: 'auto_precheck' | 'manual';
+  uploadedBy?: string;
+  uploadedAt?: string;
+  rejectionReason?: string;
   updatedAt: string | null;
 }
 
@@ -268,10 +279,12 @@ export interface SaveDeliverableContentInput {
   deleteAttachmentId?: string;
   artifactUrl?: string | null;
   status?: IpdAgentDeliverableStatus;
+  rejectionReason?: string;
   expectedLockVersion?: number;
 }
 
 export interface SaveDeliverableContentResult {
+  quickPrecheck?: DeliverableQuickPrecheck;
   cleanupPending?: boolean;
   deliverable: IpdAgentDeliverableRecord;
   eventEmitted: boolean;
@@ -539,8 +552,30 @@ export interface ProjectDocItemDto {
   attachments: ProjectDocAttachmentDto[];
   updatedAt: string | null;
   owner: ProjectDocOwnerDto;
+  quickPrecheck?: DeliverableQuickPrecheck | null;
+  verificationSource?: 'auto_precheck' | 'manual';
+  uploadedBy?: string | null;
+  uploadedAt?: string | null;
+  rejectionReason?: string;
   contentMarkdown?: string | null;
   contentTruncated?: boolean;
+}
+
+export type StageDeliverableReviewFilter = 'all' | 'pending_review' | 'auto_verified' | 'rejected';
+export type StageDeliverableVerificationStatus = 'pending_review' | 'auto_verified' | 'manual_verified' | 'rejected';
+
+export interface StageDeliverableReviewItemDto extends ProjectDocItemDto {
+  nodeStatus?: string;
+  verificationStatus: StageDeliverableVerificationStatus;
+  quickPrecheck: DeliverableQuickPrecheck | null;
+  uploadedBy: string | null;
+  uploadedAt: string | null;
+}
+
+export interface StageDeliverableReviewsResultDto {
+  projectId: string;
+  items: StageDeliverableReviewItemDto[];
+  total: number;
 }
 
 export interface ProjectDocNodeSummaryDto {
