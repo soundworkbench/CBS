@@ -1,8 +1,14 @@
 import type { APIClientLike } from '@nocobase/client';
-import { DetailDrawer } from '@soundworkbench/workbench-kit/patterns';
+import {
+  DetailDrawer,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@soundworkbench/workbench-kit';
 import { DownloadOriginal, HtmlPreview } from './PreResearchFile';
 import React from 'react';
-import { ExternalLink, FileText, Lock, ShieldCheck, X } from 'lucide-react';
+import { ExternalLink, FileText, Lock, ShieldCheck } from 'lucide-react';
 import {
   formatBytesCompact,
   type PreResearchDocumentItem,
@@ -19,35 +25,30 @@ export const ISOLATION_RULES: readonly string[] = [
 
 export function IsolationInfoPopover({ onClose }: { onClose: () => void }) {
   return (
-    <div
-      className="pr-isolation-popover"
-      role="dialog"
-      aria-label="技术预研全链路隔离说明"
-      data-pr-isolation-popover="true"
-    >
-      <div className="pr-isolation-head">
-        <span className="pr-isolation-title">
-          <Lock size={14} aria-hidden="true" />
-          全链路隔离保护机制（5 项）
-        </span>
-        <button
-          type="button"
-          className="pr-btn pr-btn--ghost pr-btn--sm"
-          aria-label="关闭隔离说明"
-          onClick={onClose}
-        >
-          <X size={14} aria-hidden="true" />
-        </button>
-      </div>
-      <ul className="pr-isolation-list">
-        {ISOLATION_RULES.map((rule, idx) => (
-          <li key={idx} className="pr-isolation-item">
-            <span className="pr-isolation-dot" aria-hidden="true" />
-            <span>{rule}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <Dialog modal={false} open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        className="pr-isolation-popover"
+        aria-label="技术预研全链路隔离说明"
+        aria-describedby={undefined}
+        data-pr-isolation-popover="true"
+        style={{ maxWidth: 520 }}
+      >
+        <DialogHeader>
+          <DialogTitle className="pr-isolation-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Lock size={14} aria-hidden="true" />
+            全链路隔离保护机制（5 项）
+          </DialogTitle>
+        </DialogHeader>
+        <ul className="pr-isolation-list">
+          {ISOLATION_RULES.map((rule, idx) => (
+            <li key={idx} className="pr-isolation-item">
+              <span className="pr-isolation-dot" aria-hidden="true" />
+              <span>{rule}</span>
+            </li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
   );
 }
 

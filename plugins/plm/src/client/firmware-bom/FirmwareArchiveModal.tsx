@@ -1,7 +1,13 @@
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
-import { Save, X } from 'lucide-react';
+import { Save } from 'lucide-react';
 import {
   FIRMWARE_KIND_LABELS,
   FIRMWARE_KINDS,
@@ -12,14 +18,11 @@ import {
   type FirmwareUpsertInput,
 } from '../../shared/firmware-bom/index';
 import {
-  BORDER_SUBTLE,
   BTN_PRIMARY_STYLE,
   BTN_SECONDARY_STYLE,
   INPUT_STYLE,
   LABEL_STYLE,
-  SURFACE_BASE,
   TEXT_MUTED,
-  TEXT_PRIMARY,
 } from './firmwareBomStyles';
 
 export interface FirmwareArchiveModalProps {
@@ -135,49 +138,26 @@ export function FirmwareArchiveModal({
   const displayError = localError || errorMessage;
 
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(submitting)} protectChanges
-      aria-label={editing ? '编辑固件归档' : '新建嵌入式固件归档'}
-      data-testid="firmware-archive-modal"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.36)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-
-      }}
-    >
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          width: '100%',
-          maxWidth: 620,
-          backgroundColor: SURFACE_BASE,
-          border: BORDER_SUBTLE,
-          borderRadius: 12,
-          padding: 18,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-          boxShadow: '0 16px 40px rgba(15, 23, 42, 0.16)',
-        }}
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent
+        aria-label={editing ? '编辑固件归档' : '新建嵌入式固件归档'}
+        aria-describedby={undefined}
+        data-testid="firmware-archive-modal"
+        style={{ maxWidth: 620 }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>
+        <DialogHeader>
+          <DialogTitle>
             {editing ? `编辑固件归档 · ${editing.firmware_code}` : '新建嵌入式固件归档'}
-          </h3>
-          <button
-            type="button"
-            aria-label="关闭弹窗"
-            onClick={onClose}
-            style={{ ...BTN_SECONDARY_STYLE, padding: '4px 8px' }}
-          >
-            <X size={14} />
-          </button>
-        </div>
+          </DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
 
         {displayError && (
           <div
@@ -329,7 +309,7 @@ export function FirmwareArchiveModal({
           </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+        <DialogFooter>
           <button type="button" style={BTN_SECONDARY_STYLE} onClick={onClose}>
             取消
           </button>
@@ -342,8 +322,9 @@ export function FirmwareArchiveModal({
             <Save size={14} />
             {submitting ? '保存中...' : editing ? '保存修改' : '创建归档'}
           </button>
-        </div>
-      </form>
-    </Overlay>
+        </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

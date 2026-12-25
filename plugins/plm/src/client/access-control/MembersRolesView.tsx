@@ -1,11 +1,17 @@
 import { errorText } from '../api/feedback';
-import { X } from 'lucide-react';
-import { Button, Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import {
+  Checkbox,
+  CollectionView,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
-import { dismissOverlayFromButton } from '../ui/overlayStack';
-import { Overlay } from '../ui/Overlay';
-import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   STANDARD_ROLE_DEFINITIONS,
   getStandardRoleLabel,
@@ -22,8 +28,6 @@ import {
   bannerStyle,
   cardStyle,
   inputStyle,
-  modalBackdropStyle,
-  modalCardStyle,
   pillStyle,
   primaryBtnStyle,
   roleBadgeTone,
@@ -88,7 +92,6 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
   const loadedSearch = useRef('');
   const requestSeq = useRef(0);
   const tableWrapRef = useRef<HTMLDivElement>(null);
-  const roleDialogTitle = useId();
   const refreshMembers = () => setRefreshVersion((version) => version + 1);
 
   useLayoutEffect(() => {
@@ -412,102 +415,102 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
         />
       </div>
 
-      {editingMember && (
-        <Overlay style={modalBackdropStyle} onRequestClose={() => setEditingMember(null)} canClose={() => !(saving)} protectChanges aria-labelledby={roleDialogTitle}>
-          <div style={modalCardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h2 id={roleDialogTitle} style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>
+      <Dialog
+        open={Boolean(editingMember)}
+        onOpenChange={(next) => {
+          if (!next && !saving) setEditingMember(null);
+        }}
+      >
+        <DialogContent style={{ maxWidth: 560 }}>
+          {editingMember && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <DialogHeader>
+                <DialogTitle>
                   调整成员角色 · {editingMember.displayName?.trim() || editingMember.username || `#${editingMember.userId}`}
-                </h2>
-                <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted }}>
-                  {editingMember.username && `账号 ${editingMember.username} · `}用户 ID #{editingMember.userId}
+                </DialogTitle>
+                <DialogDescription>
+                  {editingMember.username && `账号 ${editingMember.username} · `}用户 ID #{editingMember.userId} · 此处只能调整 6 种工作台角色，无法授予或移除超级管理员和宿主管理员权限。
+                </DialogDescription>
+              </DialogHeader>
+
+              {isRemovingLastBuilder && (
+                <div style={bannerStyle('warning')} data-testid="last-builder-lockout-hint">
+                  这是最后一名系统管理员。请先将其他成员设为系统管理员，再移除此角色。
                 </div>
-                <div style={{ fontSize: '12px', color: AC_TOKENS.textMuted, marginTop: '2px' }}>
-                  此处只能调整 6 种工作台角色，无法授予或移除超级管理员和宿主管理员权限。
-                </div>
-              </div>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={dismissOverlayFromButton}>
-                <X size={16} aria-hidden="true" />
-              </Button>
-            </div>
+              )}
 
-            {isRemovingLastBuilder && (
-              <div style={bannerStyle('warning')} data-testid="last-builder-lockout-hint">
-                这是最后一名系统管理员。请先将其他成员设为系统管理员，再移除此角色。
-              </div>
-            )}
+              {modalError && <div style={bannerStyle('error')}>{formatAccessRoles(modalError)}</div>}
 
-            {modalError && <div style={bannerStyle('error')}>{formatAccessRoles(modalError)}</div>}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {STANDARD_ROLE_DEFINITIONS.map((roleDef) => {
-                const checked = draftRoles.includes(roleDef.code);
-                return (
-                  <label
-                    key={roleDef.code}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '10px',
-                      padding: '10px 12px',
-                      borderRadius: AC_TOKENS.radiusControl,
-                      border: `1px solid ${checked ? AC_TOKENS.primaryBorder : AC_TOKENS.border}`,
-                      backgroundColor: checked ? AC_TOKENS.primarySoft : AC_TOKENS.bgCard,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={() => toggleDraftRole(roleDef.code)}
-                      style={{ marginTop: '3px' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                        {roleDef.label}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {STANDARD_ROLE_DEFINITIONS.map((roleDef) => {
+                  const checked = draftRoles.includes(roleDef.code);
+                  return (
+                    <label
+                      key={roleDef.code}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        padding: '10px 12px',
+                        borderRadius: AC_TOKENS.radiusControl,
+                        border: `1px solid ${checked ? AC_TOKENS.primaryBorder : AC_TOKENS.border}`,
+                        backgroundColor: checked ? AC_TOKENS.primarySoft : AC_TOKENS.bgCard,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() => toggleDraftRole(roleDef.code)}
+                        style={{ marginTop: '3px' }}
+                      />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                          {roleDef.label}
+                        </div>
+                        <div style={{ fontSize: '12px', color: AC_TOKENS.textSecondary, marginTop: '2px' }}>
+                          {roleDef.summary}
+                        </div>
                       </div>
-                      <div style={{ fontSize: '12px', color: AC_TOKENS.textSecondary, marginTop: '2px' }}>
-                        {roleDef.summary}
-                      </div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+                    </label>
+                  );
+                })}
+              </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 600, color: AC_TOKENS.textSecondary }}>
-                变更原因（记入操作审计）
-              </label>
-              <input
-                type="text"
-                placeholder="例如：项目推广试用开通研发成员权限"
-                value={changeReason}
-                onChange={(e) => setChangeReason(e.target.value)}
-                style={inputStyle}
-              />
-            </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: AC_TOKENS.textSecondary }}>
+                  变更原因（记入操作审计）
+                </label>
+                <input
+                  type="text"
+                  placeholder="例如：项目推广试用开通研发成员权限"
+                  value={changeReason}
+                  onChange={(e) => setChangeReason(e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button
-                type="button"
-                style={secondaryBtnStyle}
-                onClick={dismissOverlayFromButton}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                style={primaryBtnStyle}
-                disabled={saving}
-                onClick={() => void handleSaveRoles()}
-              >
-                {saving ? '保存中...' : '保存角色变更'}
-              </button>
+              <DialogFooter>
+                <button
+                  type="button"
+                  style={secondaryBtnStyle}
+                  disabled={saving}
+                  onClick={() => setEditingMember(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  style={primaryBtnStyle}
+                  disabled={saving}
+                  onClick={() => void handleSaveRoles()}
+                >
+                  {saving ? '保存中...' : '保存角色变更'}
+                </button>
+              </DialogFooter>
             </div>
-          </div>
-        </Overlay>
-      )}
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
