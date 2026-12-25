@@ -4,7 +4,6 @@ import type { DetailTab } from './projectModel';
 import React from 'react';
 import { scrollIntoNearestView } from '../hooks/motionPreferences';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
-export { ensureKitRecordsStyles };
 import type {
   PlanningBundleResponse,
   PlanningLine,
