@@ -959,7 +959,7 @@ const definitions: readonly McpToolDefinition[] = [
           ...(selection && { assigneeUserId: created.assigneeUserId }),
         },
       });
-      if (notify) notifyTaskAssignee(app, created, auth.userId);
+      if (notify) notifyTaskAssignee(db, app, created, auth.userId);
       return {
         data: created,
         targetEntity: 'rd_ipd_tasks',
@@ -1005,13 +1005,13 @@ const definitions: readonly McpToolDefinition[] = [
     async execute(db, args, auth, _signal, app) {
       const id = asOptionalPositiveInt(args.id) ?? 0;
       const { payload: { id: _id, ...patch }, selection, notify } = parseTaskAssignment(args);
-      let previousId: string | null | undefined;
+      let previous: ReturnType<typeof mapTaskRow> | undefined;
       if (selection) {
         const row = toPlainRow(await db.getCollection('rd_ipd_tasks')!.model.findOne({ where: { id } }));
         if (row.id) {
           // An assignee can edit a task without project access. Reassigning it requires that access.
           await projectScope(db)?.requireProject(row.project_id);
-          previousId = mapTaskRow(row).assigneeUserId;
+          previous = mapTaskRow(row);
           Object.assign(patch, await resolveTaskAssignee(db, selection));
         }
       }
@@ -1033,7 +1033,11 @@ const definitions: readonly McpToolDefinition[] = [
           ...(selection && { assigneeUserId: updated.assigneeUserId }),
         },
       });
-      if (notify && selection && updated.assigneeUserId !== previousId) notifyTaskAssignee(app, updated, auth.userId);
+      if (notify && selection && (updated.assigneeUserId !== previous?.assigneeUserId ||
+          (!updated.assigneeUserId && (updated.assigneeName !== previous?.assigneeName ||
+            updated.assigneeDepartmentName !== previous?.assigneeDepartmentName)))) {
+        notifyTaskAssignee(db, app, updated, auth.userId);
+      }
       return {
         data: updated,
         targetEntity: 'rd_ipd_tasks',

@@ -6,6 +6,7 @@ import { notificationBindings } from '../../workbench-shell/src/shared/server-re
 import * as guard from '../src/server/mcp/auth-guard';
 import { invalidateMembership } from '../src/server/project-scope';
 import { createMockDb } from './ipd-ops-fixture';
+import { withAssignmentDirectory } from './assignment-directory-fixture';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => value }));
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
@@ -61,7 +62,7 @@ async function fixture(seed: Record<string, Row[]>, user = actor(7)) {
     expect(reply, name).toMatchObject({ status: 200, body: { result: { isError: true } } });
     expect(JSON.parse(reply.body.result.content[0].text)).toMatchObject({ error: { code } });
   }
-  return { auth, model, rpc, call, rejects, send };
+  return { db, auth, model, rpc, call, rejects, send };
 }
 
 it('leaves zero non-planned blueprint actions without evidence and binds 13 to this suite', () => {
@@ -259,6 +260,30 @@ describe('Tasks and requirements', () => {
     ],
     rolesUsers: [7, 8, 9, 10, 11].map(userId => ({ userId, roleName: 'rd_member' })),
     rd_projects: [project('A'), project('B', '12')],
+  });
+
+  it('ipd_task_create links a unique active nickname once and records unresolved assignments', async () => {
+    const { db, call, model, send } = await fixture(people());
+    await withAssignmentDirectory(db, ['示例乙', '同名', '未登录', '停用成员'], async pg => {
+      const create = (assigneeName: string) => call('ipd_task_create', { projectId: 'A', title: '检查布线', assigneeName });
+      const task = await create('示例乙');
+      expect(task).toMatchObject({ assigneeUserId: '8', assigneeName: '示例乙' });
+      expect(await model('rd_ipd_tasks').findOne({ where: { id: task.id } })).toMatchObject({ assignee_user_id: '8' });
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ recipientUserId: '8', objectId: String(task.id) }));
+      expect(await create('示例乙')).toMatchObject({ assigneeUserId: '8' });
+      const audit = (action: string) => model('rd_workbox_audit_logs').findAll({ where: { action } });
+      expect(await audit('linkOrgDirectoryAccount')).toHaveLength(1);
+      for (const name of ['同名', '未登录', '停用成员']) {
+        const missing = await create(name);
+        expect(missing.assigneeUserId).toBeNull();
+        expect(await audit('ipd_task_delivery')).toContainEqual(expect.objectContaining({
+          detail_json: expect.objectContaining({ taskId: missing.id, result: 'skipped', reason: 'missing_recipient_user_id' }),
+        }));
+      }
+      expect(send).toHaveBeenCalledTimes(2);
+      expect((await pg.query('SELECT linked_user_id FROM rd_org_directory_members ORDER BY member_key')).rows)
+        .toEqual([{ linked_user_id: '8' }, { linked_user_id: null }, { linked_user_id: null }, { linked_user_id: null }]);
+    });
   });
 
   it('ipd_task_create assigns by ID or exact active name and keeps the creator by default', async () => {

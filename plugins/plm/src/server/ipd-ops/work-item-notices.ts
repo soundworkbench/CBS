@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Database } from '@nocobase/database';
-import { serverNotifications, userId } from '../../../../workbench-shell/src/shared/notifications';
+import { serverNotifications, userId, type NotificationInput } from '../../../../workbench-shell/src/shared/notifications';
 import type { IpdLinkEntityType } from '../../shared/ipd-ops/links';
 import { safeDisplayName } from '../pii-guard';
 import { projectScope } from '../project-scope';
@@ -36,9 +36,46 @@ export function projectLabel(project: Row, code: unknown) {
 }
 
 function newAssignee(type: IpdLinkEntityType, before: Row | undefined, after: Row, actorId: string) {
-  const key = type === 'task' ? 'assignee_user_id' : 'owner_user_id';
+  const prefix = type === 'task' ? 'assignee' : 'owner';
+  const key = prefix + '_user_id';
   const id = userId.safeParse(after[key]);
-  return id.success && id.data !== actorId && id.data !== String(before?.[key] ?? '') ? id.data : undefined;
+  if (id.success) return id.data !== actorId && id.data !== String(before?.[key] ?? '') ? id.data : undefined;
+  const name = prefix + '_name';
+  const department = prefix + '_department_name';
+  if (after[name] && (!before || before[key] || before[name] !== after[name] || before[department] !== after[department])) {
+    return null;
+  }
+}
+
+// Shell receipts require a real recipient. Keep skips in the existing PLM delivery log without names or channel IDs.
+export async function recordAssignmentSkip(db: Database, type: IpdLinkEntityType, rows: Row[],
+  reason: 'missing_recipient_user_id' | 'feishu_unbound' | 'feishu_suppressed' | 'channel_unavailable',
+  deliveryId?: string) {
+  const audit = db.getCollection('rd_workbox_audit_logs')!.model;
+  for (const row of rows) {
+    await audit.create({
+      action: 'ipd_' + type + '_delivery', actor_name: labels[type] + '指派通知', actor_user_id: 0,
+      created_at: new Date(), detail_json: {
+        [type + 'Id']: row.id, version: row.lock_version ?? 1, trigger: 'assign', channel: 'feishu',
+        result: 'skipped', reason, ...(deliveryId && { deliveryId }),
+      },
+    });
+  }
+}
+
+export async function sendAssignmentNotice(db: Database, app: NotificationApp, type: IpdLinkEntityType,
+  rows: Row[], message: NotificationInput) {
+  const notifications = serverNotifications(app);
+  const receipt = await notifications.send(message);
+  if (receipt.status !== 'suppressed') return;
+  // A dry run or allowlist can also suppress delivery. Only label a confirmed missing binding as such.
+  let reason: 'feishu_suppressed' | 'feishu_unbound' = 'feishu_suppressed';
+  try {
+    if (await notifications.resolveUserChannelIdentity(message.recipientUserId, 'feishu') === null) reason = 'feishu_unbound';
+  } catch {
+    // The receipt still applies when the host cannot resolve the channel.
+  }
+  await recordAssignmentSkip(db, type, rows, reason, receipt.id);
 }
 
 /**
@@ -49,14 +86,14 @@ export function notifyAssignees(db: Database, transaction: unknown, type: IpdLin
   actor: { userId?: string | null; name: string }, changes: { before?: Row; after: Row }[]) {
   const source = projectScope(db)?.source ?? db;
   const app = apps.get(source);
-  if (!app) return;
   const byPerson = new Map<string, Row[]>();
+  const missing: Row[] = [];
   for (const { before, after } of changes) {
     const person = newAssignee(type, before, after, String(actor.userId ?? ''));
-    if (person) byPerson.set(person, [...byPerson.get(person) ?? [], after]);
+    if (person === null) missing.push(after);
+    else if (person && app) byPerson.set(person, [...byPerson.get(person) ?? [], after]);
   }
-  if (!byPerson.size) return;
-  const notifications = serverNotifications(app);
+  if (!byPerson.size && !missing.length) return;
   const operator = safeDisplayName(actor.name) ?? '工作台成员';
 
   async function send(recipientUserId: string, rows: Row[]) {
@@ -67,7 +104,7 @@ export function notifyAssignees(db: Database, transaction: unknown, type: IpdLin
       where: { work_item_id: codes[0] }, attributes: ['name'],
     }));
     const versions = rows.map(item => item.id + ':' + (item.lock_version ?? 1)).join(',');
-    await notifications.send({
+    await sendAssignmentNotice(source, app!, type, rows, {
       channel: 'feishu', domain: 'rd', eventType: 'status_change', recipientUserId,
       objectId: single ? String(row.id) : 'bulk',
       dedupeKey: ['rd', type, 'assign', single ? versions
@@ -84,6 +121,8 @@ export function notifyAssignees(db: Database, transaction: unknown, type: IpdLin
   }
 
   const deliver = () => {
+    if (missing.length) void recordAssignmentSkip(source, type, missing, 'missing_recipient_user_id')
+      .catch(() => console.warn('研发单据指派提醒回执记录失败'));
     for (const [person, rows] of byPerson) {
       void send(person, rows).catch(() => console.warn('研发单据指派提醒发送失败'));
     }
