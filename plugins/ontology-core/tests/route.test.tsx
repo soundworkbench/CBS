@@ -41,7 +41,7 @@ it('waits for shell identity before mounting any business hooks on a cold deep l
   }
 });
 
-it.each(['/platform/design-system', '/platform/components/?view=all'])(
+it.each(['/design', '/platform/design-system', '/platform/components/?view=all'])(
   'renders interactive local examples without any ontology requests at %s', async path => {
     const viewer = {
       viewerKey: 'fixture-design', roles: [designRole], signal: new AbortController().signal, isCurrent: () => true,
@@ -76,14 +76,14 @@ it.each(['/platform/design-system', '/platform/components/?view=all'])(
   },
 );
 
-it('exposes only the gallery menu and suppresses shell callbacks with a design-only actor', async () => {
+it('hides platform registration and suppresses shell callbacks with a design-only actor', async () => {
   const call = vi.fn();
   const registration = browserRegistration({ call }, 'en');
   const actor = { roles: [designRole] };
-  expect(registration.requiredRoles).toContain(designRole);
+  expect(registration.requiredRoles).not.toContain(designRole);
   const entries = [...registration.menus, ...(registration.settings ?? [])];
   expect(entries.filter(item => !item.requiredRoles?.length || item.requiredRoles.includes(designRole))
-    .map(item => item.path)).toEqual(['/platform/design-system']);
+    .map(item => item.path)).toEqual([]);
   expect(await registration.searchAdapter!('sample', undefined, actor)).toEqual([]);
   expect(await registration.pendingCountAdapter!(actor)).toEqual({ count: 0, items: [] });
   expect(call).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ it('exposes only the gallery menu and suppresses shell callbacks with a design-o
 
 it.each(['/platform', '/platform/entities', '/platform/entities/550e8400-e29b-41d4-a716-446655440101',
   '/platform/conflicts', '/platform/crosswalk', '/platform/drafts', '/platform/knowledge', '/platform/metrics',
-  '/platform/audit', '/ontology-workbench/conflicts'])('redirects a design viewer before mounting %s', path => {
+  '/platform/audit', '/platform/design-system', '/platform/components', '/ontology-workbench/conflicts'])('redirects a design viewer before mounting %s', path => {
   const viewer = { viewerKey: 'fixture-design', signal: new AbortController().signal, isCurrent: () => true,
     bootstrap: { roles: [designRole] } };
   const call = vi.fn();
@@ -103,7 +103,7 @@ it.each(['/platform', '/platform/entities', '/platform/entities/550e8400-e29b-41
     </>;
   }
   render(<MemoryRouter initialEntries={[path + '?urn=urn:test:one']}><Page /></MemoryRouter>);
-  expect(screen.getByTestId('path').textContent).toBe('/platform/design-system');
+  expect(screen.getByTestId('path').textContent).toBe('/design');
   expect(screen.getByRole('button', { name: 'Try button' })).toBeTruthy();
   expect(call).not.toHaveBeenCalled();
 });
@@ -119,7 +119,7 @@ it.each([
   expect(screen.getByRole('heading', { name: '设计系统' })).toBeTruthy();
   expect(screen.getByText(/网页版工作台/)).toBeTruthy();
   const link = screen.getByRole('link', { name: '打开设计系统' });
-  expect(link.getAttribute('href')).toBe('/platform/design-system');
+  expect(link.getAttribute('href')).toBe('/design');
   expect(link.getAttribute('target')).toBe('_blank');
   expect(screen.queryByText('实体目录')).toBeNull();
   expect(call).not.toHaveBeenCalled();

@@ -24,7 +24,9 @@ export function OntologyRoute({ api, locale }: { api: WorkbenchApi; locale?: str
   if (!viewer && workbenchRegistry.viewerV1) return null;
   const defaultTab = rootTabForViewer(viewer);
   const tab = ontologyTabForPathname(location.pathname, defaultTab);
-  if (isDesignSystemViewer(viewer) && tab !== 'components') return <Navigate replace to={designSystemPath} />;
+  if (isDesignSystemViewer(viewer) && location.pathname.replace(/\/+$/, '') !== designSystemPath) {
+    return <Navigate replace to={designSystemPath} />;
+  }
   const entityId = entityIdForPathname(location.pathname);
   const params = new URLSearchParams(location.search);
   const urn = params.get('urn') ?? '';

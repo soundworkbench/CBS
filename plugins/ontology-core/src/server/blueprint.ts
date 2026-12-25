@@ -225,19 +225,6 @@ const nodes: BlueprintFeatureNode[] = [
           ],
         },
       ]),
-      moduleNode('components', '设计系统', [
-        {
-          key: 'gallery', title: '设计系统中心', viewForm: '组件示例库', tabs: ['目录', '状态示例'],
-          source: 'shell-registration.ts',
-          benchmarks: [['组件目录', '按用途定位可复用组件。'], ['交互样例库', '使用独立样例比较不同状态。']],
-          features: [
-            ['browse', '浏览组件示例', '按用途查看表格、筛选和抽屉示例。',
-              '进入组件目录，依次选择表格和抽屉核对示例。', '演示内容不得包含真实业务记录。', { planned: true }],
-            ['states', '预览组件状态', '对照加载、空数据和失败状态。',
-              '对同一组件依次切换三种状态并恢复初始样例。', '预览不得触发业务写入。', { planned: true }],
-          ],
-        },
-      ]),
     ],
   },
   {
@@ -298,7 +285,7 @@ export const PLATFORM_BLUEPRINT_SPEC: BlueprintWorkbenchSpec & { version: string
   ],
   architecture: {
     layers: [
-      { id: 'entry', name: '工作台入口', responsibility: '按角色呈现导航与待办', components: ['七项业务菜单', '统一搜索', '工作台设置'] },
+      { id: 'entry', name: '工作台入口', responsibility: '按角色呈现导航与待办', components: ['六项业务菜单', '统一搜索', '工作台设置'] },
       { id: 'domain', name: '本体服务', responsibility: '维护实体身份与知识口径', components: ['冲突裁决', '映射管理', '草稿审核', '指标查询'] },
       { id: 'control', name: '授权与审计', responsibility: '校验写入资格并记录决策', components: ['宿主角色', '策略校验', '操作确认', '节点锁', '审计链'] },
       { id: 'storage', name: '数据存储', responsibility: '管理版本和只读来源', components: ['宿主集合', '关系与映射', '上游快照'] },
