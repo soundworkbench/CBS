@@ -3,6 +3,7 @@ import { chooseOption } from './rd-select';
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { waitFor } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -283,12 +284,14 @@ describe('Wave 3 Lane F: Embedded Firmware & HW-FW Software BOM (Client UI)', ()
       root.render(<FirmwareBomPanel api={api} onToast={(m) => toasts.push(m)} />);
     });
 
-    expect(container.textContent).toContain('FW-LAB1500-DSP');
-    expect(container.textContent).toContain('FW-LAB1500-MCU');
+    await waitFor(() => {
+      expect(container.textContent).toContain('FW-LAB1500-DSP');
+      expect(container.textContent).toContain('FW-LAB1500-MCU');
+      expect(container.querySelector('[data-testid="edit-fw-1"]')).not.toBeNull();
+    });
     assertNoColoredBorderLeft(container);
 
     // Released row (#2) must not show edit button, while draft row (#1) shows edit & promote
-    expect(container.querySelector('[data-testid="edit-fw-1"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="edit-fw-2"]')).toBeNull();
 
     // One-click copy SHA-256
@@ -382,7 +385,10 @@ describe('Wave 3 Lane F: Embedded Firmware & HW-FW Software BOM (Client UI)', ()
     expect(container.querySelector('[data-testid="blocked-compat-alerts"]')?.textContent).toContain(
       '严禁产线刷写以防变砖',
     );
-    expect(container.querySelectorAll('[data-status-dot="true"]').length).toBeGreaterThanOrEqual(3);
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-status-dot="true"]').length).toBeGreaterThanOrEqual(3);
+      expect(container.querySelector('[data-testid="compat-row-101"]')).not.toBeNull();
+    });
     assertNoColoredBorderLeft(container);
 
     // P2-1: Clearing and typing into product-sap-input MUST NOT fire per-keystroke requests or overwrite back to firstCode
