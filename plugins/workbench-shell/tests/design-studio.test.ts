@@ -1,0 +1,281 @@
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseBootstrap } from '../src/client/recovery';
+import { WorkbenchShellPlugin, serverWorkbenchRegistry, type Handler, type HostApp, type HostDatabase } from '../src/server';
+import * as studio from '../src/server/design-studio';
+import { DESIGN_SYSTEM_VIEWER, isDesignSystemPath } from '../src/shared/design-system';
+
+const origin = 'https://studio.example.com';
+const secret = 'test-' + 's'.repeat(32);
+const internal = { 'x-studio-internal-secret': secret };
+const env = {
+  NODE_ENV: 'production', WB_DESIGN_STUDIO_ORIGIN: origin + '/', WB_DESIGN_STUDIO_INTERNAL_SECRET: secret,
+  WB_DESIGN_STUDIO_ARTIFACTS: ' alpha, , beta, ',
+};
+const member = { currentUser: { id: '1' }, currentRole: 'member' };
+const viewer = { currentUser: { id: '2' }, currentRole: '__union__', currentRoles: ['root', DESIGN_SYSTEM_VIEWER] };
+const next = async () => undefined;
+const databases: DatabaseSync[] = [];
+const register = studio.registerDesignStudio;
+type Context = Parameters<Handler>[0];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  for (const db of databases.splice(0)) db.close();
+});
+
+async function fixture(config: NodeJS.ProcessEnv = env) {
+  vi.spyOn(studio, 'registerDesignStudio').mockImplementationOnce((app, db) => register(app, db, config));
+  const sql = new DatabaseSync(':memory:');
+  databases.push(sql);
+  const users = new Map<string, Record<string, unknown>>([
+    ['1', { id: 1, nickname: 'Member', status: 'active', isActive: true }],
+    ['2', { id: 2, nickname: '设计样例', status: 'active' }],
+  ]);
+  const grants = new Map([['1', ['member']], ['2', ['root', DESIGN_SYSTEM_VIEWER]]]);
+  const findOne = vi.fn(async ({ filterByTk, fields }: { filterByTk: string; fields: string[] }) => {
+    const row = users.get(filterByTk);
+    return row && Object.fromEntries(fields.map(field => [field, row[field]]));
+  });
+  const db = {
+    collection: () => ({ model: { findByPk: async () => ({ favorites: ['/hub'], defaultHome: '/hub' }) } }),
+    getCollection: () => ({ model: { rawAttributes: { status: {}, isActive: {}, disabled: {}, banned: {} } } }),
+    getRepository: (name: string) => name === 'users' ? { findOne } : {
+      find: async ({ filter }: { filter: { userId: string } }) =>
+        grants.get(filter.userId)?.map(roleName => ({ roleName })) ?? [],
+    },
+    sequelize: {
+      getDialect: () => 'sqlite',
+      query: async (query: string, { bind }: { bind: string[] }) => {
+        const statement = sql.prepare(query);
+        return bind.length ? statement.all({ $1: bind[0]! }) : statement.all();
+      },
+    },
+  } as unknown as HostDatabase;
+  const define = vi.fn<HostApp['resourceManager']['define']>();
+  const use = vi.fn<HostApp['resourceManager']['use']>();
+  const allow = vi.fn<HostApp['acl']['allow']>();
+  const app = { acl: { allow }, resourceManager: { define, use } };
+  const resolveMenus = vi.fn(async () => []);
+  serverWorkbenchRegistry(app).register({
+    id: 'hub', group: 'strategy', shortName: 'Hub', basePath: '/hub', menus: [], resolveMenus,
+  });
+  await Object.assign(new WorkbenchShellPlugin(), { app, db }).load();
+  const actions = define.mock.calls[0]![0].actions;
+  const guard = use.mock.calls.find(([, order]) => order.before === 'setCurrentRole')![0];
+  async function call(name: string, method: string, body?: unknown, headers: Record<string, unknown> = {}, state?: Context['state']) {
+    const response: Record<string, string> = {};
+    const ctx: Context = {
+      state, request: { method, body }, headers, action: { resourceName: 'workbenchShell', actionName: name },
+      body: undefined, set(key, value) { response[key] = value; }, throw(status): never { throw new Error(String(status)); },
+    };
+    await guard(ctx, () => actions[name]!(ctx, next));
+    expect(ctx.withoutDataWrapping).toBe(true);
+    expect(response['Cache-Control']).toBe('no-store');
+    expect(JSON.stringify([ctx.body, response])).not.toContain(secret);
+    return { status: ctx.status, body: ctx.body, headers: response };
+  }
+  async function bootstrap(state: Context['state'] = member) {
+    const { body } = await call('bootstrap', 'GET', undefined, {}, state);
+    return parseBootstrap((body as { data: unknown }).data);
+  }
+  async function issue(state: Context['state'] = member, artifactId: string | null = null) {
+    const { status, body } = await call('studioTicket', 'POST', { artifactId }, {}, state);
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      ticket: expect.stringMatching(/^[a-f0-9]{64}$/), exchangeUrl: origin + '/session/exchange',
+      studioOrigin: origin, expiresIn: 60, artifactId,
+    });
+    return (body as { ticket: string }).ticket;
+  }
+  async function exchange(ticket: string, studioOrigin = origin) {
+    const { status, body } = await call('studioExchange', 'POST', { ticket, studioOrigin }, internal);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ sessionId: expect.stringMatching(/^[a-f0-9]{64}$/), expiresIn: 28800 });
+    return body as { sessionId: string };
+  }
+  const authorize = (sessionId: string, extra: Record<string, unknown> = {}) => call('studioAuthorize', 'GET', undefined, {
+    ...internal, 'x-studio-session': sessionId, 'x-original-method': 'GET', 'x-original-uri': '/assets/icon.svg', ...extra,
+  });
+  return { sql, users, grants, allow, resolveMenus, findOne, call, bootstrap, issue, exchange, authorize };
+}
+
+describe('studio configuration and shell isolation', () => {
+  it.each([
+    {}, { ...env, WB_DESIGN_STUDIO_INTERNAL_SECRET: undefined }, { ...env, WB_DESIGN_STUDIO_INTERNAL_SECRET: '  ' },
+    ...['', 'invalid', 'http://localhost:8080', 'http://studio.example.com', origin + '/app',
+      origin + '/..', origin + '?q=x', origin + '#fragment', 'https://test@example.com']
+      .map(WB_DESIGN_STUDIO_ORIGIN => ({ ...env, WB_DESIGN_STUDIO_ORIGIN })),
+  ])('disables all endpoints for missing or invalid settings (%#)', async config => {
+    const { bootstrap, call, findOne } = await fixture(config);
+    expect((await bootstrap()).designStudio).toEqual({ enabled: false, origin: null });
+    for (const action of ['studioTicket', 'studioExchange', 'studioAuthorize']) {
+      expect(await call(action, action === 'studioAuthorize' ? 'GET' : 'POST', {}, {}, action === 'studioTicket' ? member : undefined))
+        .toMatchObject({ status: 503, body: { code: 'STUDIO_DISABLED' } });
+    }
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it.each(['http://localhost:3100', 'http://127.0.0.1'])('allows development loopback %s', async url => {
+    const { bootstrap } = await fixture({ ...env, NODE_ENV: 'development', WB_DESIGN_STUDIO_ORIGIN: url + '/' });
+    expect((await bootstrap()).designStudio).toEqual({ enabled: true, origin: url });
+  });
+
+  it('preserves only the public configuration across recovery and keeps the viewer out of business domains', async () => {
+    const { bootstrap, resolveMenus } = await fixture();
+    const result = await bootstrap(viewer);
+    expect(result.designStudio).toEqual({ enabled: true, origin });
+    expect(result.roles).toEqual([DESIGN_SYSTEM_VIEWER]);
+    expect(result.domains.map(domain => domain.id)).toEqual(['design']);
+    expect(result.domains[0]!.menus).toHaveLength(6);
+    expect(result.defaultLandingPath).toBe('/design');
+    expect(isDesignSystemPath('/design?page=studio')).toBe(true);
+    expect(result.pending).toEqual({ count: 0, items: [] });
+    expect(JSON.stringify(result)).not.toContain('hub');
+    expect(resolveMenus).not.toHaveBeenCalled();
+    const { designStudio, ...legacy } = await bootstrap();
+    expect(designStudio).toEqual({ enabled: true, origin });
+    expect(parseBootstrap(legacy)).toEqual(legacy);
+    expect(parseBootstrap({ ...legacy, designStudio: { enabled: true, origin: 'javascript:void(0)' } }).designStudio)
+      .toEqual({ enabled: false, origin: null });
+  });
+
+  it('requires a host session only for tickets and verifies the internal secret before reading any token', async () => {
+    const { allow, call, findOne } = await fixture();
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['studioTicket'], 'loggedIn');
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['studioExchange', 'studioAuthorize'], 'public');
+    expect(allow.mock.calls.some(([, actions, access]) => access === 'public' && actions.includes('studioTicket'))).toBe(false);
+    await expect(call('studioTicket', 'POST')).rejects.toThrow('401');
+    for (const name of ['studioExchange', 'studioAuthorize']) {
+      for (const value of [undefined, 'bad', 'x'.repeat(secret.length), [secret], secret + '\r\n']) {
+        await expect(call(name, name === 'studioExchange' ? 'POST' : 'GET', {}, { 'x-studio-internal-secret': value }))
+          .rejects.toThrow('403');
+      }
+    }
+    await expect(call('studioTicket', 'GET', {}, {}, member)).rejects.toThrow('405');
+    await expect(call('studioExchange', 'GET', {}, internal)).rejects.toThrow('405');
+    await expect(call('studioAuthorize', 'POST', {}, internal)).rejects.toThrow('405');
+    expect(findOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('studio ticket and session lifecycle', () => {
+  it('keeps identities and artifact bindings separate even for a union viewer with another privileged grant', async () => {
+    const { issue, exchange, authorize } = await fixture();
+    const first = await issue(member, 'alpha');
+    const second = await issue(viewer);
+    const regular = await exchange(first);
+    const design = await exchange(second);
+    expect(first).not.toBe(second);
+    expect(regular.sessionId).not.toBe(design.sessionId);
+    expect(regular).toMatchObject({ userId: '1', role: 'member', displayName: 'Member', artifactId: 'alpha' });
+    expect(design).toMatchObject({ userId: '2', role: DESIGN_SYSTEM_VIEWER, displayName: '设计样例', artifactId: null });
+    expect(await authorize(design.sessionId)).toEqual({
+      status: 204, body: undefined, headers: {
+        'Cache-Control': 'no-store', 'X-Studio-User-Id': '2', 'X-Studio-Role': DESIGN_SYSTEM_VIEWER,
+        'X-Studio-Display-Name': encodeURIComponent('设计样例'),
+      },
+    });
+    expect((await authorize(regular.sessionId)).headers['X-Studio-User-Id']).toBe('1');
+    await expect(authorize(regular.sessionId, { 'x-studio-artifact': 'beta' })).rejects.toThrow('403');
+    await expect(authorize(first)).rejects.toThrow('401');
+    await expect(exchange(design.sessionId)).rejects.toThrow('401');
+  });
+
+  it('consumes once under concurrent exchange and burns mismatched tickets', async () => {
+    const { issue, exchange } = await fixture();
+    const ticket = await issue();
+    const results = await Promise.allSettled([exchange(ticket), exchange(ticket)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: new Error('401') });
+    const wrong = await issue();
+    await expect(exchange(wrong, origin + '/')).rejects.toThrow('401');
+    await expect(exchange(wrong)).rejects.toThrow('401');
+  });
+
+  it('expires tickets at 60 seconds and sessions at 8 hours independently of scheduled cleanup', async () => {
+    vi.useFakeTimers();
+    const { issue, exchange, authorize } = await fixture();
+    const ticket = await issue();
+    const other = await issue();
+    vi.setSystemTime(Date.now() + 59_999);
+    const { sessionId } = await exchange(ticket);
+    vi.setSystemTime(Date.now() + 1);
+    await expect(exchange(other)).rejects.toThrow('401');
+    vi.setSystemTime(Date.now() + 28_799_998);
+    expect((await authorize(sessionId)).status).toBe(204);
+    vi.setSystemTime(Date.now() + 1);
+    await expect(authorize(sessionId)).rejects.toThrow('401');
+    vi.advanceTimersByTime(60_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects malformed input, unassigned roles, keys and disallowed artifacts', async () => {
+    const { call, issue, exchange, authorize } = await fixture();
+    for (const body of [{ artifactId: 1 }, { artifactId: '' }, { artifactId: '../alpha' }, { role: 'root' }]) {
+      await expect(call('studioTicket', 'POST', body, {}, member)).rejects.toThrow('400');
+    }
+    await expect(issue(member, 'other')).rejects.toThrow('403');
+    await expect(issue({ ...member, currentRole: 'root' })).rejects.toThrow('403');
+    await expect(issue({ ...member, isApiKey: true })).rejects.toThrow('403');
+    const { sessionId } = await exchange(await issue());
+    await expect(authorize(sessionId, { 'x-studio-artifact': 'other' })).rejects.toThrow('403');
+    expect((await authorize(sessionId, { 'x-studio-artifact': 'beta' })).status).toBe(204);
+  });
+
+  it('allows arbitrary valid IDs with an empty list and supports an omitted artifact', async () => {
+    const { issue, exchange, authorize, call } = await fixture({ ...env, WB_DESIGN_STUDIO_ARTIFACTS: ' ,  ,' });
+    const { sessionId } = await exchange(await issue(member, 'other'));
+    expect((await authorize(sessionId, { 'x-studio-artifact': 'other' })).status).toBe(204);
+    expect((await call('studioTicket', 'POST', {}, {}, member)).body).toMatchObject({ artifactId: null });
+  });
+
+  it('immediately denies disabled, departed, banned, deleted and role-revoked users', async () => {
+    const { users, grants, issue, exchange, authorize } = await fixture();
+    const { sessionId } = await exchange(await issue(viewer));
+    const original = users.get('2')!;
+    for (const change of [{ status: 'resigned' }, { status: 'locked' }, { isActive: 0 }, { disabled: true }, { banned: true }]) {
+      users.set('2', { ...original, ...change });
+      await expect(authorize(sessionId)).rejects.toThrow('403');
+      await expect(issue(viewer)).rejects.toThrow('403');
+    }
+    users.delete('2');
+    await expect(authorize(sessionId)).rejects.toThrow('403');
+    users.set('2', original);
+    grants.set('2', ['root']);
+    await expect(authorize(sessionId)).rejects.toThrow('403');
+  });
+
+  it('rechecks linked employment on every request', async () => {
+    const { sql, issue, exchange, authorize } = await fixture();
+    sql.exec("CREATE TABLE rd_org_directory_members(linked_user_id TEXT, active INTEGER); INSERT INTO rd_org_directory_members VALUES ('1', 1)");
+    const { sessionId } = await exchange(await issue());
+    expect((await authorize(sessionId)).status).toBe(204);
+    sql.exec('UPDATE rd_org_directory_members SET active=0');
+    await expect(authorize(sessionId)).rejects.toThrow('403');
+    await expect(issue()).rejects.toThrow('403');
+  });
+
+  it('validates original request headers and encodes live names for the response', async () => {
+    const { users, issue, exchange, authorize, call } = await fixture();
+    const { sessionId } = await exchange(await issue());
+    await expect(call('studioAuthorize', 'GET', undefined, internal)).rejects.toThrow('401');
+    await expect(authorize('0'.repeat(64))).rejects.toThrow('401');
+    for (const uri of [undefined, '../', '/a/../b', '/a/%2e%2E/b', '/%252e%252e', '//host', '/a\r\nb', '/%0d%0A']) {
+      await expect(authorize(sessionId, { 'x-original-uri': uri })).rejects.toThrow('403');
+    }
+    for (const method of [undefined, 'TRACE', 'CONNECT', 'GET\r\n']) {
+      await expect(authorize(sessionId, { 'x-original-method': method })).rejects.toThrow('403');
+    }
+    await expect(authorize(sessionId, { 'x-studio-artifact': 'alpha\r\n' })).rejects.toThrow('403');
+    const name = '设计\r\nX-Injected: unsafe';
+    users.get('1')!.nickname = name;
+    for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+      const result = await authorize(sessionId, { 'x-original-method': method, 'x-original-uri': '/api/items?q=%E6%B5%8B' });
+      expect(result.status).toBe(204);
+      expect(result.headers['X-Studio-Display-Name']).toBe(encodeURIComponent(name));
+      expect(result.headers).not.toHaveProperty('X-Injected');
+    }
+  });
+});
