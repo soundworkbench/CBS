@@ -450,13 +450,17 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
   }, [metadata, authError, displayMode, refreshTick, handleAuthFailure]);
 
   const roles = access?.roles ?? metadata?.roles ?? [];
+  const hasWriteAction = access?.actions
+    ? access.actions.some(a => a !== 'read' && !a.endsWith('.read') && !a.endsWith(':read'))
+    : true;
   const readOnly = Boolean(
     access?.readOnly ||
+    !hasWriteAction ||
     isPreviewSession() ||
     (roles.length > 0 && roles.every(isReadOnlyCrmRole)),
   );
-  const canEdit = canEditLead(roles);
-  const canApprove = canLeaderReassign(roles);
+  const canEdit = !readOnly && canEditLead(roles);
+  const canApprove = !readOnly && canLeaderReassign(roles);
   const canUseManagementView = Boolean(metadata?.views.includes('management'));
   const authorizedProductLines = access?.productLines ?? metadata?.productLines ?? [];
 
@@ -673,6 +677,8 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
           readOnly={readOnly}
           canEdit={canEdit}
           canApprove={canApprove}
+          roles={roles}
+          access={access}
           onOpenAccount={openFullDetail}
           onBack={() => {
             clearLinkedAccountId();

@@ -78,6 +78,7 @@ export function AccountContactsSection({
 
   const [revealedMap, setRevealedMap] = useState<Record<string, RevealedContactEntry>>({});
   const [revealingId, setRevealingId] = useState<string | null>(null);
+  const [copyingId, setCopyingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDepartContact, setPendingDepartContact] = useState<ContactRecord | null>(null);
   const [saving, setSaving] = useState(false);
@@ -86,6 +87,8 @@ export function AccountContactsSection({
 
   const activeAccountRef = useRef(accountId);
   activeAccountRef.current = accountId;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
 
   // Clear revealed secrets & drafts whenever switching account
   useEffect(() => {
@@ -98,6 +101,16 @@ export function AccountContactsSection({
     setError(null);
     setNotice(null);
   }, [accountId]);
+
+  // Immediately clear revealed plaintext and close write forms when permissions are revoked
+  useEffect(() => {
+    if (readOnly) {
+      setRevealedMap({});
+      setAddOpen(false);
+      setEditingId(null);
+      setPendingDepartContact(null);
+    }
+  }, [readOnly]);
 
   // Invalidate cached plaintext whenever a contact is removed or its version changes
   useEffect(() => {
@@ -262,11 +275,11 @@ export function AccountContactsSection({
     setNotice(null);
     try {
       const result = await revealContact(contact.id);
-      if (activeAccountRef.current !== requestedAccountId) return;
+      if (activeAccountRef.current !== requestedAccountId || readOnlyRef.current) return;
       setRevealedMap(prev => ({ ...prev, [contact.id]: { ...result, version: contact.version } }));
       setNotice(`已记录审计日志并展示「${contact.name}」明文联系方式。`);
     } catch (err) {
-      if (activeAccountRef.current !== requestedAccountId) return;
+      if (activeAccountRef.current !== requestedAccountId || readOnlyRef.current) return;
       setError(err instanceof CrmApiError ? err.message : '查看明文联系方式失败');
     } finally {
       setRevealingId(null);
@@ -274,22 +287,32 @@ export function AccountContactsSection({
   }
 
   async function handleCopy(contact: ContactRecord) {
-    const revealed = getValidRevealed(contact);
-    const parts = [
-      contact.name,
-      contact.title || '',
-      revealed?.phone ?? contact.phoneMasked ?? '',
-      revealed?.imHandle ?? contact.imHandleMasked ?? '',
-      revealed?.email ?? contact.emailMasked ?? '',
-    ].filter(Boolean);
-    const text = parts.join(' / ');
+    if (readOnly || copyingId) return;
+    const requestedAccountId = accountId;
+    setCopyingId(contact.id);
+    setError(null);
+    setNotice(null);
     try {
+      // Every copy goes through server-side permission & audit verification.
+      const audited = await revealContact(contact.id);
+      if (activeAccountRef.current !== requestedAccountId || readOnlyRef.current) return;
+      const parts = [
+        contact.name,
+        contact.title || '',
+        audited.phone ?? '',
+        audited.imHandle ?? '',
+        audited.email ?? '',
+      ].filter(Boolean);
+      const text = parts.join(' / ');
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
       }
-      setNotice(`已复制「${contact.name}」联系方式。`);
-    } catch {
-      setNotice(`联系方式：${text}`);
+      setNotice(`已记录审计日志并复制「${contact.name}」联系方式。`);
+    } catch (err) {
+      if (activeAccountRef.current !== requestedAccountId || readOnlyRef.current) return;
+      setError(err instanceof CrmApiError ? err.message : '复制联系方式失败，请确认查看权限');
+    } finally {
+      setCopyingId(null);
     }
   }
 
@@ -297,7 +320,7 @@ export function AccountContactsSection({
     <section className="sw-crm-drawer-section" data-slot="account-contacts-section" aria-label="关联联系人">
       <div className="sw-crm-drawer-heading">
         <span>关联联系人（{contacts.length}）</span>
-        {!writeDisabled && (
+        {!writeDisabled && (contacts.length > 0 || addOpen) && (
           <Button
             type="button"
             variant="outline"
@@ -425,9 +448,23 @@ export function AccountContactsSection({
       )}
 
       {loading ? (
-        <div className="sw-crm-cell-sub">正在加载关联联系人…</div>
+        <p className="sw-rc-rel-empty-text">正在加载关联联系人…</p>
       ) : contacts.length === 0 ? (
-        <div className="sw-crm-cell-sub">暂无关联联系人，可点击右上角「+ 添加联系人」快速补录。</div>
+        !writeDisabled ? (
+          <button
+            type="button"
+            className="sw-rc-rel-empty-btn"
+            data-slot="contacts-empty-action"
+            onClick={() => {
+              setAddOpen(true);
+              setError(null);
+            }}
+          >
+            + 添加联系人
+          </button>
+        ) : (
+          <p className="sw-rc-rel-empty-text">暂无关联联系人</p>
+        )
       ) : (
         <div className="sw-crm-contact-list">
           {contacts.map(contact => {
@@ -457,38 +494,41 @@ export function AccountContactsSection({
                   </div>
                   <div className="sw-crm-contact-actions">
                     {!readOnly && known.length > 0 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={revealed ? '隐藏明文' : '查看明文'}
-                        title={revealed ? '隐藏明文' : '查看明文（记入审计）'}
-                        disabled={revealingId === contact.id}
-                        onClick={() => {
-                          if (revealed) {
-                            setRevealedMap(prev => {
-                              const next = { ...prev };
-                              delete next[contact.id];
-                              return next;
-                            });
-                          } else {
-                            void handleReveal(contact);
-                          }
-                        }}
-                      >
-                        {revealed ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
-                      </Button>
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={revealed ? '隐藏明文' : '查看明文'}
+                          title={revealed ? '隐藏明文' : '查看明文（记入审计）'}
+                          disabled={revealingId === contact.id}
+                          onClick={() => {
+                            if (revealed) {
+                              setRevealedMap(prev => {
+                                const next = { ...prev };
+                                delete next[contact.id];
+                                return next;
+                              });
+                            } else {
+                              void handleReveal(contact);
+                            }
+                          }}
+                        >
+                          {revealed ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="复制"
+                          title="复制联系方式（记入审计）"
+                          disabled={copyingId === contact.id}
+                          onClick={() => void handleCopy(contact)}
+                        >
+                          <Copy size={14} aria-hidden />
+                        </Button>
+                      </>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="复制"
-                      title="复制联系方式"
-                      onClick={() => void handleCopy(contact)}
-                    >
-                      <Copy size={14} aria-hidden />
-                    </Button>
                     {!writeDisabled && (
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild data-slot="button">

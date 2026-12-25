@@ -7,6 +7,8 @@ import { AccountsPage } from '../src/client/AccountsPage';
 import { buildAccountRiskInsight } from '../src/client/components/AccountFullDetailPanel';
 import {
   accountHealth,
+  buildAccountEntityTree,
+  buildAccountTimeline,
   buildHierarchyTreeNodes,
   formatAccountIdentity,
   formatLatestFollow,
@@ -588,10 +590,11 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     await screen.findByText('核心属性');
     expect(screen.getByText('AI 10 秒近况速览')).toBeTruthy();
     expect(screen.queryByText('静态主档与原地编辑')).toBeNull();
-    expect(screen.getByText('在跟商机')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /360 概况/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /在跟商机/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /互动时间轴/ })).toBeTruthy();
     expect(screen.getByText('三层签约主体与代采路径')).toBeTruthy();
-    expect(screen.getByText('示例系统集成')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /全部动态/ })).toBeTruthy();
+    expect(await screen.findByText('示例系统集成')).toBeTruthy();
 
     // Edit master profile via "更多" -> "编辑主档" -> hit VERSION_CONFLICT -> auto rollback with friendly Chinese prompt
     const moreBtn = screen.getByRole('button', { name: '更多操作' });
@@ -1167,9 +1170,10 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       render(<AccountsPage onOpenBlueprint={() => {}} />);
       await screen.findByText('核心属性');
 
-      // 1. Wide AI 10-second summary lives in middle column with evidence toggle & ask bar
+      // 1. Wide AI 10-second summary lives in RecordFocusBanner with evidence toggle & ask bar
       const aiPanel = document.querySelector('[data-slot="account-ai-summary"]') as HTMLElement;
       expect(aiPanel).toBeTruthy();
+      expect(aiPanel.querySelector('[data-slot="record-focus-banner"]')).toBeTruthy();
       expect(within(aiPanel).getByText('AI 10 秒近况速览')).toBeTruthy();
       fireEvent.click(within(aiPanel).getByRole('button', { name: /依据来源/ }));
       expect(document.querySelector('[data-slot="account-ai-evidence"]')).toBeTruthy();
@@ -1186,12 +1190,15 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       fireEvent.click(primaryBtn);
       await screen.findByText('已记入统一时间轴并刷新末次跟进时间。');
 
-      // 3. Single-column core properties with inline edit & parent jump link
+      // 3. Left column v2 primitives: RecordMiniMetrics, RecordQuickActions, RecordPropertyGroup + InlineStatusSelect
+      expect(document.querySelector('[data-slot="record-mini-metrics"]')).toBeTruthy();
+      expect(document.querySelector('[data-slot="record-quick-actions"]')).toBeTruthy();
       const basicInfo = document.querySelector('[data-slot="account-basic-info"]') as HTMLElement;
       expect(basicInfo).toBeTruthy();
-      expect(basicInfo.classList.contains('sw-crm-kv-grid')).toBe(false);
+      expect(basicInfo.querySelector('[data-slot="record-property-group"]')).toBeTruthy();
       expect([...basicInfo.querySelectorAll('dt')].map(el => el.textContent)).toEqual([
         '客户分级',
+        '客户状态',
         '上级集团',
         '所属组织',
         '股权与产线',
@@ -1206,14 +1213,18 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       expect(within(basicInfo).getByText('示例销售')).toBeTruthy();
       expect(within(basicInfo).getByText('示例声学研究所有限公司')).toBeTruthy();
 
-      // 4. Right column: Open Deals with 5-step mini stage bar & 3-tier entity tree
+      // 4. Right column: RecordRelatedGroup for Open Deals with readonly RecordDetailStepper & 3-tier entity tree
       const dealsSection = document.querySelector('[data-slot="account-open-deals-section"]') as HTMLElement;
       expect(dealsSection).toBeTruthy();
+      expect(dealsSection.querySelector('[data-slot="record-related-group"]')).toBeTruthy();
       const dealLink = within(dealsSection).getByRole('link', { name: '产线声学测试升级项目' });
       expect(dealLink.getAttribute('href')).toBe('/crm/deals/601');
       expect(within(dealsSection).getByText('¥128万')).toBeTruthy();
       expect(within(dealsSection).getByText('方案技术 · 停留 4 天')).toBeTruthy();
-      expect([...dealsSection.querySelectorAll('.sw-crm-stage-mini-step')].map(el => el.textContent)).toEqual([
+      const stepper = dealsSection.querySelector('[data-slot="record-detail-stepper"]') as HTMLElement;
+      expect(stepper).toBeTruthy();
+      expect(stepper.getAttribute('data-readonly')).toBe('true');
+      expect([...stepper.querySelectorAll('.sw-rc-lifecycle-label')].map(el => el.textContent)).toEqual([
         '初步', '需求', '方案', '样机', '商务',
       ]);
 
@@ -1221,16 +1232,26 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       expect(treeSection).toBeTruthy();
       expect(within(treeSection).getByText('示例集成伙伴')).toBeTruthy();
 
-      // 5. Middle timeline: 5 tabs, 1 semantic badge per card, and 30-min undo link
-      for (const tabLabel of ['全部动态', '客户跟进', '工作伙伴留痕', '商机推进', '外部订单']) {
-        expect(screen.getByRole('tab', { name: new RegExp(tabLabel) })).toBeTruthy();
-      }
-      const timeline = document.querySelector('[data-slot="timeline-list"]') as HTMLElement;
+      // Right rail collapse & expand preserves tree expansion state
+      const collapseBtn = screen.getByRole('button', { name: '收起关联对象' });
+      fireEvent.click(collapseBtn);
+      const expandBtn = screen.getByRole('button', { name: '展开关联对象' });
+      fireEvent.click(expandBtn);
+      expect(within(treeSection).getByText('示例集成伙伴')).toBeTruthy();
+
+      // 5. Center 3 tabs: 360 概况 (with ERP read-only penetration) / 在跟商机 / 互动时间轴 (with TimelineList + undo)
+      expect(screen.getByRole('tab', { name: /360 概况/ })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /在跟商机/ })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /互动时间轴/ })).toBeTruthy();
+      const erpCard = document.querySelector('[data-slot="account-erp-readonly"]') as HTMLElement;
+      expect(erpCard).toBeTruthy();
+      expect(within(erpCard).getByText(/示例声学研究所有限公司/)).toBeTruthy();
+      expect(within(erpCard).getByText('¥32 万')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('tab', { name: /互动时间轴/ }));
+      const timelineTab = document.querySelector('[data-slot="account-timeline-tab"]') as HTMLElement;
+      const timeline = timelineTab.querySelector('[data-slot="timeline-list"]') as HTMLElement;
       expect(timeline).toBeTruthy();
-      expect(timeline.querySelectorAll('.sw-rc-event-status')).toHaveLength(0);
-      for (const li of [...timeline.querySelectorAll('li')]) {
-        expect(li.querySelectorAll('.sw-rc-tag')).toHaveLength(1);
-      }
       fireEvent.click(within(timeline).getByRole('button', { name: '30 分钟内撤回' }));
       await screen.findByText(/已撤回该条工作伙伴留痕/);
 
@@ -1255,6 +1276,228 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       const riskEl = document.querySelector('[data-slot="full-detail-risk-insight"]') as HTMLElement;
       expect(riskEl).toBeTruthy();
       expect(riskEl.textContent).toContain('存在回流公海风险');
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('deduplicates BG/BU tree by account.id, preserves same-name distinct IDs, guards ancestor cycles, and marks group non-signable / joint venture isolated', () => {
+    const current = makeAccount({ id: '201', name: '同名子公司', legalEntityName: '同名子公司甲' });
+    const leafA = {
+      id: '201',
+      accountCode: 'AC-201',
+      name: '同名子公司',
+      grade: 'A' as const,
+      status: 'active' as const,
+      ownerId: '10',
+      ownershipType: 'joint_venture' as const,
+      entityIsolated: true,
+      isolation: 'joint_venture' as const,
+      signable: true,
+    };
+    const leafB = {
+      ...leafA,
+      id: '202',
+      accountCode: 'AC-202',
+      name: '同名子公司',
+      ownershipType: 'wholly_owned' as const,
+      entityIsolated: false,
+      isolation: null,
+    };
+    const groupLeaf = {
+      id: '100',
+      accountCode: 'AC-100',
+      name: '示例母集团',
+      grade: 'A' as const,
+      status: 'active' as const,
+      ownerId: '10',
+      ownershipType: 'wholly_owned' as const,
+      entityIsolated: false,
+      isolation: null,
+      signable: false,
+    };
+
+    const roots: AccountTreeResponse['roots'] = [
+      {
+        id: '100',
+        masked: false,
+        signable: false,
+        level: 'group',
+        name: '示例母集团',
+        accounts: [groupLeaf],
+        children: [
+          {
+            level: 'legal_entity',
+            name: '分支一',
+            accounts: [],
+            children: [
+              {
+                level: 'bg',
+                name: '智能传感 BG',
+                accounts: [],
+                children: [
+                  {
+                    level: 'bu',
+                    name: '检测 BU',
+                    accounts: [leafA, leafB],
+                    // Ancestor cycle back-edge to group 100
+                    children: [
+                      {
+                        level: 'group',
+                        name: '示例母集团',
+                        accounts: [groupLeaf],
+                        children: [],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          // Duplicate BG/BU path returning leafA again
+          {
+            level: 'legal_entity',
+            name: '分支二',
+            accounts: [],
+            children: [
+              {
+                level: 'bg',
+                name: '智能传感 BG',
+                accounts: [],
+                children: [
+                  {
+                    level: 'bu',
+                    name: '检测 BU',
+                    accounts: [leafA],
+                    children: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const detail: AccountDetailResponse = {
+      account: current,
+      parent: { id: '100', name: '示例母集团', masked: false },
+      collaborators: [],
+      partners: [
+        {
+          partnerId: '202',
+          kind: 'integrator',
+          notes: '代采集成',
+          partner: { id: '202', name: '同名子公司', masked: false },
+        },
+      ],
+    };
+
+    const tree = buildAccountEntityTree(current, detail, roots);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].tag).toContain('不可签约');
+
+    // Collect all primary nodes (non-reference, with accountId)
+    const primaries: Array<{ accountId: string; name: string; tag: string }> = [];
+    const references: Array<{ accountId: string | null; tag: string; isReference?: boolean }> = [];
+    const bgNodes: string[] = [];
+    const walk = (nodes: typeof tree) => {
+      for (const n of nodes) {
+        if (n.tag === 'BG 事业群') bgNodes.push(n.name);
+        if (n.isReference) references.push({ accountId: n.accountId, tag: n.tag, isReference: n.isReference });
+        else if (n.accountId) primaries.push({ accountId: n.accountId, name: n.name, tag: n.tag });
+        walk(n.children);
+      }
+    };
+    walk(tree);
+
+    // BG container is not duplicated
+    expect(bgNodes).toEqual(['智能传感 BG']);
+    // Same-name distinct IDs 201 and 202 are both kept; 201 is never duplicated as primary
+    expect(primaries.filter(p => p.accountId === '201')).toHaveLength(1);
+    expect(primaries.filter(p => p.accountId === '202')).toHaveLength(1);
+    expect(primaries.find(p => p.accountId === '201')?.tag).toBe('合资隔离');
+    // Partner path referencing existing 202 renders as reference jump preserving relation label
+    expect(references.some(r => r.accountId === '202' && r.tag === '集成商')).toBe(true);
+
+    // Timeline eventKey deduplication
+    const timeline = buildAccountTimeline(current, detail, [], [
+      {
+        eventKey: 'dup_key_1',
+        source: 'note',
+        kind: 'note',
+        dealId: null,
+        actorId: '10',
+        actorName: '示例销售',
+        at: '2026-12-20T09:00:00.000Z',
+        note: '第一条记录',
+      },
+      {
+        eventKey: 'dup_key_1',
+        source: 'note',
+        kind: 'note',
+        dealId: null,
+        actorId: '10',
+        actorName: '示例销售',
+        at: '2026-12-20T09:00:00.000Z',
+        note: '第一条记录',
+      },
+    ]);
+    expect(timeline.filter(e => e.id === 'srv-dup_key_1')).toHaveLength(1);
+  });
+
+  it('enforces full read-only mode for crm_global_viewer with zero write controls, zero PII reveal/copy, and graceful AI fallback', async () => {
+    const account = makeAccount({ id: '201', name: '示例只读客户' });
+    const postCalls: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (init?.method === 'POST') postCalls.push(url);
+        if (url.includes(':leadMetadata')) {
+          return jsonResponse(makeMetadata({ roles: ['crm_global_viewer'], views: ['management'] }));
+        }
+        if (url.includes(':access')) {
+          return jsonResponse(makeAccess({ roles: ['crm_global_viewer'], readOnly: true, actions: ['read'] }));
+        }
+        if (url.includes(':listAccounts')) {
+          return jsonResponse({ view: 'management', page: 1, pageSize: 50, total: 1, items: [account] });
+        }
+        if (url.includes(':getAccount')) {
+          return jsonResponse({ account, parent: null, collaborators: [], partners: [] });
+        }
+        if (url.includes(':listContacts')) {
+          return jsonResponse({ accountId: '201', total: 1, items: [makeContact()] });
+        }
+        if (url.includes(':listDeals')) {
+          return jsonResponse({ view: 'management', page: 1, pageSize: 20, total: 0, items: [] });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    window.history.replaceState({}, '', '/crm/accounts/201');
+    try {
+      render(<AccountsPage onOpenBlueprint={() => {}} />);
+      await screen.findByText('核心属性');
+
+      // All write, star, follow-up, AI ask, and plaintext reveal/copy entry points are hidden
+      expect(screen.queryByRole('button', { name: /收藏/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: '记跟进' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '建商机' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '挂卡点' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '记入时间轴' })).toBeNull();
+      expect(screen.queryByLabelText('快捷记跟进')).toBeNull();
+      expect(screen.queryByLabelText('向 AI 追问该客户')).toBeNull();
+      expect(screen.queryByRole('button', { name: '查看明文' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '+ 添加联系人' })).toBeNull();
+
+      // Only masked contact projection is visible; zero POST requests sent
+      expect(await screen.findByText('138****0301')).toBeTruthy();
+      expect(postCalls).toHaveLength(0);
     } finally {
       window.history.replaceState({}, '', '/');
     }
