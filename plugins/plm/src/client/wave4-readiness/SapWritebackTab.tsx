@@ -1,8 +1,8 @@
 import { errorText } from '../api/feedback';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import { CollectionView, StatusPill, Textarea, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useMemo, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -37,6 +37,14 @@ import {
   TEXT_SECONDARY,
   TEXTAREA_STYLE,
 } from './wave4ReadinessStyles';
+
+const SAP_STATUS_TONE: Record<SapWritebackStatus, 'ok' | 'info' | 'warn' | 'danger' | 'quiet'> = {
+  draft: 'quiet',
+  validated: 'info',
+  approved_for_dryrun: 'warn',
+  dryrun_passed: 'ok',
+  blocked: 'danger',
+};
 
 function displayRoles(text: string) {
   return text.replace(/\brd_builder\b/g, '系统管理员').replace(/\badmin\b/g, '平台管理员')
@@ -164,55 +172,53 @@ export function SapWritebackTab({
     }
   };
 
-  const columns = useMemo<WorkbenchColumn<SapWritebackStagingRecord>[]>(() => [
+  useLayoutEffect(() => { ensureKitRecordsStyles(); }, []);
+
+  const columns = useMemo<readonly CollectionColumnOption<SapWritebackStagingRecord>[]>(() => [
     {
       key: 'staging_code',
-      header: '预演单号',
-      cell: (rec) => (
-        <span style={{ fontFamily: 'monospace', fontWeight: 600, color: TEXT_PRIMARY }}>
-          {rec.staging_code}
-        </span>
-      ),
+      label: '预演单号',
+      primary: true,
+      minWidth: 168,
+      filter: true,
+      filterValueGetter: (rec) => rec.staging_code,
+      render: (rec) => <span style={{ fontFamily: 'monospace', fontWeight: 600, color: TEXT_PRIMARY }}>{rec.staging_code}</span>,
     },
     {
       key: 'operation_type',
-      header: '操作类型',
-      cell: (rec) => (
-        <span style={{ color: TEXT_PRIMARY }}>
-          {SAP_WRITEBACK_OPERATION_LABELS[rec.operation_type] ?? '其他操作'}
-        </span>
-      ),
+      label: '操作类型',
+      width: 136,
+      minWidth: 120,
+      filter: true,
+      filterValueGetter: (rec) => SAP_WRITEBACK_OPERATION_LABELS[rec.operation_type] ?? '其他操作',
+      render: (rec) => <span style={{ color: TEXT_PRIMARY }}>{SAP_WRITEBACK_OPERATION_LABELS[rec.operation_type] ?? '其他操作'}</span>,
     },
     {
       key: 'target_sap_code',
-      header: '目标料号',
-      cell: (rec) => (
-        <span style={{ fontFamily: 'monospace', color: TEXT_PRIMARY }}>
-          {rec.target_sap_code}
-        </span>
-      ),
+      label: '目标料号',
+      width: 124,
+      minWidth: 112,
+      filter: true,
+      filterValueGetter: (rec) => rec.target_sap_code,
+      render: (rec) => <span style={{ fontFamily: 'monospace', color: TEXT_PRIMARY }}>{rec.target_sap_code}</span>,
     },
     {
       key: 'status',
-      header: '状态',
-      cell: (rec) => (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: '50%',
-              background: SAP_STATUS_DOT_COLOR[rec.status],
-            }}
-          />
-          {SAP_WRITEBACK_STATUS_LABELS[rec.status] ?? '状态未知'}
-        </span>
-      ),
+      label: '状态',
+      width: 120,
+      minWidth: 108,
+      filter: true,
+      filterValueGetter: (rec) => SAP_WRITEBACK_STATUS_LABELS[rec.status] ?? '状态未知',
+      render: (rec) => <StatusPill tone={SAP_STATUS_TONE[rec.status] ?? 'quiet'}>{SAP_WRITEBACK_STATUS_LABELS[rec.status] ?? '状态未知'}</StatusPill>,
     },
     {
       key: 'validation',
-      header: '校验结果',
-      cell: (rec) => {
+      label: '校验结果',
+      width: 116,
+      minWidth: 104,
+      filter: true,
+      filterValueGetter: (rec) => `${rec.validation_errors_json.filter((e) => e.severity === 'error').length} 项阻断`,
+      render: (rec) => {
         const errCount = rec.validation_errors_json.filter((e) => e.severity === 'error').length;
         return errCount > 0 ? (
           <span style={{ fontSize: 12, color: 'var(--cs-danger-fg)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -227,8 +233,11 @@ export function SapWritebackTab({
     },
     {
       key: 'actors',
-      header: '提交人 / 双签审批',
-      cell: (rec) => (
+      label: '提交人 / 双签审批',
+      minWidth: 180,
+      filter: true,
+      filterValueGetter: (rec) => `${displayRoles(rec.submitted_by_name)} ${displayRoles(rec.approved_by_name ?? '')}`,
+      render: (rec) => (
         <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>
           <div>提交：{displayRoles(rec.submitted_by_name)}</div>
           <div>审批：{displayRoles(rec.approved_by_name ?? '待其他审批人复核')}</div>
@@ -237,65 +246,36 @@ export function SapWritebackTab({
     },
     {
       key: 'actions',
-      header: '操作',
-      cell: (rec) => (
+      label: '操作',
+      minWidth: 230,
+      render: (rec) => (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => setSelectedId(rec.id)}
-            style={BTN_SECONDARY_STYLE}
-          >
+          <button type="button" onClick={() => setSelectedId(rec.id)} style={BTN_SECONDARY_STYLE}>
             <Eye size={13} /> 差异详情
           </button>
           {rec.status !== 'dryrun_passed' && (
-            <button
-              type="button"
-              disabled={busyId === rec.id}
-              onClick={() => void runRowAction(rec, onRevalidate)}
-              style={BTN_SECONDARY_STYLE}
-            >
+            <button type="button" disabled={busyId === rec.id} onClick={() => void runRowAction(rec, onRevalidate)} style={BTN_SECONDARY_STYLE}>
               重新预检
             </button>
           )}
-          {rec.status === 'validated' &&
-            (data?.permissions?.canApproveSapWriteback &&
-            rec.submitted_by_user_id !== data.permissions.currentUserId ? (
-              <button
-                type="button"
-                disabled={busyId === rec.id}
-                onClick={() => void runRowAction(rec, onApprove)}
-                style={BTN_PRIMARY_STYLE}
-              >
-                <ShieldCheck size={13} /> 双签审批
-              </button>
-            ) : (
-              <span
-                data-testid={`sap-approve-locked-${rec.id}`}
-                style={{ fontSize: 12, color: TEXT_MUTED, alignSelf: 'center' }}
-              >
-                {rec.submitted_by_user_id === data?.permissions?.currentUserId
-                  ? '提交人不能审批自己的预演单'
-                  : '仅系统管理员或平台管理员可审批'}
-              </span>
-            ))}
-          {rec.status === 'approved_for_dryrun' &&
-            (data?.permissions?.canExecuteDryRun ? (
-              <button
-                type="button"
-                disabled={busyId === rec.id}
-                onClick={() => void runRowAction(rec, onDryRun)}
-                style={BTN_PRIMARY_STYLE}
-              >
-                <Play size={13} /> 执行只读预演
-              </button>
-            ) : (
-              <span
-                data-testid={`sap-dryrun-locked-${rec.id}`}
-                style={{ fontSize: 12, color: TEXT_MUTED, alignSelf: 'center' }}
-              >
-                仅系统管理员或平台管理员可执行预演
-              </span>
-            ))}
+          {rec.status === 'validated' && (data?.permissions?.canApproveSapWriteback && rec.submitted_by_user_id !== data.permissions.currentUserId ? (
+            <button type="button" disabled={busyId === rec.id} onClick={() => void runRowAction(rec, onApprove)} style={BTN_PRIMARY_STYLE}>
+              <ShieldCheck size={13} /> 双签审批
+            </button>
+          ) : (
+            <span data-testid={`sap-approve-locked-${rec.id}`} style={{ fontSize: 12, color: TEXT_MUTED, alignSelf: 'center' }}>
+              {rec.submitted_by_user_id === data?.permissions?.currentUserId ? '提交人不能审批自己的预演单' : '仅系统管理员或平台管理员可审批'}
+            </span>
+          ))}
+          {rec.status === 'approved_for_dryrun' && (data?.permissions?.canExecuteDryRun ? (
+            <button type="button" disabled={busyId === rec.id} onClick={() => void runRowAction(rec, onDryRun)} style={BTN_PRIMARY_STYLE}>
+              <Play size={13} /> 执行只读预演
+            </button>
+          ) : (
+            <span data-testid={`sap-dryrun-locked-${rec.id}`} style={{ fontSize: 12, color: TEXT_MUTED, alignSelf: 'center' }}>
+              仅系统管理员或平台管理员可执行预演
+            </span>
+          ))}
         </div>
       ),
     },
@@ -495,19 +475,22 @@ export function SapWritebackTab({
       )}
 
       {/* Staging Queue Table */}
-      <div style={{ ...CARD_STYLE, padding: 0, overflowX: 'auto' }}>
-        <WorkbenchDataTable
-          label="SAP 预演队列"
-          rows={rows}
-          columns={columns}
-          rowKey={(rec) => rec.id}
-          selected={(rec) => selectedRecord?.id === rec.id}
-          loading={loading && rows.length === 0}
-          toolbar={null}
-          pagination={null}
-          empty="暂无预演队列记录，可点击上方按钮新建本地只读预演单。"
-        />
-      </div>
+      <CollectionView<SapWritebackStagingRecord>
+        label="SAP 预演队列"
+        items={rows}
+        columns={columns}
+        getItemId={(rec) => String(rec.id)}
+        activeId={selectedRecord ? String(selectedRecord.id) : null}
+        onActiveIdChange={(id) => setSelectedId(id ? Number(id) : null)}
+        modes={['list']}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+        loading={loading && rows.length === 0}
+        emptyTitle="暂无预演队列记录，可点击上方按钮新建本地只读预演单。"
+      />
 
       {/* Selected Staging Diff & Validation Detail Panel */}
       {selectedRecord && <SapWritebackDetailCard record={selectedRecord} />}

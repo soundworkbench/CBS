@@ -71,14 +71,16 @@ it('previews visibility and order and sends the current version with a save', as
   const preview = within(await screen.findByLabelText('台账预览'));
   expect(screen.getByLabelText('显示项目').hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByLabelText('显示产品线'));
-  expect(preview.queryByText('产品线')).toBeNull();
+  await waitFor(() => expect(preview.queryByText('产品线')).toBeNull());
   fireEvent.click(screen.getByLabelText('下移项目类别'));
-  expect(preview.getAllByRole('columnheader').slice(0, 4).map(h => h.textContent)).toEqual(['项目', '项目等级', '阶段', '项目类别']);
+  await waitFor(() =>
+    expect(preview.getAllByRole('columnheader').slice(0, 4).map(h => h.textContent?.trim())).toEqual(['项目', '项目等级', '阶段', '项目类别']),
+  );
   fireEvent.click(screen.getByText('保存为全员默认'));
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
     url: 'plmWorkbench:adminConfigChange', method: 'POST', data: expect.objectContaining({ module: 'projects', version: 5 }),
   })));
-  expect(await screen.findByRole('status')).toBeTruthy();
+  expect(await screen.findByText(/已更新项目清单/)).toBeTruthy();
 });
 
 function Sample() {

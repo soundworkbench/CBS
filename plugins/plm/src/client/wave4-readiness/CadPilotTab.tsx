@@ -1,7 +1,8 @@
 import { errorText } from '../api/feedback';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import { CollectionView, StatusPill, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useMemo, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Laptop,
@@ -24,7 +25,6 @@ import {
   BORDER_SUBTLE,
   BTN_PRIMARY_STYLE,
   BTN_SECONDARY_STYLE,
-  CAD_STATUS_DOT_COLOR,
   CARD_STYLE,
   formatShortDateTime,
   INPUT_STYLE,
@@ -34,6 +34,13 @@ import {
   TEXT_PRIMARY,
   TEXT_SECONDARY,
 } from './wave4ReadinessStyles';
+
+const CAD_STATUS_TONE: Record<CadPilotStatus, 'ok' | 'info' | 'warn' | 'danger' | 'quiet'> = {
+  pilot_verified: 'ok',
+  online: 'info',
+  registered: 'quiet',
+  offline: 'warn',
+};
 
 export interface CadPilotTabProps {
   dashboard: CadPilotDashboardResponse | null;
@@ -130,32 +137,39 @@ export function CadPilotTab({
 
   const rows = dashboard?.rows ?? [];
 
-  const columns = useMemo<WorkbenchColumn<CadPilotAgentRecord>[]>(() => [
+  useLayoutEffect(() => { ensureKitRecordsStyles(); }, []);
+
+  const columns = useMemo<readonly CollectionColumnOption<CadPilotAgentRecord>[]>(() => [
     {
       key: 'agent',
-      header: '客户端编号 / 工位代号',
-      cell: (agent) => (
+      label: '客户端编号 / 工位代号',
+      primary: true,
+      minWidth: 168,
+      filter: true,
+      filterValueGetter: (agent) => `${agent.agent_code} ${agent.workstation_alias}`,
+      render: (agent) => (
         <div>
-          <div style={{ fontFamily: 'monospace', fontWeight: 600, color: TEXT_PRIMARY }}>
-            {agent.agent_code}
-          </div>
+          <div style={{ fontFamily: 'monospace', fontWeight: 600, color: TEXT_PRIMARY }}>{agent.agent_code}</div>
           <div style={{ fontSize: 12, color: TEXT_MUTED }}>{agent.workstation_alias}</div>
         </div>
       ),
     },
     {
       key: 'cad_tool',
-      header: 'CAD 工具',
-      cell: (agent) => (
-        <span style={{ color: TEXT_PRIMARY }}>
-          {CAD_PILOT_TOOL_LABELS[agent.cad_tool] ?? '其他设计软件'}
-        </span>
-      ),
+      label: 'CAD 工具',
+      width: 170,
+      minWidth: 150,
+      filter: true,
+      filterValueGetter: (agent) => CAD_PILOT_TOOL_LABELS[agent.cad_tool] ?? '其他设计软件',
+      render: (agent) => <span style={{ color: TEXT_PRIMARY }}>{CAD_PILOT_TOOL_LABELS[agent.cad_tool] ?? '其他设计软件'}</span>,
     },
     {
       key: 'env',
-      header: '环境版本',
-      cell: (agent) => (
+      label: '环境版本',
+      minWidth: 190,
+      filter: true,
+      filterValueGetter: (agent) => `${agent.os_version || ''} ${agent.cad_version || ''} ${agent.plugin_version || ''}`,
+      render: (agent) => (
         <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>
           <div>操作系统：{agent.os_version || '—'}</div>
           <div>软件：{agent.cad_version || '—'} · 插件：{agent.plugin_version || '—'}</div>
@@ -164,20 +178,13 @@ export function CadPilotTab({
     },
     {
       key: 'status',
-      header: '状态 / 最近连接',
-      cell: (agent) => (
+      label: '状态 / 最近连接',
+      minWidth: 240,
+      filter: true,
+      filterValueGetter: (agent) => `${statusLabels[agent.status] ?? '状态未知'} ${agent.verified_by_name ?? ''}`,
+      render: (agent) => (
         <div style={{ fontSize: 12 }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: TEXT_PRIMARY }}>
-            <span
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                background: CAD_STATUS_DOT_COLOR[agent.status],
-              }}
-            />
-            {statusLabels[agent.status] ?? '状态未知'}
-          </div>
+          <StatusPill tone={CAD_STATUS_TONE[agent.status] ?? 'quiet'}>{statusLabels[agent.status] ?? '状态未知'}</StatusPill>
           <div style={{ color: TEXT_MUTED, marginTop: 2 }}>
             最近连接：{formatShortDateTime(agent.last_heartbeat_at)} · 元器件库访问：
             {agent.reported_db_view_ok ? '通过' : '未上报'} / 文件检入：
@@ -191,17 +198,16 @@ export function CadPilotTab({
     },
     {
       key: 'verify',
-      header: '工位验收',
-      cell: (agent) => (
+      label: '工位验收',
+      minWidth: 220,
+      render: (agent) => (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           {dashboard?.permissions?.canVerifyCadPilot ? (
             <>
               <button
                 type="button"
                 disabled={busyId === agent.id}
-                onClick={() =>
-                  void handleToggle(agent, { db_view_verified: !agent.db_view_verified })
-                }
+                onClick={() => void handleToggle(agent, { db_view_verified: !agent.db_view_verified })}
                 style={{
                   ...BTN_SECONDARY_STYLE,
                   borderColor: agent.db_view_verified ? 'var(--border)' : BORDER_SUBTLE,
@@ -214,11 +220,7 @@ export function CadPilotTab({
               <button
                 type="button"
                 disabled={busyId === agent.id}
-                onClick={() =>
-                  void handleToggle(agent, {
-                    checkin_smoke_passed: !agent.checkin_smoke_passed,
-                  })
-                }
+                onClick={() => void handleToggle(agent, { checkin_smoke_passed: !agent.checkin_smoke_passed })}
                 style={{
                   ...BTN_SECONDARY_STYLE,
                   borderColor: agent.checkin_smoke_passed ? 'var(--border)' : BORDER_SUBTLE,
@@ -230,10 +232,7 @@ export function CadPilotTab({
               </button>
             </>
           ) : (
-            <span
-              data-testid={`cad-verify-locked-${agent.id}`}
-              style={{ fontSize: 12, color: TEXT_MUTED }}
-            >
+            <span data-testid={`cad-verify-locked-${agent.id}`} style={{ fontSize: 12, color: TEXT_MUTED }}>
               仅系统管理员或平台管理员可验收
             </span>
           )}
@@ -457,18 +456,20 @@ export function CadPilotTab({
       )}
 
       {/* Pilot Agent Ledger Table */}
-      <div style={{ ...CARD_STYLE, padding: 0, overflowX: 'auto' }}>
-        <WorkbenchDataTable
-          label="CAD 试点工位台账"
-          rows={rows}
-          columns={columns}
-          rowKey={(agent) => agent.id}
-          loading={loading && rows.length === 0}
-          toolbar={null}
-          pagination={null}
-          empty="暂无已登记的 Windows 实机试点工位。"
-        />
-      </div>
+      <CollectionView<CadPilotAgentRecord>
+        label="CAD 试点工位台账"
+        items={rows}
+        columns={columns}
+        getItemId={(agent) => String(agent.id)}
+        modes={['list']}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+        loading={loading && rows.length === 0}
+        emptyTitle="暂无已登记的 Windows 实机试点工位。"
+      />
 
       {/* Windows One-Click Diagnostic & Heartbeat Guide */}
       <div style={CARD_STYLE}>

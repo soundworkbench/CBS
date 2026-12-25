@@ -1,16 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Button,
+  CollectionView,
   Input,
   StatusPill,
   Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import {
   ArrowDown,
   ArrowUp,
@@ -771,6 +768,115 @@ export function PlmCategoryConfigPanel() {
     }
   };
 
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
+  const templateColumns = useMemo<readonly CollectionColumnOption<ParamTemplateRecord>[]>(() => [
+    {
+      key: 'param_key',
+      label: '参数键',
+      primary: true,
+      minWidth: 130,
+      filter: true,
+      filterValueGetter: (tpl) => tpl.param_key,
+      render: (tpl) => <span className="font-mono text-xs">{tpl.param_key}</span>,
+    },
+    {
+      key: 'param_label',
+      label: '名称',
+      minWidth: 130,
+      filter: true,
+      filterValueGetter: (tpl) => tpl.param_label,
+      render: (tpl) => tpl.param_label,
+    },
+    {
+      key: 'data_type',
+      label: '类型',
+      width: 110,
+      minWidth: 100,
+      filter: true,
+      filterValueGetter: (tpl) => DATA_TYPE_LABELS[tpl.data_type],
+      render: (tpl) => DATA_TYPE_LABELS[tpl.data_type],
+    },
+    {
+      key: 'unit',
+      label: '单位',
+      width: 110,
+      minWidth: 96,
+      filter: true,
+      filterValueGetter: (tpl) => tpl.base_unit || (tpl.display_units_json ?? []).join(', ') || '—',
+      render: (tpl) => (
+        <span className="text-muted-foreground">
+          {tpl.base_unit || (tpl.display_units_json ?? []).join(', ') || '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'options',
+      label: '选项',
+      minWidth: 140,
+      filter: true,
+      filterValueGetter: (tpl) => (tpl.enum_options_json ?? []).join(', ') || '—',
+      render: (tpl) => (
+        <span className="text-muted-foreground">
+          {(tpl.enum_options_json ?? []).join(', ') || '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'is_required',
+      label: '必填',
+      width: 80,
+      minWidth: 72,
+      filter: true,
+      filterValueGetter: (tpl) => (tpl.is_required ? '是' : '否'),
+      render: (tpl) => (tpl.is_required ? '是' : '否'),
+    },
+    {
+      key: 'status',
+      label: '状态',
+      width: 92,
+      minWidth: 84,
+      filter: true,
+      filterValueGetter: (tpl) => (tpl.is_enabled !== false ? '启用' : '停用'),
+      render: (tpl) => {
+        const enabled = tpl.is_enabled !== false;
+        return <StatusPill tone={enabled ? 'ok' : 'quiet'}>{enabled ? '启用' : '停用'}</StatusPill>;
+      },
+    },
+    {
+      key: 'actions',
+      label: '操作',
+      width: 124,
+      minWidth: 116,
+      render: (tpl) => {
+        const enabled = tpl.is_enabled !== false;
+        return (
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`编辑参数${tpl.param_label}`}
+              disabled={busy}
+              onClick={() => handleEditTemplate(tpl)}
+            >
+              <Pencil size={14} />
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void handleToggleTemplate(tpl)}
+            >
+              {enabled ? '停用' : '启用'}
+            </Button>
+          </div>
+        );
+      },
+    },
+  ], [busy, selectedCategory]);
+
   const handleSaveRules = async () => {
     if (!selectedCategory) return;
     setBusy(true);
@@ -1303,66 +1409,19 @@ export function PlmCategoryConfigPanel() {
                 {selectedTemplates.length === 0 ? (
                   <p className="text-[13px] text-muted-foreground">该细类尚未配置参数字段。</p>
                 ) : (
-                  <div className="rd-plm-cat-scroll">
-                    <Table className="w-full text-left text-[13px]">
-                      <TableHeader className="bg-muted">
-                        <TableRow>
-                          <TableHead className="p-2 font-medium">参数键</TableHead>
-                          <TableHead className="p-2 font-medium">名称</TableHead>
-                          <TableHead className="p-2 font-medium">类型</TableHead>
-                          <TableHead className="p-2 font-medium">单位</TableHead>
-                          <TableHead className="p-2 font-medium">选项</TableHead>
-                          <TableHead className="p-2 font-medium">必填</TableHead>
-                          <TableHead className="p-2 font-medium">状态</TableHead>
-                          <TableHead className="p-2 font-medium">操作</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {selectedTemplates.map((tpl) => {
-                          const enabled = tpl.is_enabled !== false;
-                          const unitText =
-                            tpl.base_unit || (tpl.display_units_json ?? []).join(', ') || '—';
-                          const optionsText = (tpl.enum_options_json ?? []).join(', ') || '—';
-                          return (
-                            <TableRow key={tpl.param_key} className="border-t border-border">
-                              <TableCell className="p-2 font-mono text-xs">{tpl.param_key}</TableCell>
-                              <TableCell className="p-2">{tpl.param_label}</TableCell>
-                              <TableCell className="p-2">{DATA_TYPE_LABELS[tpl.data_type]}</TableCell>
-                              <TableCell className="p-2 text-muted-foreground">{unitText}</TableCell>
-                              <TableCell className="p-2 text-muted-foreground">{optionsText}</TableCell>
-                              <TableCell className="p-2">{tpl.is_required ? '是' : '否'}</TableCell>
-                              <TableCell className="p-2">
-                                <StatusPill tone={enabled ? 'ok' : 'quiet'}>
-                                  {enabled ? '启用' : '停用'}
-                                </StatusPill>
-                              </TableCell>
-                              <TableCell className="p-2">
-                                <div className="flex items-center gap-1">
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    aria-label={`编辑参数${tpl.param_label}`}
-                                    disabled={busy}
-                                    onClick={() => handleEditTemplate(tpl)}
-                                  >
-                                    <Pencil size={14} />
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={busy}
-                                    onClick={() => void handleToggleTemplate(tpl)}
-                                  >
-                                    {enabled ? '停用' : '启用'}
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
+                  <CollectionView<ParamTemplateRecord>
+                    label="参数字段模板"
+                    items={selectedTemplates}
+                    getItemId={(tpl) => tpl.param_key}
+                    columns={templateColumns}
+                    modes={['list']}
+                    defaultDisplayMode="list"
+                    tableEngine="grid"
+                    density="compact"
+                    searchable={false}
+                    exportable
+                    emptyTitle="该细类尚未配置参数字段。"
+                  />
                 )}
               </section>
 

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { waitFor } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -288,21 +289,28 @@ describe('Wave4ReadinessPanel (JSDOM)', () => {
 
     const badge = container.querySelector('[data-testid="sap-readonly-guard-badge"]');
     expect(badge?.textContent).toContain('SAP 现网只读保护模式');
-    expect(container.textContent).toContain('SAPWB-20261210-AA01');
-
-    const approveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('双签审批'),
-    );
+    const approveBtn = await waitFor(() => {
+      expect(container.textContent).toContain('SAPWB-20261210-AA01');
+      const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('双签审批'),
+      );
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
     await act(async () => {
-      approveBtn!.click();
+      approveBtn.click();
     });
     expect(approveSpy).toHaveBeenCalledWith({ id: 1, expected_lock_version: 1 });
 
-    const dryRunBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('执行只读预演'),
-    );
+    const dryRunBtn = await waitFor(() => {
+      const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('执行只读预演'),
+      );
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
     await act(async () => {
-      dryRunBtn!.click();
+      dryRunBtn.click();
     });
     expect(dryRunSpy).toHaveBeenCalledWith({ id: 2, expected_lock_version: 2 });
     expect(toasts.length).toBeGreaterThanOrEqual(2);
@@ -414,8 +422,12 @@ it('mounts sunset at its prefetched route and confirms each audited change in an
     return { data: { flags: { ...flags }, version: changes.length, audit: [...changes] } };
   });
   await act(async () => root.render(<SunsetCommand apiClient={{ request } as any} />));
-  expect(container.querySelectorAll('tbody a')).toHaveLength(5);
-  expect(container.querySelectorAll('tbody a')[4].getAttribute('href')).toBe('/plm/ipd/timesheet');
+  const scenarioLinks = await waitFor(() => {
+    const links = container.querySelectorAll('[data-testid^="sunset-check-"] a');
+    expect(links).toHaveLength(5);
+    return links;
+  });
+  expect(scenarioLinks[4].getAttribute('href')).toBe('/plm/ipd/timesheet');
   const controls = within(container).getAllByRole('switch');
   expect(controls).toHaveLength(4);
   for (const [i, control] of controls.entries()) {

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { waitFor } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -296,8 +297,10 @@ describe('EscalationCenterPanel JSDOM behavior', () => {
     expect(container.querySelector('[data-testid="guard-policy-banner"]')?.textContent).toContain(
       '通宵防打扰保护开启',
     );
-    expect(container.querySelector('[data-testid="escalation-log-row-10"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="escalation-log-row-11"]')).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="escalation-log-row-10"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="escalation-log-row-11"]')).not.toBeNull();
+    });
 
     // Default safe dry-run scan trigger
     const dryRunBtn = container.querySelector('[data-testid="escalation-dryrun-btn"]') as HTMLButtonElement;
@@ -312,11 +315,17 @@ describe('EscalationCenterPanel JSDOM behavior', () => {
     await act(async () => {
       l3Btn.click();
     });
-    expect(container.querySelector('[data-testid="escalation-log-row-10"]')).toBeNull();
-    expect(container.querySelector('[data-testid="escalation-log-row-11"]')).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="escalation-log-row-10"]')).toBeNull();
+      expect(container.querySelector('[data-testid="escalation-log-row-11"]')).not.toBeNull();
+    });
 
     // Expand card preview JSON
-    const previewBtn = container.querySelector('[data-testid="escalation-preview-toggle-11"]') as HTMLButtonElement;
+    const previewBtn = await waitFor(() => {
+      const btn = container.querySelector('[data-testid="escalation-preview-toggle-11"]') as HTMLButtonElement | null;
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
     await act(async () => {
       previewBtn.click();
     });
