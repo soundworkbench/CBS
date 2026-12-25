@@ -1,8 +1,8 @@
 import React from 'react';
 import type { RdProject } from '../../shared/types';
 import type { useProjectDetail } from './useProjectDetail';
-import { PRODUCT_LINK_ROLE_LABELS, PRODUCT_VERSION_TRACK_LABELS, PROJECT_DETAIL_TABS, type StageChecklistItem } from './projectDetailModel';
-import { AlertTriangle, ArrowRight, Check, Link2, Lock, Send, Sparkles } from 'lucide-react';
+import { PROJECT_DETAIL_TABS, type StageChecklistItem } from './projectDetailModel';
+import { AlertTriangle, ArrowRight, Check, Lock, Send, Sparkles } from 'lucide-react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { ProjectDetailTimeline } from './ProjectDetailTimeline';
 import { ProjectDetailPlanView } from './ProjectDetailPlanPanel';
@@ -31,7 +31,8 @@ const ProjectTeamConfigCard = deferPanel(() =>
 );
 
 export async function preloadProjectDetailPanelTab(tab?: string): Promise<void> {
-  if (tab === 'docs') await ProjectDocsWorkspace.preload();
+  if (tab === 'team') await ProjectTeamConfigCard.preload();
+  else if (tab === 'docs') await ProjectDocsWorkspace.preload();
   else if (tab === 'tasks') await TasksWbsView.preload();
   else if (tab === 'requirements') await RequirementsView.preload();
   else if (tab === 'risks') await RisksView.preload();
@@ -166,125 +167,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
       )}
       {activeTab === 'overview' && (
         <div data-project-subview="overview">
-          {/* Explicit Linked Products & Target Versions Card */}
-          <div className="rd-pd-subview-pad" style={{ paddingBottom: 0 }}>
-            <div
-              data-project-linked-products="true"
-              style={{
-                background: 'var(--card)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-lg, 10px)',
-                padding: '14px 18px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Link2 size={15} aria-hidden="true" />
-                  <h2 className="rd-pd-section-title" style={{ margin: 0 }}>
-                    关联产品与目标版本
-                  </h2>
-                  {!linkedProductsLoading && linkedProducts.length === 0 && (
-                    <span data-unlinked-product-badge="true">
-                      <StatusPill tone="warn">未显式关联产品</StatusPill>
-                    </span>
-                  )}
-                  {!linkedProductsLoading && linkedProducts.length > 0 && (
-                    <StatusPill tone="ok">已显式关联 {linkedProducts.length} 项</StatusPill>
-                  )}
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-overview-goto-bom="true"
-                  onClick={() => setActiveTab('bom')}
-                >
-                  <span>{linkedProducts.length > 0 ? '查看项目 BOM' : '前往 BOM 绑定'}</span>
-                  <ArrowRight size={13} aria-hidden="true" />
-                </Button>
-              </div>
-
-              {linkedProductsLoading ? (
-                <div className="rd-pd-section-sub" role="status">
-                  正在核对产品-项目显式绑定台账…
-                </div>
-              ) : linkedProducts.length === 0 ? (
-                <div className="rd-pd-section-sub">
-                  当前项目尚未在显式绑定台账中关联受控产品与目标版本（系统不按项目名称或编码自动猜测）。
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
-                    gap: 10,
-                  }}
-                >
-                  {linkedProducts.map((entry) => (
-                    <div
-                      key={entry.link.id}
-                      data-linked-product-card={entry.product.product_code}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-md, 8px)',
-                        border: '1px solid var(--border)',
-                        background: 'var(--background)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                        <strong style={{ fontSize: 13.5, color: 'var(--foreground)' }}>
-                          {entry.product.display_name}
-                        </strong>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          {entry.link.is_primary && <StatusPill tone="info">主交付</StatusPill>}
-                          <StatusPill tone="quiet">
-                            {PRODUCT_LINK_ROLE_LABELS[entry.link.link_role] ?? entry.link.link_role}
-                          </StatusPill>
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', fontSize: 12, color: 'var(--muted-foreground)' }}>
-                        <span className="font-mono">{entry.product.product_code}</span>
-                        {entry.targetVersion ? (
-                          <>
-                            <span data-linked-version={entry.targetVersion.version_code}>
-                              目标版本：{entry.targetVersion.version_code}（
-                              {PRODUCT_VERSION_TRACK_LABELS[entry.targetVersion.version_track] ??
-                                entry.targetVersion.version_track}
-                              ）
-                            </span>
-                            {entry.targetVersion.bom_key && (
-                              <span className="font-mono">
-                                BOM：{entry.targetVersion.bom_key}
-                                {entry.targetVersion.bom_plant ? ` / ${entry.targetVersion.bom_plant}` : ''}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <span>目标版本：待绑定</span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Project Team Members (Roles & Personnel) Config Card */}
-          <div className="rd-pd-subview-pad" style={{ paddingBottom: 0 }}>
-            <ProjectTeamConfigCard
-              projectId={project.id}
-              canEdit={canEditProject}
-              onToast={onToast}
-            />
-          </div>
-
-          {/* Stage Progress Steps + Readiness Overview (KPIs stay in left summary sidebar as single source) */}
+          {/* Stage Progress Steps + Readiness Overview (focusBanner / right rail handle product link & blockers) */}
           <div className="rd-pd-cockpit rd-pd-cockpit--overview" data-overview-cockpit="true">
             {timeline}
 
@@ -350,6 +233,17 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
               )}
             </aside>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'team' && (
+        <div className="rd-pd-subview-pad" data-project-subview="team">
+          <ProjectTeamConfigCard
+            projectId={project.id}
+            canEdit={canEditProject}
+            onSaved={model.handleTeamSaved}
+            onToast={onToast}
+          />
         </div>
       )}
 

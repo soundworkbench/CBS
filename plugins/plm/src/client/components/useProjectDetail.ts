@@ -9,14 +9,17 @@ import {
   evaluateIpdTr,
   fetchIpdProjectDetail,
   fetchIpdProjectDocsList,
+  fetchIpdProjectTeam,
   sendIpdFeishuCard,
   toggleIpdPreReview,
   type IpdProjectDetailResponse,
+  type IpdProjectTeamResponse,
   type IpdTrGateVerdict,
   type ProjectDocNodeSummaryDto,
   type ProjectDocsListResultDto,
   type SendFeishuCardResult,
 } from '../ipd/index';
+import { DEFAULT_IPD_REVIEW_ROLES } from '../../shared/ipd/reviewRoles';
 import type { PreviewModalItem } from '../ipd/ProjectDocsWorkspace';
 import { fetchIpdIssues, fetchIpdTimesheets } from '../ipd-ops/ipdOpsApi';
 import { useHorizontalGlide } from '../hooks/useGliding';
@@ -108,6 +111,8 @@ export function useProjectDetail({
         criticalOpenCount: number | null;
         totalHours: number | null;
         hoursScope: 'self' | 'all';
+        teamConfiguredCount: number;
+        teamTotalRoles: number;
       }>(swrScopeKey, detailCacheKey)
     : undefined;
   const cachedLinksBundle = project
@@ -190,6 +195,12 @@ export function useProjectDetail({
   const [hoursScope, setHoursScope] = useState<'self' | 'all'>(
     () => cachedDetailBundle?.hoursScope ?? 'self',
   );
+  const [teamConfiguredCount, setTeamConfiguredCount] = useState<number>(
+    () => cachedDetailBundle?.teamConfiguredCount ?? 0,
+  );
+  const [teamTotalRoles, setTeamTotalRoles] = useState<number>(
+    () => cachedDetailBundle?.teamTotalRoles ?? DEFAULT_IPD_REVIEW_ROLES.length,
+  );
   const [gateKey, setGateKey] = useState(initialNodeKey);
   const [sheetOpen, setSheetOpen] = useState(Boolean(initialNodeKey));
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
@@ -262,7 +273,7 @@ export function useProjectDetail({
           swrScopeKey,
           detailCacheKey,
           async () => {
-            const [detailRes, docsRes, issuesRes, tsRes] = await Promise.all([
+            const [detailRes, docsRes, issuesRes, tsRes, teamRes] = await Promise.all([
               fetchIpdProjectDetail(project.id, signal).catch((err) => {
                 if (isAbort(err)) throw err;
                 return null;
@@ -273,8 +284,18 @@ export function useProjectDetail({
               }),
               fetchIpdIssues({ projectId: project.id, excludeRisk: true }).catch(() => null),
               fetchIpdTimesheets({ projectId: project.id }).catch(() => null),
+              fetchIpdProjectTeam(project.id, signal).catch((err) => {
+                if (isAbort(err)) throw err;
+                return null;
+              }),
             ]);
             if (signal?.aborted) throw new Error('aborted');
+            const configuredRoleKeys = new Set(
+              (teamRes?.members ?? [])
+                .map((m) => m.roleKey)
+                .filter((rk): rk is string => typeof rk === 'string' && rk.trim().length > 0),
+            );
+            const totalRoles = Math.max(DEFAULT_IPD_REVIEW_ROLES.length, configuredRoleKeys.size);
             return {
               ipdDetail: detailRes?.project?.workItemId === project.id ? detailRes : null,
               projectDocs: docsRes?.project?.projectId === project.id ? docsRes : null,
@@ -285,6 +306,8 @@ export function useProjectDetail({
               totalHours: Number.isFinite(tsRes?.totalHours)
                 ? Math.round(tsRes!.totalHours * 10) / 10
                 : null,
+              teamConfiguredCount: configuredRoleKeys.size,
+              teamTotalRoles: totalRoles,
             };
           },
           { forceRefresh: force },
@@ -306,6 +329,8 @@ export function useProjectDetail({
       setCriticalOpenCount(bundle.criticalOpenCount);
       setHoursScope(bundle.hoursScope);
       setTotalHours(bundle.totalHours);
+      setTeamConfiguredCount(bundle.teamConfiguredCount);
+      setTeamTotalRoles(bundle.teamTotalRoles);
     },
     [detailCacheKey, project, swrScopeKey],
   );
@@ -530,13 +555,28 @@ export function useProjectDetail({
     setOverviewPreview((prev) => ({ ...prev, open: false }));
   }, []);
 
+  const handleTeamSaved = useCallback(
+    (saved: IpdProjectTeamResponse) => {
+      const configuredRoleKeys = new Set(
+        (saved?.members ?? [])
+          .map((m) => m.roleKey)
+          .filter((rk): rk is string => typeof rk === 'string' && rk.trim().length > 0),
+      );
+      setTeamConfiguredCount(configuredRoleKeys.size);
+      setTeamTotalRoles((prev) => Math.max(prev, DEFAULT_IPD_REVIEW_ROLES.length, configuredRoleKeys.size));
+      if (project) invalidateSwr(`project:detail:${apiTag}:${project.id}`);
+    },
+    [apiTag, project],
+  );
+
   return {
     project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer, editDrawerOpen,
     setEditDrawerOpen, templateKey, detailStages, isSixStage, currentStageIndex, activeStageMeta,
     setSelectedStageKey, activeTab, activeTabGroup, setActiveTab,
     ipdDetail, projectDocs, docsByNodeSummary, docTarget, openInDocsTab,
     overviewPreview, openOverviewNodeDocPreview, closeOverviewPreview,
-    criticalOpenCount, totalHours, hoursScope, setGateKey, sheetOpen, setSheetOpen,
+    criticalOpenCount, totalHours, hoursScope, teamConfiguredCount, teamTotalRoles, handleTeamSaved,
+    setGateKey, sheetOpen, setSheetOpen,
     setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt, setFeishuError,
     loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail, projectId, snapshot, apiClient,
     onBack, onSwitchProject, onDataChanged, onToast, showAiPrereview, setShowAiPrereview, linkedProducts,

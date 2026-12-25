@@ -428,8 +428,8 @@ describe('Item #1304 Batch 2B: ProjectDetail -> 执行 -> 计划 (Scheme A), 11-
       </div>,
     );
 
-    // 5 top-level tabs unchanged
-    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '文档', '执行', '质量', '工程']);
+    // 6 top-level tabs including 团队
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '团队0', '文档', '执行', '质量', '工程']);
 
     // Click 执行 -> defaults to 计划, subnav order: 计划 | 研发任务 | 需求 | 工时
     fireEvent.click(container.querySelector('[data-project-tab-group="execution"]')!);
