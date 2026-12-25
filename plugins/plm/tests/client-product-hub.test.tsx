@@ -1498,19 +1498,31 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
     shouldFailLinkedDocs = false;
     fireEvent.click(document.querySelector('[data-retry-source="bom-linked-docs"]')!);
     await waitFor(() => {
-      const missingRow = document
+      const missingRowId = document
         .querySelector('[data-bom-sap="20010088"]')
-        ?.closest('[role="row"]')!;
-      const confirmedRow = document
+        ?.closest('[role="row"]')
+        ?.getAttribute('row-id');
+      const confirmedRowId = document
         .querySelector('[data-bom-sap="20010099"]')
-        ?.closest('[role="row"]')!;
-      expect(missingRow).toBeTruthy();
-      expect(confirmedRow).toBeTruthy();
-      expect(missingRow.textContent).toContain('未核实');
-      expect(missingRow.textContent).not.toContain('无锁');
-      expect(missingRow.textContent).not.toContain('无图档');
-      expect(confirmedRow.textContent).toContain('无锁');
-      expect(confirmedRow.textContent).toContain('无图档');
+        ?.closest('[role="row"]')
+        ?.getAttribute('row-id');
+      expect(missingRowId).toBeTruthy();
+      expect(confirmedRowId).toBeTruthy();
+      const missingRowText = Array.from(
+        document.querySelectorAll(`[role="row"][row-id="${missingRowId}"]`),
+      )
+        .map((el) => el.textContent ?? '')
+        .join(' ');
+      const confirmedRowText = Array.from(
+        document.querySelectorAll(`[role="row"][row-id="${confirmedRowId}"]`),
+      )
+        .map((el) => el.textContent ?? '')
+        .join(' ');
+      expect(missingRowText).toContain('未核实');
+      expect(missingRowText).not.toContain('无锁');
+      expect(missingRowText).not.toContain('无图档');
+      expect(confirmedRowText).toContain('无锁');
+      expect(confirmedRowText).toContain('无图档');
     });
   });
 
