@@ -180,7 +180,12 @@ async function resolveDynamicMenus(
 export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: readonly string[]): WorkbenchRegistration[] {
   if (isDesignSystemViewer(roles)) return designSystemDomains(registrations.filter(isBusinessDomain));
   const catalog = shellOrganization.shell.domains;
-  const order = new Map(Object.keys(catalog).map((id, index) => [id, index]));
+  const domainIds = Object.keys(catalog);
+  if (!domainIds.includes(DESIGN_SYSTEM_DOMAIN_ID)) {
+    const platformIndex = domainIds.indexOf('platform');
+    domainIds.splice(platformIndex < 0 ? domainIds.length : platformIndex, 0, DESIGN_SYSTEM_DOMAIN_ID);
+  }
+  const order = new Map(domainIds.map((id, index) => [id, index]));
   return registrations.filter(isBusinessDomain).filter(domain => hasRequiredRole(domain, roles)).map(domain => ({
     ...domain,
     shortName: catalog[domain.id] ?? domain.shortName,
