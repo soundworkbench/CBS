@@ -1,6 +1,6 @@
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-import { requestOverlayDismiss } from '../ui/overlayStack';
+import { DetailDrawer } from '@soundworkbench/workbench-kit/patterns';
 /**
  * Preview & 1-click push drawer for Feishu Interactive Cards
  * (`tr_review` TR 签核卡 / `node_assignment` 节点指派卡 / `delay_alert` 延期催办卡).
@@ -10,7 +10,7 @@ import { requestOverlayDismiss } from '../ui/overlayStack';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { Send, X } from 'lucide-react';
+import { Send } from 'lucide-react';
 import {
   formatIpdTimestamp,
   IPD_ROLE_OPTIONS,
@@ -29,16 +29,12 @@ import {
   alertRowStyle,
   cardSurfaceStyle,
   compactButtonStyle,
-  drawerBackdropStyle,
-  drawerPanelStyle,
   fieldControlStyle,
   fieldGroupStyle,
   fieldLabelStyle,
-  iconCloseButtonStyle,
+  injectIpdScopedStyles,
   IPD_TOKENS,
   mutedPillStyle,
-  panelBodyScrollStyle,
-  panelHeaderStyle,
   primaryButtonStyle,
   secondaryButtonStyle,
   sectionCardStyle,
@@ -47,7 +43,6 @@ import {
   statusDotStyle,
   subtleCardStyle,
   twoColGridStyle,
-  useIpdDialogLayer,
 } from './ipdStyles.js';
 
 export interface FeishuCardDrawerApi {
@@ -147,9 +142,12 @@ export function FeishuCardDrawer({
   const [pendingDispatches, setPendingDispatches] = useState<LocalPendingDispatch[]>([]);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const drawerRef = useRef<HTMLElement | null>(null);
   const sendingRef = useRef(false);
   const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    injectIpdScopedStyles();
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -173,8 +171,6 @@ export function FeishuCardDrawer({
   useEffect(() => {
     setServerLogs(auditLogs);
   }, [auditLogs]);
-
-  useIpdDialogLayer(open, drawerRef, onClose);
 
   const activeTabMeta = useMemo(
     () => CARD_KIND_TABS.find((t) => t.key === cardKind) ?? CARD_KIND_TABS[0],
@@ -242,8 +238,6 @@ export function FeishuCardDrawer({
     targetRole, targetUserId, note, lockVersion, activeTabMeta.label, onCardSent,
   ]);
 
-  if (!open) return null;
-
   const plmScoreText = activeVerdict
     ? `${activeVerdict.summary.passedChecks} / ${activeVerdict.summary.totalChecks} 项通过`
     : '未核验';
@@ -264,39 +258,21 @@ export function FeishuCardDrawer({
   );
 
   return (
-    <div
-      className="cry-rd-root cry-ipd-root"
-      data-rd-overlay-layer
-      data-testid="feishu-card-drawer-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) requestOverlayDismiss(e.currentTarget);
+    <DetailDrawer
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
-      style={drawerBackdropStyle}
+      className="cry-rd-root cry-ipd-root"
+      size="sm"
+      code={nodeKey}
+      title={<span id="feishu-drawer-title">飞书交互卡片预览与推送</span>}
+      description={`${projectName} · ${nodeKey} ${nodeName} · 乐观锁 v${lockVersion}`}
+      closeLabel="关闭飞书卡片抽屉"
+      busy={sending}
+      recordKey={`${projectId}:${nodeKey}`}
     >
-      <aside
-        ref={drawerRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="feishu-drawer-title"
-        data-testid="feishu-card-drawer"
-        style={{ ...drawerPanelStyle, width: '496px' }}
-      >
-        <div style={panelHeaderStyle}>
-          <div>
-            <h2 id="feishu-drawer-title" style={{ margin: 0, fontSize: '15px', fontWeight: 600 }}>
-              飞书交互卡片预览与推送
-            </h2>
-            <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted, marginTop: '2px' }}>
-              {projectName} · {nodeKey} {nodeName} · 乐观锁 v{lockVersion}
-            </div>
-          </div>
-          <button type="button" aria-label="关闭飞书卡片抽屉" onClick={onClose} style={iconCloseButtonStyle}>
-            <X size={16} />
-          </button>
-        </div>
-
-        <div style={panelBodyScrollStyle}>
+      <div data-testid="feishu-card-drawer" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {isReadonly && (
             <div data-testid="feishu-readonly-banner" style={{ ...subtleCardStyle, padding: '8px 12px', fontSize: '12px', color: IPD_TOKENS.textSecondary, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={statusDotStyle(IPD_TOKENS.neutralDot)} />
@@ -478,8 +454,7 @@ export function FeishuCardDrawer({
               )}
             </div>
           </div>
-        </div>
-      </aside>
-    </div>
+      </div>
+    </DetailDrawer>
   );
 }

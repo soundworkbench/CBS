@@ -286,10 +286,10 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
       root.render(<CreateProjectWizard open defaultName="合成项目" templates={[...DEFAULT_IPD_TEMPLATES]}
         onClose={vi.fn()} onSubmit={onSubmit} />);
     });
-    const next = container.querySelector<HTMLButtonElement>('[data-testid="wizard-btn-next"]')!;
+    const next = document.querySelector<HTMLButtonElement>('[data-testid="wizard-btn-next"]')!;
     await act(async () => next.click());
     await act(async () => next.click());
-    const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="date"]'));
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="date"]'));
     expect(inputs.map(input => input.closest('label')?.textContent)).toEqual([
       '任务书评审（立项）', '市场评审（概念）', '研发评审（计划）',
       'EVT验证评审（开发）', 'DVT交付评审（验证）', '发布（发布评审）',
@@ -334,38 +334,38 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
       );
     });
 
-    const nextBtn = container.querySelector('[data-testid="wizard-btn-next"]') as HTMLButtonElement;
+    const nextBtn = document.querySelector('[data-testid="wizard-btn-next"]') as HTMLButtonElement;
     await act(async () => {
       nextBtn.click();
     });
-    expect(container.querySelector('[data-testid="wizard-validation-error"]')?.textContent).toContain('项目名称');
+    expect(document.querySelector('[data-testid="wizard-validation-error"]')?.textContent).toContain('项目名称');
 
-    const nameInput = container.querySelector('[data-testid="wizard-input-name"]') as HTMLInputElement;
+    const nameInput = document.querySelector('[data-testid="wizard-input-name"]') as HTMLInputElement;
     await act(async () => {
       setNativeInputValue(nameInput, 'GRID8811 便携防护监视器');
     });
 
     // Switch to B grade (optional activities tailored out, mandatory gates locked)
     await act(async () => {
-      (container.querySelector('[data-testid="wizard-grade-B"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="wizard-grade-B"]') as HTMLButtonElement).click();
     });
     await act(async () => {
       nextBtn.click();
     });
 
     // Default template is the new 6-stage/144-node flow; switch to legacy pdp_demo_v1 for 24-node tailoring checks
-    const defaultTplBtn = container.querySelector('[data-testid="wizard-template-ipd_product_dev_flow_20260923"]') as HTMLButtonElement;
+    const defaultTplBtn = document.querySelector('[data-testid="wizard-template-ipd_product_dev_flow_20260923"]') as HTMLButtonElement;
     expect(defaultTplBtn?.getAttribute('aria-pressed')).toBe('true');
     await act(async () => {
-      (container.querySelector('[data-testid="wizard-template-pdp_demo_v1"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="wizard-template-pdp_demo_v1"]') as HTMLButtonElement).click();
     });
 
-    const tr5GateChk = container.querySelector('[data-testid="wizard-tailor-checkbox-gate_tr5"]') as HTMLInputElement;
+    const tr5GateChk = document.querySelector('[data-testid="wizard-tailor-checkbox-gate_tr5"]') as HTMLInputElement;
     expect(tr5GateChk.disabled).toBe(true);
     expect(tr5GateChk.checked).toBe(true);
 
     // Optional S/A activity verify_3 is unchecked & toggleable on B grade
-    const dfmChk = container.querySelector('[data-testid="wizard-tailor-checkbox-verify_3"]') as HTMLInputElement;
+    const dfmChk = document.querySelector('[data-testid="wizard-tailor-checkbox-verify_3"]') as HTMLInputElement;
     expect(dfmChk.disabled).toBe(false);
     expect(dfmChk.checked).toBe(false);
 
@@ -373,8 +373,8 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
     await act(async () => {
       nextBtn.click();
     });
-    const planInput = container.querySelector<HTMLInputElement>('[data-testid="wizard-milestone-node_3_22"]')!;
-    const gaInput = container.querySelector<HTMLInputElement>('[data-testid="wizard-milestone-node_6_15"]')!;
+    const planInput = document.querySelector<HTMLInputElement>('[data-testid="wizard-milestone-node_3_22"]')!;
+    const gaInput = document.querySelector<HTMLInputElement>('[data-testid="wizard-milestone-node_6_15"]')!;
     const originalGa = '2027-06-01';
     await act(async () => {
       setNativeInputValue(planInput, '2027-03-01');
@@ -383,7 +383,7 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
     await act(async () => {
       nextBtn.click();
     });
-    expect(container.querySelector('[data-testid="wizard-validation-error"]')?.textContent).toContain('不可早于');
+    expect(document.querySelector('[data-testid="wizard-validation-error"]')?.textContent).toContain('不可早于');
 
     // Restore valid GA date and test double-submit guard
     await act(async () => {
@@ -484,19 +484,19 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
       root.render(<CreateProjectWizard open onClose={vi.fn()} />);
     });
 
-    const nameInput = container.querySelector('[data-testid="wizard-input-name"]') as HTMLInputElement;
+    const nameInput = document.querySelector('[data-testid="wizard-input-name"]') as HTMLInputElement;
     await act(async () => {
       setNativeInputValue(nameInput, '服务端模板测试项目');
     });
     await act(async () => {
-      (container.querySelector('[data-testid="wizard-btn-next"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="wizard-btn-next"]') as HTMLButtonElement).click();
     });
 
-    const srvChk = container.querySelector('[data-testid="wizard-tailor-checkbox-srv_gate_only"]') as HTMLInputElement;
+    const srvChk = document.querySelector('[data-testid="wizard-tailor-checkbox-srv_gate_only"]') as HTMLInputElement;
     expect(srvChk).not.toBeNull();
     expect(srvChk.disabled).toBe(true);
     expect(srvChk.checked).toBe(true);
-    expect(container.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('1 / 1');
+    expect(document.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('1 / 1');
   });
 });
 
@@ -645,18 +645,18 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
     });
 
     // P1-5: 'done' option MUST be disabled for review gate nodes
-    const statusSelect = container.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement;
+    const statusSelect = document.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement;
     const doneOption = (await inspectOptions(statusSelect)).find((o) => o.value === 'done');
     expect(doneOption?.disabled).toBe(true);
 
     // P2-10: auto_plm with verdict='fail' and isChecked=true MUST render unchecked and NOT count as passed
-    const autoChk = container.querySelector('[data-testid="drawer-checklist-input-dvt_zero"]') as HTMLInputElement;
+    const autoChk = document.querySelector('[data-testid="drawer-checklist-input-dvt_zero"]') as HTMLInputElement;
     expect(autoChk.disabled).toBe(true);
     expect(autoChk.checked).toBe(false);
-    expect(container.querySelector('[data-testid="drawer-checklist-summary"]')?.textContent).toContain('0 / 2');
+    expect(document.querySelector('[data-testid="drawer-checklist-summary"]')?.textContent).toContain('0 / 2');
 
     // P1-6: Date input does NOT fire updateNode on intermediate change; commits only on blur
-    const plannedInput = container.querySelector('[data-testid="drawer-input-planned-end"]') as HTMLInputElement;
+    const plannedInput = document.querySelector('[data-testid="drawer-input-planned-end"]') as HTMLInputElement;
     await act(async () => {
       setNativeInputValue(plannedInput, '2026-12-25');
     });
@@ -678,7 +678,7 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
     );
 
     // P1-8: IME composition Enter does NOT submit; rapid double Enter submits only once
-    const commentInput = container.querySelector('[data-testid="drawer-comment-input"]') as HTMLInputElement;
+    const commentInput = document.querySelector('[data-testid="drawer-comment-input"]') as HTMLInputElement;
     await act(async () => {
       setNativeInputValue(commentInput, '@LPDT 确认复测排期');
     });
@@ -733,8 +733,8 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
     });
 
     // Trigger status change on node A (stays in flight)
-    const statusSelect = container.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement;
-    const roleSelect = container.querySelector('[data-testid="drawer-select-role"]') as HTMLButtonElement;
+    const statusSelect = document.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement;
+    const roleSelect = document.querySelector('[data-testid="drawer-select-role"]') as HTMLButtonElement;
     await chooseOption(statusSelect, 'pre_review');
 
     // While write is in flight, role select is disabled so concurrent lock-version mutation is blocked
@@ -747,7 +747,7 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
         <EditableNodeDrawer open node={nodeB} api={{ updateNode }} onClose={vi.fn()} />,
       );
     });
-    expect(container.querySelector('#ipd-drawer-title')?.textContent).toBe('节点 B');
+    expect(document.querySelector('#ipd-drawer-title')?.textContent).toBe('节点 B');
 
     // Now node A's stale response arrives -> must NOT overwrite node B!
     await act(async () => {
@@ -757,8 +757,8 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
       });
     });
 
-    expect(container.querySelector('#ipd-drawer-title')?.textContent).toBe('节点 B');
-    expect((container.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement).dataset.value).toBe('not_started');
+    expect(document.querySelector('#ipd-drawer-title')?.textContent).toBe('节点 B');
+    expect((document.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement).dataset.value).toBe('not_started');
   });
 
   it('handles VERSION_CONFLICT 409 with latestNode snapshot and catches onRefreshNode errors', async () => {
@@ -785,24 +785,24 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
     });
 
     await chooseOption(
-      container.querySelector('[data-testid="drawer-select-role"]') as HTMLButtonElement,
+      document.querySelector('[data-testid="drawer-select-role"]') as HTMLButtonElement,
       '硬件工程师',
     );
 
-    expect(container.querySelector('[data-testid="drawer-conflict-banner"]')?.textContent).toContain('v5');
+    expect(document.querySelector('[data-testid="drawer-conflict-banner"]')?.textContent).toContain('v5');
 
     // Refresh rejection is caught and shown in error banner
     await act(async () => {
-      (container.querySelector('[data-testid="drawer-conflict-refresh"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="drawer-conflict-refresh"]') as HTMLButtonElement).click();
     });
-    expect(container.querySelector('[data-testid="drawer-error-banner"]')?.textContent).toContain('网络超时');
+    expect(document.querySelector('[data-testid="drawer-error-banner"]')?.textContent).toContain('网络超时');
 
     // Applying latestNode snapshot recovers inline without refresh
     await act(async () => {
-      (container.querySelector('[data-testid="drawer-conflict-apply"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="drawer-conflict-apply"]') as HTMLButtonElement).click();
     });
-    expect(container.querySelector('[data-testid="drawer-conflict-banner"]')).toBeNull();
-    expect(container.textContent).toContain('乐观锁 v5');
+    expect(document.querySelector('[data-testid="drawer-conflict-banner"]')).toBeNull();
+    expect(document.body.textContent).toContain('乐观锁 v5');
   });
 
   it('syncs nodeLockVersion across togglePreReview -> bindDeliverable -> updateNode and renders tr_reopened audit entries', async () => {
@@ -876,34 +876,34 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
     });
 
     // Verify tr_reopened audit label renders cleanly
-    expect(container.querySelector('[data-testid="drawer-audit-feed"]')?.textContent).toContain('重开阶段评审');
+    expect(document.querySelector('[data-testid="drawer-audit-feed"]')?.textContent).toContain('重开阶段评审');
 
     // 1. Toggle manual checklist item -> sends expectedLockVersion: 3, bumps local lockVersion to 4
-    const manualChk = container.querySelector('[data-testid="drawer-checklist-input-sap_dedup"]') as HTMLInputElement;
+    const manualChk = document.querySelector('[data-testid="drawer-checklist-input-sap_dedup"]') as HTMLInputElement;
     await act(async () => {
       (manualChk.previousElementSibling as HTMLButtonElement).click();
     });
     expect(togglePreReview).toHaveBeenCalledWith(
       expect.objectContaining({ expectedLockVersion: 3, itemKey: 'sap_dedup', isChecked: true }),
     );
-    expect(container.textContent).toContain('乐观锁 v4');
+    expect(document.body.textContent).toContain('乐观锁 v4');
     expect(onNodeUpdated).toHaveBeenLastCalledWith(expect.objectContaining({ lockVersion: 4 }));
 
     // 2. Bind PLM deliverable -> sends expectedLockVersion: 4, bumps local lockVersion to 5
-    const bindSelect = container.querySelector('[data-testid="drawer-bind-plm-select"]') as HTMLButtonElement;
+    const bindSelect = document.querySelector('[data-testid="drawer-bind-plm-select"]') as HTMLButtonElement;
     await chooseOption(bindSelect, 'plm-step-06');
     expect(bindDeliverable).toHaveBeenCalledWith(
       expect.objectContaining({ expectedLockVersion: 4, artifactRefId: 'plm-step-06' }),
     );
-    expect(container.textContent).toContain('乐观锁 v5');
+    expect(document.body.textContent).toContain('乐观锁 v5');
 
     // 3. Edit ownerRole -> sends expectedLockVersion: 5 (no self-inflicted 409!)
-    const roleSelect = container.querySelector('[data-testid="drawer-select-role"]') as HTMLButtonElement;
+    const roleSelect = document.querySelector('[data-testid="drawer-select-role"]') as HTMLButtonElement;
     await chooseOption(roleSelect, '硬件工程师');
     expect(updateNode).toHaveBeenCalledWith(
       expect.objectContaining({ expectedLockVersion: 5, ownerRole: '硬件工程师' }),
     );
-    expect(container.textContent).toContain('乐观锁 v6');
+    expect(document.body.textContent).toContain('乐观锁 v6');
   });
 
   it('enforces strict read-only mode when source === meegle', async () => {
@@ -920,10 +920,10 @@ describe('EditableNodeDrawer (P1-4/5/6/8 Races, Gate Bypass Guard, Date Blur, IM
       );
     });
 
-    expect(container.querySelector('[data-testid="drawer-readonly-banner"]')?.textContent).toContain('飞书只读同步');
-    expect((container.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement).disabled).toBe(true);
-    expect(container.querySelector('[data-testid="drawer-bind-plm-select"]')).toBeNull();
-    expect(container.querySelector('[data-testid="drawer-comment-input"]')).toBeNull();
+    expect(document.querySelector('[data-testid="drawer-readonly-banner"]')?.textContent).toContain('飞书只读同步');
+    expect((document.querySelector('[data-testid="drawer-select-status"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-testid="drawer-bind-plm-select"]')).toBeNull();
+    expect(document.querySelector('[data-testid="drawer-comment-input"]')).toBeNull();
     expect(updateNode).not.toHaveBeenCalled();
   });
 });
@@ -956,8 +956,8 @@ describe('FeishuCardDrawer (P1-7 No Fake 5/5, TR Blocker Lock, Top-Most Escape S
         />,
       );
     });
-    expect(container.querySelector('[data-testid="feishu-plm-status"]')?.textContent).toBe('未核验');
-    expect((container.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-testid="feishu-plm-status"]')?.textContent).toBe('未核验');
+    expect((document.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement).disabled).toBe(true);
 
     // 2. Blocked trVerdict OR mismatched nodeKey trVerdict -> disables TR push
     await act(async () => {
@@ -977,8 +977,8 @@ describe('FeishuCardDrawer (P1-7 No Fake 5/5, TR Blocker Lock, Top-Most Escape S
         />,
       );
     });
-    expect(container.querySelector('[data-testid="feishu-plm-status"]')?.textContent).toBe('未核验');
-    expect((container.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-testid="feishu-plm-status"]')?.textContent).toBe('未核验');
+    expect((document.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement).disabled).toBe(true);
 
     await act(async () => {
       root.render(
@@ -997,8 +997,8 @@ describe('FeishuCardDrawer (P1-7 No Fake 5/5, TR Blocker Lock, Top-Most Escape S
         />,
       );
     });
-    expect((container.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement).disabled).toBe(true);
-    expect(container.querySelector('[data-testid="feishu-tr-blocked-hint"]')).not.toBeNull();
+    expect((document.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-testid="feishu-tr-blocked-hint"]')).not.toBeNull();
 
     // 3. Green trVerdict + stacked over EditableNodeDrawer -> enables TR push & Escape closes only top-most drawer
     await act(async () => {
@@ -1022,7 +1022,7 @@ describe('FeishuCardDrawer (P1-7 No Fake 5/5, TR Blocker Lock, Top-Most Escape S
       );
     });
 
-    const sendBtn = container.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement;
+    const sendBtn = document.querySelector('[data-testid="feishu-btn-send"]') as HTMLButtonElement;
     expect(sendBtn.disabled).toBe(false);
     await act(async () => {
       sendBtn.click();
@@ -1036,11 +1036,11 @@ describe('FeishuCardDrawer (P1-7 No Fake 5/5, TR Blocker Lock, Top-Most Escape S
       }),
     );
     // Pending dispatch is displayed separately, never forged into server audit list
-    expect(container.querySelector('[data-testid="feishu-pending-dispatches"]')?.textContent).toContain('om_card_99');
+    expect(document.querySelector('[data-testid="feishu-pending-dispatches"]')?.textContent).toContain('om_card_99');
 
     // Escape closes ONLY FeishuCardDrawer (top-most), NOT EditableNodeDrawer!
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(onCloseFeishu).toHaveBeenCalledTimes(1);
     expect(onCloseNode).not.toHaveBeenCalled();
