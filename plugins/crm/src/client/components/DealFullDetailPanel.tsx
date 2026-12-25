@@ -121,6 +121,30 @@ function draftFromDeal(deal: DealRecord): CoreFieldDraft {
   };
 }
 
+function milestoneNotesFromDeal(deal: DealRecord): Record<string, string> {
+  return Object.fromEntries(deal.milestones.map(m => [m.key, m.note ?? '']));
+}
+
+function mergeMilestoneNotes(
+  nextDeal: DealRecord,
+  currentNotes: Record<string, string>,
+  dirtyKeys: ReadonlySet<string>,
+): { notes: Record<string, string>; dirty: Set<string> } {
+  const fresh = milestoneNotesFromDeal(nextDeal);
+  const merged: Record<string, string> = { ...fresh };
+  const preservedDirty = new Set<string>();
+  for (const m of nextDeal.milestones) {
+    if (dirtyKeys.has(m.key)) {
+      const draft = currentNotes[m.key] ?? '';
+      merged[m.key] = draft;
+      if (draft !== fresh[m.key]) {
+        preservedDirty.add(m.key);
+      }
+    }
+  }
+  return { notes: merged, dirty: preservedDirty };
+}
+
 type PriorityOptionValue = PriorityGrade | '__none__';
 
 const PRIORITY_OPTIONS: ReadonlyArray<{ value: PriorityOptionValue; label: string; tone: PillTone }> = [
@@ -200,6 +224,7 @@ export function DealFullDetailPanel({
   // Industrial 6-step milestone state
   const [milestoneBusyKey, setMilestoneBusyKey] = useState<string | null>(null);
   const [milestoneNotes, setMilestoneNotes] = useState<Record<string, string>>({});
+  const [dirtyMilestoneKeys, setDirtyMilestoneKeys] = useState<Set<string>>(() => new Set());
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
 
@@ -232,6 +257,7 @@ export function DealFullDetailPanel({
     setStageNotice(null);
     setCloseTarget(null);
     setCloseError(null);
+    setDirtyMilestoneKeys(new Set());
     setMilestoneError(null);
     setMilestoneNotice(null);
     setCommentValue('');
@@ -262,9 +288,8 @@ export function DealFullDetailPanel({
           setCoreDraft(draftFromDeal(detailRes.deal));
           setDirtyFields(new Set());
         }
-        setMilestoneNotes(
-          Object.fromEntries(detailRes.deal.milestones.map(m => [m.key, m.note ?? ''])),
-        );
+        setMilestoneNotes(milestoneNotesFromDeal(detailRes.deal));
+        setDirtyMilestoneKeys(new Set());
       })
       .catch(err => {
         if (controller.signal.aborted || seq !== seqRef.current) return;
@@ -408,9 +433,12 @@ export function DealFullDetailPanel({
     setCoreNotice(null);
     try {
       const res = await updateDeal(payload);
+      const mergedMilestones = mergeMilestoneNotes(res.deal, milestoneNotes, dirtyMilestoneKeys);
       setDetail(prev => (prev ? { ...prev, deal: res.deal } : prev));
       setCoreDraft(draftFromDeal(res.deal));
       setDirtyFields(new Set());
+      setMilestoneNotes(mergedMilestones.notes);
+      setDirtyMilestoneKeys(mergedMilestones.dirty);
       setEditingCore(false);
       setCoreConflict(false);
       setCoreNotice('商机核心属性已保存');
@@ -452,10 +480,17 @@ export function DealFullDetailPanel({
           }
         }
       }
+      const mergedMilestones = mergeMilestoneNotes(
+        latestDetail.deal,
+        milestoneNotes,
+        dirtyMilestoneKeys,
+      );
       setDetail(latestDetail);
       setTimeline(latestTimeline.items);
       setCoreDraft(merged);
       setDirtyFields(preservedDirty);
+      setMilestoneNotes(mergedMilestones.notes);
+      setDirtyMilestoneKeys(mergedMilestones.dirty);
       setCoreConflict(false);
       setCoreNotice('已刷新服务端最新数据并保留您修改的字段，确认后可重新保存');
       onDealMutated(latestDetail.deal);
@@ -497,6 +532,7 @@ export function DealFullDetailPanel({
         version: deal.version,
         toStage: nextStage,
       });
+      const mergedMilestones = mergeMilestoneNotes(res.deal, milestoneNotes, dirtyMilestoneKeys);
       setDetail(prev =>
         prev
           ? {
@@ -506,6 +542,8 @@ export function DealFullDetailPanel({
             }
           : prev,
       );
+      setMilestoneNotes(mergedMilestones.notes);
+      setDirtyMilestoneKeys(mergedMilestones.dirty);
       setStageNotice(`已将商机推进至「${DEAL_STAGE_LABELS[nextStage]}」`);
       onDealMutated(res.deal);
       void refreshTimelineQuietly();
@@ -562,6 +600,7 @@ export function DealFullDetailPanel({
         reviewConfirmed: true,
         ...(isWon ? { contractAmount: closeContractAmount.trim(), orderNo: closeOrderNo.trim() } : {}),
       });
+      const mergedMilestones = mergeMilestoneNotes(res.deal, milestoneNotes, dirtyMilestoneKeys);
       setDetail(prev =>
         prev
           ? {
@@ -571,6 +610,8 @@ export function DealFullDetailPanel({
             }
           : prev,
       );
+      setMilestoneNotes(mergedMilestones.notes);
+      setDirtyMilestoneKeys(mergedMilestones.dirty);
       closeValidationBlockedRef.current = false;
       setCloseTarget(null);
       setStageNotice(`已完成${isWon ? '赢单' : '输单'}结案并锁定阶段与金额`);
@@ -601,7 +642,10 @@ export function DealFullDetailPanel({
         version: deal.version,
         priorityGrade: nextGrade,
       });
+      const mergedMilestones = mergeMilestoneNotes(res.deal, milestoneNotes, dirtyMilestoneKeys);
       setDetail(prev => (prev ? { ...prev, deal: res.deal } : prev));
+      setMilestoneNotes(mergedMilestones.notes);
+      setDirtyMilestoneKeys(mergedMilestones.dirty);
       setCoreNotice(nextGrade ? `已标注为 ${nextGrade} 级重点` : '已清除重点标注');
       onDealMutated(res.deal);
     } catch (err) {
@@ -626,20 +670,37 @@ export function DealFullDetailPanel({
     }
   }
 
+  function updateMilestoneNote(key: string, value: string) {
+    setMilestoneNotes(prev => ({ ...prev, [key]: value }));
+    const baseline = deal.milestones.find(m => m.key === key)?.note ?? '';
+    setDirtyMilestoneKeys(prev => {
+      const next = new Set(prev);
+      if (value === baseline) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   async function handleToggleMilestone(key: string, nextDone: boolean) {
     if (!canWrite || closed || milestoneBusyKey) return;
     setMilestoneBusyKey(key);
     setMilestoneError(null);
     setMilestoneNotice(null);
     try {
+      const isNoteDirty = dirtyMilestoneKeys.has(key);
       const res = await updateMilestone({
         dealId: deal.id,
         version: deal.version,
         key,
         done: nextDone,
-        note: milestoneNotes[key]?.trim() || null,
+        ...(isNoteDirty ? { note: milestoneNotes[key]?.trim() || null } : {}),
       });
+      const remainingDirty = new Set(dirtyMilestoneKeys);
+      remainingDirty.delete(key);
+      const mergedMilestones = mergeMilestoneNotes(res.deal, milestoneNotes, remainingDirty);
       setDetail(prev => (prev ? { ...prev, deal: res.deal } : prev));
+      setMilestoneNotes(mergedMilestones.notes);
+      setDirtyMilestoneKeys(mergedMilestones.dirty);
       setMilestoneNotice('已更新工业六步推进节点');
       onDealMutated(res.deal);
       void refreshTimelineQuietly();
@@ -870,7 +931,10 @@ export function DealFullDetailPanel({
   };
 
   const handleSubPatched = (patched: DealRecord) => {
+    const mergedMilestones = mergeMilestoneNotes(patched, milestoneNotes, dirtyMilestoneKeys);
     setDetail(prev => (prev ? { ...prev, deal: patched } : prev));
+    setMilestoneNotes(mergedMilestones.notes);
+    setDirtyMilestoneKeys(mergedMilestones.dirty);
     onDealMutated(patched);
   };
 
@@ -981,12 +1045,7 @@ export function DealFullDetailPanel({
                             value={milestoneNotes[step.key] ?? ''}
                             placeholder="填写节点推进说明"
                             disabled={milestoneBusyKey === step.key}
-                            onChange={e =>
-                              setMilestoneNotes(prev => ({
-                                ...prev,
-                                [step.key]: e.target.value,
-                              }))
-                            }
+                            onChange={e => updateMilestoneNote(step.key, e.target.value)}
                           />
                         ) : (
                           step.note && <p className="sw-crm-cell-sub">{step.note}</p>

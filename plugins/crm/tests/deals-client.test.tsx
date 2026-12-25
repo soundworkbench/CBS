@@ -1115,4 +1115,141 @@ describe('DealsPage client workbench', () => {
     expect(within(fullDetail).queryByRole('button', { name: '核权显隐' })).toBeNull();
     expect(postUrls).toHaveLength(0);
   });
+
+  it('syncs milestoneNotes on 409 conflict refresh and does not overwrite concurrent milestone notes when toggling completion', async () => {
+    const baseMilestones = DEFAULT_DEAL_SETTINGS.playbook.steps.map(s => ({
+      key: s.key,
+      label: s.label,
+      done: false,
+      doneAt: null,
+      note: s.key === 'material' ? '甲打开时的旧备注' : null,
+    }));
+    const initialDeal = makeDeal({
+      id: '533',
+      dealCode: 'OP-20261233M',
+      name: '工业六步备注并发防覆盖商机',
+      amount: 680_000,
+      weightedAmount: 340_000,
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      nextAction: '原推进计划',
+      version: 3,
+      health: { stageWorkdays: 4, stagnant: false, closing: false },
+      milestones: baseMilestones,
+    });
+    const serverAfterUserB = makeDeal({
+      ...initialDeal,
+      version: 4,
+      milestones: baseMilestones.map(m =>
+        m.key === 'material' ? { ...m, note: '乙已保存的节点备注' } : m,
+      ),
+    });
+
+    const milestonePayloads: Array<Record<string, unknown>> = [];
+    let getDealCalls = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [initialDeal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        getDealCalls += 1;
+        const currentDeal = getDealCalls === 1 ? initialDeal : serverAfterUserB;
+        return jsonResponse({
+          deal: currentDeal,
+          transitions: DEAL_TRANSITIONS[currentDeal.stage],
+          items: [],
+          itemsTotal: 0,
+          contacts: [],
+          blockers: [],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '533', items: [] });
+      }
+      if (url.includes('crmWorkbench:updateDeal')) {
+        return jsonResponse({ errors: [{ code: 'VERSION_CONFLICT', message: 'VERSION_CONFLICT' }] }, 409);
+      }
+      if (url.includes('crmWorkbench:updateMilestone')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        milestonePayloads.push(body);
+        const key = String(body.key);
+        const done = Boolean(body.done);
+        const updatedDeal: DealRecord = {
+          ...serverAfterUserB,
+          version: Number(body.version) + 1,
+          milestones: serverAfterUserB.milestones.map(m =>
+            m.key !== key
+              ? m
+              : {
+                  ...m,
+                  done,
+                  doneAt: done ? '2026-12-25T00:00:00.000Z' : null,
+                  note: body.note === undefined ? m.note : (body.note as string | null),
+                },
+          ),
+        };
+        return jsonResponse({ deal: updatedDeal });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: '工业六步备注并发防覆盖商机' }));
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    // User A edits nextAction and hits 409 because User B updated milestone 'material' note
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '编辑下一步行动' }));
+    fireEvent.change(within(fullDetail).getByLabelText('编辑下一步行动'), {
+      target: { value: '甲修改的下一步' },
+    });
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '保存核心属性' }));
+
+    const refreshBtn = await within(fullDetail).findByRole('button', { name: '刷新最新数据' });
+    fireEvent.click(refreshBtn);
+    await waitFor(() => {
+      expect(within(fullDetail).queryByRole('button', { name: '刷新最新数据' })).toBeNull();
+    });
+
+    // Switch to industrial 6-step tab: 'material' note input must reflect User B's latest note
+    fireEvent.click(within(fullDetail).getByRole('tab', { name: /工业六步/ }));
+    const industrialTab = await within(fullDetail).findByTestId('deal-industrial-tab');
+    const materialNoteInput = within(industrialTab).getByLabelText('资料推进备注') as HTMLInputElement;
+    expect(materialNoteInput.value).toBe('乙已保存的节点备注');
+
+    // User A toggles completion on 'material' without touching its note -> must NOT overwrite User B's note
+    const toggleButtons = within(industrialTab).getAllByRole('button', { name: '标记完成' });
+    fireEvent.click(toggleButtons[0]!);
+    await waitFor(() => {
+      expect(milestonePayloads).toHaveLength(1);
+    });
+    expect(milestonePayloads[0]).toEqual({
+      dealId: '533',
+      version: 4,
+      key: 'material',
+      done: true,
+    });
+    expect(Object.prototype.hasOwnProperty.call(milestonePayloads[0], 'note')).toBe(false);
+    expect((within(industrialTab).getByLabelText('资料推进备注') as HTMLInputElement).value).toBe(
+      '乙已保存的节点备注',
+    );
+
+    // User A explicitly edits the 2nd milestone ('insider') note and marks it complete -> sends the edited note
+    const insiderNoteInput = within(industrialTab).getByLabelText('内线推进备注') as HTMLInputElement;
+    fireEvent.change(insiderNoteInput, { target: { value: '甲新写的内线备注' } });
+    const nextToggleButtons = within(industrialTab).getAllByRole('button', { name: '标记完成' });
+    fireEvent.click(nextToggleButtons[0]!);
+    await waitFor(() => {
+      expect(milestonePayloads).toHaveLength(2);
+    });
+    expect(milestonePayloads[1]).toEqual({
+      dealId: '533',
+      version: 5,
+      key: 'insider',
+      done: true,
+      note: '甲新写的内线备注',
+    });
+  });
 });
