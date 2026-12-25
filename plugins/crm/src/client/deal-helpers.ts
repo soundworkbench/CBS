@@ -8,6 +8,7 @@ import {
 } from '../shared/deal-domain';
 import type {
   DealActionKey,
+  DealBlocker,
   DealBoardStage,
   DealMetadata,
   DealRecord,
@@ -237,13 +238,11 @@ export function toDealTimelineItems(entries: readonly DealTimelineEntry[]): Time
   return entries.map(entry => {
     const kindLabel = TIMELINE_KIND_LABELS[entry.kind] ?? entry.kind;
     const status: TimelineItem['status'] =
-      entry.source === 'note'
-        ? 'comment'
-        : entry.kind === 'reopen' || entry.kind === 'blocker_create'
-          ? 'pending'
-          : entry.kind === 'blocker_resolve'
-            ? 'approved'
-            : 'info';
+      entry.kind === 'reopen' || entry.kind === 'blocker_create'
+        ? 'pending'
+        : entry.kind === 'blocker_resolve'
+          ? 'approved'
+          : 'comment';
     return {
       id: entry.eventKey,
       status,
@@ -265,7 +264,96 @@ export function toDealComments(entries: readonly DealTimelineEntry[]): CommentIt
       authorName: entry.actorId === '0' ? '系统' : entry.actorName?.trim() || '系统',
       content: entry.note ?? '',
       createdAt: entry.at,
+      canDelete: Boolean(entry.canUndo && entry.followupId),
     }));
+}
+
+export function findUndoableFollowupId(
+  entries: readonly DealTimelineEntry[],
+  eventKey: string,
+): string | null {
+  const match = entries.find(entry => entry.eventKey === eventKey);
+  if (!match || !match.canUndo || !match.followupId) return null;
+  return match.followupId;
+}
+
+export function dedupeById<T extends { id: string }>(items: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
+export interface DealRiskBannerSpec {
+  tone: 'danger' | 'warn';
+  title: string;
+  description: string;
+  targetTab: 'blockers' | 'timeline';
+}
+
+const DAY_MS = 86_400_000;
+
+function isClosingWithinWorkdays(iso: string | null | undefined, workdays: number, now: Date): boolean {
+  if (!iso) return false;
+  const target = Date.parse(iso);
+  if (Number.isNaN(target)) return false;
+  const diffDays = Math.ceil((target - now.getTime()) / DAY_MS);
+  return diffDays <= Math.ceil(workdays * 1.4);
+}
+
+export function computeDealRiskBanner(
+  deal: DealRecord,
+  openBlockers: readonly DealBlocker[],
+  settings: DealSettings,
+  now = new Date(),
+): DealRiskBannerSpec | null {
+  if (isClosed(deal.stage)) return null;
+  const stageWorkdays = deal.health?.stageWorkdays ?? 0;
+  const isStagnant =
+    Boolean(deal.health?.stagnant) || stageWorkdays >= settings.health.stagnantWorkdays;
+  const isClosing =
+    deal.health !== undefined
+      ? Boolean(deal.health.closing)
+      : isClosingWithinWorkdays(deal.expectedEndDate, settings.health.closingWorkdays, now);
+  const pastDueBlockers = openBlockers.filter(b => b.pastDue);
+  const hasBlockers = openBlockers.length > 0;
+
+  if (!isStagnant && !isClosing && !hasBlockers) return null;
+
+  const reasons: string[] = [];
+  if (pastDueBlockers.length > 0) {
+    reasons.push(`${pastDueBlockers.length} 项跨部门卡点已超期`);
+  } else if (hasBlockers) {
+    reasons.push(`${openBlockers.length} 项跨部门卡点处理中`);
+  }
+  if (isStagnant) {
+    reasons.push(`本阶段已停滞 ${stageWorkdays} 个工作日（阈值 ${settings.health.stagnantWorkdays} 工作日）`);
+  }
+  if (isClosing) {
+    const dueLabel = deal.expectedEndDate ? formatShortDate(deal.expectedEndDate) : '近期';
+    reasons.push(`临近预计结单日（${dueLabel}，剩余不足 ${settings.health.closingWorkdays} 个工作日）`);
+  }
+
+  const tone: 'danger' | 'warn' = pastDueBlockers.length > 0 || isStagnant ? 'danger' : 'warn';
+  const title =
+    pastDueBlockers.length > 0
+      ? '存在超期跨部门卡点'
+      : isStagnant
+        ? '商机阶段停滞预警'
+        : hasBlockers
+          ? '存在活跃跨部门卡点'
+          : '临近预计结单期';
+
+  return {
+    tone,
+    title,
+    description: reasons.join('；'),
+    targetTab: hasBlockers ? 'blockers' : 'timeline',
+  };
 }
 
 export function formatShortDue(iso: string | null | undefined): string {

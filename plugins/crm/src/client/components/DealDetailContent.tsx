@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   CommentThread,
   MentionComposer,
+  TimelineList,
+  type CommentItem,
   type MentionCandidate,
 } from '@soundworkbench/workbench-kit';
 import {
@@ -32,6 +34,7 @@ import {
   revealContact,
   setDealContacts,
   setDealItems,
+  undoPartnerFollowup,
   updateDeal,
   type ContactRecord,
   type DealBlocker,
@@ -47,6 +50,8 @@ import {
   BLOCKER_PRIORITY_LABELS,
   BLOCKER_PRIORITY_TONES,
   CONTROL_LEVEL_LABELS,
+  dedupeById,
+  findUndoableFollowupId,
   formatDealAccountLabel,
   formatDealMoney,
   formatDealOwnerLabel,
@@ -55,7 +60,7 @@ import {
   toDealComments,
   toDealTimelineItems,
 } from '../deal-helpers';
-import { formatProductLineLabel, formatShortDate } from '../lead-helpers';
+import { formatDateTime, formatProductLineLabel, formatShortDate } from '../lead-helpers';
 
 const DECISION_OPTIONS = CONTACT_DECISIONS.map(role => ({ value: role, label: role }));
 const BLOCKER_PRIORITY_OPTIONS = BLOCKER_PRIORITIES.map(p => ({
@@ -99,7 +104,7 @@ export interface DealDetailContentProps {
   onDirtyChange?(dirty: boolean): void;
   onReload(): void;
   onDealPatched?(deal: DealRecord): void;
-  sections?: 'all' | 'overview' | 'items-blockers' | 'contacts' | 'timeline' | 'comments';
+  sections?: 'all' | 'overview' | 'items-blockers' | 'items' | 'blockers' | 'contacts' | 'timeline' | 'comments';
   openBlockerTrigger?: number;
   openContactTrigger?: number;
 }
@@ -267,34 +272,59 @@ export function DealDetailContent({
 
   const timelineItems = useMemo(() => toDealTimelineItems(timeline), [timeline]);
   const comments = useMemo(() => toDealComments(timeline), [timeline]);
+  const uniqueContacts = useMemo(() => dedupeById(detail.contacts), [detail.contacts]);
+  const uniqueBlockers = useMemo(() => dedupeById(detail.blockers), [detail.blockers]);
   const mentionCandidates: MentionCandidate[] = useMemo(
     () => [
       { id: deal.ownerId, name: formatDealOwnerLabel(deal), role: '商机负责人' },
-      ...detail.blockers.map(b => ({
+      ...uniqueBlockers.map(b => ({
         id: b.assigneeId,
         name: b.assigneeName?.trim() || '待指定',
         department: b.targetDepartment,
       })),
     ],
-    [deal, detail.blockers],
+    [deal, uniqueBlockers],
   );
 
   async function handleSaveFields(event: React.FormEvent) {
     event.preventDefault();
+    const baseAmount = String(deal.amount ?? 0);
+    const baseExpectedEnd = deal.expectedEndDate ? deal.expectedEndDate.slice(0, 10) : '';
+    const baseNextAction = deal.nextAction ?? '';
+    const baseNextDue = deal.nextActionDueAt ? deal.nextActionDueAt.slice(0, 10) : '';
+
+    const payload: Parameters<typeof updateDeal>[0] = {
+      dealId: deal.id,
+      version: deal.version,
+    };
+    let changed = false;
+    if (nextActionInput !== baseNextAction) {
+      payload.nextAction = nextActionInput.trim() || null;
+      changed = true;
+    }
+    if (nextDueInput !== baseNextDue) {
+      payload.nextActionDueAt = nextDueInput ? new Date(nextDueInput).toISOString() : null;
+      changed = true;
+    }
+    if (!closed) {
+      if (amountInput !== baseAmount) {
+        payload.amount = amountInput.trim() || '0';
+        changed = true;
+      }
+      if (expectedEndInput !== baseExpectedEnd) {
+        payload.expectedEndDate = expectedEndInput ? new Date(expectedEndInput).toISOString() : null;
+        changed = true;
+      }
+    }
+    if (!changed) {
+      setNotice('未检测到修改，无需保存');
+      return;
+    }
+
     setSavingFields(true);
     setError(null);
     setNotice(null);
     try {
-      const payload: Parameters<typeof updateDeal>[0] = {
-        dealId: deal.id,
-        version: deal.version,
-        nextAction: nextActionInput.trim() || null,
-        nextActionDueAt: nextDueInput ? new Date(nextDueInput).toISOString() : null,
-      };
-      if (!closed) {
-        payload.amount = amountInput.trim() || '0';
-        payload.expectedEndDate = expectedEndInput ? new Date(expectedEndInput).toISOString() : null;
-      }
       const res = await updateDeal(payload);
       onDealPatched?.(res.deal);
       setNotice('商机信息已保存');
@@ -370,8 +400,15 @@ export function DealDetailContent({
     setError(null);
     setNotice(null);
     try {
-      await nudgeBlocker({ blockerId: blocker.id });
-      setNotice(`已向${blocker.assigneeName?.trim() || '处理人'}发送超期催办提醒`);
+      const res = await nudgeBlocker({ blockerId: blocker.id });
+      const targetName = blocker.assigneeName?.trim() || '处理人';
+      if (res.notice?.status === 'deferred' && res.notice.deliverAt) {
+        setNotice(
+          `已登记超期催办，当前处于 21:00–09:00 静默时段，将于 ${formatDateTime(res.notice.deliverAt)} 自动送达${targetName}`,
+        );
+      } else {
+        setNotice(`已向${targetName}发送超期催办提醒`);
+      }
       onReload();
     } catch (err) {
       if (err instanceof CrmApiError && (err.status === 429 || err.code === 'NUDGE_LIMIT')) {
@@ -421,7 +458,7 @@ export function DealDetailContent({
         imHandle: contactDraft.imHandle.trim() || null,
         email: contactDraft.email.trim() || null,
       });
-      const nextIds = [...new Set([...detail.contacts.map(c => c.id), created.contact.id])];
+      const nextIds = [...new Set([...uniqueContacts.map(c => c.id), created.contact.id])];
       const res = await setDealContacts({
         dealId: deal.id,
         version: deal.version,
@@ -444,7 +481,7 @@ export function DealDetailContent({
     setContactBusy(true);
     setError(null);
     try {
-      const currentIds = detail.contacts.map(c => c.id);
+      const currentIds = uniqueContacts.map(c => c.id);
       const nextIds = linked
         ? [...new Set([...currentIds, contactId])]
         : currentIds.filter(id => id !== contactId);
@@ -505,14 +542,30 @@ export function DealDetailContent({
     }
   }
 
+  async function handleDeleteComment(comment: CommentItem) {
+    if (!canWrite) return;
+    const followupId = findUndoableFollowupId(timeline, comment.id);
+    if (!followupId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await undoPartnerFollowup({ followupId });
+      setNotice('已撤回该条记录并同步刷新');
+      onReload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '撤回记录失败，请稍后重试');
+    }
+  }
+
   const showOverview = sections === 'all' || sections === 'overview';
-  const showItemsBlockers = sections === 'all' || sections === 'items-blockers';
+  const showItems = sections === 'all' || sections === 'items-blockers' || sections === 'items';
+  const showBlockers = sections === 'all' || sections === 'items-blockers' || sections === 'blockers';
   const showContacts = sections === 'all' || sections === 'contacts';
   const showTimeline = sections === 'all' || sections === 'timeline';
   const showComments = sections === 'all' || sections === 'comments';
 
   const unlinkedAccountContacts = accountContacts.filter(
-    c => !detail.contacts.some(linked => linked.id === c.id),
+    c => !uniqueContacts.some(linked => linked.id === c.id),
   );
 
   return (
@@ -531,8 +584,8 @@ export function DealDetailContent({
             <div className="sw-crm-kv-item">
               <dt>关联联系人</dt>
               <dd>
-                {detail.contacts.length > 0
-                  ? detail.contacts.map(c => c.name).join('、')
+                {uniqueContacts.length > 0
+                  ? uniqueContacts.map(c => c.name).join('、')
                   : '暂未关联'}
               </dd>
             </div>
@@ -657,9 +710,7 @@ export function DealDetailContent({
         </section>
       )}
 
-      {showItemsBlockers && (
-        <>
-          {/* 意向产品明细 */}
+      {showItems && (
           <section className="sw-crm-drawer-section" aria-label="意向产品明细">
             <div className="sw-crm-drawer-heading">
               <span>
@@ -834,11 +885,12 @@ export function DealDetailContent({
               </Table>
             )}
           </section>
+      )}
 
-          {/* 跨部门卡点闭环 */}
+      {showBlockers && (
           <section className="sw-crm-drawer-section" aria-label="跨部门卡点">
             <div className="sw-crm-drawer-heading">
-              <span>跨部门卡点（{detail.blockers.length}）</span>
+              <span>跨部门卡点（{uniqueBlockers.length}）</span>
               {canBlocker && !closed && (
                 <Button
                   type="button"
@@ -925,11 +977,11 @@ export function DealDetailContent({
               </form>
             )}
 
-            {detail.blockers.length === 0 ? (
+            {uniqueBlockers.length === 0 ? (
               <span className="sw-crm-cell-sub">当前无跨部门卡点</span>
             ) : (
               <div className="sw-crm-contact-list">
-                {detail.blockers.map(blocker => (
+                {uniqueBlockers.map(blocker => (
                   <div key={blocker.id} className="sw-crm-contact-card">
                     <div className="sw-crm-contact-head">
                       <div className="sw-crm-inline-row">
@@ -963,13 +1015,12 @@ export function DealDetailContent({
               </div>
             )}
           </section>
-        </>
       )}
 
       {showContacts && (
         <section className="sw-crm-drawer-section" aria-label="关联联系人">
           <div className="sw-crm-drawer-heading">
-            <span>关联联系人（{detail.contacts.length}）</span>
+            <span>关联联系人（{uniqueContacts.length}）</span>
             {canWrite && (
               <Button
                 type="button"
@@ -1094,11 +1145,11 @@ export function DealDetailContent({
             </div>
           )}
 
-          {detail.contacts.length === 0 ? (
+          {uniqueContacts.length === 0 ? (
             <span className="sw-crm-cell-sub">暂未关联联系人</span>
           ) : (
             <div className="sw-crm-contact-list">
-              {detail.contacts.map(contact => {
+              {uniqueContacts.map(contact => {
                 const revealed = revealedMap[contact.id];
                 const phoneVal = revealed?.phone ?? contact.phoneMasked;
                 const imVal = revealed?.imHandle ?? contact.imHandleMasked;
@@ -1113,7 +1164,7 @@ export function DealDetailContent({
                         <StatusPill tone="neutral">{contact.decisionRole}</StatusPill>
                       </div>
                       <div className="sw-crm-inline-row">
-                        {hasContactChannel && (
+                        {!readOnly && hasContactChannel && (
                           <Button
                             type="button"
                             size="sm"
@@ -1124,7 +1175,7 @@ export function DealDetailContent({
                             {revealed ? '已显明文' : '核权显隐'}
                           </Button>
                         )}
-                        {revealed?.phone && (
+                        {!readOnly && revealed?.phone && (
                           <Button
                             type="button"
                             size="sm"
@@ -1182,6 +1233,13 @@ export function DealDetailContent({
           <CommentThread
             comments={comments}
             showFilter={false}
+            onDelete={canWrite ? comment => void handleDeleteComment(comment) : undefined}
+            labels={{
+              delete: '撤回',
+              deleteConfirmTitle: '确认撤回这条记录？',
+              deleteConfirmDescription: '撤回后将同步更新服务端时间轴。',
+              deleteConfirmAction: '确认撤回',
+            }}
             footer={
               canWrite ? (
                 <MentionComposer
@@ -1207,18 +1265,7 @@ export function DealDetailContent({
           {timelineItems.length === 0 ? (
             <span className="sw-crm-cell-sub">暂无时间轴动态</span>
           ) : (
-            <ol aria-label="商机共享时间轴" data-slot="timeline-list" className="sw-rc-timeline">
-              {timelineItems.map(item => (
-                <li key={item.id} data-status={item.status}>
-                  <div className="sw-rc-event">
-                    <strong>{item.actor}</strong>
-                    {item.role != null && <span className="sw-rc-tag">{item.role}</span>}
-                    <time dateTime={item.dateTime}>{item.time}</time>
-                  </div>
-                  <div className="sw-rc-event-detail">{item.detail}</div>
-                </li>
-              ))}
-            </ol>
+            <TimelineList label="商机共享时间轴" items={timelineItems} />
           )}
         </section>
       )}
