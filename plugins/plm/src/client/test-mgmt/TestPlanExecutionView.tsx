@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Alert,
   Button,
@@ -327,6 +328,143 @@ export function TestPlanExecutionView({
   const rangeStart = filteredRuns.length === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(filteredRuns.length, offset + pagedRuns.length);
 
+  const runById = useMemo(() => new Map(pagedRuns.map((r) => [String(r.id), r])), [pagedRuns]);
+
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header, .ag-selection-checkbox, .sw-cv-toolbar',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const matched = runById.get(rowId);
+      if (matched) openDetailDrawer(matched);
+    },
+    [runById],
+  );
+
+  const columns = useMemo<readonly CollectionColumnOption<TestPlanRunRecord>[]>(
+    () => [
+      {
+        key: 'caseCode',
+        label: '用例编号',
+        width: 118,
+        minWidth: 100,
+        render: (run) => <span className="rd-tm-mono">{run.caseCode}</span>,
+      },
+      {
+        key: 'title',
+        label: '用例标题',
+        primary: true,
+        minWidth: 240,
+        render: (run) => (
+          <div>
+            <button
+              type="button"
+              className="rd-tm-cell-link"
+              data-open-run-detail={String(run.id)}
+              onClick={() => openDetailDrawer(run)}
+            >
+              {run.title}
+            </button>
+            <div className="rd-tm-cell-sub">
+              {run.suiteName}
+              {run.linkedReqCodes.length > 0 ? ` · 关联需求 ${run.linkedReqCodes.join(', ')}` : ''}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'priority',
+        label: '优先级',
+        width: 78,
+        minWidth: 70,
+        render: (run) => <StatusPill tone={PRIORITY_TONE[run.priority]}>{run.priority}</StatusPill>,
+      },
+      {
+        key: 'result',
+        label: '执行结果',
+        width: 268,
+        minWidth: 248,
+        render: (run) => {
+          const isBusy = savingRunId === String(run.id);
+          const resultMeta = RUN_RESULT_LABELS[run.result];
+          return (
+            <div className="rd-tm-result-cell" data-exec-run-row={String(run.id)}>
+              {canWrite ? (
+                <div
+                  className="rd-tm-result-switcher"
+                  role="group"
+                  aria-label={`切换 ${run.caseCode} 执行结果`}
+                >
+                  {RESULT_CHOICES.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className="rd-tm-res-btn"
+                      disabled={isBusy}
+                      data-active-result={run.result === opt.value ? opt.value : undefined}
+                      data-set-run-result={`${run.id}:${opt.value}`}
+                      aria-pressed={run.result === opt.value}
+                      onClick={() => void handleRecordResult(run, opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <StatusPill tone={resultMeta.tone}>{resultMeta.label}</StatusPill>
+              )}
+              {run.retestRequired && (
+                <span data-retest-badge="true">
+                  <StatusPill tone="warn">待复测</StatusPill>
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'issue',
+        label: '缺陷闭环',
+        width: 128,
+        minWidth: 116,
+        render: (run) =>
+          run.linkedIssueCode ? (
+            <StatusPill
+              tone="danger"
+              title="查看关联缺陷单"
+              onClick={() => {
+                if (onNavigateToIssues) onNavigateToIssues(plan.projectId || undefined);
+                else onToast?.(`问题单 ${run.linkedIssueCode} 已在「开发 → 问题」中跟踪处理`);
+              }}
+            >
+              {run.linkedIssueCode}
+            </StatusPill>
+          ) : canWrite && (run.result === 'fail' || run.result === 'block') ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-create-issue-from-run={String(run.id)}
+              onClick={() => openToIssueDrawer(run)}
+            >
+              转问题
+            </Button>
+          ) : (
+            <span className="rd-tm-cell-sub">—</span>
+          ),
+      },
+    ],
+    [canWrite, onNavigateToIssues, onToast, plan.projectId, savingRunId],
+  );
+
   return (
     <WorkbenchPage className="rd-tm" data-test-execution-view="true" data-plan-id={String(plan.id)}>
       <div className="rd-tm-exec-top">
@@ -471,117 +609,28 @@ export function TestPlanExecutionView({
             }}
           />
 
-          <div className="rd-tm-table-wrap">
-            <Table className="rd-tm-table" aria-label="计划执行用例列表">
-              <TableHeader>
-                <TableRow>
-                  <TableHead style={{ width: 118 }}>用例编号</TableHead>
-                  <TableHead>用例标题</TableHead>
-                  <TableHead style={{ width: 70 }}>优先级</TableHead>
-                  <TableHead style={{ width: 248 }}>执行结果</TableHead>
-                  <TableHead style={{ width: 124 }}>缺陷闭环</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading && runs.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="rd-tm-empty-cell">
-                      正在加载计划用例执行记录…
-                    </TableCell>
-                  </TableRow>
-                ) : pagedRuns.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="rd-tm-empty-cell">
-                      {runs.length === 0
-                        ? '当前计划尚未加入测试用例，可前往「用例库」批量加入'
-                        : '当前筛选条件下无匹配用例'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  pagedRuns.map((run) => {
-                    const isBusy = savingRunId === String(run.id);
-                    const resultMeta = RUN_RESULT_LABELS[run.result];
-                    return (
-                      <TableRow key={String(run.id)} data-exec-run-row={String(run.id)}>
-                        <TableCell className="rd-tm-mono">{run.caseCode}</TableCell>
-                        <TableCell>
-                          <button
-                            type="button"
-                            className="rd-tm-cell-link"
-                            data-open-run-detail={String(run.id)}
-                            onClick={() => openDetailDrawer(run)}
-                          >
-                            {run.title}
-                          </button>
-                          <div className="rd-tm-cell-sub">
-                            {run.suiteName}
-                            {run.linkedReqCodes.length > 0 ? ` · 关联需求 ${run.linkedReqCodes.join(', ')}` : ''}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <StatusPill tone={PRIORITY_TONE[run.priority]}>{run.priority}</StatusPill>
-                        </TableCell>
-                        <TableCell>
-                          <div className="rd-tm-result-cell">
-                            {canWrite ? (
-                              <div className="rd-tm-result-switcher" role="group" aria-label={`切换 ${run.caseCode} 执行结果`}>
-                                {RESULT_CHOICES.map((opt) => (
-                                  <button
-                                    key={opt.value}
-                                    type="button"
-                                    className="rd-tm-res-btn"
-                                    disabled={isBusy}
-                                    data-active-result={run.result === opt.value ? opt.value : undefined}
-                                    data-set-run-result={`${run.id}:${opt.value}`}
-                                    aria-pressed={run.result === opt.value}
-                                    onClick={() => void handleRecordResult(run, opt.value)}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : (
-                              <StatusPill tone={resultMeta.tone}>{resultMeta.label}</StatusPill>
-                            )}
-                            {run.retestRequired && (
-                              <span data-retest-badge="true">
-                                <StatusPill tone="warn">待复测</StatusPill>
-                              </span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {run.linkedIssueCode ? (
-                            <StatusPill
-                              tone="danger"
-                              title="查看关联缺陷单"
-                              onClick={() => {
-                                if (onNavigateToIssues) onNavigateToIssues(plan.projectId || undefined);
-                                else onToast?.(`问题单 ${run.linkedIssueCode} 已在「开发 → 问题」中跟踪处理`);
-                              }}
-                            >
-                              {run.linkedIssueCode}
-                            </StatusPill>
-                          ) : canWrite && (run.result === 'fail' || run.result === 'block') ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              data-create-issue-from-run={String(run.id)}
-                              onClick={() => openToIssueDrawer(run)}
-                            >
-                              转问题
-                            </Button>
-                          ) : (
-                            <span className="rd-tm-cell-sub">—</span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
+          <div className="rd-tm-table-wrap" onClick={handleDelegatedRowClick}>
+            <CollectionView<TestPlanRunRecord>
+              label="计划执行用例列表"
+              manual
+              items={pagedRuns}
+              getItemId={(run) => String(run.id)}
+              totalCount={filteredRuns.length}
+              columns={columns}
+              modes={['list']}
+              defaultDisplayMode="list"
+              tableEngine="grid"
+              density="compact"
+              searchable={false}
+              activeId={detailRun ? String(detailRun.id) : null}
+              loading={loading && runs.length === 0}
+              loadingMessage="正在加载计划用例执行记录…"
+              emptyTitle={
+                runs.length === 0
+                  ? '当前计划尚未加入测试用例，可前往「用例库」批量加入'
+                  : '当前筛选条件下无匹配用例'
+              }
+            />
           </div>
 
           <div className="rd-tm-footer" data-ledger-footer="true">

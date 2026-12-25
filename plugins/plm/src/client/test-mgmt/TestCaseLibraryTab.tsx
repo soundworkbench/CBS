@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, FolderPlus, Plus, Trash2 } from 'lucide-react';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Button,
   Checkbox,
@@ -213,9 +214,8 @@ export function TestCaseLibraryTab({
   const filterKey = JSON.stringify({ activeSuiteId, search, priorityFilter, typeFilter });
   const { rows: pagedCases, offset, pagination } = useListPage(filteredCases, '用例库分页', filterKey, 20);
   const hasFilters = Boolean(search.trim() || priorityFilter.length || typeFilter.length);
-  const allPageChecked = pagedCases.length > 0 && pagedCases.every((c) => selectedIds.has(String(c.id)));
 
-  const toggleSelect = (targets: TestCaseRecord[], checked: boolean) => {
+  const toggleSelect = useCallback((targets: TestCaseRecord[], checked: boolean) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       for (const c of targets) {
@@ -225,7 +225,113 @@ export function TestCaseLibraryTab({
       }
       return next;
     });
-  };
+  }, []);
+
+  const caseById = useMemo(() => new Map(pagedCases.map((c) => [String(c.id), c])), [pagedCases]);
+
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header, .ag-selection-checkbox, .sw-cv-toolbar',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const matched = caseById.get(rowId);
+      if (matched) setDetailCase(matched);
+    },
+    [caseById],
+  );
+
+  const columns = useMemo<readonly CollectionColumnOption<TestCaseRecord>[]>(
+    () => [
+      {
+        key: 'select',
+        label: '选择',
+        align: 'center',
+        width: 48,
+        minWidth: 44,
+        maxWidth: 52,
+        pinned: 'left',
+        render: (c) => {
+          const isChecked = selectedIds.has(String(c.id));
+          return (
+            <span onClick={(e) => e.stopPropagation()}>
+              <Checkbox
+                aria-label={`选择 ${c.title}`}
+                checked={isChecked}
+                onCheckedChange={(checked) => toggleSelect([c], checked === true)}
+              />
+            </span>
+          );
+        },
+      },
+      {
+        key: 'caseCode',
+        label: '用例编号',
+        width: 112,
+        minWidth: 100,
+        render: (c) => (
+          <span className="rd-tm-mono" data-test-case-row={String(c.id)}>
+            {c.caseCode}
+          </span>
+        ),
+      },
+      {
+        key: 'title',
+        label: '用例名称',
+        primary: true,
+        minWidth: 220,
+        render: (c) => (
+          <div>
+            <div className="rd-tm-cell-title">{c.title}</div>
+            {c.updatedAt && <div className="rd-tm-cell-sub">最近更新 {c.updatedAt}</div>}
+          </div>
+        ),
+      },
+      {
+        key: 'suite',
+        label: '所属目录',
+        width: 150,
+        minWidth: 120,
+        render: (c) =>
+          (c.suiteId !== null && c.suiteId !== undefined && suiteNameMap.get(String(c.suiteId))) ||
+          c.suiteName ||
+          '未分组',
+      },
+      {
+        key: 'priority',
+        label: '优先级',
+        width: 80,
+        minWidth: 72,
+        render: (c) => <StatusPill tone={PRIORITY_TONE[c.priority]}>{c.priority}</StatusPill>,
+      },
+      {
+        key: 'caseType',
+        label: '类型',
+        width: 112,
+        minWidth: 100,
+        render: (c) => <StatusPill tone="neutral">{c.caseTypeLabel}</StatusPill>,
+      },
+      {
+        key: 'linkedReqCodes',
+        label: '关联需求',
+        width: 132,
+        minWidth: 112,
+        render: (c) => (
+          <span className="rd-tm-mono">
+            {c.linkedReqCodes.length ? c.linkedReqCodes.join(', ') : '—'}
+          </span>
+        ),
+      },
+    ],
+    [selectedIds, suiteNameMap, toggleSelect],
+  );
 
   const openEditCaseDrawer = (c: TestCaseRecord) => {
     setDetailCase(null);
@@ -480,86 +586,30 @@ export function TestCaseLibraryTab({
             </div>
           )}
 
-          <div className="rd-tm-table-wrap">
-            <Table className="rd-tm-table" aria-label="测试用例库列表">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="rd-tm-col-check">
-                    <Checkbox
-                      aria-label="全选用例"
-                      disabled={pagedCases.length === 0}
-                      checked={allPageChecked}
-                      onCheckedChange={(checked) => toggleSelect(pagedCases, checked === true)}
-                    />
-                  </TableHead>
-                  <TableHead style={{ width: 112 }}>用例编号</TableHead>
-                  <TableHead>用例名称</TableHead>
-                  <TableHead>所属目录</TableHead>
-                  <TableHead style={{ width: 72 }}>优先级</TableHead>
-                  <TableHead style={{ width: 108 }}>类型</TableHead>
-                  <TableHead style={{ width: 120 }}>关联需求</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading && cases.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="rd-tm-empty-cell">
-                      正在加载测试用例库…
-                    </TableCell>
-                  </TableRow>
-                ) : pagedCases.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="rd-tm-empty-cell">
-                      {hasFilters || activeSuiteId !== 'ALL'
-                        ? '当前筛选条件下暂无测试用例'
-                        : canWrite
-                          ? '用例库暂无记录，点击右上角「+ 新建用例」沉淀可复用测试资产'
-                          : '暂无测试用例'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  pagedCases.map((c) => {
-                    const isChecked = selectedIds.has(String(c.id));
-                    const suiteDisplay =
-                      (c.suiteId !== null && c.suiteId !== undefined && suiteNameMap.get(String(c.suiteId))) ||
-                      c.suiteName ||
-                      '未分组';
-                    return (
-                      <TableRow
-                        key={String(c.id)}
-                        data-test-case-row={String(c.id)}
-                        data-clickable="true"
-                        data-selected={isChecked ? 'true' : undefined}
-                        onClick={() => setDetailCase(c)}
-                      >
-                        <TableCell className="rd-tm-col-check" onClick={(e) => e.stopPropagation()}>
-                          <Checkbox
-                            aria-label={`选择 ${c.title}`}
-                            checked={isChecked}
-                            onCheckedChange={(checked) => toggleSelect([c], checked === true)}
-                          />
-                        </TableCell>
-                        <TableCell className="rd-tm-mono">{c.caseCode}</TableCell>
-                        <TableCell>
-                          <div className="rd-tm-cell-title">{c.title}</div>
-                          {c.updatedAt && <div className="rd-tm-cell-sub">最近更新 {c.updatedAt}</div>}
-                        </TableCell>
-                        <TableCell>{suiteDisplay}</TableCell>
-                        <TableCell>
-                          <StatusPill tone={PRIORITY_TONE[c.priority]}>{c.priority}</StatusPill>
-                        </TableCell>
-                        <TableCell>
-                          <StatusPill tone="neutral">{c.caseTypeLabel}</StatusPill>
-                        </TableCell>
-                        <TableCell className="rd-tm-mono">
-                          {c.linkedReqCodes.length ? c.linkedReqCodes.join(', ') : '—'}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
+          <div className="rd-tm-table-wrap" onClick={handleDelegatedRowClick}>
+            <CollectionView<TestCaseRecord>
+              label="测试用例库列表"
+              manual
+              items={pagedCases}
+              getItemId={(c) => String(c.id)}
+              totalCount={filteredCases.length}
+              columns={columns}
+              modes={['list']}
+              defaultDisplayMode="list"
+              tableEngine="grid"
+              density="compact"
+              searchable={false}
+              activeId={detailCase ? String(detailCase.id) : null}
+              loading={loading && cases.length === 0}
+              loadingMessage="正在加载测试用例库…"
+              emptyTitle={
+                hasFilters || activeSuiteId !== 'ALL'
+                  ? '当前筛选条件下暂无测试用例'
+                  : canWrite
+                    ? '用例库暂无记录，点击右上角「+ 新建用例」沉淀可复用测试资产'
+                    : '暂无测试用例'
+              }
+            />
           </div>
 
           <div className="rd-tm-footer" data-ledger-footer="true">

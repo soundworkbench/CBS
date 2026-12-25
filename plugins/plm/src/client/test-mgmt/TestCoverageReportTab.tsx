@@ -1,13 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Button,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -88,6 +83,120 @@ export function TestCoverageReportTab({
 
   const rangeStart = filteredRtm.length === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(filteredRtm.length, offset + pagedRtm.length);
+
+  const columns = useMemo<readonly CollectionColumnOption<TestCoverageRtmItem>[]>(
+    () => [
+      {
+        key: 'reqCode',
+        label: '需求编号',
+        width: 120,
+        minWidth: 104,
+        render: (item) => (
+          <span className="rd-col-nowrap rd-tm-mono" data-rtm-row={item.reqCode}>
+            {item.reqCode}
+          </span>
+        ),
+      },
+      {
+        key: 'title',
+        label: '需求名称',
+        primary: true,
+        minWidth: 220,
+        render: (item) => (
+          <div className="rd-tm-cell-title rd-cell-clamp-2" title={item.title}>
+            {item.title}
+          </div>
+        ),
+      },
+      {
+        key: 'projectName',
+        label: '所属项目',
+        width: 148,
+        minWidth: 120,
+        render: (item) => (
+          <span className="rd-col-nowrap">{formatProjectDisplayName(undefined, item.projectName)}</span>
+        ),
+      },
+      {
+        key: 'linkedCaseCount',
+        label: '关联用例',
+        width: 92,
+        minWidth: 84,
+        render: (item) => <span className="rd-tm-mono">{item.linkedCaseCount} 条</span>,
+      },
+      {
+        key: 'latestResult',
+        label: '最新执行',
+        width: 96,
+        minWidth: 88,
+        render: (item) => {
+          const latestMeta = RUN_RESULT_LABELS[item.latestResult];
+          return <StatusPill tone={latestMeta.tone}>{latestMeta.label}</StatusPill>;
+        },
+      },
+      {
+        key: 'linkedIssues',
+        label: '关联问题',
+        width: 132,
+        minWidth: 112,
+        render: (item) =>
+          item.linkedIssues.length > 0 ? (
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {item.linkedIssues.map((code) => (
+                <StatusPill key={code} tone="danger">
+                  {code}
+                </StatusPill>
+              ))}
+            </div>
+          ) : (
+            <span className="rd-tm-cell-sub">无</span>
+          ),
+      },
+      {
+        key: 'coverageStatus',
+        label: '覆盖状态',
+        width: 96,
+        minWidth: 88,
+        render: (item) => {
+          const covMeta = COVERAGE_STATUS_LABELS[item.coverageStatus];
+          return <StatusPill tone={covMeta.tone}>{covMeta.label}</StatusPill>;
+        },
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        width: 108,
+        minWidth: 96,
+        render: (item) =>
+          item.coverageStatus === 'uncovered' ? (
+            canWrite ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-fill-req-case={item.reqCode}
+                onClick={() => onFillMissingCase(item.reqCode)}
+              >
+                补用例
+              </Button>
+            ) : (
+              <span className="rd-tm-cell-sub">—</span>
+            )
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-trace-req={item.reqCode}
+              onClick={() => onTraceRequirement(item)}
+            >
+              查看追溯
+            </Button>
+          ),
+      },
+    ],
+    [canWrite, onFillMissingCase, onTraceRequirement],
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }} data-test-report-panel="true">
@@ -177,96 +286,24 @@ export function TestCoverageReportTab({
         />
 
         <div className="rd-tm-table-wrap">
-          <Table className="rd-tm-table" aria-label="需求追踪矩阵表">
-            <TableHeader>
-              <TableRow>
-                <TableHead>需求编号</TableHead>
-                <TableHead>需求名称</TableHead>
-                <TableHead>所属项目</TableHead>
-                <TableHead style={{ width: 92 }}>关联用例</TableHead>
-                <TableHead style={{ width: 96 }}>最新执行</TableHead>
-                <TableHead style={{ width: 132 }}>关联问题</TableHead>
-                <TableHead style={{ width: 96 }}>覆盖状态</TableHead>
-                <TableHead style={{ width: 108 }}>操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading && !report ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="rd-tm-empty-cell">
-                    正在加载测试覆盖与需求追踪矩阵…
-                  </TableCell>
-                </TableRow>
-              ) : pagedRtm.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="rd-tm-empty-cell">
-                    {hasFilters ? '当前筛选条件下无匹配的需求追踪记录' : '暂无需求测试覆盖数据'}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                pagedRtm.map((item) => {
-                  const latestMeta = RUN_RESULT_LABELS[item.latestResult];
-                  const covMeta = COVERAGE_STATUS_LABELS[item.coverageStatus];
-                  return (
-                    <TableRow key={item.reqId || item.reqCode} data-rtm-row={item.reqCode}>
-                      <TableCell className="rd-col-nowrap rd-tm-mono">{item.reqCode}</TableCell>
-                      <TableCell>
-                        <div className="rd-tm-cell-title rd-cell-clamp-2" title={item.title}>{item.title}</div>
-                      </TableCell>
-                      <TableCell className="rd-col-nowrap">{formatProjectDisplayName(undefined, item.projectName)}</TableCell>
-                      <TableCell className="rd-tm-mono">{item.linkedCaseCount} 条</TableCell>
-                      <TableCell>
-                        <StatusPill tone={latestMeta.tone}>{latestMeta.label}</StatusPill>
-                      </TableCell>
-                      <TableCell>
-                        {item.linkedIssues.length > 0 ? (
-                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                            {item.linkedIssues.map((code) => (
-                              <StatusPill key={code} tone="danger">
-                                {code}
-                              </StatusPill>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="rd-tm-cell-sub">无</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <StatusPill tone={covMeta.tone}>{covMeta.label}</StatusPill>
-                      </TableCell>
-                      <TableCell>
-                        {item.coverageStatus === 'uncovered' ? (
-                          canWrite ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              data-fill-req-case={item.reqCode}
-                              onClick={() => onFillMissingCase(item.reqCode)}
-                            >
-                              补用例
-                            </Button>
-                          ) : (
-                            <span className="rd-tm-cell-sub">—</span>
-                          )
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            data-trace-req={item.reqCode}
-                            onClick={() => onTraceRequirement(item)}
-                          >
-                            查看追溯
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+          <CollectionView<TestCoverageRtmItem>
+            label="需求追踪矩阵表"
+            manual
+            items={pagedRtm}
+            getItemId={(item) => String(item.reqId || item.reqCode)}
+            totalCount={filteredRtm.length}
+            columns={columns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
+            loading={loading && !report}
+            loadingMessage="正在加载测试覆盖与需求追踪矩阵…"
+            emptyTitle={
+              hasFilters ? '当前筛选条件下无匹配的需求追踪记录' : '暂无需求测试覆盖数据'
+            }
+          />
         </div>
 
         <div className="rd-tm-footer" data-ledger-footer="true">

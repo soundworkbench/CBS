@@ -588,8 +588,8 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     await screen.findByText('样机 DVT 综合验证');
 
     // Batch: plan 102 holds unmatched legacy text too, so neither may be reported as linked.
-    fireEvent.click(screen.getByRole('checkbox', { name: '全选测试计划' }));
-    fireEvent.click(screen.getByRole('button', { name: '批量关联评审' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /全选|Column with Header Selection/i }));
+    fireEvent.click(await screen.findByRole('button', { name: '批量关联评审' }));
     await waitFor(() => {
       expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/^已关联 0 条，2 条关联失败。.*未匹配到本项目的有效评审节点$/));
     });
@@ -699,7 +699,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     expect(screen.getByText('0.1%')).toBeTruthy();
     expect(document.querySelector('[data-kpi-card="req-coverage"] .rd-tm-kpi-value')?.textContent).toBe('0.0%');
     expect(screen.getByText('已通过覆盖 0 / 827 项需求')).toBeTruthy();
-    const row = screen.getByText('REQ-QA93').closest('tr')!;
+    const row = screen.getByText('REQ-QA93').closest<HTMLElement>('[role="row"], tr')!;
     expect(within(row).getByText('验证样机')).toBeTruthy();
     expect(within(row).queryByText('8102')).toBeNull();
   });
