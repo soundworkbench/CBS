@@ -56,8 +56,27 @@ export {
 } from './collection-primitives'
 export {
   RecordDetailLayout,
+  RecordDetailStepper,
+  RecordQuickActions,
+  RecordMiniMetrics,
+  RecordPropertyGroup,
+  RecordFocusBanner,
+  RecordRelatedGroup,
   type RecordDetailLayoutProps,
   type RecordDetailTab,
+  type RecordDetailStepStatus,
+  type RecordDetailStep,
+  type RecordDetailStepperProps,
+  type RecordQuickActionItem,
+  type RecordQuickActionsProps,
+  type RecordMiniMetricItem,
+  type RecordMiniMetricsProps,
+  type RecordPropertyItem,
+  type RecordPropertyGroupProps,
+  type RecordFocusBannerTone,
+  type RecordFocusBannerProps,
+  type RecordRelatedItem,
+  type RecordRelatedGroupProps,
 } from './record-detail-layout'
 export {
   RelatedRecordsSection,

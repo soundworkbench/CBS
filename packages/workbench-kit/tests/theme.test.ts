@@ -104,8 +104,8 @@ it('declares all single-source visual scale tokens and Tailwind text-sm remappin
     '--sw-nav-row-height: 28px;',
     '--sw-tree-row-height: 30px;',
     '--sw-control-height: 32px;',
-    '--sw-detail-left-w: 252px;',
-    '--sw-detail-right-w: 268px;',
+    '--sw-detail-left-w: 256px;',
+    '--sw-detail-right-w: 272px;',
     '--sw-dur-fast: 140ms;',
     '--sw-dur-base: 200ms;',
   ]) {
@@ -113,8 +113,8 @@ it('declares all single-source visual scale tokens and Tailwind text-sm remappin
   }
 
   const recordsCss = styles.find(style => style.file === 'records.css')!.css
-  expect(recordsCss).toContain('var(--sw-detail-left-w, 252px)')
-  expect(recordsCss).toContain('var(--sw-detail-right-w, 268px)')
+  expect(recordsCss).toContain('var(--sw-detail-left-w, 256px)')
+  expect(recordsCss).toContain('var(--sw-detail-right-w, 272px)')
 })
 
 it('aligns lab showcase tabs and subnav optically at 13px and removes dead compact rules', () => {

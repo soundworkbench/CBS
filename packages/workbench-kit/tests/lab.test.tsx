@@ -386,43 +386,53 @@ it('edits the project in place and removes it from the filtered selection when i
   expect(screen.queryByText('逾期 1 天')).toBeNull()
 })
 
-it('opens OP-205 directly in decoupled 记录详情, filters history and returns to 数据视图 board mode', async () => {
+it('switches across all five CBS v2 record detail templates, cross-jumps via right rail, and returns to board mode', async () => {
   const user = userEvent.setup()
   openLab('detail=3col&theme=dark&density=compact')
-  const page = within(screen.getByRole('article', { name: '高温炉红外监测' }))
-  const summary = within(page.getByRole('region', { name: '对象摘要' }))
-  const related = within(page.getByRole('complementary', { name: '关联对象' }))
-  expect(summary.getByText('焰谱戊号热工仪器厂')).toBeTruthy()
-  expect(related.getByText('焰谱戊号热工仪器厂')).toBeTruthy()
-  expect(page.getByText('OP-205-02')).toBeTruthy()
-  const reminder = page.getByText(/逾期回款提醒/)
-  await user.click(reminder)
-  expect(reminder.closest('details')?.open).toBe(false)
-  await user.click(page.getByRole('tab', { name: /通话纪要/ }))
-  expect(page.getAllByRole('listitem')).toHaveLength(1)
-  expect(page.getByText(/现场预计/)).toBeTruthy()
-  await user.click(page.getByRole('button', { name: '提卡点' }))
-  const editor = page.getByRole('textbox', { name: '跨部门卡点' })
-  expect(document.activeElement).toBe(editor)
-  await user.type(editor, '核对供电时间')
-  await user.click(page.getByRole('button', { name: '保存跨部门卡点' }))
-  expect(await page.findByText('核对供电时间')).toBeTruthy()
-  await user.click(page.getByRole('button', { name: '返回数据视图' }))
+
+  // Default: ① 研发项目（互易校准仪） with 2 veto blockers on overview & 17-role team moved to secondary tab
+  const projectPage = within(screen.getByRole('article', { name: '互易校准仪' }))
+  expect(projectPage.getByRole('navigation', { name: '研发项目生命周期' })).toBeTruthy()
+  expect(projectPage.getByText(/2 项一票否决卡点待解除/)).toBeTruthy()
+  expect(projectPage.getByRole('tab', { name: '团队 1/17' })).toBeTruthy()
+  await user.click(projectPage.getByRole('tab', { name: '团队 1/17' }))
+  expect(projectPage.getByRole('table', { name: '项目团队角色矩阵' })).toBeTruthy()
+
+  // Cross-jump from right rail: 研发项目 -> ④ 产品（CRY2623 工业声学成像仪）
+  const projectRight = within(projectPage.getByRole('complementary', { name: '关联对象' }))
+  await user.click(projectRight.getByRole('button', { name: /CRY2623 工业声学成像仪/ }))
+  const productPage = within(screen.getByRole('article', { name: 'CRY2623 工业声学成像仪' }))
+  expect(productPage.getByRole('table', { name: 'CRY2623 核心规格参数表' })).toBeTruthy()
+
+  // Cross-jump: ④ 产品 -> ⑤ 物料（高灵敏度 MEMS 声学传感器）
+  const productRight = within(productPage.getByRole('complementary', { name: '关联对象' }))
+  await user.click(productRight.getByRole('button', { name: /高灵敏度 MEMS 声学传感器/ }))
+  const partPage = within(screen.getByRole('article', { name: '高灵敏度 MEMS 声学传感器' }))
+  expect(partPage.getByRole('table', { name: '反查 Where-Used BOM 表格' })).toBeTruthy()
+
+  // Switch via top Scheme A switcher to ③ 客户（蓝海消费电子集团）
+  await user.click(screen.getByRole('radio', { name: '③ 客户' }))
+  const accountPage = within(screen.getByRole('article', { name: '蓝海消费电子集团' }))
+  expect(accountPage.getByRole('table', { name: '三层签约主体架构' })).toBeTruthy()
+
+  // Toggle right rail collapse from toolbar and verify return to board mode
+  await user.click(screen.getByRole('button', { name: '收起右栏' }))
+  expect(screen.getByRole('button', { name: '展开右栏' })).toBeTruthy()
+  await user.click(accountPage.getByRole('button', { name: '返回数据视图' }))
   expect(params()).toMatchObject({ page: 'collection', view: 'board', theme: 'dark', density: 'compact' })
 })
 
-it('keeps checked call actions across filters and prepends new follow-ups in the three-column view', async () => {
+it('keeps checked call actions and prepends new follow-ups in the ② 商机 three-column view', async () => {
   const user = userEvent.setup()
-  openLab('detail=3col')
-  const page = within(screen.getByRole('article', { name: '高温炉红外监测' }))
-  await user.click(page.getByRole('checkbox', { name: '发送探头接口图' }))
-  await user.click(page.getByRole('tab', { name: /通话纪要/ }))
-  expect(page.getByRole('checkbox', { name: '发送探头接口图', checked: true })).toBeTruthy()
+  openLab('page=record&record=deal')
+  const page = within(screen.getByRole('article', { name: '某头部客户声学成像仪采购' }))
+  await user.click(page.getByRole('checkbox', { name: '发送校准溯源样件说明' }))
+  expect(page.getByRole('checkbox', { name: '发送校准溯源样件说明', checked: true })).toBeTruthy()
   await user.click(page.getByRole('button', { name: '记跟进' }))
-  await user.type(page.getByRole('textbox', { name: '跟进记录' }), '客户已确认冷却水接口')
+  await user.type(page.getByRole('textbox', { name: '跟进记录' }), '客户已确认校准包随主设备发货')
   await user.click(page.getByRole('button', { name: '保存跟进记录' }))
-  const timeline = await page.findByRole('list', { name: '全部活动' })
-  expect(timeline.firstElementChild?.textContent).toContain('客户已确认冷却水接口')
+  const timeline = await page.findByRole('list', { name: '商机推进记录' })
+  expect(timeline.firstElementChild?.textContent).toContain('客户已确认校准包随主设备发货')
   expect(within(timeline).getByRole('region', { name: '通话 AI 纪要' })).toBeTruthy()
 })
 
