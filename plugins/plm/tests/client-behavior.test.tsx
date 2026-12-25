@@ -461,6 +461,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '问题缺陷',
       '测试验证',
       '阶段评审',
+      '计划变更',
       '人员排期',
       '研发工时',
       '物料器件',
