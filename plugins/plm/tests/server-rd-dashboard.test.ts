@@ -80,6 +80,35 @@ describe('研发看板', () => {
     await expect(load({ projectScope: 'department' })).rejects.toMatchObject({ status: 400 });
   });
 
+  it('标准产线后追加可见的一级产线，筛选子线所属分桶时保持全量计数', async () => {
+    const { load } = fixture({ rd_projects: [
+      { ...project('A'), product_line: '公研' },
+      { ...project('B'), product_line: '公研-声学算法' },
+      project('C', '公研-其他'),
+      project('D', '公研'),
+      ...Array.from({ length: 78 }, (_, i) => project('P' + i, i % 2 ? '甲线' : '乙线-子线')),
+      { ...project('E', '其他'), deleted_at: '2026-10-01' },
+    ] });
+    const all = await load({ module: 'overview' });
+    expect(all).toMatchObject({ totalProjectCount: 82, projectCount: 82, visibleProjectCount: 82 });
+    expect(all.overview?.projects.allCount).toBe(all.totalProjectCount);
+    expect(all.productLines).toEqual([
+      { code: 'alpha', label: '甲线', projectCount: 39 },
+      { code: 'beta', label: '乙线', projectCount: 39 },
+      { code: '公研', label: '公研', projectCount: 4 },
+    ]);
+    expect(all.productLines.reduce((sum, line) => sum + line.projectCount, 0)).toBe(all.totalProjectCount);
+    const filtered = await load({ module: 'overview', productLine: all.productLines[2].code });
+    expect(filtered.productLines).toEqual(all.productLines);
+    expect(filtered.totalProjectCount).toBe(all.totalProjectCount);
+    expect(filtered.projectCount).toBe(4);
+    expect(filtered.overview?.projects.stages.flatMap(stage => stage.projects.map(p => p.projectId)))
+      .toEqual(['A', 'B', 'C', 'D']);
+    const scoped = await load({ module: 'overview' }, member);
+    expect(scoped.totalProjectCount).toBe(1);
+    expect(scoped.productLines.map(line => line.projectCount)).toEqual([0, 0, 1]);
+  });
+
   it('总览包含未分配产线的可见项目，动作切换公司级只影响当前产线的项目概况', async () => {
     const { db, load } = fixture({
       rolesUsers: [{ userId: admin.userId, roleName: 'admin' }],
@@ -88,6 +117,11 @@ describe('研发看板', () => {
     });
     const all = await load({ module: 'overview' });
     expect(all.projectCount).toBe(78);
+    expect(all.productLines[2]).toEqual({ code: '未归类', label: '未归类', projectCount: 1 });
+    const unassigned = await load({ module: 'overview', productLine: all.productLines[2].code });
+    expect(unassigned).toMatchObject({ totalProjectCount: 78, projectCount: 1 });
+    expect(unassigned.overview?.projects.stages.flatMap(stage => stage.projects.map(p => p.projectId)))
+      .toEqual(['P77']);
     expect(all.overview?.projects).toMatchObject({
       total: all.visibleProjectCount, allCount: 78, companyCount: 11, departmentCount: 67, projectScope: 'all',
     });
