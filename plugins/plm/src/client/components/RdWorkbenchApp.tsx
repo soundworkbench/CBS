@@ -640,7 +640,12 @@ function RdWorkbenchView({
                   apiClient={apiClient}
                   currentUser={currentUser ?? (userId ? { id: userId, isAdmin: false } : null)}
                   canWrite={capabilities.canWriteWorkbench}
-                  initialTab={routeQuery.tab as ProjectDetailTabAlias | undefined}
+                  initialTab={
+                    (routeQuery.tab?.toLowerCase() === 'execution' &&
+                    (routeQuery.subtab ?? routeQuery.subTab)?.toLowerCase() === 'plan'
+                      ? 'plan'
+                      : routeQuery.tab) as ProjectDetailTabAlias | undefined
+                  }
                   initialNodeKey={detailTarget?.id === projectDetailId ? detailTarget.nodeKey : undefined}
                   initialAi={detailTarget?.id === projectDetailId && detailTarget.ai}
                   onBack={() => {
