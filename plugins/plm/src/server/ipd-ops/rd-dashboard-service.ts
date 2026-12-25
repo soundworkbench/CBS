@@ -18,9 +18,11 @@ import { capacityMetrics, reportingWindow, timesheetMetrics } from './rd-dashboa
 import { reviewMetrics, testingMetrics } from './rd-dashboard-quality';
 import { issueMetrics, overviewMetrics, riskMetrics, taskMetrics } from './rd-dashboard-work';
 
+const maxProductLineLength = 128;
+
 export const rdDashboardQuery = z.strictObject({
   module: z.enum(['overview', 'issues', 'tasks', 'risks', 'reviews', 'testing', 'capacity', 'timesheets']).optional(),
-  productLine: z.string().trim().min(1).max(128).optional(),
+  productLine: z.string().trim().min(1).max(maxProductLineLength).optional(),
   projectScope: z.enum(['all', 'company']).optional(),
 });
 
@@ -83,9 +85,11 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
   ]);
   const lines = platform.length ? platform : settings.product_line.filter(option => option.enabled)
     .map(option => ({ code: option.option_code, label: option.label }));
-  const lookup = new Map(lines.flatMap(line => [[line.code, line], [line.label, line]] as const));
-  const selected = productLine && (lookup.get(productLine)?.code ?? productLine);
-  const counts = new Map<string, number>();
+  const buckets = new Map(lines.map(line => [line.code, { ...line, projectCount: 0 }]));
+  const byLabel = new Map([...buckets.values()].map(line => [line.label, line]));
+  const findLine = (value: string) => buckets.get(value) ?? byLabel.get(value);
+  const selected = productLine && (findLine(productLine)?.code ?? productLine);
+  let totalProjectCount = 0;
   const projects = new Map<string, Project>();
   const person = anonymousPeople();
   const planRows: Row[] = [];
@@ -96,14 +100,21 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
     if (!id) continue;
     const raw = parseJsonObject<Row>(row.raw_json);
     const snapshot = parseJsonObject<Row>(raw?.project) ?? {};
-    const name = String(row.line_name || row.product_line || snapshot.ln || '').trim();
-    const line = lookup.get(name);
-    const code = line?.code ?? name;
-    counts.set(code, (counts.get(code) ?? 0) + 1);
-    if (selected && selected !== code) continue;
+    const name = label(row.product_line) || label(row.line_name) || label(snapshot.ln);
+    // Match configured names and codes intact before grouping sublines by their first segment.
+    const prefix = name.split('-', 1)[0].trim();
+    const key = prefix && prefix.length <= maxProductLineLength ? prefix : '未归类';
+    let line = findLine(name) ?? findLine(key);
+    if (!line) {
+      line = { code: key, label: key, projectCount: 0 };
+      buckets.set(key, line);
+    }
+    line.projectCount++;
+    totalProjectCount++;
+    if (selected && selected !== line.code) continue;
     const category = categoryOf(row, snapshot, raw);
     projects.set(id, {
-      projectId: label(id), projectName: label(row.name), productLine: label(line?.label ?? name),
+      projectId: label(id), projectName: label(row.name), productLine: label(line.label),
       category: label(category), projectGradeLabel: gradeOf(row, snapshot),
       stage: normalizeProjectStage(row.stage || snapshot.st || '', '', '', PRODUCT_DEV_FLOW_TEMPLATE_KEY).key,
       projectManager: person(row.project_manager_user_id, row.project_manager_name || row.lpdt_role_code || snapshot.pm),
@@ -112,8 +123,8 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
   }
   const today = shanghaiDay(now);
   const ctx: Dashboard = { projects, thresholds, today, now, person };
-  const productLines = lines.map(line => ({
-    code: label(line.code), label: label(line.label), projectCount: counts.get(line.code) ?? 0,
+  const productLines = Array.from(buckets.values(), line => ({
+    code: label(line.code), label: label(line.label), projectCount: line.projectCount,
   }));
 
   // A task assignment or complaint can grant record-level access without granting
@@ -156,8 +167,7 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
   const overview = wants('overview') ? overviewMetrics(ctx, scores, issueData!) : undefined;
   return {
     asOf: today, thresholds, productLines, projectCount: projects.size,
-    // Include projects without an enabled product line in the global tab.
-    visibleProjectCount: selected ? [...counts.values()].reduce((sum, n) => sum + n, 0) : projects.size,
+    totalProjectCount, visibleProjectCount: totalProjectCount,
     ...(overview && { overview: { ...overview, projects: projectSummary(projects, overview.keyProjects, scope) } }),
     ...(wants('issues') && { issues: issueData }),
     ...(wants('tasks') && { tasks: taskMetrics(ctx, tasks) }),

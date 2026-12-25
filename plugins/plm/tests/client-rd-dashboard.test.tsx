@@ -229,6 +229,46 @@ describe('研发看板菜单、路由与主看板交互', () => {
     });
   });
 
+  it('总览计入公研及其子线，切换公研标签只缩小项目概况范围', async () => {
+    const onFetchDashboard = vi.fn(async ({ productLine }: { productLine?: string }) => {
+      const data = makeOverviewResponse();
+      const count = productLine === '公研' ? 4 : 82;
+      data.totalProjectCount = 82;
+      data.productLines[0].projectCount = 76;
+      data.productLines.push({ code: '公研', label: '公研', projectCount: 4 });
+      data.projectCount = count;
+      data.overview.projects = {
+        ...data.overview.projects, allCount: count, total: count, companyCount: 1, departmentCount: count - 1,
+      };
+      return data;
+    });
+    render(<RdDashboardPage onFetchDashboard={onFetchDashboard} />);
+    const total = async () => (await screen.findByText('项目总数')).nextElementSibling?.textContent;
+    expect(await total()).toBe('82');
+    const globalTab = screen.getByRole('tab', { name: /总览/ });
+    expect(globalTab.textContent).toBe('总览82');
+    fireEvent.click(screen.getByRole('tab', { name: /公研\s*4/ }));
+    expect(onFetchDashboard).toHaveBeenLastCalledWith({ module: 'overview', productLine: '公研', projectScope: 'all' });
+    expect(await total()).toBe('4');
+    expect(globalTab.textContent).toBe('总览82');
+    fireEvent.click(globalTab);
+    expect(await total()).toBe('82');
+  });
+
+  it('缺少全量字段时，总览使用全部项目数，选中产线后使用各桶之和', async () => {
+    const initialData = makeOverviewResponse();
+    delete initialData.visibleProjectCount;
+    const filtered = makeOverviewResponse('LINE_B');
+    delete filtered.visibleProjectCount;
+    filtered.productLines.push({ code: '未归类', label: '未归类', projectCount: 1 });
+    render(<RdDashboardPage initialData={initialData} onFetchDashboard={async () => filtered} />);
+    const globalTab = screen.getByRole('tab', { name: /总览/ });
+    expect(globalTab.textContent).toBe('总览78');
+    fireEvent.click(screen.getByRole('tab', { name: /振动分析线/ }));
+    await screen.findByRole('tab', { name: /未归类/ });
+    expect(globalTab.textContent).toBe('总览78');
+  });
+
   it('总览与项目总数一致，切换项目范围和产品线时请求携带两项筛选', async () => {
     const request = vi.fn(async ({ params }) => ({
       data: { data: makeOverviewResponse(params.productLine, params.projectScope) },

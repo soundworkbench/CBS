@@ -24,7 +24,8 @@ type WarningFilter = 'all' | 'level1' | 'level2' | 'level3';
 type ProjectScope = 'all' | 'company';
 type OverviewQuery = { module: 'overview'; productLine?: string; projectScope: ProjectScope };
 type OverviewResponse = RdDashboardResponse & {
-  visibleProjectCount: number;
+  totalProjectCount?: number;
+  visibleProjectCount?: number;
   overview: RdDashboardOverviewData & {
     projects: RdDashboardOverviewData['keyProjects'] & {
       projectScope: ProjectScope;
@@ -183,6 +184,10 @@ export function RdDashboardPage({
 
   const productLines = data?.productLines ?? [];
   const overview = data?.overview;
+  const totalProjectCount = data?.totalProjectCount
+    ?? (selectedLine ? undefined : overview?.projects.allCount)
+    ?? data?.visibleProjectCount
+    ?? productLines.reduce((sum, line) => sum + line.projectCount, 0);
   const thresholds = data?.thresholds;
   const filteredWarnings = useMemo(() => {
     const list = overview?.warnings.projects ?? [];
@@ -216,7 +221,7 @@ export function RdDashboardPage({
           onClick={() => handleSelectLine('')}
         >
           <span>总览</span>
-          <span>{data?.visibleProjectCount ?? 0}</span>
+          <span>{totalProjectCount}</span>
         </button>
         {productLines.map((line) => (
           <button
