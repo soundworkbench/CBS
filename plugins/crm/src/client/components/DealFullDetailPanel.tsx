@@ -87,6 +87,7 @@ import {
 } from '../deal-helpers';
 import { formatProductLineLabel, formatShortDate, type PillTone } from '../lead-helpers';
 import { DealDetailContent } from './DealDetailContent';
+import { DealSamplesSection } from '../modules/deal-samples-forecast/DealSamplesSection';
 
 type CoreFieldKey =
   | 'amount'
@@ -1367,6 +1368,13 @@ export function DealFullDetailPanel({
               count={accountRelatedItems.length}
               items={accountRelatedItems}
               emptyText="暂未绑定签约客户"
+            />
+            <DealSamplesSection
+              dealId={deal.id}
+              defaultAssigneeId={deal.ownerId}
+              readOnly={readOnly}
+              canWrite={canWrite}
+              onSampleMutated={handleSubReload}
             />
             <RecordRelatedGroup
               title="跨部门卡点"

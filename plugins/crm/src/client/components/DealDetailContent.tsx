@@ -61,6 +61,7 @@ import {
   toDealTimelineItems,
 } from '../deal-helpers';
 import { formatDateTime, formatProductLineLabel, formatShortDate } from '../lead-helpers';
+import { DealSamplesSection } from '../modules/deal-samples-forecast/DealSamplesSection';
 
 const DECISION_OPTIONS = CONTACT_DECISIONS.map(role => ({ value: role, label: role }));
 const BLOCKER_PRIORITY_OPTIONS = BLOCKER_PRIORITIES.map(p => ({
@@ -167,6 +168,7 @@ export function DealDetailContent({
   const [commentMentions, setCommentMentions] = useState<string[]>([]);
   const [commentBusy, setCommentBusy] = useState(false);
   const [aiFactorsOpen, setAiFactorsOpen] = useState(false);
+  const [samplesDirty, setSamplesDirty] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -247,7 +249,8 @@ export function DealDetailContent({
     nextDueInput !== (deal.nextActionDueAt ? deal.nextActionDueAt.slice(0, 10) : '') ||
     commentValue.trim().length > 0 ||
     blockerOpen ||
-    contactAddOpen;
+    contactAddOpen ||
+    samplesDirty;
 
   useEffect(() => {
     onDirtyChange?.(fieldsDirty);
@@ -708,6 +711,17 @@ export function DealDetailContent({
             )}
           </form>
         </section>
+      )}
+
+      {showOverview && (
+        <DealSamplesSection
+          dealId={deal.id}
+          defaultAssigneeId={deal.ownerId}
+          readOnly={readOnly}
+          canWrite={canWrite}
+          onDirtyChange={setSamplesDirty}
+          onSampleMutated={onReload}
+        />
       )}
 
       {showItems && (
