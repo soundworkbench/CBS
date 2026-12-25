@@ -952,7 +952,11 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(topBar.querySelector('button.cs-btn--primary')?.textContent?.trim()).toBe('导入 CAD BOM');
 
     // Click BOM row -> switches drawer to part detail
-    const partRow = container.querySelector('[data-plm-bom-row="201-4142-011"]')?.closest('tr')!;
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-bom-row="201-4142-011"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    const partRow = container.querySelector<HTMLElement>('[data-plm-bom-row="201-4142-011"]')!;
     expect(partRow).toBeTruthy();
     await act(async () => {
       partRow.click();
@@ -961,7 +965,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
 
     // Clicking the same BOM row toggles drawer closed
     await act(async () => {
-      partRow.click();
+      container.querySelector<HTMLElement>('[data-plm-bom-row="201-4142-011"]')!.click();
     });
     expect(drawerPayloads.at(-1)).toBeNull();
 
@@ -1073,8 +1077,13 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     await act(async () => {
       bomSideBtnAfterSearch.click();
     });
-    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
-    expect(container.querySelector('.sw-tree-toggle')).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
+        expect(container.querySelector('[data-slot="grid-tree-toggle"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
     // Switch to 物料 -> all 3 parts stay visible (not silently filtered to 0)
     await act(async () => {
       partsSideBtn.click();
@@ -1237,21 +1246,30 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     });
 
     // Initially all 3 rows visible
-    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
+    await waitFor(
+      () => expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3),
+      { timeout: 5000 },
+    );
 
     // Collapse root L0 node -> only L0 stays visible
-    const rootRow = container.querySelector('[data-plm-bom-row="FERT-2730"]')!.closest('tr')!;
-    const toggleBtn = rootRow.querySelector<HTMLButtonElement>('.sw-tree-toggle')!;
+    const toggleBtn = container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]')!;
+    expect(toggleBtn).toBeTruthy();
     act(() => {
       toggleBtn.click();
     });
-    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(1);
+    await waitFor(
+      () => expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(1),
+      { timeout: 5000 },
+    );
 
     // Re-expand root L0 node -> 3 rows back
     act(() => {
-      toggleBtn.click();
+      container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]')!.click();
     });
-    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
+    await waitFor(
+      () => expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3),
+      { timeout: 5000 },
+    );
 
     // Redline quick filter in HierarchyTreeTable: changed rows and the unchanged root assembly
     const changedBtn = Array.from(
@@ -1282,8 +1300,12 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     await act(async () => {
       cadenceOpt.click();
     });
-    const filteredRows = container.querySelectorAll<HTMLElement>('[data-plm-bom-row]');
-    expect(Array.from(filteredRows, (row) => row.dataset.plmBomRow)).toEqual([sample.monitorCode, '301-2730-001']);
+    const filteredRows = Array.from(container.querySelectorAll<HTMLElement>('[data-plm-bom-row]')).sort(
+      (a, b) =>
+        Number(a.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0) -
+        Number(b.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0),
+    );
+    expect(filteredRows.map((row) => row.dataset.plmBomRow)).toEqual([sample.monitorCode, '301-2730-001']);
     expect(filteredRows[0]!.dataset.plmBomMatch).toBe('false');
     expect(filteredRows[1]!.dataset.plmBomMatch).toBe('true');
 
@@ -1852,8 +1874,13 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     // Must auto-request the real SAP BOM key and NEVER request legacy UNIT-867
     expect(requestedUrls.some((u) => u.includes('plmBom') && u.includes(sample.bomHead))).toBe(true);
     expect(requestedUrls.some((u) => u.includes(sample.model))).toBe(false);
-    expect(container.querySelector('[data-plm-bom-row="5011001001"]')).toBeTruthy();
-    expect(container.querySelector('[data-plm-bom-row="5016002001"]')).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-bom-row="5011001001"]')).toBeTruthy();
+        expect(container.querySelector('[data-plm-bom-row="5016002001"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
     expect(container.textContent).not.toContain(sample.dataRecorder);
     expect(container.textContent).not.toContain(sample.benchModel);
 
@@ -1864,11 +1891,11 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     await act(async () => {
       await Promise.resolve();
     });
-    await waitFor(() => expect(container.textContent).toContain('暂无设计变更申请'));
+    await waitFor(() => expect(container.textContent).toContain('暂无设计变更申请'), { timeout: 5000 });
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[data-plm-subtab="ecn"]')!.click();
     });
-    await waitFor(() => expect(container.textContent).toContain('暂无工程变更单（ECN）'));
+    await waitFor(() => expect(container.textContent).toContain('暂无工程变更单（ECN）'), { timeout: 5000 });
 
     // Vault tab displays the clearly labeled [演示样件] badge
     await act(async () => {
@@ -1877,7 +1904,7 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     await act(async () => {
       await Promise.resolve();
     });
-    await waitFor(() => expect(container.textContent).toContain('演示样件'));
+    await waitFor(() => expect(container.textContent).toContain('演示样件'), { timeout: 5000 });
     expect(container.textContent).toContain(sample.exampleStep);
 
     // Quality tab renders clean empty state
@@ -1887,7 +1914,7 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     await act(async () => {
       await Promise.resolve();
     });
-    await waitFor(() => expect(container.textContent).toContain('暂无 DVT 质量缺陷记录'));
+    await waitFor(() => expect(container.textContent).toContain('暂无 DVT 质量缺陷记录'), { timeout: 5000 });
   });
 
   it('P2-1: evaluates explicit #hash before /rd-workbench/<seg> and normalizes sub-paths', () => {

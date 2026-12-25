@@ -4,6 +4,7 @@ import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CbbPlanningExportPayload,
@@ -312,7 +313,17 @@ function createMockApi(fixture: {
 }
 
 describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Delete + Race Guard)', () => {
-  it('renders HierarchyTreeTable with expand/collapse, flat toggle, search filtering, and row selection', () => {
+  const getRowById = (id: number | string) =>
+    container.querySelector<HTMLElement>(`[role="row"][row-id="${id}"]`);
+  const queryInRow = <T extends HTMLElement>(id: number | string, selector: string): T | null => {
+    for (const row of Array.from(container.querySelectorAll<HTMLElement>(`[role="row"][row-id="${id}"]`))) {
+      const hit = row.querySelector<T>(selector);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  it('renders CollectionGridTree with expand/collapse, flat toggle, search filtering, and row selection', async () => {
     const fixture = makeFixtureBom();
     const api = createMockApi(fixture);
     act(() => {
@@ -325,24 +336,39 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     expect(collectionRoot?.getAttribute('data-density')).toBe('compact');
     expect(collectionRoot?.querySelector('.sw-cv-toolbar')).toBeTruthy();
 
-    const treeRoot = container.querySelector<HTMLElement>('[data-slot="hierarchy-tree-table"]');
+    await waitFor(
+      () => expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    await waitFor(
+      () => expect(container.querySelector('[data-draft-row-id="10"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+
+    const treeRoot = container.querySelector<HTMLElement>('[data-slot="collection-grid-tree"]');
     expect(treeRoot).toBeTruthy();
     expect(treeRoot?.getAttribute('data-density')).toBe('compact');
-    expect(treeRoot?.querySelector('[role="treegrid"]')).toBeTruthy();
+    expect(treeRoot?.getAttribute('data-sticky-first-column')).toBe('true');
+    expect(treeRoot?.querySelector('[role="grid"], [role="treegrid"]')).toBeTruthy();
     expect(document.getElementById('swb-rd-kit-records-styles')).toBeTruthy();
     expect(container.querySelector('.sw-rc-tree-count')?.textContent).toBe('1');
 
     // Numeric column header & cell optical right alignment, preserving parent own qty (no child sum overwrite)
-    const qtyHeader = Array.from(treeRoot!.querySelectorAll<HTMLTableCellElement>('th')).find(
+    const qtyHeader = Array.from(treeRoot!.querySelectorAll<HTMLElement>('[role="columnheader"]')).find(
       (th) => th.textContent?.trim() === '单机用量',
     );
-    expect(qtyHeader?.getAttribute('align')).toBe('right');
-    const row10Cells = container.querySelector<HTMLElement>('[data-draft-row-id="10"]')?.closest('tr')?.querySelectorAll('td');
-    const qtyCell10 = row10Cells ? Array.from(row10Cells).find((td) => td.getAttribute('align') === 'right') : null;
+    expect(qtyHeader?.className).toContain('sw-cv-grid-header-right');
+    const qtyCell10 = queryInRow<HTMLElement>(10, '[col-id="qty"]');
     expect(qtyCell10?.textContent?.trim()).toBe('1');
 
     const rows = () =>
-      Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'), (r) => r.dataset.draftRowId);
+      Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'))
+        .sort(
+          (a, b) =>
+            Number(a.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0) -
+            Number(b.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0),
+        )
+        .map((r) => r.dataset.draftRowId);
     const search = container.querySelector<HTMLInputElement>('[aria-label="搜索草稿 EBOM 树表"]')!;
     const click = (label: string) =>
       act(() => {
@@ -356,45 +382,56 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     expect(rows()).toEqual(['10', '11']);
 
     // Node chevron collapse & expand
-    click('收起主控 PCBA 组件');
-    expect(rows()).toEqual(['10']);
-    click('展开主控 PCBA 组件');
-    expect(rows()).toEqual(['10', '11']);
+    act(() => {
+      queryInRow<HTMLButtonElement>(10, '[data-slot="grid-tree-toggle"]')!.click();
+    });
+    await waitFor(() => expect(rows()).toEqual(['10']), { timeout: 5000 });
+    act(() => {
+      queryInRow<HTMLButtonElement>(10, '[data-slot="grid-tree-toggle"]')!.click();
+    });
+    await waitFor(() => expect(rows()).toEqual(['10', '11']), { timeout: 5000 });
 
     // Level-based collapse & expand
     click('收至一级');
-    expect(rows()).toEqual(['10']);
+    await waitFor(() => expect(rows()).toEqual(['10']), { timeout: 5000 });
     click('展开全部');
-    expect(rows()).toEqual(['10', '11']);
+    await waitFor(() => expect(rows()).toEqual(['10', '11']), { timeout: 5000 });
 
     // Flat mode toggle lists leaf parts with parent assembly path
     click('平铺');
-    expect(treeRoot?.querySelector('[role="grid"]')).toBeTruthy();
-    expect(rows()).toEqual(['11']);
+    await waitFor(() => expect(rows()).toEqual(['11']), { timeout: 5000 });
     expect(container.querySelector('.sw-rc-tree-path')?.textContent).toContain('主控 PCBA 组件');
     click('层级');
-    expect(treeRoot?.querySelector('[role="treegrid"]')).toBeTruthy();
-    expect(rows()).toEqual(['10', '11']);
+    await waitFor(() => expect(rows()).toEqual(['10', '11']), { timeout: 5000 });
 
     // Search reveals hits with ancestors and marks match
     for (const term of ['tmp-mic', '传感器']) {
       act(() => setNativeValue(search, term));
+      await waitFor(
+        () =>
+          expect(container.querySelector('[data-plm-bom-match="true"]')?.getAttribute('data-draft-row-id')).toBe(
+            '11',
+          ),
+        { timeout: 5000 },
+      );
       expect(rows()).toEqual(['10', '11']);
-      expect(container.querySelector('[data-plm-bom-match="true"]')?.getAttribute('data-draft-row-id')).toBe('11');
     }
     act(() => setNativeValue(search, ''));
-    expect(rows()).toEqual(['10', '11']);
+    await waitFor(() => expect(rows()).toEqual(['10', '11']), { timeout: 5000 });
 
     // Clicking row selects it without triggering mutations
-    const row11 = container.querySelector<HTMLElement>('[data-draft-row-id="11"]')?.closest('tr')!;
+    const row11 = getRowById(11)!;
     act(() => {
       row11.click();
     });
-    expect(row11.getAttribute('aria-selected')).toBe('true');
+    await waitFor(
+      () => expect(getRowById(11)?.className).toContain('sw-grid-row-active'),
+      { timeout: 5000 },
+    );
     expect(api.updateDraftBomRow).not.toHaveBeenCalled();
   });
 
-  it('disables all inline row actions when canEdit is false or busy is true', () => {
+  it('disables all inline row actions when canEdit is false or busy is true', async () => {
     const fixture = makeFixtureBom('draft');
     const onStartEdit = vi.fn();
     const onAddChild = vi.fn();
@@ -424,11 +461,14 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     act(() => {
       root.render(<DraftEbomTreeTable {...baseProps} />);
     });
-    const row10 = container.querySelector<HTMLElement>('[data-draft-row-id="10"]')?.closest('tr')!;
+    await waitFor(
+      () => expect(queryInRow<HTMLButtonElement>(10, 'button[aria-label="新增子级物料"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
     act(() => {
-      row10.querySelector<HTMLButtonElement>('button[aria-label="新增子级物料"]')!.click();
-      row10.querySelector<HTMLButtonElement>('button[aria-label="上移"]')!.click();
-      row10.querySelector<HTMLButtonElement>('button[aria-label="下移"]')!.click();
+      queryInRow<HTMLButtonElement>(10, 'button[aria-label="新增子级物料"]')!.click();
+      queryInRow<HTMLButtonElement>(10, 'button[aria-label="上移"]')!.click();
+      queryInRow<HTMLButtonElement>(10, 'button[aria-label="下移"]')!.click();
     });
     expect(onAddChild).toHaveBeenCalledWith(10);
     expect(onMoveSibling).toHaveBeenCalledWith(fixture.detail.tree[0], -1);
@@ -438,6 +478,11 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     act(() => {
       root.render(<DraftEbomTreeTable {...baseProps} canEdit={false} />);
     });
+    await waitFor(
+      () =>
+        expect(queryInRow<HTMLButtonElement>(10, 'button[aria-label="新增子级物料"]')?.disabled).toBe(true),
+      { timeout: 5000 },
+    );
     for (const label of ['行内编辑用量与位号', '新增子级物料', '上移', '下移', '删除行']) {
       const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>(`button[aria-label="${label}"]`));
       expect(buttons.length).toBeGreaterThan(0);
@@ -448,13 +493,11 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     act(() => {
       root.render(<DraftEbomTreeTable {...baseProps} busy={true} editingRowId={11} editQty="4" editRefDes="R1" />);
     });
-    expect(container.querySelector<HTMLButtonElement>('[data-action="save-inline-row"]')?.disabled).toBe(true);
-    expect(
-      container
-        .querySelector<HTMLElement>('[data-draft-row-id="10"]')
-        ?.closest('tr')
-        ?.querySelector<HTMLButtonElement>('[data-action="edit-inline-row"]')?.disabled,
-    ).toBe(true);
+    await waitFor(
+      () => expect(container.querySelector<HTMLButtonElement>('[data-action="save-inline-row"]')?.disabled).toBe(true),
+      { timeout: 5000 },
+    );
+    expect(queryInRow<HTMLButtonElement>(10, '[data-action="edit-inline-row"]')?.disabled).toBe(true);
   });
 
   it('passes expectedLockVersion & expectedRowLockVersion on inline edit, requires two-step confirm for cascade delete, and handles CSV + freeze', async () => {
@@ -471,6 +514,11 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
       );
     });
 
+    await waitFor(
+      () => expect(container.querySelector('[data-unregistered-sap="true"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+
     assertNoColoredBorderLeft(container);
     expect(container.querySelector('[data-unregistered-sap="true"]')?.textContent).toContain(
       'TMP-MIC-01',
@@ -480,19 +528,22 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     );
 
     // Inline edit row #11 passes BOTH expectedLockVersion (header=2) and expectedRowLockVersion (row=3)
-    const row11 = container.querySelector<HTMLElement>('[data-draft-row-id="11"]')?.closest('tr')!;
     act(() => {
-      row11.querySelector<HTMLButtonElement>('[data-action="edit-inline-row"]')!.click();
+      queryInRow<HTMLButtonElement>(11, '[data-action="edit-inline-row"]')!.click();
     });
+    await waitFor(
+      () => expect(queryInRow<HTMLInputElement>(11, 'input[aria-label="编辑用量"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
     act(() => {
-      setNativeValue(row11.querySelector<HTMLInputElement>('input[aria-label="编辑用量"]')!, '8');
+      setNativeValue(queryInRow<HTMLInputElement>(11, 'input[aria-label="编辑用量"]')!, '8');
       setNativeValue(
-        row11.querySelector<HTMLInputElement>('input[aria-label="编辑电路位号"]')!,
+        queryInRow<HTMLInputElement>(11, 'input[aria-label="编辑电路位号"]')!,
         'R1,R2,C10-C15',
       );
     });
     await act(async () => {
-      row11.querySelector<HTMLButtonElement>('[data-action="save-inline-row"]')!.click();
+      queryInRow<HTMLButtonElement>(11, '[data-action="save-inline-row"]')!.click();
     });
     expect(api.updateDraftBomRow).toHaveBeenCalledWith(1, 11, {
       qty: 8,
@@ -502,9 +553,8 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     });
 
     // P2-3 + FE-P1-3: Clicking delete on parent row #10 (with children) MUST NOT delete immediately; opens ConfirmDangerDialog!
-    const row10 = container.querySelector<HTMLElement>('[data-draft-row-id="10"]')?.closest('tr')!;
     act(() => {
-      row10.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+      queryInRow<HTMLButtonElement>(10, 'button[aria-label="删除行"]')!.click();
     });
     expect(api.deleteDraftBomRow).not.toHaveBeenCalled();
     expect(container.querySelector('[data-cascade-delete-confirm="true"]')).toBeNull();
@@ -1006,9 +1056,13 @@ describe('FE-P0-2: DraftEbomEditorView switch race & cross-BOM write isolation',
     });
 
     // Leaf row #11: click delete -> dialog opens -> cancel -> 0 writes
-    const row11 = container.querySelector<HTMLElement>('[data-draft-row-id="11"]')?.closest('tr')!;
+    const findDeleteBtn11 = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[role="row"][row-id="11"]'))
+        .map((r) => r.querySelector<HTMLButtonElement>('button[aria-label="删除行"]'))
+        .find(Boolean);
+    await waitFor(() => expect(findDeleteBtn11()).toBeTruthy(), { timeout: 5000 });
     await act(async () => {
-      row11.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+      findDeleteBtn11()!.click();
     });
     expect(api.deleteDraftBomRow).not.toHaveBeenCalled();
     const leafDialog = document.querySelector<HTMLElement>('[data-slot="confirm-danger-dialog"]');
@@ -1027,7 +1081,7 @@ describe('FE-P0-2: DraftEbomEditorView switch race & cross-BOM write isolation',
 
     // Leaf row #11: re-open and confirm -> 1 write with cascade=false & lockVersion=2
     await act(async () => {
-      row11.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+      findDeleteBtn11()!.click();
     });
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-slot="confirm-danger-action"]')!.click();
@@ -1174,48 +1228,76 @@ describe('CollectionView Tree Mode Pilot: Row Instance ID Isolation, Auto-Expand
       root.render(<DraftEbomTreeTable {...baseProps} />);
     });
 
+    await waitFor(
+      () => expect(container.querySelector('[data-draft-row-id="211"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+
     const getRow = (id: number) =>
-      container.querySelector<HTMLElement>(`[data-draft-row-id="${id}"]`)?.closest('tr')!;
+      container.querySelector<HTMLElement>(`[role="row"][row-id="${id}"]`)!;
+    const queryInRow = <T extends HTMLElement>(id: number, selector: string): T | null => {
+      for (const row of Array.from(container.querySelectorAll<HTMLElement>(`[role="row"][row-id="${id}"]`))) {
+        const hit = row.querySelector<T>(selector);
+        if (hit) return hit;
+      }
+      return null;
+    };
 
     // Selecting row 211 must NOT select row 212 even though both share sapCode 7003009999
     act(() => {
       getRow(211).click();
     });
-    expect(getRow(211).getAttribute('aria-selected')).toBe('true');
-    expect(getRow(212).getAttribute('aria-selected')).toBe('false');
+    await waitFor(
+      () => expect(getRow(211).className).toContain('sw-grid-row-active'),
+      { timeout: 5000 },
+    );
+    expect(getRow(212).className).not.toContain('sw-grid-row-active');
 
     // Selecting row 212 transfers selection strictly to 212
     act(() => {
       getRow(212).click();
     });
-    expect(getRow(211).getAttribute('aria-selected')).toBe('false');
-    expect(getRow(212).getAttribute('aria-selected')).toBe('true');
+    await waitFor(
+      () => expect(getRow(212).className).toContain('sw-grid-row-active'),
+      { timeout: 5000 },
+    );
+    expect(getRow(211).className).not.toContain('sw-grid-row-active');
 
     // Collapsing parent 201 (same sapCode as 202) only hides child 211; child 212 stays visible
     act(() => {
-      getRow(201).querySelector<HTMLButtonElement>('button[aria-label="收起采集通道模块"]')!.click();
+      queryInRow<HTMLButtonElement>(201, '[data-slot="grid-tree-toggle"]')!.click();
     });
-    expect(container.querySelector('[data-draft-row-id="211"]')).toBeNull();
+    await waitFor(
+      () => expect(container.querySelector('[data-draft-row-id="211"]')).toBeNull(),
+      { timeout: 5000 },
+    );
     expect(container.querySelector('[data-draft-row-id="212"]')).toBeTruthy();
 
     // Editing row 212 passes row 212 and only row 212 renders inline inputs
     act(() => {
-      getRow(212).querySelector<HTMLButtonElement>('[data-action="edit-inline-row"]')!.click();
+      queryInRow<HTMLButtonElement>(212, '[data-action="edit-inline-row"]')!.click();
     });
     expect(onStartEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 212, itemNo: '0021' }));
 
     act(() => {
       root.render(<DraftEbomTreeTable {...baseProps} editingRowId={212} editQty="6" editRefDes="R10-R15" />);
     });
-    expect(getRow(212).querySelector('input[aria-label="编辑用量"]')).toBeTruthy();
-    expect(getRow(202).querySelector('input[aria-label="编辑用量"]')).toBeNull();
+    await waitFor(
+      () => expect(queryInRow(212, 'input[aria-label="编辑用量"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    expect(queryInRow(202, 'input[aria-label="编辑用量"]')).toBeNull();
 
     // Deleting row 212 targets row 212 specifically via ConfirmDangerDialog
     act(() => {
       root.render(<DraftEbomTreeTable {...baseProps} />);
     });
+    await waitFor(
+      () => expect(queryInRow<HTMLButtonElement>(212, 'button[aria-label="删除行"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
     act(() => {
-      getRow(212).querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+      queryInRow<HTMLButtonElement>(212, 'button[aria-label="删除行"]')!.click();
     });
     const dialog = document.querySelector<HTMLElement>('[data-slot="confirm-danger-dialog"]');
     expect(dialog?.textContent).toContain('0021');
@@ -1226,15 +1308,26 @@ describe('CollectionView Tree Mode Pilot: Row Instance ID Isolation, Auto-Expand
     expect(onDeleteRow).toHaveBeenCalledWith(expect.objectContaining({ id: childB.id, itemNo: '0021' }), false);
   });
 
-  it('auto-expands collapsed ancestor paths on tree search and restores disclosure when cleared', () => {
+  it('auto-expands collapsed ancestor paths on tree search and restores disclosure when cleared', async () => {
     const fixture = makeFixtureBom('draft');
     const api = createMockApi(fixture);
     act(() => {
       root.render(<DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />);
     });
 
+    await waitFor(
+      () => expect(container.querySelector('[data-draft-row-id="10"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+
     const visibleRowIds = () =>
-      Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'), (el) => el.dataset.draftRowId);
+      Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'))
+        .sort(
+          (a, b) =>
+            Number(a.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0) -
+            Number(b.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0),
+        )
+        .map((el) => el.dataset.draftRowId);
     const search = container.querySelector<HTMLInputElement>('[aria-label="搜索草稿 EBOM 树表"]')!;
 
     // Collapse to level 1 first so child #11 is hidden
@@ -1242,22 +1335,25 @@ describe('CollectionView Tree Mode Pilot: Row Instance ID Isolation, Auto-Expand
       const btn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === '收至一级')!;
       btn.click();
     });
-    expect(visibleRowIds()).toEqual(['10']);
+    await waitFor(() => expect(visibleRowIds()).toEqual(['10']), { timeout: 5000 });
 
     // Search for leaf child #11 -> ancestor #10 auto-expands to reveal #11
     act(() => setNativeValue(search, 'TMP-MIC-01'));
-    expect(visibleRowIds()).toEqual(['10', '11']);
+    await waitFor(() => expect(visibleRowIds()).toEqual(['10', '11']), { timeout: 5000 });
     expect(container.querySelector('[data-plm-bom-match="true"]')?.getAttribute('data-draft-row-id')).toBe('11');
 
     // Clear search -> restores previous level-1 collapsed state
     act(() => {
       container.querySelector<HTMLButtonElement>('button[aria-label="清空搜索"]')!.click();
     });
-    expect(visibleRowIds()).toEqual(['10']);
+    await waitFor(() => expect(visibleRowIds()).toEqual(['10']), { timeout: 5000 });
 
     // Non-matching search shows unified empty state with clear button
     act(() => setNativeValue(search, 'NON_EXISTENT_PART_999'));
-    expect(container.querySelector('[data-slot="record-collection-empty"]')?.textContent).toContain('没有匹配的记录');
+    await waitFor(
+      () => expect(container.querySelector('[data-slot="record-collection-empty"]')?.textContent).toContain('没有匹配的记录'),
+      { timeout: 5000 },
+    );
   });
 
   it('normalizes empty, loading, and error states in CollectionView and blocks writes on loading/error', () => {
