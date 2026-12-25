@@ -1,7 +1,8 @@
 import { errorText } from '../api/feedback';
 import { X } from 'lucide-react';
 import { Button, Textarea } from '@soundworkbench/workbench-kit/patterns';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { Overlay } from '../ui/Overlay';
@@ -132,12 +133,15 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
     }
   }, [canManageAccess, typeFilter, statusFilter, search, page]);
   useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+  useLayoutEffect(() => {
     void loadAllowlist();
     return () => { loadSequence.current++; };
   }, [loadAllowlist, refreshVersion]);
   useLayoutEffect(() => {
-    const table = tableWrapRef.current?.querySelector('table');
-    if (table) table.setAttribute('aria-busy', String(loading));
+    const grid = tableWrapRef.current?.querySelector('table, [role="grid"], [role="treegrid"]');
+    if (grid) grid.setAttribute('aria-busy', String(loading));
   }, [loading, items.length]);
   const openCreateModal = () => {
     setEditingEntry(null);
@@ -152,7 +156,7 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
     setModalOpen(true);
   };
 
-  const openEditModal = (entry: AccessAllowlistRecord) => {
+  const openEditModal = useCallback((entry: AccessAllowlistRecord) => {
     setEditingEntry(entry);
     setModalMode('single');
     setIdentifierType(entry.identifierType);
@@ -163,7 +167,16 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
     setNote(entry.note);
     setModalError(null);
     setModalOpen(true);
-  };
+  }, []);
+
+  const itemById = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
+  const handleDelegatedRowClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target || target.closest('button, a, input, select, textarea, label, [role="button"], [role="checkbox"], [role="columnheader"], .ag-header, .ag-selection-checkbox, .sw-cv-toolbar')) return;
+    const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+    const matched = rowId ? itemById.get(rowId) : undefined;
+    if (matched) openEditModal(matched);
+  }, [itemById, openEditModal]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -245,47 +258,31 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
     }
   };
 
-  const columns = useMemo<readonly WorkbenchColumn<AccessAllowlistRecord>[]>(() => [
-    {
-      key: 'identifierType',
-      header: '标识类型',
-      cell: (entry) => <span style={pillStyle('neutral')}>{ALLOWLIST_IDENTIFIER_TYPE_LABELS[entry.identifierType]}</span>,
-    },
-    {
-      key: 'identifierValue',
-      header: '准入标识值',
-      cell: (entry) => <span style={{ fontFamily: 'monospace', fontWeight: 500 }}>{entry.identifierValue}</span>,
-    },
-    { key: 'displayLabel', header: '脱敏标签 / 部门', cell: (entry) => entry.displayLabel || '—' },
-    {
-      key: 'defaultRole',
-      header: '初始角色',
-      cell: (entry) => <span style={pillStyle(roleBadgeTone(entry.defaultRole))}>{getStandardRoleLabel(entry.defaultRole)}</span>,
-    },
+  const columns = useMemo<readonly CollectionColumnOption<AccessAllowlistRecord>[]>(() => [
+    { key: 'identifierType', label: '标识类型', width: 120, minWidth: 104, render: (entry) => <span style={pillStyle('neutral')}>{ALLOWLIST_IDENTIFIER_TYPE_LABELS[entry.identifierType]}</span> },
+    { key: 'identifierValue', label: '准入标识值', primary: true, minWidth: 180, render: (entry) => <span style={{ fontFamily: 'monospace', fontWeight: 500 }}>{entry.identifierValue}</span> },
+    { key: 'displayLabel', label: '脱敏标签 / 部门', minWidth: 130, render: (entry) => entry.displayLabel || '—' },
+    { key: 'defaultRole', label: '初始角色', width: 124, minWidth: 112, render: (entry) => <span style={pillStyle(roleBadgeTone(entry.defaultRole))}>{getStandardRoleLabel(entry.defaultRole)}</span> },
     {
       key: 'status',
-      header: '状态',
-      cell: (entry) => (
-        <span style={pillStyle(entry.status === 'active' ? 'success' : 'danger')}>
-          {entry.status === 'active' ? '已启用' : '已停用'}
-        </span>
-      ),
+      label: '状态',
+      width: 96,
+      minWidth: 88,
+      render: (entry) => <span style={pillStyle(entry.status === 'active' ? 'success' : 'danger')}>{entry.status === 'active' ? '已启用' : '已停用'}</span>,
     },
     {
       key: 'updatedAt',
-      header: '最近维护',
-      cell: (entry) => (
+      label: '最近维护',
+      width: 152,
+      minWidth: 136,
+      render: (entry) => (
         <div style={{ fontSize: '12px', color: AC_TOKENS.textSecondary }}>
           <div>{entry.updatedByName}</div>
           <div>{formatAllowlistTime(entry.updatedAt)}</div>
         </div>
       ),
     },
-    {
-      key: 'actions',
-      header: '操作',
-      cell: (entry) => <AllowlistActionsCell entry={entry} />,
-    },
+    { key: 'actions', label: '操作', width: 136, minWidth: 128, render: (entry) => <AllowlistActionsCell entry={entry} /> },
   ], []);
 
   const actionsCtxValue = useMemo<AllowlistActionsCtx>(
@@ -374,16 +371,23 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
         </button>
       </div>
 
-      <div ref={tableWrapRef} style={{ ...cardStyle, padding: 0 }}>
+      <div ref={tableWrapRef} aria-busy={loading} onClick={handleDelegatedRowClick} style={{ ...cardStyle, padding: 0 }}>
         <AllowlistActionsContext.Provider value={actionsCtxValue}>
-          <WorkbenchDataTable<AccessAllowlistRecord>
+          <CollectionView<AccessAllowlistRecord>
             label="试用白名单"
-            rows={items}
-            rowKey={(entry) => entry.id}
+            manual
+            items={items}
+            getItemId={(entry) => entry.id}
+            totalCount={total}
             columns={columns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
             loading={loading && items.length === 0}
-            empty="暂无白名单条目。点击「开通试用准入」可单条添加或批量导入。"
-            pagination={
+            emptyTitle="暂无白名单条目。点击「开通试用准入」可单条添加或批量导入。"
+            footer={
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', fontSize: '12px', color: AC_TOKENS.textSecondary }}>
                 <span>共 {total} 条 · 第 {page} / {totalPages} 页</span>
                 <div style={{ display: 'flex', gap: '8px' }}>
