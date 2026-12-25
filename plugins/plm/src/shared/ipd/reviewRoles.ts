@@ -34,6 +34,7 @@ export interface IpdProjectTeamResponse {
 
 export type IpdReviewerConflictPolicy = 'allow_with_notice' | 'strict_block';
 export const DEFAULT_REVIEWER_CONFLICT_POLICY: IpdReviewerConflictPolicy = 'allow_with_notice';
+export const DEFAULT_REQUIRE_FULL_ROLE_SIGNOFF_WITHOUT_REJECT = true;
 
 export type IpdReviewerConflictReason = 'initiator' | 'deliverable_uploader' | 'veto_checker';
 
@@ -59,6 +60,7 @@ export function formatReviewerConflict(item: IpdReviewerConflictDisclosure): str
 export interface IpdReviewRolePolicy {
   version: number;
   reviewerConflictPolicy: IpdReviewerConflictPolicy;
+  requireFullRoleSignoffWithoutReject: boolean;
   roles: IpdReviewRoleDef[];
   nodePolicies: Record<ReviewNodeKey, string[]>;
   updatedAt: string | null;

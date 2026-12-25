@@ -33,6 +33,100 @@ import { notifyReviewers, reviewMaterials, type NotificationApp } from './formal
 import { accountAttributes, fillAccountIds, isEnabledAccount } from './employee-directory-service';
 import { getReviewRolePolicy, resolvePresetRoleReviewers } from './review-role-policy-service';
 import { accountKeys, collectReviewerConflicts, reviewerConflictError, reviewerNames } from './reviewer-conflict';
+import { findEligibleSuccessorsToActivate } from './tr-gate-service';
+
+const CORE_STAGE_GATE_ORDER = [
+  { nodeKey: 'node_1_13', stageKey: 'charter', stageLabel: '立项' },
+  { nodeKey: 'node_2_17', stageKey: 'concept', stageLabel: '概念' },
+  { nodeKey: 'node_3_22', stageKey: 'plan', stageLabel: '计划' },
+  { nodeKey: 'node_4_17', stageKey: 'develop', stageLabel: '开发' },
+  { nodeKey: 'node_5_24', stageKey: 'verify', stageLabel: '验证' },
+  { nodeKey: 'node_6_15', stageKey: 'release', stageLabel: '发布' },
+] as const;
+
+async function activateSuccessorsAndAdvanceStage(
+  db: Database,
+  project: Row,
+  projectId: string,
+  nodeKey: ReviewNodeKey,
+  transaction: unknown,
+): Promise<{ activatedNextNodeKeys: string[]; advancedStage: string | null }> {
+  const nodeCol = requireCollection(db, 'rd_workflow_nodes');
+  const allProjectNodes = (
+    await nodeCol.model.findAll({
+      where: { project_work_item_id: projectId },
+      transaction,
+    })
+  )
+    .map(toPlainRow)
+    .filter(n => n.archived !== true);
+
+  const eligibleSuccessors = findEligibleSuccessorsToActivate(nodeKey, allProjectNodes);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const activatedNextNodeKeys: string[] = [];
+
+  for (const succ of eligibleSuccessors) {
+    const sKey = String(succ.node_key ?? '');
+    if (!sKey) continue;
+    const sVer = Number(succ.lock_version ?? 1);
+    const patch: Row = {
+      status: 'in_progress',
+      lock_version: sVer + 1,
+    };
+    if (!succ.actual_start) {
+      patch.actual_start = todayIso;
+    }
+    if (project.source === 'meegle') {
+      patch.local_edited_fields = mergeLocalEditedFields(succ.local_edited_fields, ['status']);
+      patch.raw_json = { ...parseJsonObject(succ.raw_json), s: 'in_progress' };
+    }
+    const sWhere: Row = { project_work_item_id: projectId, node_key: sKey };
+    if (succ.lock_version !== undefined) sWhere.lock_version = succ.lock_version;
+    const sRes = await nodeCol.model.update(patch, { where: sWhere, transaction });
+    const sAffected = Array.isArray(sRes) ? Number(sRes[0] ?? 0) : Number(sRes ?? 0);
+    if (sAffected === 1) {
+      activatedNextNodeKeys.push(sKey);
+    }
+  }
+
+  let advancedStage: string | null = null;
+  const gateIdx = CORE_STAGE_GATE_ORDER.findIndex(item => item.nodeKey === nodeKey);
+  if (gateIdx >= 0 && gateIdx < CORE_STAGE_GATE_ORDER.length - 1) {
+    const activeNodes = allProjectNodes.filter(
+      n => n.is_tailored_out !== true && normalizeIpdNodeStatus(n.status) !== 'skipped',
+    );
+    const nextStage = CORE_STAGE_GATE_ORDER.slice(gateIdx + 1).find(candidate =>
+      activeNodes.some(
+        n =>
+          String(n.stage_key ?? '') === candidate.stageKey ||
+          String(n.stage_label ?? '') === candidate.stageLabel ||
+          String(n.node_key ?? '') === candidate.nodeKey,
+      ),
+    );
+    if (nextStage) {
+      const currentStageText = String(project.stage ?? '').trim();
+      const currentStageIdx = CORE_STAGE_GATE_ORDER.findIndex(
+        item => item.stageKey === currentStageText || item.stageLabel === currentStageText,
+      );
+      const nextStageIdx = CORE_STAGE_GATE_ORDER.findIndex(item => item.stageKey === nextStage.stageKey);
+      if ((currentStageIdx < 0 || nextStageIdx > currentStageIdx) && currentStageText !== nextStage.stageLabel) {
+        const projLock = Number(project.lock_version ?? 1);
+        const projWhere: Row = { work_item_id: projectId };
+        if (project.lock_version !== undefined) projWhere.lock_version = project.lock_version;
+        const projRes = await requireCollection(db, 'rd_projects').model.update(
+          { stage: nextStage.stageLabel, lock_version: projLock + 1 },
+          { where: projWhere, transaction },
+        );
+        const projAffected = Array.isArray(projRes) ? Number(projRes[0] ?? 0) : Number(projRes ?? 0);
+        if (projAffected === 1) {
+          advancedStage = nextStage.stageLabel;
+        }
+      }
+    }
+  }
+
+  return { activatedNextNodeKeys, advancedStage };
+}
 
 type Row = Record<string, unknown>;
 const target = z.object({ projectId: z.string().trim().min(1).max(120), nodeKey: z.enum(AI_PREREVIEW_STAGE_CODES) }).strict();
@@ -571,6 +665,8 @@ export interface SignFormalReviewResult {
     failedRoles?: string[];
   } | null;
   nodeLockVersion: number;
+  activatedNextNodeKeys?: string[];
+  advancedStage?: string | null;
 }
 
 type ConflictSnapshot = {
@@ -699,6 +795,29 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
 
       if (input.overallDecision === 'pass') {
         if (authorize && !await authorize('approve')) forbidden('无权通过本轮评审');
+        const policy = await getReviewRolePolicy(db, transaction);
+        if (policy.requireFullRoleSignoffWithoutReject && roleAssessments.length > 0) {
+          const pendingRoles = roleAssessments.filter(r => r.decision === 'pending');
+          const rejectedRoles = roleAssessments.filter(r => r.decision === 'no');
+          if (pendingRoles.length > 0 || rejectedRoles.length > 0) {
+            const parts: string[] = [];
+            if (pendingRoles.length > 0) {
+              parts.push('未完成表决：' + pendingRoles.map(r => r.roleName || r.roleKey).join('、'));
+            }
+            if (rejectedRoles.length > 0) {
+              parts.push('表决为“否”：' + rejectedRoles.map(r => r.roleName || r.roleKey).join('、'));
+            }
+            throw new IpdServiceError(
+              'ROLE_SIGNOFF_INCOMPLETE',
+              409,
+              `尚有参与角色未完成表决，或存在表决为“否”的角色，暂不可提交通过（${parts.join('；')}）`,
+              {
+                pendingRoles: pendingRoles.map(r => r.roleKey),
+                rejectedRoles: rejectedRoles.map(r => r.roleKey),
+              },
+            );
+          }
+        }
         const elements = (snapshot.criteria ?? []).map(c => ({
           itemKey: c.itemKey,
           title: c.title,
@@ -741,6 +860,9 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
           'done',
           { reviewStepStatus: 'summary' },
         );
+        const { activatedNextNodeKeys, advancedStage } = await activateSuccessorsAndAdvanceStage(
+          db, project, input.projectId, input.nodeKey, transaction,
+        );
         return {
           roundNo: input.roundNo,
           status: 'passed' as const,
@@ -750,6 +872,8 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
           reviewTodos,
           report,
           nodeLockVersion,
+          activatedNextNodeKeys,
+          advancedStage,
         };
       }
 
@@ -835,6 +959,12 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
     const nodeLockVersion = await recordChange(db, input, node, project, actor, transaction, {
       roundNo: input.roundNo, itemKey: input.itemKey, verdict: input.verdict, passed: report?.passed, archived,
     }, report ? report.passed ? 'done' : 'blocked' : undefined);
+    if (report?.passed) {
+      const { activatedNextNodeKeys, advancedStage } = await activateSuccessorsAndAdvanceStage(
+        db, project, input.projectId, input.nodeKey, transaction,
+      );
+      return { roundNo: input.roundNo, report, nodeLockVersion, activatedNextNodeKeys, advancedStage };
+    }
     return { roundNo: input.roundNo, report, nodeLockVersion };
   });
 }
@@ -861,6 +991,7 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
       const { node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey);
       assertAuthenticatedNodeOperator(actor, String(node.owner_role ?? ''), '查看正式评审');
       const presetRoleReviewers = await resolvePresetRoleReviewers(db, input.projectId, input.nodeKey);
+      const policy = await getReviewRolePolicy(source);
       const rawNode = parseJsonObject<{ reviewStepStatus?: unknown }>(node.raw_json);
       const reviewStepStatus: IpdFormalReviewStepStatus =
         rawNode?.reviewStepStatus === 'prereview' ? 'prereview' : 'start';
@@ -880,6 +1011,7 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
         overallDecision: null,
         reviewTodos: [],
         reviewStepStatus,
+        requireFullRoleSignoffWithoutReject: policy.requireFullRoleSignoffWithoutReject,
       };
     }
     throw new IpdServiceError('REVIEW_NOT_FOUND', 404, '未找到正式评审');
@@ -948,6 +1080,7 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
       }
     }
   }
+  const policy = await getReviewRolePolicy(source);
   return {
     roundId: String(round.id), projectId, nodeKey, roundNo: round.round_no, status: round.status,
     startedAt: round.started_at, closedAt: round.closed_at, snapshot: currentReviewSnapshot(round.snapshot_json),
@@ -958,6 +1091,7 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
     reviewTodos: snapshotObj?.reviewTodos ?? [],
     reviewStepStatus,
     canConclude,
+    requireFullRoleSignoffWithoutReject: policy.requireFullRoleSignoffWithoutReject,
     items: votes.map(v => ({ itemKey: v.item_key, mine: v.reviewer_id === id, reviewerUserId: v.reviewer_id,
       verdict: v.verdict, opinion: v.opinion, submittedAt: v.submitted_at })),
   };

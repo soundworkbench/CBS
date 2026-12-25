@@ -45,6 +45,7 @@ const SAMPLE_POLICY: IpdReviewRolePolicy = {
     node_6_15: ['general_manager'],
   },
   reviewerConflictPolicy: 'allow_with_notice',
+  requireFullRoleSignoffWithoutReject: true,
   updatedAt: '2026-12-23T00:00:00.000Z',
   updatedBy: 'u-admin',
 };
@@ -589,6 +590,7 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
         ]),
       ) as IpdReviewRolePolicy['nodePolicies'],
       reviewerConflictPolicy: 'allow_with_notice',
+      requireFullRoleSignoffWithoutReject: true,
       updatedAt: null,
       updatedBy: null,
     };

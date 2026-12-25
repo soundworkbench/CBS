@@ -55,7 +55,7 @@ describe('project stage projection', () => {
     const snapshot = await buildSnapshotFromDb(db as any);
     const summaries = snapshot.projects[0].stageSummaries!;
     expect(summaries).toHaveLength(length);
-    expect(summaries[0]).toMatchObject({ stage: first, label: '已通过', tone: 'ok', done: 1, total: 1 });
+    expect(summaries[0]).toMatchObject({ stage: first, label: '已完成', tone: 'ok', done: 1, total: 1 });
     expect(summaries[1]).toMatchObject({ stage: second, key, label: '不适用', done: 0, total: 0 });
     expect(summaries[2]).toMatchObject({ status: 'not_started', total: 0 });
   });
@@ -81,13 +81,13 @@ describe('project stage projection', () => {
 
     it.each([11, 17, 4])('passes %i completed nodes without separate review records', count => {
       const nodes = Array.from({ length: count }, (_, i) => ({ ...node('done', i === 0), sp: 1, rc: 2 }));
-      expect(development(...nodes)).toMatchObject({ status: 'passed', label: '已通过', done: count, total: count });
+      expect(development(...nodes)).toMatchObject({ status: 'passed', label: '已完成', done: count, total: count });
     });
 
     it('counts only applicable nodes and never passes an empty stage', () => {
       const excluded = [node('skipped'), node('not_applicable', true)];
       expect(development(...excluded)).toMatchObject({ label: '未开始', done: 0, total: 0 });
-      expect(development(node('completed'), ...excluded)).toMatchObject({ label: '已通过', done: 1, total: 1 });
+      expect(development(node('completed'), ...excluded)).toMatchObject({ label: '已完成', done: 1, total: 1 });
     });
 
     it('distinguishes work in progress from active or outstanding gates', () => {
@@ -126,7 +126,7 @@ describe('project stage projection', () => {
       expect(rows).toHaveLength(4);
       for (const [i, row] of rows.entries()) {
         const summary = row.groupsByKey.get('develop')!.summary;
-        expect(summary).toMatchObject({ label: ['待核验', '已通过', '有卡点', '已通过'][i], done: 1, total: 1 });
+        expect(summary).toMatchObject({ label: ['待核验', '已完成', '有卡点', '已完成'][i], done: 1, total: 1 });
         const detail = detailStageSummaries(row.project, row.nodes, {
           project: { workItemId: row.project.id },
           nodes: [{ nodeKey: 'same', nodeType: 'gate', stageLabel: '开发', status: 'done' }],
@@ -223,10 +223,10 @@ describe('project stage projection', () => {
     expect(a.st).toBe('测试');
     expect(a.stageSummaries!.map(item => item.stage)).toEqual(labels);
     expect(a.stageSummaries!.map(item => item.label)).toEqual(
-      ['已通过', '已通过', '有卡点', '已通过', '进行中', '已通过', '未开始']);
+      ['已完成', '已完成', '有卡点', '已完成', '进行中', '已完成', '未开始']);
     expect(a.stageSummaries![4]).toMatchObject({ done: 1, total: 2 });
     expect(b.stageSummaries!.map(item => item.label)).toEqual(
-      ['待核验', '有卡点', '待核验', '待核验', '有卡点', '已通过', '有卡点']);
+      ['待核验', '有卡点', '待核验', '待核验', '有卡点', '已完成', '有卡点']);
     expect(b.stageSummaries![2]).toMatchObject({ done: 0, total: 1 });
     for (const p of snapshot.projects) expect(summarizeStages(snapshot.workflows[p.id].nodes)).toEqual(p.stageSummaries);
     read.mockClear();

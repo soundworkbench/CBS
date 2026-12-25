@@ -16,6 +16,7 @@ import {
   type UpdateWorkflowNodeInput,
 } from '../../shared/ipd/index';
 import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
+import { calendarDay } from '../../shared/ipd/calendarDay';
 import {
   IpdServiceError,
   assertZeroPiiPayload,
@@ -257,6 +258,9 @@ export async function updateWorkflowNode(
   if (input.ownerRole || input.note) {
     assertZeroPiiPayload({ ownerRole: input.ownerRole, note: input.note }, '节点更新内容');
   }
+  if (input.ownerName) {
+    assertZeroPiiPayload(input.ownerName, '节点责任人');
+  }
 
   return runInTransaction(db, async (transaction) => {
     const txOpts = { transaction };
@@ -301,8 +305,8 @@ export async function updateWorkflowNode(
     const localReview = project.source === 'meegle' && isReviewNodeKey(input.nodeKey);
     if (localReview && node.source !== 'native' &&
         Object.keys(input).some(k => !['projectId', 'nodeKey', 'expectedLockVersion', 'status', 'note',
-          'plannedStart', 'plannedEnd', 'idempotencyKey'].includes(k))) {
-      throw new IpdServiceError('INVALID_INPUT', 400, '同步评审节点仅允许本地更新排期、状态和进展备注');
+          'plannedStart', 'plannedEnd', 'actualStart', 'actualEnd', 'ownerRole', 'ownerName', 'idempotencyKey'].includes(k))) {
+      throw new IpdServiceError('INVALID_INPUT', 400, '同步评审节点仅允许本地更新排期、责任人、状态和进展备注');
     }
     // Only the named HTTP action passes the active role intersected with host membership.
     // MCP and callback callers retain their native-only permissions.
@@ -421,6 +425,31 @@ export async function updateWorkflowNode(
       }
     }
 
+    if (!synced) {
+      for (const [label, value] of [
+        ['计划开始日期', input.plannedStart],
+        ['计划完成日期', input.plannedEnd],
+        ['实际开始日期', input.actualStart],
+        ['实际完成日期', input.actualEnd],
+      ] as const) {
+        if (typeof value === 'string' && !calendarDay(value)) {
+          throw new IpdServiceError('INVALID_INPUT', 400, `${label}无效：${value}`);
+        }
+      }
+      const effPlannedStart = calendarDay(input.plannedStart === undefined ? node.planned_start : input.plannedStart);
+      const effPlannedEnd = calendarDay(input.plannedEnd === undefined ? node.planned_end : input.plannedEnd);
+      if ((input.plannedStart !== undefined || input.plannedEnd !== undefined) &&
+          effPlannedStart && effPlannedEnd && effPlannedStart > effPlannedEnd) {
+        throw new IpdServiceError('INVALID_INPUT', 400, '计划开始日期不能晚于计划完成日期');
+      }
+      const effActualStart = calendarDay(input.actualStart === undefined ? node.actual_start : input.actualStart);
+      const effActualEnd = calendarDay(input.actualEnd === undefined ? node.actual_end : input.actualEnd);
+      if ((input.actualStart !== undefined || input.actualEnd !== undefined) &&
+          effActualStart && effActualEnd && effActualStart > effActualEnd) {
+        throw new IpdServiceError('INVALID_INPUT', 400, '实际开始日期不能晚于实际完成日期');
+      }
+    }
+
     const nextLockVersion = currentLockVersion + 1;
     const patch: Record<string, unknown> = {
       lock_version: nextLockVersion,
@@ -428,7 +457,12 @@ export async function updateWorkflowNode(
     if (input.status !== undefined) patch.status = input.status;
     if (input.ownerRole !== undefined) {
       patch.owner_role = input.ownerRole;
-      patch.owner_name = input.ownerRole;
+      if (input.ownerName === undefined) {
+        patch.owner_name = input.ownerRole;
+      }
+    }
+    if (input.ownerName !== undefined) {
+      patch.owner_name = input.ownerName;
     }
     if (input.plannedStart !== undefined) patch.planned_start = input.plannedStart;
     if (input.plannedEnd !== undefined) patch.planned_end = input.plannedEnd;
@@ -438,11 +472,26 @@ export async function updateWorkflowNode(
 
     if (localReview) {
       if (input.note !== undefined) patch.note = input.note;
-      patch.local_edited_fields = mergeLocalEditedFields(node.local_edited_fields, localFields.node.filter(k => k in patch));
-      patch.raw_json = { ...parseJsonObject(node.raw_json), s: patch.status ?? node.status,
+      const localNodeKeys = [
+        'planned_start', 'planned_end', 'actual_start', 'actual_end',
+        'owner_role', 'owner_name', 'status', 'note',
+      ].filter(k => k in patch);
+      patch.local_edited_fields = mergeLocalEditedFields(node.local_edited_fields, localNodeKeys);
+      patch.raw_json = {
+        ...parseJsonObject(node.raw_json),
+        s: patch.status ?? node.status,
         ...(input.note !== undefined && { note: input.note }),
         ...(input.plannedStart !== undefined && { es: input.plannedStart }),
-        ...(input.plannedEnd !== undefined && { ef: input.plannedEnd }) };
+        ...(input.plannedEnd !== undefined && { ef: input.plannedEnd }),
+        ...(input.actualStart !== undefined && { as: input.actualStart }),
+        ...(input.actualEnd !== undefined && { af: input.actualEnd }),
+        ...(input.ownerRole !== undefined && { rl: input.ownerRole }),
+        ...(patch.owner_name !== undefined && {
+          ow: typeof patch.owner_name === 'string' && patch.owner_name.trim()
+            ? patch.owner_name.split('、').filter(Boolean)
+            : [],
+        }),
+      };
     }
     if (synced) {
       const raw = parseJsonObject<Record<string, unknown>>(node.raw_json) ?? {};
@@ -493,6 +542,7 @@ export async function updateWorkflowNode(
     } : {
       status: currentStatus,
       owner_role: node.owner_role,
+      owner_name: node.owner_name ?? null,
       planned_start: node.planned_start ?? null,
       planned_end: node.planned_end ?? null,
       actual_start: node.actual_start ?? null,

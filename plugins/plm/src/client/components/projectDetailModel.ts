@@ -281,9 +281,10 @@ export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], 
       bd: node.laneKey ?? prev?.bd ?? 'eng',
     };
     progress.set(node.nodeKey, {
+      k: node.nodeKey,
       st: node.stageLabel || node.stageKey || prev?.st || '',
       t: node.code || prev?.t || '', n: node.name || prev?.n || '',
-      ...gate, s: status.s, reviewStatus: reviewEvidence({ ...status, ...gate }, node.criteria ?? [], node.deliverables ?? []),
+      ...gate, s: status.s, reviewStatus: reviewEvidence({ k: node.nodeKey, ...status, ...gate }, node.criteria ?? [], node.deliverables ?? []),
       approvalStatus: prev?.approvalStatus,
       dl: prev?.dl ?? 0, rf: node.progressDone ?? prev?.rf ?? 0,
     });
