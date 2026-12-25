@@ -1,7 +1,7 @@
 import type { ActionContext, Handler } from '@nocobase/server';
 import type { McpToolProvider } from '../../../workbench-shell/src/shared/server-registry';
 import { activeRoleScope, resolveGrantedRoles } from '../../../workbench-shell/src/server/roles';
-import { isCrmRole } from '../shared/roles';
+import { isCrmRole, isReadOnlyCrmRole } from '../shared/roles';
 import { CrmDenied, previewAs, userId, type ActorReader, type ColleagueReader, type CrmActor } from './access';
 import type { Colleague } from './deal-blockers';
 import { dealTools } from './deal-mcp';
@@ -87,7 +87,7 @@ export function accessAction(read: ActorReader): Handler {
   return action('GET', async ctx => {
     if (Object.keys(ctx.query ?? {}).some(key => key !== 'previewUserId')) throw new LeadError(400, 'INVALID_QUERY');
     const { roles, productLines, impersonating } = await currentActor(ctx, read);
-    return { roles, productLines, readOnly: impersonating || roles.every(role => role === 'crm_viewer') };
+    return { roles, productLines, readOnly: impersonating || roles.every(isReadOnlyCrmRole) };
   });
 }
 

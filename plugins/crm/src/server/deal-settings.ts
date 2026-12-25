@@ -5,7 +5,7 @@ import {
 import { platformConfigRegistry } from '../../../workbench-shell/src/shared/server-registry';
 import { DEFAULT_DEAL_SETTINGS, isClosed, validDealSettings, type DealSettings, type DealStage } from '../shared/deal-domain';
 import { DEFAULT_CALENDAR } from '../shared/lead-domain';
-import { CRM_ROLES } from '../shared/roles';
+import { CRM_ROLES, isReadOnlyCrmRole } from '../shared/roles';
 import { CrmDenied, requireWritable, type CrmActor } from './access';
 import { LeadError } from './lead-input';
 import type { LeadStore } from './lead-store';
@@ -82,8 +82,9 @@ export function createDealSettings(run: LeadStore['run']) {
     async authorize(actor: CrmActor, ...actions: CrmAction[]): Promise<CrmActor> {
       const rules = await policy();
       const roles = actions.reduce((left, action) => permitted(left, rules, action), actor.roles);
-      if (!roles.length) throw new CrmDenied('CRM_ACTION_DENIED');
-      const narrowed = { ...actor, roles };
+      const effective = actions.every(isRead) ? roles : roles.filter(role => !isReadOnlyCrmRole(role));
+      if (!effective.length) throw new CrmDenied('CRM_ACTION_DENIED');
+      const narrowed = { ...actor, roles: effective };
       if (!actions.every(isRead)) requireWritable(narrowed);
       return narrowed;
     },
@@ -95,7 +96,7 @@ export function createDealSettings(run: LeadStore['run']) {
 
     async granted<T extends CrmAction>(actor: CrmActor, actions: readonly T[]): Promise<T[]> {
       const rules = await policy();
-      const readOnly = actor.impersonating || actor.roles.every(role => role === 'crm_viewer');
+      const readOnly = actor.impersonating || actor.roles.every(isReadOnlyCrmRole);
       return actions.filter(action => permitted(actor.roles, rules, action).length > 0 && (!readOnly || isRead(action)));
     },
   };

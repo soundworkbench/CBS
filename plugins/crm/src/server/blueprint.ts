@@ -1,13 +1,14 @@
 import type {
   BlueprintBenchmarkEvidence, BlueprintFeatureNode, BlueprintWorkbenchSpec,
 } from '@soundworkbench/workbench-kit/blueprint';
-import { CRM_ROLES, ROLE_LABELS, type CrmRole } from '../shared/roles';
+import { CRM_ROLES, isReadOnlyCrmRole, ROLE_LABELS, type CrmRole } from '../shared/roles';
 import { domains } from './catalog';
 
 const readScope: Record<CrmRole, string> = {
   crm_admin: '授权产品线', crm_mgmt: '授权产品线', crm_product_lead: '所管产品线',
   crm_dept_head: '归一部门', crm_team_lead: '部门内团队', crm_sales: '本人负责',
   crm_marketing: '所在区域', crm_ops_channel: '所在区域', crm_viewer: '本人只读',
+  crm_global_viewer: '授权产品线只读',
 };
 
 type BenchmarkTitle = Pick<BlueprintBenchmarkEvidence, 'era' | 'product'>;
@@ -277,7 +278,7 @@ export const CRM_BLUEPRINT_SPEC: BlueprintWorkbenchSpec = {
     permissionMatrix: {
       rows: CRM_ROLES.map(role => ({
         role: ROLE_LABELS[role], objectName: '销售记录', read: readScope[role],
-        write: role === 'crm_viewer' ? '禁止' : '仅限已授权动作',
+        write: isReadOnlyCrmRole(role) ? '禁止' : '仅限已授权动作',
         approve: ['crm_admin', 'crm_mgmt', 'crm_dept_head', 'crm_team_lead'].includes(role) ? '范围内且非本人' : '禁止',
         export: '默认禁止', personalApi: '仅查询自身角色',
       })),

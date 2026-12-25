@@ -2,7 +2,7 @@ import type { Database } from '@nocobase/database';
 import { hasContactData } from '../shared/lead-domain';
 import type { CrmRole } from '../shared/roles';
 import {
-  CrmDenied, requireApproval, requireRecordAccess, requireRoleAccess, requireWritable,
+  CrmDenied, requireApproval, requireRecordAccess, requireRoleAccess, requireWritable, requireWritableRecordAccess,
   type ActorReader, type CrmActor, type SalesRecordScope,
 } from './access';
 import { LeadError } from './lead-input';
@@ -116,7 +116,7 @@ export function createPeople(db: Database, read: ActorReader) {
       if (assign) {
         if (!isSeller(target)) throw new CrmDenied('OWNER_NOT_ELIGIBLE');
         requireRoleAccess(actor, APPROVERS, recordFor(target, territory));
-      } else requireRecordAccess(actor, recordFor(target, territory));
+      } else requireWritableRecordAccess(actor, recordFor(target, territory));
       return target;
     },
 

@@ -33,6 +33,7 @@ import {
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { isDisposition, LEAD_GRADES, LEAD_STAGES, maskPhone, type LeadGrade, type LeadStatus } from '../shared/lead-domain';
+import { isReadOnlyCrmRole } from '../shared/roles';
 import {
   advanceLeadStage,
   CrmApiError,
@@ -444,7 +445,7 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
     isPreviewSession() ||
     !access ||
     access.readOnly ||
-    roles.every(role => role === 'crm_viewer'),
+    roles.every(isReadOnlyCrmRole),
   );
   const authorizedProductLines = metadata?.productLines ?? [];
   const writeDisabled = readOnly || authorizedProductLines.length === 0;
