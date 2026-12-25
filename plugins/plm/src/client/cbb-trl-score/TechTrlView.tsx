@@ -1,6 +1,6 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   CBB_TRL_DEFAULT_NPI_TARGET,
   TECH_DOMAINS,
@@ -15,12 +15,9 @@ import {
 } from '../../shared/cbb-trl-score/index';
 import {
   CTS_TOKENS,
-  cardStyle,
   inputStyle,
   primaryBtnStyle,
   secondaryBtnStyle,
-  tdStyle,
-  thStyle,
   trlRiskPalette,
 } from './cbbTrlScoreStyles';
 
@@ -122,6 +119,116 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
   };
   const items = trlData?.items ?? [];
 
+  const kpiTileStyle: React.CSSProperties = {
+    backgroundColor: CTS_TOKENS.bgCard,
+    border: `1px solid ${CTS_TOKENS.border}`,
+    borderRadius: CTS_TOKENS.radiusControl,
+    padding: '12px 14px',
+  };
+
+  const trlColumns = useMemo<CollectionColumnOption<TechTrlAssessmentRecord>[]>(
+    () => [
+      {
+        key: 'techCode',
+        label: '技术编码',
+        width: 130,
+        filter: 'text',
+        render: (item) => (
+          <span data-testid={`trl-row-${item.techCode}`} style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+            {item.techCode}
+          </span>
+        ),
+      },
+      {
+        key: 'techName',
+        label: '技术名称',
+        filter: 'text',
+        render: (item) => (
+          <div>
+            <div style={{ fontWeight: 600 }}>{item.techName}</div>
+            {item.evidenceSummary ? (
+              <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '2px', maxWidth: '260px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.evidenceSummary}>
+                {item.evidenceSummary}
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'techDomain',
+        label: '技术领域',
+        width: 110,
+        filter: 'text',
+        filterValueGetter: (item) => TECH_DOMAIN_META[item.techDomain]?.shortLabel ?? item.techDomain,
+        render: (item) => <span style={{ whiteSpace: 'nowrap', fontSize: '12px' }}>{TECH_DOMAIN_META[item.techDomain]?.shortLabel ?? item.techDomain}</span>,
+      },
+      {
+        key: 'currentTrl',
+        label: 'TRL 1–9 成熟度进度',
+        width: 200,
+        filter: 'number',
+        render: (item) => <TrlNineStepBar currentTrl={item.currentTrl} targetTrl={item.targetTrlForNpi} blocked={item.riskFlag === 'blocked_low_trl'} />,
+      },
+      {
+        key: 'riskFlag',
+        label: '立项准入判定',
+        width: 160,
+        filter: 'text',
+        filterValueGetter: (item) => TRL_RISK_FLAG_META[item.riskFlag].label,
+        render: (item) => {
+          const palette = trlRiskPalette(item.riskFlag);
+          return (
+            <div>
+              <span data-testid={`trl-risk-badge-${item.techCode}`} style={{ display: 'inline-block', padding: '3px 9px', borderRadius: CTS_TOKENS.radiusPill, fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap', backgroundColor: palette.bg, color: palette.fg, border: `1px solid ${palette.border}` }}>
+                {TRL_RISK_FLAG_META[item.riskFlag].label}
+              </span>
+              {item.currentTrl < CBB_TRL_DEFAULT_NPI_TARGET ? (
+                <div style={{ fontSize: '12px', color: CTS_TOKENS.danger, marginTop: '3px', fontWeight: 600 }}>TRL &lt; 6 立项风险提醒</div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'linkedProjectCodes',
+        label: '关联项目',
+        width: 150,
+        filter: 'text',
+        filterValueGetter: (item) => item.linkedProjectCodes.join(', '),
+        render: (item) =>
+          item.linkedProjectCodes.length === 0 ? (
+            <span style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>未关联</span>
+          ) : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              {item.linkedProjectCodes.map((code) => (
+                <span key={code} style={{ fontSize: '12px', padding: '1px 6px', borderRadius: '6px', backgroundColor: CTS_TOKENS.bgSubtle, border: `1px solid ${CTS_TOKENS.border}`, fontFamily: 'monospace' }}>
+                  {code}
+                </span>
+              ))}
+            </div>
+          ),
+      },
+      {
+        key: 'ownerName',
+        label: '责任角色',
+        width: 110,
+        filter: 'text',
+        render: (item) => <span style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>{item.ownerName}</span>,
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        width: 100,
+        render: (item) => (
+          <button type="button" data-testid={`trl-edit-btn-${item.techCode}`} onClick={() => onOpenEdit(item)} style={{ ...secondaryBtnStyle, padding: '5px 10px', fontSize: '12px' }}>
+            更新评估
+          </button>
+        ),
+      },
+    ],
+    [onOpenEdit],
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Top KPI Summary Strip */}
@@ -133,7 +240,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
           gap: '12px',
         }}
       >
-        <div style={cardStyle}>
+        <div style={kpiTileStyle}>
           <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>纳管核心技术总数</div>
           <div style={{ fontSize: '26px', fontWeight: 700, marginTop: '6px' }}>{summary.total}</div>
           <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
@@ -141,7 +248,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
           </div>
         </div>
 
-        <div style={cardStyle}>
+        <div style={kpiTileStyle}>
           <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>可转量产立项 (≥目标)</div>
           <div
             data-testid="trl-kpi-ready"
@@ -159,7 +266,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
           </div>
         </div>
 
-        <div style={cardStyle}>
+        <div style={kpiTileStyle}>
           <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>预研孵化中</div>
           <div
             data-testid="trl-kpi-preresearch"
@@ -179,7 +286,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
 
         <div
           style={{
-            ...cardStyle,
+            ...kpiTileStyle,
             backgroundColor:
               summary.blockedLowTrl > 0 ? CTS_TOKENS.dangerSoft : CTS_TOKENS.bgCard,
             border: `1px solid ${
@@ -214,7 +321,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
       </div>
 
       {/* Project Bottleneck Reverse Lookup (木桶效应校验) */}
-      <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ ...kpiTileStyle, display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div
           style={{
             display: 'flex',
@@ -327,7 +434,7 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
       </div>
 
       {/* Filter Bar & TRL Assessment Table */}
-      <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div
           style={{
             display: 'flex',
@@ -384,155 +491,22 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
           </button>
         </div>
 
-        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>技术编码</th>
-              <th style={thStyle}>技术名称</th>
-              <th style={thStyle}>技术领域</th>
-              <th style={thStyle}>TRL 1–9 成熟度进度</th>
-              <th style={thStyle}>立项准入判定</th>
-              <th style={thStyle}>关联项目</th>
-              <th style={thStyle}>责任角色</th>
-              <th style={thStyle}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && items.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={8}
-                  style={{ ...tdStyle, textAlign: 'center', color: CTS_TOKENS.textMuted }}
-                >
-                  正在加载核心技术 TRL 成熟度台账…
-                </td>
-              </tr>
-            ) : items.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={8}
-                  style={{ ...tdStyle, textAlign: 'center', color: CTS_TOKENS.textMuted }}
-                >
-                  暂无核心技术 TRL 评估记录，可点击右上角「新增核心技术 TRL 评估」建档。
-                </td>
-              </tr>
-            ) : (
-              items.map((item) => {
-                const palette = trlRiskPalette(item.riskFlag);
-                const riskMeta = TRL_RISK_FLAG_META[item.riskFlag];
-                const isBlocked = item.riskFlag === 'blocked_low_trl';
-                return (
-                  <tr
-                    key={item.id}
-                    data-testid={`trl-row-${item.techCode}`}
-                    style={{
-                      backgroundColor: isBlocked ? 'var(--cs-danger-bg)' : 'transparent',
-                    }}
-                  >
-                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                      {item.techCode}
-                    </td>
-                    <td style={tdStyle}>
-                      <div style={{ fontWeight: 600 }}>{item.techName}</div>
-                      {item.evidenceSummary ? (
-                        <div
-                          style={{
-                            fontSize: '12px',
-                            color: CTS_TOKENS.textMuted,
-                            marginTop: '2px',
-                            maxWidth: '260px',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                          title={item.evidenceSummary}
-                        >
-                          {item.evidenceSummary}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', fontSize: '12px' }}>
-                      {TECH_DOMAIN_META[item.techDomain]?.shortLabel ?? item.techDomain}
-                    </td>
-                    <td style={tdStyle}>
-                      <TrlNineStepBar
-                        currentTrl={item.currentTrl}
-                        targetTrl={item.targetTrlForNpi}
-                        blocked={isBlocked}
-                      />
-                    </td>
-                    <td style={tdStyle}>
-                      <span
-                        data-testid={`trl-risk-badge-${item.techCode}`}
-                        style={{
-                          display: 'inline-block',
-                          padding: '3px 9px',
-                          borderRadius: CTS_TOKENS.radiusPill,
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          whiteSpace: 'nowrap',
-                          backgroundColor: palette.bg,
-                          color: palette.fg,
-                          border: `1px solid ${palette.border}`,
-                        }}
-                      >
-                        {riskMeta.label}
-                      </span>
-                      {item.currentTrl < CBB_TRL_DEFAULT_NPI_TARGET ? (
-                        <div
-                          style={{
-                            fontSize: '12px',
-                            color: CTS_TOKENS.danger,
-                            marginTop: '3px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          TRL &lt; 6 立项风险提醒
-                        </div>
-                      ) : null}
-                    </td>
-                    <td style={tdStyle}>
-                      {item.linkedProjectCodes.length === 0 ? (
-                        <span style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>未关联</span>
-                      ) : (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                          {item.linkedProjectCodes.map((code) => (
-                            <span
-                              key={code}
-                              style={{
-                                fontSize: '12px',
-                                padding: '1px 6px',
-                                borderRadius: '6px',
-                                backgroundColor: CTS_TOKENS.bgSubtle,
-                                border: `1px solid ${CTS_TOKENS.border}`,
-                                fontFamily: 'monospace',
-                              }}
-                            >
-                              {code}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ ...tdStyle, fontSize: '12px', whiteSpace: 'nowrap' }}>
-                      {item.ownerName}
-                    </td>
-                    <td style={tdStyle}>
-                      <button
-                        type="button"
-                        data-testid={`trl-edit-btn-${item.techCode}`}
-                        onClick={() => onOpenEdit(item)}
-                        style={{ ...secondaryBtnStyle, padding: '5px 10px', fontSize: '12px' }}
-                      >
-                        更新评估
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </Table>
+        <CollectionView<TechTrlAssessmentRecord>
+          label="核心技术 TRL 成熟度台账"
+          items={items}
+          getItemId={(item) => String(item.id)}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '核心技术TRL评估台账.csv' }}
+          searchable={false}
+          loading={loading && items.length === 0}
+          loadingMessage="正在加载核心技术 TRL 成熟度台账…"
+          columns={trlColumns}
+          emptyTitle="暂无核心技术 TRL 评估记录"
+          emptyDescription="可点击右上角「新增核心技术 TRL 评估」建档。"
+        />
       </div>
     </div>
   );
