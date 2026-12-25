@@ -1,10 +1,16 @@
 import { errorText } from '../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Textarea,
+} from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
 import {
   EX_GUARD_STATUSES,
   EX_GUARD_STATUS_LABELS,
@@ -18,9 +24,6 @@ import {
 import {
   BOM_SUB_TOKENS,
   INPUT_STYLE,
-  MODAL_BOX_STYLE,
-  MODAL_OVERLAY_STYLE,
-  NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
   SECONDARY_BTN_STYLE,
   TEXTAREA_STYLE,
@@ -113,36 +116,18 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
   };
 
   return (
-    <Overlay style={MODAL_OVERLAY_STYLE} onRequestClose={onClose} canClose={() => !(submitting)} protectChanges aria-label="配置防爆禁替锁">
-      <div style={{ ...MODAL_BOX_STYLE, maxWidth: 560 }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '14px 18px',
-            borderBottom: NEUTRAL_BORDER,
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 600, color: BOM_SUB_TOKENS.textPrimary }}>
-              {editingLock ? '调整防爆/安规禁替锁' : '新增防爆/安规禁替锁'}
-            </div>
-            <div style={{ fontSize: 12, color: BOM_SUB_TOKENS.textSecondary, marginTop: 2 }}>
-              仅系统管理员、平台管理员或 PLM 管理员可维护。每次变更都会记入审计日志。
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭防爆锁弹窗"
-            style={{ ...SECONDARY_BTN_STYLE, width: 30, padding: 0 }}
-          >
-            <X size={15} />
-          </button>
-        </div>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent aria-label="配置防爆禁替锁" style={{ maxWidth: 560 }}>
+        <DialogHeader>
+          <DialogTitle>
+            {editingLock ? '调整防爆/安规禁替锁' : '新增防爆/安规禁替锁'}
+          </DialogTitle>
+          <DialogDescription>
+            仅系统管理员、平台管理员或 PLM 管理员可维护。每次变更都会记入审计日志。
+          </DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} style={{ padding: 18, display: 'grid', gap: 12 }}>
+        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
           {errorMessage ? (
             <div
               role="alert"
@@ -259,24 +244,16 @@ export const ExGuardLockModal: React.FC<ExGuardLockModalProps> = ({
             />
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: 8,
-              paddingTop: 8,
-              borderTop: NEUTRAL_BORDER,
-            }}
-          >
+          <DialogFooter>
             <button type="button" onClick={onClose} style={SECONDARY_BTN_STYLE}>
               取消
             </button>
             <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>
               {submitting ? '保存中...' : '保存防爆锁配置'}
             </button>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </Overlay>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -1,11 +1,15 @@
 import { deferPanel } from '../deferPanel';
 import { previewKind } from '../../shared/drawingPreview';
 import { errorText } from '../api/feedback';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
-import { SignoffChecklist, type SignoffChecklistItem, type SignoffStatus } from '@soundworkbench/workbench-kit';
-import { Overlay } from '../ui/Overlay';
+import {
+  DetailDrawer,
+  SignoffChecklist,
+  Textarea,
+  type SignoffChecklistItem,
+  type SignoffStatus,
+} from '@soundworkbench/workbench-kit';
 import type { DrawingFileUpload } from './drawingPkgApi.js';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -63,6 +67,17 @@ export interface PackageSignoffDrawerProps {
     mode: 'preview' | 'download',
   ) => Promise<void> | void;
 }
+function DrawingPkgDrawerAttrBridge() {
+  const markerRef = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    const drawerEl = markerRef.current?.closest<HTMLElement>('[data-slot="detail-drawer"]');
+    if (!drawerEl) return;
+    drawerEl.setAttribute('data-drawing-pkg-drawer', 'true');
+    drawerEl.setAttribute('aria-modal', 'true');
+  }, []);
+  return <span ref={markerRef} style={{ display: 'none' }} aria-hidden="true" />;
+}
+
 export function PackageSignoffDrawer({
   detail,
   open,
@@ -162,188 +177,113 @@ export function PackageSignoffDrawer({
     }
   };
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(submitting)} protectChanges drawer as="aside"
-      aria-label="受控图纸包会签与文件详情"
-      data-drawing-pkg-drawer="true"
-      style={{
-        position: 'fixed',
-        top: 0,
-        right: 0,
-        bottom: 0,
-        width: 'min(560px, 94vw)',
-        backgroundColor: 'var(--card)',
-        border: BORDER_SUBTLE,
-        boxShadow: '-8px 0 28px rgba(15, 23, 42, 0.08)',
-        display: 'flex',
-        flexDirection: 'column',
-        color: 'var(--foreground)',
-        fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
-      }}
-    >
+    <>
       {preview && detail && downloadAllowed && detail.files.some(f => f.file_id === preview.file_id) &&
         <Preview key={preview.file_id} request={request} onClose={() => select(undefined)}
           file={{ id: preview.file_id, name: preview.file_name, size: preview.size_bytes, version: detail.package.version }}
           onDownload={downloadAllowed ? () => { void handleFileAction(preview, 'download'); } : undefined}
           siblings={detail.files.map(f => ({ id: f.file_id, name: f.file_name, size: f.size_bytes }))} />}
-      <div
-        className="cs-sheet-head"
-        data-sheet-header-variant="ghost-b"
-        style={{
-          padding: '14px 20px',
-          borderBottom: BORDER_SUBTLE,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
+      <DetailDrawer
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onClose();
         }}
-      >
-        <div
-          className="cs-sheet-head-top"
-          data-sheet-header-row="controls"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div className="cs-sheet-sub" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+        recordKey={activePackageCode || 'loading'}
+        size="md"
+        busy={submitting}
+        dirty={comment.trim().length > 0}
+        closeLabel="关闭图纸包抽屉"
+        code={pkg ? `${pkg.product_code} · ${pkg.package_code}` : '加载中...'}
+        status={
+          pkg ? (
             <span
+              data-drawer-status-badge="true"
               style={{
-                fontFamily: 'var(--font-mono, ui-monospace, monospace)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '2px 8px',
+                borderRadius: 999,
+                border: BORDER_SUBTLE,
                 fontSize: 12,
-                color: 'var(--muted-foreground)',
+                backgroundColor: 'var(--muted)',
+                color: 'var(--foreground)',
               }}
             >
-              {pkg ? `${pkg.product_code} · ${pkg.package_code}` : '加载中...'}
+              <StatusDot color={STATUS_DOT_COLOR[pkg.status]} />
+              {DRAWING_PACKAGE_STATUS_LABELS[pkg.status]}
             </span>
-            {pkg && (
+          ) : undefined
+        }
+        title={pkg ? pkg.package_name : '结构图纸发布包'}
+        headerExtra={
+          pkg ? (
+            <div
+              style={{
+                marginTop: 4,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
+                fontSize: 12,
+                color: 'var(--foreground)',
+              }}
+            >
               <span
-                data-drawer-status-badge="true"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 6,
+                  gap: 5,
                   padding: '2px 8px',
-                  borderRadius: 999,
+                  borderRadius: 6,
                   border: BORDER_SUBTLE,
-                  fontSize: 12,
-                  backgroundColor: 'var(--muted)',
-                  color: 'var(--foreground)',
                 }}
               >
-                <StatusDot color={STATUS_DOT_COLOR[pkg.status]} />
-                {DRAWING_PACKAGE_STATUS_LABELS[pkg.status]}
+                <Stamp size={12} />
+                {STAGE_STAMP_LABELS[pkg.stage_stamp]}
               </span>
-            )}
-          </div>
-          <div className="cs-sheet-head-controls" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            <button
-              type="button"
-              className="cs-sheet-close-btn"
-              aria-label="关闭图纸包抽屉"
-              onClick={onClose}
-              style={{
-                width: 28,
-                height: 28,
-                padding: 0,
-                border: 0,
-                borderRadius: 6,
-                background: 'transparent',
-                color: 'var(--muted-foreground)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="15" height="15" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-          </div>
-        </div>
-        <h2
-          className="cs-sheet-title"
+              <span
+                data-drawer-lock-badge="true"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  border: BORDER_SUBTLE,
+                }}
+              >
+                {isReleased ? (
+                  <>
+                    <ShieldCheck size={12} />
+                    已盖受控红章
+                  </>
+                ) : downloadAllowed ? (
+                  <>
+                    <CheckCircle2 size={12} />
+                    已解锁可下载
+                  </>
+                ) : (
+                  <>
+                    <Lock size={12} />
+                    会签后可下载
+                  </>
+                )}
+              </span>
+              <span>版本 {pkg.version}</span>
+              <span>负责人 {pkg.owner_name}</span>
+            </div>
+          ) : undefined
+        }
+      >
+        <DrawingPkgDrawerAttrBridge />
+        <div
           style={{
-            margin: 0,
-            width: '100%',
-            fontSize: 16,
-            fontWeight: 600,
-            lineHeight: 1.35,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 18,
           }}
         >
-          {pkg ? pkg.package_name : '结构图纸发布包'}
-        </h2>
-        {pkg && (
-          <div
-            style={{
-              marginTop: 2,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              flexWrap: 'wrap',
-              fontSize: 12,
-              color: 'var(--foreground)',
-            }}
-          >
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '2px 8px',
-                borderRadius: 6,
-                border: BORDER_SUBTLE,
-              }}
-            >
-              <Stamp size={12} />
-              {STAGE_STAMP_LABELS[pkg.stage_stamp]}
-            </span>
-            <span
-              data-drawer-lock-badge="true"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '2px 8px',
-                borderRadius: 6,
-                border: BORDER_SUBTLE,
-              }}
-            >
-              {isReleased ? (
-                <>
-                  <ShieldCheck size={12} />
-                  已盖受控红章
-                </>
-              ) : downloadAllowed ? (
-                <>
-                  <CheckCircle2 size={12} />
-                  已解锁可下载
-                </>
-              ) : (
-                <>
-                  <Lock size={12} />
-                  会签后可下载
-                </>
-              )}
-            </span>
-            <span>版本 {pkg.version}</span>
-            <span>负责人 {pkg.owner_name}</span>
-          </div>
-        )}
-      </div>
-      {/* Body */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '16px 20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 18,
-        }}
-      >
         {(errorMessage || localNotice) && (
           <div
             role="alert"
@@ -723,7 +663,8 @@ export function PackageSignoffDrawer({
             )}
           </>
         ) : null}
-      </div>
-    </Overlay>
+        </div>
+      </DetailDrawer>
+    </>
   );
 }

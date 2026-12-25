@@ -1,40 +1,11 @@
 import { errorText } from '../api/feedback';
-import { X } from 'lucide-react';
-import { Button, Textarea } from '@soundworkbench/workbench-kit/patterns';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import { CollectionView, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Textarea, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { RdSelect } from '../ui/RdSelect';
-import { dismissOverlayFromButton } from '../ui/overlayStack';
-import { Overlay } from '../ui/Overlay';
 import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  ALLOWLIST_IDENTIFIER_TYPES,
-  ALLOWLIST_IDENTIFIER_TYPE_LABELS,
-  STANDARD_ROLE_DEFINITIONS,
-  getStandardRoleLabel,
-  type AccessAllowlistEntryInput,
-  type AccessAllowlistRecord,
-  type AllowlistIdentifierType,
-  type StandardWorkbenchRole,
-} from '../../shared/access-control/index';
-import {
-  fetchAccessAllowlistApi,
-  toggleAccessAllowlistApi,
-  upsertAccessAllowlistApi,
-} from './accessControlApi';
-import {
-  AC_TOKENS,
-  bannerStyle,
-  cardStyle,
-  inputStyle,
-  modalBackdropStyle,
-  modalCardStyle,
-  pillStyle,
-  primaryBtnStyle,
-  roleBadgeTone,
-  secondaryBtnStyle,
-  subtleDangerBtnStyle,
-} from './accessControlStyles';
+import { ALLOWLIST_IDENTIFIER_TYPES, ALLOWLIST_IDENTIFIER_TYPE_LABELS, STANDARD_ROLE_DEFINITIONS, getStandardRoleLabel, type AccessAllowlistEntryInput, type AccessAllowlistRecord, type AllowlistIdentifierType, type StandardWorkbenchRole } from '../../shared/access-control/index';
+import { fetchAccessAllowlistApi, toggleAccessAllowlistApi, upsertAccessAllowlistApi } from './accessControlApi';
+import { AC_TOKENS, bannerStyle, cardStyle, inputStyle, pillStyle, primaryBtnStyle, roleBadgeTone, secondaryBtnStyle, subtleDangerBtnStyle } from './accessControlStyles';
 import { formatAccessRoles } from './MembersRolesView';
 
 function formatAllowlistTime(iso: string): string {
@@ -400,17 +371,19 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
         </AllowlistActionsContext.Provider>
       </div>
 
-      {modalOpen && (
-        <Overlay style={modalBackdropStyle} onRequestClose={() => setModalOpen(false)} canClose={() => !(saving)} protectChanges aria-label="开通试用白名单">
-          <div style={modalCardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontSize: '16px', fontWeight: 600 }}>
+      <Dialog
+        open={modalOpen}
+        onOpenChange={(next) => {
+          if (!next && !saving) setModalOpen(false);
+        }}
+      >
+        <DialogContent aria-label="开通试用白名单" aria-describedby={undefined} style={{ maxWidth: 560 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <DialogHeader>
+              <DialogTitle>
                 {editingEntry ? '编辑试用白名单条目' : '开通飞书试用准入白名单'}
-              </div>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={dismissOverlayFromButton}>
-                <X size={16} aria-hidden="true" />
-              </Button>
-            </div>
+              </DialogTitle>
+            </DialogHeader>
 
             {!editingEntry && (
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -527,8 +500,13 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
               />
             </label>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" style={secondaryBtnStyle} onClick={dismissOverlayFromButton}>
+            <DialogFooter>
+              <button
+                type="button"
+                style={secondaryBtnStyle}
+                disabled={saving}
+                onClick={() => setModalOpen(false)}
+              >
                 取消
               </button>
               <button
@@ -539,10 +517,10 @@ export const TrialAllowlistView: React.FC<TrialAllowlistViewProps> = ({
               >
                 {saving ? '提交中...' : editingEntry ? '保存修改' : '确认开通'}
               </button>
-            </div>
+            </DialogFooter>
           </div>
-        </Overlay>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

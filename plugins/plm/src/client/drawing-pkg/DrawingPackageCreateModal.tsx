@@ -1,9 +1,15 @@
 import { errorText } from '../api/feedback';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import type { DrawingFileUpload } from './drawingPkgApi.js';
 import React, { useState } from 'react';
-import { Plus, Send, Upload, X } from 'lucide-react';
+import { Plus, Send, Upload } from 'lucide-react';
 import {
   DEFAULT_CRAFT_FOLDERS,
   DRAWING_PACKAGE_TEMPLATE_FOLDERS,
@@ -109,53 +115,24 @@ export function CreateDrawingPackageModal({
   };
 
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(submitting)} protectChanges
-      aria-label="新建结构图纸发布包"
-      data-drawing-pkg-create-modal="true"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.36)',
-
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-    >
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          width: 'min(500px, 95vw)',
-          backgroundColor: 'var(--card)',
-          border: BORDER_SUBTLE,
-          borderRadius: 12,
-          padding: 20,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-          boxShadow: '0 16px 40px rgba(15, 23, 42, 0.14)',
-        }}
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent
+        aria-label="新建结构图纸发布包"
+        aria-describedby={undefined}
+        data-drawing-pkg-create-modal="true"
+        style={{ maxWidth: 520 }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>新建结构图纸发布包</h3>
-          <button
-            type="button"
-            aria-label="关闭新建图纸包弹窗"
-            onClick={onClose}
-            style={{
-              border: BORDER_SUBTLE,
-              background: 'transparent',
-              borderRadius: 6,
-              padding: 5,
-              cursor: 'pointer',
-              color: 'var(--muted-foreground)',
-            }}
-          >
-            <X size={15} />
-          </button>
-        </div>
+        <DialogHeader>
+          <DialogTitle>新建结构图纸发布包</DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
 
         {(localError || errorMessage) && (
           <div
@@ -292,7 +269,7 @@ export function CreateDrawingPackageModal({
           </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+        <DialogFooter>
           <button
             type="button"
             onClick={onClose}
@@ -329,9 +306,10 @@ export function CreateDrawingPackageModal({
             <Plus size={14} />
             {submitting ? '创建中…' : '创建草稿图纸包'}
           </button>
-        </div>
-      </form>
-    </Overlay>
+        </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

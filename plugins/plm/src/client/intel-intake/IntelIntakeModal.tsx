@@ -1,10 +1,15 @@
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Textarea,
+} from '@soundworkbench/workbench-kit';
 import { signalLineLabel } from '../../shared/product-lines';
 import { usePlatformLines } from '../admin-config/runtime';
 import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
 import {
   computeWeightedScore,
   INTEL_CATEGORIES,
@@ -23,7 +28,6 @@ import {
   BTN_SECONDARY_STYLE,
   INPUT_STYLE,
   LABEL_STYLE,
-  SURFACE_BASE,
   SURFACE_MUTED,
   TEXT_MUTED,
   TEXT_PRIMARY,
@@ -97,47 +101,15 @@ export function IntelIntakeModal({
   };
 
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(saving)} protectChanges
-      aria-label="录入情报或研发创意"
-      style={{
-        position: 'fixed',
-        inset: 0,
-
-        backgroundColor: 'rgba(15, 23, 42, 0.42)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-    >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 560,
-          backgroundColor: SURFACE_BASE,
-          borderRadius: 10,
-          border: BORDER_SUBTLE,
-          padding: 18,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
-          boxShadow: '0 16px 40px rgba(15, 23, 42, 0.16)',
-        }}
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
+      <DialogContent
+        aria-label="录入情报或研发创意"
+        aria-describedby={undefined}
+        style={{ maxWidth: 560 }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY }}>
-            录入外部情报 / 研发创意
-          </div>
-          <button
-            type="button"
-            aria-label="关闭弹窗"
-            onClick={onClose}
-            style={{ ...BTN_SECONDARY_STYLE, padding: 4 }}
-          >
-            <X size={15} />
-          </button>
-        </div>
+        <DialogHeader>
+          <DialogTitle>录入外部情报 / 研发创意</DialogTitle>
+        </DialogHeader>
 
         {error && (
           <div
@@ -302,16 +274,16 @@ export function IntelIntakeModal({
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <DialogFooter>
             <button type="button" onClick={onClose} style={BTN_SECONDARY_STYLE} disabled={saving}>
               取消
             </button>
             <button type="submit" style={BTN_PRIMARY_PURPLE_STYLE} disabled={saving || !title.trim()}>
               {saving ? '保存中...' : '保存情报'}
             </button>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </Overlay>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -8,7 +8,14 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+  StatusPill,
+} from '@soundworkbench/workbench-kit';
 import { downloadDeliverable } from './ipdEngineApi.js';
 import { downloadMarkdownDeliverable } from './DeliverableActions.js';
 import { DeliverablePreviewBody, resolveDocStatusPill } from './DeliverablePreviewBody.js';
@@ -102,39 +109,20 @@ export function DeliverablePreviewModal({
   };
 
   return (
-    <div
-      data-testid="deliverable-preview-modal-backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1200,
-        background: 'color-mix(in srgb, var(--foreground) 48%, transparent)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent
+        showCloseButton={false}
         aria-label={`在线预览：${displayTitle}`}
+        aria-describedby={undefined}
         data-testid="deliverable-preview-modal"
         style={{
           width: 'min(1160px, 94vw)',
+          maxWidth: '94vw',
           height: 'min(88vh, 860px)',
-          background: 'var(--card)',
-          color: 'var(--foreground)',
-          border: '1px solid var(--border)',
-          borderRadius: 'var(--radius-lg, 10px)',
+          padding: 0,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          boxShadow: '0 18px 48px color-mix(in srgb, var(--foreground) 22%, transparent)',
         }}
       >
         <header
@@ -151,18 +139,20 @@ export function DeliverablePreviewModal({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 auto' }}>
-            <strong
-              data-testid="preview-modal-title"
-              style={{
-                fontSize: 14.5,
-                fontWeight: 600,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {displayTitle}
-            </strong>
+            <DialogTitle asChild>
+              <strong
+                data-testid="preview-modal-title"
+                style={{
+                  fontSize: 14.5,
+                  fontWeight: 600,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {displayTitle}
+              </strong>
+            </DialogTitle>
             <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
             {(current.stageLabel || current.nodeLabel) && (
               <span style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
@@ -256,7 +246,7 @@ export function DeliverablePreviewModal({
         </div>
 
         {canEdit && onVerify && current.deliverableId != null && (
-          <footer
+          <DialogFooter
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -266,6 +256,7 @@ export function DeliverablePreviewModal({
               borderTop: '1px solid var(--border)',
               background: 'var(--card)',
               flexShrink: 0,
+              margin: 0,
             }}
           >
             <Button
@@ -285,9 +276,9 @@ export function DeliverablePreviewModal({
               <Check size={13} aria-hidden="true" />
               <span>核验通过</span>
             </Button>
-          </footer>
+          </DialogFooter>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

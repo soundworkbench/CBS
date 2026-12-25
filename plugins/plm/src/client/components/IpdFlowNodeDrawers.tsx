@@ -1,7 +1,6 @@
-import { Overlay } from '../ui/Overlay';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { X } from 'lucide-react';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import type { RdProject, WorkflowNode } from '../../shared/types.js';
 import {
   EditableNodeDrawer,
@@ -17,11 +16,6 @@ import {
   type IpdTrGateVerdict,
   type IpdWorkflowNodeDetail,
 } from '../ipd/index.js';
-import {
-  drawerBackdropStyle,
-  drawerPanelStyle,
-  panelBodyScrollStyle,
-} from '../ipd/ipdStyles.js';
 
 export interface IpdFlowNodeDrawersProps {
   embedded?: boolean;
@@ -231,100 +225,34 @@ export function IpdFlowNodeDrawers({
         onOpenFeishuCard={isNative ? (nodeKey) => setFeishuNodeKey(nodeKey) : undefined}
       />
 
-      {trGateNodeKey && (
-        <Overlay style={drawerBackdropStyle} onRequestClose={() => setTrGateNodeKey(null)}
-          aria-label="TR 阶段准出核验" drawer protectChanges dismissOnBackdrop>
-          <aside style={drawerPanelStyle}>
-            <div
-              data-sheet-header-variant="ghost-b"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                padding: '6px 16px 14px 20px',
-                borderBottom: '1px solid var(--border)',
-                flexShrink: 0,
-              }}
-            >
-              <div
-                data-sheet-header-row="controls"
-                style={{
-                  minHeight: 40,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--muted-foreground)',
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {project.n} · 同库 PLM 实时核验与评审放行
-                </div>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    className="cs-sheet-close-btn"
-                    aria-label="关闭 TR 核验面板"
-                    onClick={() => setTrGateNodeKey(null)}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      padding: 0,
-                      border: 0,
-                      borderRadius: 6,
-                      background: 'transparent',
-                      color: 'var(--muted-foreground)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              </div>
-              <div
-                style={{
-                  width: '100%',
-                  fontSize: 17,
-                  fontWeight: 600,
-                  lineHeight: 1.35,
-                  letterSpacing: '-0.015em',
-                  color: 'var(--foreground)',
-                }}
-              >
-                TR 阶段准出核验 · {activeNodeDetail.name}
-              </div>
-            </div>
-            <div style={panelBodyScrollStyle}>
-              <TrGatePanel
-                projectId={project.id}
-                nodeKey={trGateNodeKey}
-                apiClient={apiClient}
-                nodeStatus={activeNodeDetail.status}
-                source={activeNodeDetail.source}
-                lockVersion={activeNodeDetail.lockVersion}
-                onDecisionSubmitted={handleTrDecisionSubmitted}
-                onOpenFlowNode={() => setTrGateNodeKey(null)}
-                onOpenFeishuCard={(nk) => {
-                  setTrGateNodeKey(null);
-                  setFeishuNodeKey(nk);
-                }}
-              />
-            </div>
-          </aside>
-        </Overlay>
-      )}
+      <DetailDrawer
+        open={Boolean(trGateNodeKey)}
+        onOpenChange={(next) => {
+          if (!next) setTrGateNodeKey(null);
+        }}
+        recordKey={trGateNodeKey ?? undefined}
+        size="md"
+        code={`${project.n} · 同库 PLM 实时核验与评审放行`}
+        title={`TR 阶段准出核验 · ${activeNodeDetail.name}`}
+        closeLabel="关闭 TR 核验面板"
+      >
+        {trGateNodeKey && (
+          <TrGatePanel
+            projectId={project.id}
+            nodeKey={trGateNodeKey}
+            apiClient={apiClient}
+            nodeStatus={activeNodeDetail.status}
+            source={activeNodeDetail.source}
+            lockVersion={activeNodeDetail.lockVersion}
+            onDecisionSubmitted={handleTrDecisionSubmitted}
+            onOpenFlowNode={() => setTrGateNodeKey(null)}
+            onOpenFeishuCard={(nk) => {
+              setTrGateNodeKey(null);
+              setFeishuNodeKey(nk);
+            }}
+          />
+        )}
+      </DetailDrawer>
 
       {feishuNodeKey && (
         <FeishuCardDrawer
