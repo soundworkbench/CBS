@@ -8,28 +8,39 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
+import { TestFullReportPanel } from './TestFullReportPanel';
 import {
   COVERAGE_STATUS_LABELS,
   RUN_RESULT_LABELS,
   type TestCoverageReportResponse,
   type TestCoverageRtmItem,
+  type TestMgmtApiClient,
+  type TestPlanRecord,
   TEST_COVERAGE_STATUSES,
 } from './testMgmtApi';
 
 export interface TestCoverageReportTabProps {
+  api?: TestMgmtApiClient;
+  plans?: TestPlanRecord[];
+  showFullReport?: boolean;
   report: TestCoverageReportResponse | null;
   loading: boolean;
   canWrite: boolean;
   onFillMissingCase: (reqCode: string) => void;
   onTraceRequirement: (item: TestCoverageRtmItem) => void;
+  onToast?: (msg: string) => void;
 }
 
 export function TestCoverageReportTab({
+  api,
+  plans = [],
+  showFullReport = false,
   report,
   loading,
   canWrite,
   onFillMissingCase,
   onTraceRequirement,
+  onToast,
 }: TestCoverageReportTabProps) {
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
@@ -197,6 +208,10 @@ export function TestCoverageReportTab({
     ],
     [canWrite, onFillMissingCase, onTraceRequirement],
   );
+
+  if (showFullReport && api) {
+    return <TestFullReportPanel api={api} plans={plans} onToast={onToast} />;
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }} data-test-report-panel="true">

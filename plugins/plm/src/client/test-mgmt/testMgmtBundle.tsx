@@ -33,6 +33,31 @@ export {
   type TestCaseLibraryTabProps,
 } from './TestCaseLibraryTab';
 export {
+  TestCaseReqPicker,
+  type TestCaseReqPickerProps,
+} from './TestCaseReqPicker';
+export {
+  TestCaseImportModal,
+  type TestCaseImportModalProps,
+} from './TestCaseImportModal';
+export {
+  TestCaseAiReviewDrawer,
+  type TestCaseAiReviewDrawerProps,
+} from './TestCaseAiReviewDrawer';
+export {
+  TestRunStepTable,
+  type TestRunStepTableProps,
+} from './TestRunStepTable';
+export {
+  TestRunDefectDrawer,
+  type TestRunDefectDrawerProps,
+} from './TestRunDefectDrawer';
+export {
+  buildFullReportHtml,
+  TestFullReportPanel,
+  type TestFullReportPanelProps,
+} from './TestFullReportPanel';
+export {
   TestCoverageReportTab,
   type TestCoverageReportTabProps,
 } from './TestCoverageReportTab';
@@ -41,16 +66,29 @@ export {
   computeRunsStats,
   createTestMgmtApi,
   ensureTestMgmtStyles,
+  evaluateStepReading,
+  formatTestCaseSource,
   setTestMgmtApiClient,
   TestMgmtApiError,
   triggerCsvDownload,
   useTestMgmtApi,
   useTestMgmtStyles,
+  type StepReadingInput,
+  type StepResultRecord,
+  type TestCaseAiAdoptResponse,
+  type TestCaseAiDraft,
+  type TestCaseAiFinding,
+  type TestCaseAiReviewResponse,
   type TestCaseCreateInput,
   type TestCaseHistoryRecord,
   type TestCaseHistoryResponse,
+  type TestCaseImportErrorItem,
+  type TestCaseImportInput,
+  type TestCaseImportPreviewRow,
+  type TestCaseImportResponse,
   type TestCaseListResponse,
   type TestCaseRecord,
+  type TestCaseSource,
   type TestCaseStep,
   type TestCaseUpdateInput,
   type TestCoverageKpis,
@@ -60,6 +98,10 @@ export {
   type TestEmployeeOption,
   type TestMgmtApiClient,
   type TestPlanCreateInput,
+  type TestPlanFullReportDeviation,
+  type TestPlanFullReportIssue,
+  type TestPlanFullReportResponse,
+  type TestPlanFullReportRound,
   type TestPlanListResponse,
   type TestPlanRecord,
   type TestPlanRoundCreateInput,
@@ -77,6 +119,8 @@ export {
   type TestPlanStatus,
   type TestPlanUpdateInput,
   type TestPriority,
+  type TestRequirementOption,
+  type TestRunEvidenceItem,
   type TestRunResult,
   type TestSuiteCreateInput,
   type TestSuiteListResponse,

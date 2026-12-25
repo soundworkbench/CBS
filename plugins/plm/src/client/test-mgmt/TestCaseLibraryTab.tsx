@@ -18,9 +18,14 @@ import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
+import { TestCaseAiReviewDrawer } from './TestCaseAiReviewDrawer';
 import { TestCaseBatchDeleteDialog, TestCaseBatchMoveDialog } from './TestCaseBatchModals';
+import { TestCaseImportModal } from './TestCaseImportModal';
+import { TestCaseReqPicker } from './TestCaseReqPicker';
 import { TestDrawer } from './TestDrawer';
+import type { TestProjectOption } from './TestPlansTab';
 import {
+  formatTestCaseSource,
   PRIORITY_TONE,
   RUN_RESULT_LABELS,
   useTestTypeDictionary,
@@ -39,9 +44,14 @@ export interface TestCaseLibraryTabProps {
   suites: TestSuiteRecord[];
   cases: TestCaseRecord[];
   plans: TestPlanRecord[];
+  projectOptions?: TestProjectOption[];
   loading: boolean;
   canWrite: boolean;
   createOpen: boolean;
+  importOpen?: boolean;
+  onCloseImport?: () => void;
+  aiReviewOpen?: boolean;
+  onCloseAiReview?: () => void;
   prefillReqCode?: string;
   onCloseCreate: () => void;
   onRefresh: () => Promise<void> | void;
@@ -55,9 +65,14 @@ export function TestCaseLibraryTab({
   suites,
   cases,
   plans,
+  projectOptions = [],
   loading,
   canWrite,
   createOpen,
+  importOpen = false,
+  onCloseImport,
+  aiReviewOpen = false,
+  onCloseAiReview,
   prefillReqCode,
   onCloseCreate,
   onRefresh,
@@ -83,10 +98,11 @@ export function TestCaseLibraryTab({
   // Create / Edit case drawer
   const [editingCase, setEditingCase] = useState<TestCaseRecord | null>(null);
   const [formTitle, setFormTitle] = useState('');
+  const [formProjectId, setFormProjectId] = useState('');
   const [formSuiteId, setFormSuiteId] = useState<string>('');
   const [formPriority, setFormPriority] = useState<TestPriority>('P0');
   const [formCaseType, setFormCaseType] = useState<TestCaseTypeCode>('functional');
-  const [formReqCodes, setFormReqCodes] = useState('');
+  const [formReqCodes, setFormReqCodes] = useState<string[]>([]);
   const [formPrecondition, setFormPrecondition] = useState('');
   const [formSteps, setFormSteps] = useState<TestCaseStep[]>([
     { no: 1, action: '', expected: '' },
@@ -111,10 +127,11 @@ export function TestCaseLibraryTab({
   useEffect(() => {
     if (createOpen && !editingCase) {
       setFormTitle('');
+      setFormProjectId('');
       setFormSuiteId(activeSuiteId !== 'ALL' ? activeSuiteId : suites[0] ? String(suites[0].id) : '');
       setFormPriority('P0');
       setFormCaseType('functional');
-      setFormReqCodes(prefillReqCode ?? '');
+      setFormReqCodes(prefillReqCode ? [prefillReqCode] : []);
       setFormPrecondition('');
       setFormSteps([{ no: 1, action: '', expected: '' }]);
       setCaseError(null);
@@ -330,6 +347,16 @@ export function TestCaseLibraryTab({
         render: (c) => <StatusPill tone="neutral">{testTypeDict.labelOf(c.caseType)}</StatusPill>,
       },
       {
+        key: 'source',
+        label: '来源',
+        width: 96,
+        minWidth: 86,
+        render: (c) => {
+          const meta = formatTestCaseSource(c.source);
+          return <StatusPill tone={meta.tone}>{meta.label}</StatusPill>;
+        },
+      },
+      {
         key: 'linkedReqCodes',
         label: '关联需求',
         width: 132,
@@ -348,10 +375,11 @@ export function TestCaseLibraryTab({
     setDetailCase(null);
     setEditingCase(c);
     setFormTitle(c.title);
+    setFormProjectId(c.projectId ?? '');
     setFormSuiteId(c.suiteId !== null && c.suiteId !== undefined ? String(c.suiteId) : '');
     setFormPriority(c.priority);
     setFormCaseType(c.caseType || 'functional');
-    setFormReqCodes(c.linkedReqCodes.join(', '));
+    setFormReqCodes(c.linkedReqCodes);
     setFormPrecondition(c.precondition);
     setFormSteps(c.steps.length > 0 ? c.steps : [{ no: 1, action: '', expected: '' }]);
     setCaseError(null);
@@ -374,12 +402,16 @@ export function TestCaseLibraryTab({
     setCaseBusy(true);
     setCaseError(null);
     try {
-      const reqList = formReqCodes
-        .split(/[,，\s]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const reqList = formReqCodes.map((s) => s.trim()).filter(Boolean);
       const cleanedSteps = formSteps
-        .map((s, idx) => ({ no: idx + 1, action: s.action.trim(), expected: s.expected.trim() }))
+        .map((s, idx) => ({
+          no: idx + 1,
+          action: s.action.trim(),
+          expected: s.expected.trim(),
+          ...(s.minValue !== undefined ? { minValue: s.minValue } : {}),
+          ...(s.maxValue !== undefined ? { maxValue: s.maxValue } : {}),
+          ...(s.unit ? { unit: s.unit } : {}),
+        }))
         .filter((s) => s.action || s.expected);
       const suiteObj = suites.find((s) => String(s.id) === formSuiteId);
       const resolvedSuiteId = suiteObj ? suiteObj.id : formSuiteId || null;
@@ -387,6 +419,7 @@ export function TestCaseLibraryTab({
       if (editingCase) {
         await api.updateCase({
           id: editingCase.id,
+          projectId: formProjectId || null,
           suiteId: resolvedSuiteId,
           title,
           priority: formPriority,
@@ -399,6 +432,7 @@ export function TestCaseLibraryTab({
         onToast?.(`已更新测试用例 ${editingCase.caseCode}`);
       } else {
         const created = await api.createCase({
+          projectId: formProjectId || null,
           suiteId: resolvedSuiteId,
           suiteName: suiteObj?.name,
           title,
@@ -975,34 +1009,28 @@ export function TestCaseLibraryTab({
             </div>
           </div>
 
-          <div className="rd-tm-field-grid-2">
-            <div className="rd-tm-field">
-              <label className="rd-tm-field-label" htmlFor="tm-case-type">
-                测试类型
-              </label>
-              <RdSelect
-                id="tm-case-type"
-                aria-label="测试类型"
-                value={formCaseType}
-                onValueChange={(v) => setFormCaseType(v as TestCaseTypeCode)}
-                options={testTypeDict.choices(formCaseType)}
-              />
-            </div>
-
-            <div className="rd-tm-field">
-              <label className="rd-tm-field-label" htmlFor="tm-case-req">
-                关联需求编号
-              </label>
-              <input
-                id="tm-case-req"
-                className="rd-tm-input"
-                type="text"
-                placeholder="多个需求用逗号分隔，如 REQ-001"
-                value={formReqCodes}
-                onChange={(e) => setFormReqCodes(e.target.value)}
-              />
-            </div>
+          <div className="rd-tm-field">
+            <label className="rd-tm-field-label" htmlFor="tm-case-type">
+              测试类型
+            </label>
+            <RdSelect
+              id="tm-case-type"
+              aria-label="测试类型"
+              value={formCaseType}
+              onValueChange={(v) => setFormCaseType(v as TestCaseTypeCode)}
+              options={testTypeDict.choices(formCaseType)}
+            />
           </div>
+
+          <TestCaseReqPicker
+            api={api}
+            projectOptions={projectOptions}
+            projectId={formProjectId}
+            onProjectChange={setFormProjectId}
+            selectedReqCodes={formReqCodes}
+            onReqCodesChange={setFormReqCodes}
+            disabled={caseBusy}
+          />
 
           <div className="rd-tm-field">
             <label className="rd-tm-field-label" htmlFor="tm-case-pre">
@@ -1223,6 +1251,27 @@ export function TestCaseLibraryTab({
         busy={batchOpBusy}
         onOpenChange={setDeleteDialogOpen}
         onConfirm={handleConfirmBatchDelete}
+      />
+
+      <TestCaseImportModal
+        open={importOpen && canWrite}
+        api={api}
+        suites={suites}
+        projectOptions={projectOptions}
+        onOpenChange={(next) => { if (!next) onCloseImport?.(); }}
+        onImported={onRefresh}
+        onToast={onToast}
+      />
+
+      <TestCaseAiReviewDrawer
+        open={aiReviewOpen}
+        api={api}
+        suites={suites}
+        projectOptions={projectOptions}
+        canWrite={canWrite}
+        onClose={() => onCloseAiReview?.()}
+        onAdopted={onRefresh}
+        onToast={onToast}
       />
     </>
   );
