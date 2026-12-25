@@ -44,8 +44,8 @@ it('resolves project_code through the R&D work_item_id column and identifies whe
   const refs = directPlanningReferences(fixture.db.query);
   expect(await refs.lookup('rd_projects', 'project_code', 'IPD-123')).toEqual({ available: false, rows: [] });
   await fixture.pg.exec(`
-    CREATE TABLE rd_projects (work_item_id varchar(255) NOT NULL UNIQUE, name varchar(255) NOT NULL, stage text, status text);
-    INSERT INTO rd_projects VALUES ('IPD-123', '测试项目', '概念', '进行中');
+    CREATE TABLE rd_projects (work_item_id varchar(255) NOT NULL UNIQUE, name varchar(255) NOT NULL, stage text, status text, deleted_at timestamptz);
+    INSERT INTO rd_projects VALUES ('IPD-123', '测试项目', '概念', '进行中', NULL);
   `);
   const row = { work_item_id: 'IPD-123', name: '测试项目', stage: '概念', status: '进行中' };
   expect(await refs.lookup('rd_projects', 'project_code', 'IPD-123')).toEqual({ available: true, rows: [row] });
@@ -55,5 +55,24 @@ it('resolves project_code through the R&D work_item_id column and identifies whe
     expect(await refs.lookup('rd_projects', 'project_code', key)).toEqual({
       available: true, rows: [{ ...row, project_code: 'PROJ-123' }],
     });
+  }
+});
+
+it('excludes soft-deleted projects from project code, fallback and direct work item lookups', async () => {
+  await fixture.pg.exec(`
+    CREATE SCHEMA project_lookup;
+    CREATE TABLE project_lookup.rd_projects (work_item_id text UNIQUE, project_code text, name text, deleted_at timestamptz);
+    INSERT INTO project_lookup.rd_projects VALUES
+      ('IPD-1', 'PROJ-1', 'Active', NULL),
+      ('IPD-2', 'PROJ-2', 'Deleted', CURRENT_TIMESTAMP);
+  `);
+  const refs = directPlanningReferences(fixture.db.query, { rdSchema: 'project_lookup' });
+  const active = { available: true, rows: [{ work_item_id: 'IPD-1', project_code: 'PROJ-1', name: 'Active' }] };
+  const missing = { available: true, rows: [] };
+  expect(await refs.lookup('rd_projects', 'work_item_id', 'IPD-1')).toEqual(active);
+  expect(await refs.lookup('rd_projects', 'work_item_id', 'IPD-2')).toEqual(missing);
+  for (const prefix of ['PROJ', 'IPD']) {
+    expect(await refs.lookup('rd_projects', 'project_code', `${prefix}-1`)).toEqual(active);
+    expect(await refs.lookup('rd_projects', 'project_code', `${prefix}-2`)).toEqual(missing);
   }
 });
