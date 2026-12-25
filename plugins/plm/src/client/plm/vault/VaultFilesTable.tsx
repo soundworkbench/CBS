@@ -17,7 +17,6 @@ import {
 import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
 import { parseVaultFileNote, vaultLevelLabel } from '../../../shared/plm/vault';
 import { ensureKitRecordsStyles } from '../../ui/WorkbenchDensity';
-import { PlmServerTable } from '../PlmServerTable';
 import { RdSelect } from '../../ui/RdSelect';
 import { domains, spaceName, type Directory, type Domain } from './directory';
 import { controlledPath, VaultFileDetail } from './VaultFileDetail';
@@ -544,6 +543,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       label: '文件名',
       primary: true,
       locked: true,
+      width: 320,
+      minWidth: 220,
       render: (row) => (
         <span style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
           <VaultThumbnail small name={row.path} />
@@ -559,6 +560,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
     {
       key: 'version',
       label: '版本',
+      width: 112,
+      minWidth: 92,
       render: (row) => (
         <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {row.versionLabel}
@@ -568,9 +571,36 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
     {
       key: 'lock',
       label: '检出状态',
+      width: 116,
+      minWidth: 96,
       render: (row) => <StatusPill tone={row.lock ? 'warn' : 'quiet'}>{row.lock ? '已检出' : '可检出'}</StatusPill>,
     },
   ], []);
+
+  const branchRowByPath = useMemo(
+    () => new Map((paths ?? []).map((row) => [row.path, row])),
+    [paths],
+  );
+
+  const handleBranchRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="columnheader"], .ag-header, .sw-cv-toolbar',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const matched = branchRowByPath.get(rowId);
+      if (!matched) return;
+      setPath(matched.path);
+    },
+    [branchRowByPath],
+  );
 
   const renderVaultCards = useCallback((items: readonly PlmVaultFile[]) => (
     <div className="plm-file-grid" data-plm-vault-grid="true">
@@ -588,49 +618,6 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       ))}
     </div>
   ), [open, isolated, markEncrypted, locked]);
-
-  const renderBranchList = useCallback((items: readonly TreeFileRow[]) => (
-    <PlmServerTable<TreeFileRow>
-      name="vault-files"
-      label="分支文件"
-      rows={[...items]}
-      rowKey={(row) => row.path}
-      loading={loading}
-      empty={loading ? '正在加载…' : '当前分支暂无文件'}
-      onSelect={(row) => setPath(row.path)}
-      columns={[
-        {
-          key: 'path',
-          header: '文件名',
-          cell: (row) => (
-            <span style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
-              <VaultThumbnail small name={row.path} />
-              <span
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280 }}
-                title={row.path}
-              >
-                {row.path}
-              </span>
-            </span>
-          ),
-        },
-        {
-          key: 'version',
-          header: '版本',
-          cell: (row) => (
-            <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {row.versionLabel}
-            </span>
-          ),
-        },
-        {
-          key: 'lock',
-          header: '检出状态',
-          cell: (row) => <StatusPill tone={row.lock ? 'warn' : 'quiet'}>{row.lock ? '已检出' : '可检出'}</StatusPill>,
-        },
-      ]}
-    />
-  ), [loading]);
 
   const renderBranchCards = useCallback((items: readonly TreeFileRow[]) => (
     <div className="plm-file-grid" data-plm-vault-grid="true">
@@ -695,40 +682,42 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       )}
 
       {paths ? (
-        <CollectionView<TreeFileRow>
-          label="分支文件"
-          manual
-          items={paths}
-          getItemId={(row) => row.path}
-          totalCount={resolvedTotal}
-          pageSize={pageSize}
-          offset={offset}
-          onPageChange={handleOffsetChange}
-          sidebar={sidebar}
-          sidebarCollapsible={Boolean(sidebar)}
-          sidebarTitle={sidebarTitle}
-          sidebarActiveLabel={sidebarActiveLabel}
-          sidebarActive={sidebarActive}
-          contextBar={contextBar}
-          searchable={Boolean(onSearchChange)}
-          search={searchQuery}
-          onSearchChange={handleSearchInputChange}
-          searchPlaceholder="搜索文件或料号"
-          columns={branchColumns}
-          modes={DISPLAY_MODES}
-          displayMode={displayMode}
-          onDisplayModeChange={setDisplayMode}
-          renderers={{ list: renderBranchList, cards: renderBranchCards }}
-          activeId={pathRow?.path ?? null}
-          onActiveIdChange={(id) => setPath(id ?? undefined)}
-          loading={loading}
-          loadingMessage="正在加载分支文件…"
-          error={errorMsg}
-          onRetry={onRetry}
-          emptyTitle="当前分支暂无文件"
-          actions={toolbarActions}
-          density="compact"
-        />
+        <div onClick={handleBranchRowClick}>
+          <CollectionView<TreeFileRow>
+            label="分支文件"
+            manual
+            items={paths}
+            getItemId={(row) => row.path}
+            totalCount={resolvedTotal}
+            pageSize={pageSize}
+            offset={offset}
+            onPageChange={handleOffsetChange}
+            sidebar={sidebar}
+            sidebarCollapsible={Boolean(sidebar)}
+            sidebarTitle={sidebarTitle}
+            sidebarActiveLabel={sidebarActiveLabel}
+            sidebarActive={sidebarActive}
+            contextBar={contextBar}
+            searchable={Boolean(onSearchChange)}
+            search={searchQuery}
+            onSearchChange={handleSearchInputChange}
+            searchPlaceholder="搜索文件或料号"
+            columns={branchColumns}
+            modes={DISPLAY_MODES}
+            displayMode={displayMode}
+            onDisplayModeChange={setDisplayMode}
+            renderers={{ cards: renderBranchCards }}
+            activeId={pathRow?.path ?? null}
+            loading={loading}
+            loadingMessage="正在加载分支文件…"
+            error={errorMsg}
+            onRetry={onRetry}
+            emptyTitle="当前分支暂无文件"
+            actions={toolbarActions}
+            density="compact"
+            tableEngine="grid"
+          />
+        </div>
       ) : (
         <CollectionView<PlmVaultFile>
           label="受控电子仓"
