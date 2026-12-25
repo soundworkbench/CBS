@@ -5,24 +5,20 @@ import {
   Alert,
   Button,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPage,
 } from '@soundworkbench/workbench-kit/patterns';
-import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
 import { TestPlanAddCasesDrawer } from './TestPlanAddCasesDrawer';
+import { TestRunDefectDrawer } from './TestRunDefectDrawer';
+import { TestRunStepTable } from './TestRunStepTable';
 import {
   computeRunsStats,
+  evaluateStepReading,
   findReviewNode,
   PRIORITY_TONE,
   reviewNodeLabel,
@@ -30,10 +26,14 @@ import {
   RUN_RESULT_LABELS,
   useProjectReviewNodes,
   useTestTypeDictionary,
+  type StepReadingInput,
+  type StepResultRecord,
   type TestMgmtApiClient,
   type TestPlanRecord,
   type TestPlanRoundRecord,
+  type TestPlanRunCreateIssueResponse,
   type TestPlanRunRecord,
+  type TestRunEvidenceItem,
   type TestRunResult,
 } from './testMgmtApi';
 
@@ -54,12 +54,6 @@ const RESULT_CHOICES: ReadonlyArray<{ value: TestRunResult; label: string }> = [
   { value: 'block', label: '阻塞' },
   { value: 'untested', label: '未测' },
 ];
-
-const SEVERITY_CHOICES = [
-  { value: 'S1', label: '严重' },
-  { value: 'S0', label: '致命' },
-  { value: 'S2', label: '一般' },
-] as const;
 
 export function TestPlanExecutionView({
   api,
@@ -96,18 +90,14 @@ export function TestPlanExecutionView({
   const [detailRun, setDetailRun] = useState<TestPlanRunRecord | null>(null);
   const [detailNote, setDetailNote] = useState('');
   const [detailResult, setDetailResult] = useState<TestRunResult>('untested');
+  const [detailReadings, setDetailReadings] = useState<StepReadingInput[]>([]);
+  const [detailEvidence, setDetailEvidence] = useState<TestRunEvidenceItem[]>([]);
   const [detailSaving, setDetailSaving] = useState(false);
 
   // Slide-out Closed Loop 1: 转问题 Drawer
   const [issueRun, setIssueRun] = useState<TestPlanRunRecord | null>(null);
-  const [issueTitle, setIssueTitle] = useState('');
-  const [issueSeverity, setIssueSeverity] = useState<string>('S1');
-  const [issueAssignee, setIssueAssignee] = useState('');
-  const [issuePrecondition, setIssuePrecondition] = useState('');
-  const [issueReproSteps, setIssueReproSteps] = useState('');
-  const [issueActual, setIssueActual] = useState('');
-  const [issueBusy, setIssueBusy] = useState(false);
-  const [issueError, setIssueError] = useState<string | null>(null);
+  const [issueEvidence, setIssueEvidence] = useState<TestRunEvidenceItem[]>([]);
+  const [issueStepResults, setIssueStepResults] = useState<StepResultRecord[] | undefined>(undefined);
 
   useEffect(() => {
     setPlan(initialPlan);
@@ -202,7 +192,12 @@ export function TestPlanExecutionView({
   const { rows: pagedRuns, offset, pagination } = useListPage(filteredRuns, '执行用例分页', filterKey, 25);
   const hasFilters = Boolean(search.trim() || resultFilter.length);
 
-  const handleRecordResult = async (run: TestPlanRunRecord, nextResult: TestRunResult, nextNote?: string) => {
+  const handleRecordResult = async (
+    run: TestPlanRunRecord,
+    nextResult: TestRunResult,
+    nextNote?: string,
+    extra?: { stepResults?: StepReadingInput[]; evidenceAttachmentIds?: string[] },
+  ) => {
     if (!canWrite) return;
     const key = String(run.id);
     setSavingRunId(key);
@@ -211,6 +206,8 @@ export function TestPlanExecutionView({
         runId: run.id,
         result: nextResult,
         actualNote: nextNote !== undefined ? nextNote : run.actualNote,
+        ...(extra?.stepResults !== undefined ? { stepResults: extra.stepResults } : {}),
+        ...(extra?.evidenceAttachmentIds !== undefined ? { evidenceAttachmentIds: extra.evidenceAttachmentIds } : {}),
         expectedLockVersion: run.lockVersion,
       });
       setRuns((prev) =>
@@ -287,13 +284,43 @@ export function TestPlanExecutionView({
     setDetailRun(run);
     setDetailNote(run.actualNote);
     setDetailResult(run.result);
+    setDetailReadings(
+      (run.stepResults ?? []).map((s) => ({
+        stepIndex: s.stepIndex,
+        measuredValue: s.measuredValue ?? null,
+        ...(s.minValue !== undefined ? { minValue: s.minValue } : {}),
+        ...(s.maxValue !== undefined ? { maxValue: s.maxValue } : {}),
+        ...(s.unit ? { unit: s.unit } : {}),
+        ...(s.note ? { note: s.note } : {}),
+      })),
+    );
+    const fallbackEvidence: TestRunEvidenceItem[] = (run.evidenceAttachmentIds ?? []).map((id) => ({
+      id,
+      filename: `证据附件 ${id}`,
+      mimeType: 'application/octet-stream',
+      sizeBytes: 0,
+    }));
+    setDetailEvidence(fallbackEvidence);
+    if (typeof api.listTestRunEvidence === 'function') {
+      void api
+        .listTestRunEvidence(run.id)
+        .then((items) => {
+          if (items.length > 0) setDetailEvidence(items);
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSaveDetail = async () => {
     if (!detailRun || !canWrite) return;
     setDetailSaving(true);
     try {
-      await handleRecordResult(detailRun, detailResult, detailNote);
+      const hasStepReadings = detailReadings.length > 0;
+      const hasEvidence = detailEvidence.length > 0 || (detailRun.evidenceAttachmentIds?.length ?? 0) > 0;
+      await handleRecordResult(detailRun, detailResult, detailNote, {
+        ...(hasStepReadings ? { stepResults: detailReadings } : {}),
+        ...(hasEvidence ? { evidenceAttachmentIds: detailEvidence.map((e) => e.id) } : {}),
+      });
       onToast?.(`已保存 ${detailRun.caseCode} 的实测记录`);
       setDetailRun(null);
     } finally {
@@ -301,67 +328,46 @@ export function TestPlanExecutionView({
     }
   };
 
-  const openToIssueDrawer = (run: TestPlanRunRecord) => {
+  const openToIssueDrawer = (run: TestPlanRunRecord, fromDetail = false) => {
     if (!canWrite) return;
-    const stepsText = run.steps
-      .map((s) => `${s.no}. ${s.action}${s.expected ? `（预期：${s.expected}）` : ''}`)
-      .join('\n');
+    const computedResults: StepResultRecord[] | undefined = fromDetail && detailReadings.length > 0
+      ? detailReadings.map((r) => {
+          const step = run.steps[r.stepIndex] ?? { no: r.stepIndex + 1, action: '', expected: '' };
+          const calc = evaluateStepReading(step, r.measuredValue);
+          return { ...r, ...calc };
+        })
+      : run.stepResults;
+    const carriedEvidence = fromDetail ? detailEvidence : [];
     setDetailRun(null);
     setIssueRun(run);
-    setIssueTitle(`【${plan.stage || '测试'}】${run.title}未通过`);
-    setIssueSeverity(run.priority === 'P0' ? 'S0' : 'S1');
-    setIssueAssignee('');
-    setIssuePrecondition(run.precondition || '');
-    setIssueReproSteps(stepsText);
-    setIssueActual(run.actualNote || '');
-    setIssueError(null);
+    setIssueStepResults(computedResults);
+    setIssueEvidence(carriedEvidence);
+    if (!fromDetail && typeof api.listTestRunEvidence === 'function') {
+      void api
+        .listTestRunEvidence(run.id)
+        .then((items) => setIssueEvidence(items))
+        .catch(() => {});
+    }
   };
 
-  const handleCreateIssueSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!issueRun || !canWrite) return;
-    const title = issueTitle.trim();
-    if (!title) {
-      setIssueError('请填写问题标题');
-      return;
-    }
-    setIssueBusy(true);
-    setIssueError(null);
-    try {
-      const descriptionParts = [
-        issuePrecondition.trim() ? `【前置条件】\n${issuePrecondition.trim()}` : '',
-        issueActual.trim() ? `【实测现象】\n${issueActual.trim()}` : '',
-      ].filter(Boolean);
-      const res = await api.createIssueFromRun({
-        runId: issueRun.id,
-        title,
-        severity: issueSeverity,
-        description: descriptionParts.join('\n\n'),
-        reproSteps: issueReproSteps.trim(),
-        assigneeRole: issueAssignee.trim() || undefined,
-      });
-      const code = res.issueCode || res.run?.linkedIssueCode || 'ISS-NEW';
-      setRuns((prev) =>
-        prev.map((item) =>
-          String(item.id) === String(issueRun.id)
-            ? {
-                ...item,
-                ...(res.run ?? {}),
-                linkedIssueCode: code,
-                linkedIssueId: res.issueId ?? item.linkedIssueId,
-                linkedIssueStatus: res.run?.linkedIssueStatus ?? 'open',
-              }
-            : item,
-        ),
-      );
-      setIssueRun(null);
-      onPlanChanged?.();
-      onToast?.(`已生成问题单 ${code}，并双向关联至「开发 → 问题」`);
-    } catch (err) {
-      setIssueError(errorText(err, '转问题提单失败'));
-    } finally {
-      setIssueBusy(false);
-    }
+  const handleIssueCreated = (res: TestPlanRunCreateIssueResponse, runId: number | string) => {
+    const code = res.issueCode || res.run?.linkedIssueCode || 'ISS-NEW';
+    setRuns((prev) =>
+      prev.map((item) =>
+        String(item.id) === String(runId)
+          ? {
+              ...item,
+              ...(res.run ?? {}),
+              linkedIssueCode: code,
+              linkedIssueId: res.issueId ?? item.linkedIssueId,
+              linkedIssueStatus: res.run?.linkedIssueStatus ?? 'open',
+            }
+          : item,
+      ),
+    );
+    setIssueRun(null);
+    onPlanChanged?.();
+    onToast?.(`已生成问题单 ${code}，并双向关联至「开发 → 问题」`);
   };
 
   const rangeStart = filteredRuns.length === 0 ? 0 : offset + 1;
@@ -724,7 +730,7 @@ export function TestPlanExecutionView({
                 type="button"
                 variant="outline"
                 data-drawer-to-issue="true"
-                onClick={() => openToIssueDrawer(detailRun)}
+                onClick={() => openToIssueDrawer(detailRun, true)}
               >
                 转问题
               </Button>
@@ -796,37 +802,17 @@ export function TestPlanExecutionView({
               <div className="rd-tm-readonly-box">{detailRun.precondition || '无前置条件'}</div>
             </div>
 
-            <div>
-              <div className="rd-tm-section-title">测试步骤与预期结果</div>
-              <div className="rd-tm-step-table-wrap">
-                <Table className="rd-tm-table" aria-label="测试步骤明细">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead style={{ width: 54 }}>步骤</TableHead>
-                      <TableHead>操作描述</TableHead>
-                      <TableHead>预期结果</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {detailRun.steps.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={3} className="rd-tm-empty-cell">
-                          暂无结构化步骤
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      detailRun.steps.map((step) => (
-                        <TableRow key={step.no}>
-                          <TableCell className="rd-tm-mono">{step.no}</TableCell>
-                          <TableCell>{step.action}</TableCell>
-                          <TableCell>{step.expected || '—'}</TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
+            <TestRunStepTable
+              api={api}
+              runId={detailRun.id}
+              steps={detailRun.steps}
+              readings={detailReadings}
+              onReadingsChange={setDetailReadings}
+              evidenceItems={detailEvidence}
+              onEvidenceChange={setDetailEvidence}
+              canWrite={canWrite}
+              onToast={onToast}
+            />
 
             {canWrite && (
               <div className="rd-tm-field">
@@ -868,141 +854,17 @@ export function TestPlanExecutionView({
       </TestDrawer>
 
       {/* Closed Loop 1: 转问题 Slide-Out Drawer */}
-      <TestDrawer
+      <TestRunDefectDrawer
         open={Boolean(issueRun) && canWrite}
-        title="一键提单至「开发 → 问题」"
-        subtitle="自动带出测试上下文，提单后双向关联用例与缺陷单"
-        drawerKey="run-to-issue"
+        api={api}
+        plan={plan}
+        roundNo={activeRoundNo}
+        run={issueRun}
+        evidenceItems={issueEvidence}
+        stepResults={issueStepResults}
         onClose={() => setIssueRun(null)}
-        footer={
-          <>
-            <Button type="button" variant="outline" onClick={() => setIssueRun(null)}>
-              取消
-            </Button>
-            <Button
-              type="submit"
-              form="rd-tm-create-issue-form"
-              className="cs-btn--primary"
-              disabled={issueBusy}
-              data-submit-create-issue="true"
-            >
-              {issueBusy ? '提单中…' : '确认提单'}
-            </Button>
-          </>
-        }
-      >
-        {issueRun && (
-          <form
-            id="rd-tm-create-issue-form"
-            onSubmit={(e) => void handleCreateIssueSubmit(e)}
-            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-          >
-            {issueError && <div className="rd-tm-error-box" role="alert">{issueError}</div>}
-
-            <div className="rd-tm-field-grid-2">
-              <div className="rd-tm-field">
-                <span className="rd-tm-field-label">关联项目</span>
-                <div className="rd-tm-readonly-box">{formatProjectDisplayName(plan.projectId, plan.projectName)}</div>
-              </div>
-              <div className="rd-tm-field">
-                <span className="rd-tm-field-label">来源测试计划</span>
-                <div className="rd-tm-readonly-box">{plan.name}</div>
-              </div>
-            </div>
-
-            <div className="rd-tm-field">
-              <span className="rd-tm-field-label">来源用例</span>
-              <div className="rd-tm-readonly-box">
-                {issueRun.caseCode} · {issueRun.title}
-              </div>
-            </div>
-
-            <div className="rd-tm-field">
-              <label className="rd-tm-field-label" htmlFor="tm-issue-title">
-                问题标题
-              </label>
-              <input
-                id="tm-issue-title"
-                className="rd-tm-input"
-                type="text"
-                required
-                value={issueTitle}
-                onChange={(e) => setIssueTitle(e.target.value)}
-              />
-            </div>
-
-            <div className="rd-tm-field-grid-2">
-              <div className="rd-tm-field">
-                <span className="rd-tm-field-label">严重程度</span>
-                <div className="rd-tm-choice-group" role="group" aria-label="选择严重程度">
-                  {SEVERITY_CHOICES.map((sev) => (
-                    <button
-                      key={sev.value}
-                      type="button"
-                      className="rd-tm-choice-pill"
-                      data-active={issueSeverity === sev.value ? 'true' : undefined}
-                      onClick={() => setIssueSeverity(sev.value)}
-                    >
-                      {sev.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="rd-tm-field">
-                <label className="rd-tm-field-label" htmlFor="tm-issue-assignee">
-                  指派处理人 / 角色
-                </label>
-                <input
-                  id="tm-issue-assignee"
-                  className="rd-tm-input"
-                  type="text"
-                  placeholder="例如：硬件结构 / 嵌入式固件"
-                  value={issueAssignee}
-                  onChange={(e) => setIssueAssignee(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="rd-tm-field">
-              <label className="rd-tm-field-label" htmlFor="tm-issue-pre">
-                前置条件
-              </label>
-              <textarea
-                id="tm-issue-pre"
-                className="rd-tm-textarea"
-                style={{ minHeight: 56 }}
-                value={issuePrecondition}
-                onChange={(e) => setIssuePrecondition(e.target.value)}
-              />
-            </div>
-
-            <div className="rd-tm-field">
-              <label className="rd-tm-field-label" htmlFor="tm-issue-steps">
-                复现步骤
-              </label>
-              <textarea
-                id="tm-issue-steps"
-                className="rd-tm-textarea"
-                style={{ minHeight: 92 }}
-                value={issueReproSteps}
-                onChange={(e) => setIssueReproSteps(e.target.value)}
-              />
-            </div>
-
-            <div className="rd-tm-field">
-              <label className="rd-tm-field-label" htmlFor="tm-issue-actual">
-                实测现象
-              </label>
-              <textarea
-                id="tm-issue-actual"
-                className="rd-tm-textarea"
-                value={issueActual}
-                onChange={(e) => setIssueActual(e.target.value)}
-              />
-            </div>
-          </form>
-        )}
-      </TestDrawer>
+        onCreated={handleIssueCreated}
+      />
       <TestPlanAddCasesDrawer
         open={addCasesOpen && canWrite}
         api={api}

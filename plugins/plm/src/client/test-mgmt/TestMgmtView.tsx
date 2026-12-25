@@ -103,6 +103,9 @@ export function TestMgmtView({
 
   const [createPlanOpen, setCreatePlanOpen] = useState(false);
   const [createCaseOpen, setCreateCaseOpen] = useState(false);
+  const [importCaseOpen, setImportCaseOpen] = useState(false);
+  const [aiReviewOpen, setAiReviewOpen] = useState(false);
+  const [showFullReport, setShowFullReport] = useState(false);
   const [prefillReqCode, setPrefillReqCode] = useState<string | undefined>(undefined);
 
   const hasPlansRef = useRef(Boolean(cachedPlans));
@@ -274,30 +277,60 @@ export function TestMgmtView({
         </Button>
       ) : null
     ) : activeTab === 'cases' ? (
-      canWrite ? (
+      <div className="rd-tm-header-actions">
+        {canWrite && (
+          <Button
+            type="button"
+            variant="outline"
+            data-open-case-import="true"
+            onClick={() => setImportCaseOpen(true)}
+          >
+            批量导入
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          data-open-case-ai-review="true"
+          onClick={() => setAiReviewOpen(true)}
+        >
+          AI 评审
+        </Button>
+        {canWrite && (
+          <Button
+            type="button"
+            className="cs-btn--primary"
+            data-test-mgmt-primary-cta="true"
+            data-create-case-cta="true"
+            onClick={() => {
+              setPrefillReqCode(undefined);
+              setCreateCaseOpen(true);
+            }}
+          >
+            + 新建用例
+          </Button>
+        )}
+      </div>
+    ) : activeTab === 'report' ? (
+      <div className="rd-tm-header-actions">
+        <Button
+          type="button"
+          variant="outline"
+          data-open-full-report="true"
+          onClick={() => setShowFullReport((prev) => !prev)}
+        >
+          {showFullReport ? '覆盖与追踪矩阵' : '完整测试报告'}
+        </Button>
         <Button
           type="button"
           className="cs-btn--primary"
           data-test-mgmt-primary-cta="true"
-          data-create-case-cta="true"
-          onClick={() => {
-            setPrefillReqCode(undefined);
-            setCreateCaseOpen(true);
-          }}
+          data-export-coverage-csv="true"
+          onClick={handleExportReportCsv}
         >
-          + 新建用例
+          导出测试报告
         </Button>
-      ) : null
-    ) : activeTab === 'report' ? (
-      <Button
-        type="button"
-        className="cs-btn--primary"
-        data-test-mgmt-primary-cta="true"
-        data-export-coverage-csv="true"
-        onClick={handleExportReportCsv}
-      >
-        导出测试报告
-      </Button>
+      </div>
     ) : null;
 
   return (
@@ -352,9 +385,14 @@ export function TestMgmtView({
           suites={suites}
           cases={cases}
           plans={plans}
+          projectOptions={projectOptions}
           loading={loadingCases}
           canWrite={canWrite}
           createOpen={createCaseOpen}
+          importOpen={importCaseOpen}
+          onCloseImport={() => setImportCaseOpen(false)}
+          aiReviewOpen={aiReviewOpen}
+          onCloseAiReview={() => setAiReviewOpen(false)}
           prefillReqCode={prefillReqCode}
           onCloseCreate={() => {
             setCreateCaseOpen(false);
@@ -367,11 +405,15 @@ export function TestMgmtView({
 
       {activeTab === 'report' && (
         <TestCoverageReportTab
+          api={api}
+          plans={plans}
+          showFullReport={showFullReport}
           report={report}
           loading={loadingReport}
           canWrite={canWrite}
           onFillMissingCase={handleFillMissingCase}
           onTraceRequirement={handleTraceRequirement}
+          onToast={onToast}
         />
       )}
 
