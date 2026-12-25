@@ -1,17 +1,20 @@
 import { PartSpecBatchBar } from './PartSpecBatchBar';
 import { useVisibleColumns } from '../ui/tableFilters';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import {
   Button,
   StatusPill,
   WorkbenchFacetedFilter,
   WorkbenchFacetFilterBar,
-  type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
-import { PlmServerTable } from './PlmServerTable';
-import React, { useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import type { PlmCleansingSummary, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { formatCount } from './PlmBomPicker.js';
 import { deferPanel } from '../deferPanel';
@@ -72,6 +75,10 @@ export function PlmPartsMasterTable({
   onPrevPage,
   onNextPage,
 }: PlmPartsMasterTableProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
   const [review, setReview] = useState<PlmPart[]>([]);
   const [checked, setChecked] = useState<number[]>([]);
@@ -79,15 +86,17 @@ export function PlmPartsMasterTable({
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
 
   const display = useVisibleColumns(cleansingMode ? { productType: 'SAP 类型', unit: '基本单位' } : { productType: 'SAP 类型', unit: '基本单位', plants: '工厂代码', sapSyncStatus: 'SAP 同步状态' });
-  const selectPart = (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) });
+  const selectPart = useCallback(
+    (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) }),
+    [onSelectPart],
+  );
   const openPartDetailOrDrawer = (part: PlmPart) => (event: React.MouseEvent) => {
     event.stopPropagation();
     if (onOpenPartDetail) onOpenPartDetail(part.sap);
     else selectPart(part);
   };
-  const columns: WorkbenchColumn<PlmPart>[] = [
-    { key: 'image', header: '图片', cell: p => <PartImage part={p} /> },
-    { key: 'sap', header: 'SAP 料号', cell: p => (
+  const columns: CollectionColumnOption<PlmPart>[] = [
+    { key: 'sap', label: 'SAP 料号', primary: true, locked: true, pinned: 'left', width: 132, minWidth: 112, render: p => (
       <button
         type="button"
         className="rd-part-link"
@@ -99,13 +108,14 @@ export function PlmPartsMasterTable({
         {p.sap}
       </button>
     ) },
-    { key: 'name', header: '物料名称', cell: p => <>
+    { key: 'image', label: '图片', width: 56, minWidth: 48, render: p => <PartImage part={p} /> },
+    { key: 'name', label: '物料名称', width: 220, minWidth: 160, render: p => <>
       <button
         type="button"
         className="plm-part-name rd-row-link rd-part-link"
         style={{
           display: 'block',
-          minWidth: 180,
+          minWidth: 150,
           maxWidth: 320,
           whiteSpace: 'nowrap',
           overflow: 'hidden',
@@ -119,13 +129,13 @@ export function PlmPartsMasterTable({
         {p.name}
       </button>
     </> },
-    { key: 'spec', header: '规格', cell: p => {
+    { key: 'spec', label: '规格', width: 220, minWidth: 160, render: p => {
       const approved = p.specNormalized || p.spec?.trim();
       if (approved) {
         return (
           <div
             style={{
-              minWidth: 160,
+              minWidth: 140,
               maxWidth: 280,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
@@ -142,7 +152,7 @@ export function PlmPartsMasterTable({
         return (
           <div
             style={{
-              minWidth: 160,
+              minWidth: 140,
               maxWidth: 280,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
@@ -157,7 +167,7 @@ export function PlmPartsMasterTable({
       }
       return <span style={{ color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>未清洗</span>;
     } },
-    { key: 'cleansing', header: '清洗状态', cell: p => {
+    { key: 'cleansing', label: '清洗状态', width: 170, minWidth: 140, render: p => {
       const label = p.cleansingStatus === 'approved' ? '已核准' : p.cleansingStatus === 'conflict' ? '有冲突'
         : p.cleansingStatus === 'pending_review' ? '待复核' : p.cleansingStatus === 'external_draft' ? '待核准' : '待清洗';
       const draft = p.specDraft;
@@ -180,29 +190,29 @@ export function PlmPartsMasterTable({
         {sourceCue && <span style={{ color: 'var(--muted-foreground)', fontSize: 12 }}>{sourceCue}</span>}
       </div> : label;
     } },
-    { key: 'productType', header: 'SAP 类型', cell: p => {
+    { key: 'productType', label: 'SAP 类型', width: 116, minWidth: 96, render: p => {
       const type = getSapTypeMeta(p.productType, typeLabels?.[p.productType?.toUpperCase() ?? '']);
       if (type) return <span style={{ whiteSpace: 'nowrap' }}>{type.label}</span>;
       return p.tool
         ? <span style={{ whiteSpace: 'nowrap' }}>{p.tool}</span>
         : <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
     } },
-    { key: 'unit', header: '基本单位', cell: p => (
+    { key: 'unit', label: '基本单位', width: 88, minWidth: 72, render: p => (
       p.baseUnit || p.unit
         ? <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{p.baseUnit || p.unit}</span>
         : <span style={{ color: 'var(--muted-foreground)' }}>—</span>
     ) },
-    { key: 'plants', header: '工厂代码', cell: p => (
+    { key: 'plants', label: '工厂代码', width: 120, minWidth: 96, render: p => (
       p.plants?.length
         ? <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{p.plants.join(', ')}</span>
         : <span style={{ color: 'var(--muted-foreground)' }}>—</span>
     ) },
-    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => (
+    { key: 'sapSyncStatus', label: 'SAP 同步状态', width: 124, minWidth: 104, render: p => (
       p.sapSyncStatus
         ? <span style={{ whiteSpace: 'nowrap' }}><StatusPill tone={/失败|异常/.test(p.sapSyncStatus) ? 'danger' : 'quiet'}>{p.sapSyncStatus}</StatusPill></span>
         : <span style={{ color: 'var(--muted-foreground)' }}>—</span>
     ) },
-    { key: 'actions', header: '操作', cell: p => (
+    { key: 'actions', label: '操作', align: 'right', width: 96, minWidth: 84, render: p => (
       <div className="rd-inline-actions">
         {p.hasBom ? <Button size="sm" variant="ghost" data-plm-jump-bom={p.sap}
           title={`展开 ${p.sap} 的多级 EBOM`} onClick={event => {
@@ -212,6 +222,31 @@ export function PlmPartsMasterTable({
       </div>
     ) },
   ];
+
+  const visibleColumns = columns.filter(c => display.visible(c.key) &&
+    (cleansingMode ? !['plants', 'sapSyncStatus'].includes(c.key) : c.key !== 'cleansing'));
+  const visibleColumnKeys = visibleColumns.map(c => c.key);
+
+  const partBySap = useMemo(() => new Map(partItems.map(p => [p.sap, p])), [partItems]);
+  const handleDelegatedRowClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest(
+          'button, a, input, select, textarea, label, [role="button"], [role="columnheader"], .ag-header, .sw-cv-toolbar',
+        )
+      ) {
+        return;
+      }
+      const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+      if (!rowId) return;
+      const matched = partBySap.get(rowId);
+      if (!matched) return;
+      selectPart(matched);
+    },
+    [partBySap, selectPart],
+  );
 
   return (
     <>
@@ -334,14 +369,26 @@ export function PlmPartsMasterTable({
         </div>
       )}
 
-      <PlmServerTable<PlmPart>
-        name="parts" label="物料主数据" rows={partItems} rowKey={p => p.sap}
-        loading={partsLoading} empty={partsLoading ? '正在检索物料主数据…' : '未找到匹配物料'}
-        selected={p => selectedSap === p.sap}
-        onSelect={selectPart}
-        columns={columns.filter(c => display.visible(c.key) &&
-          (cleansingMode ? !['plants','sapSyncStatus'].includes(c.key) : c.key !== 'cleansing'))}
-      />
+      <div data-plm-table="parts" onClick={handleDelegatedRowClick}>
+        <CollectionView<PlmPart>
+          label="物料主数据"
+          manual
+          items={partItems}
+          getItemId={p => p.sap}
+          totalCount={totalParts}
+          columns={visibleColumns}
+          visibleColumns={visibleColumnKeys}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          activeId={selectedSap}
+          loading={partsLoading}
+          loadingMessage="正在检索物料主数据…"
+          emptyTitle={partsLoading ? '正在检索物料主数据…' : '未找到匹配物料'}
+        />
+      </div>
 
       <div
         className="plm-table-footer"

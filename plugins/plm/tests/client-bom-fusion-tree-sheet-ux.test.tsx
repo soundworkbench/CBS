@@ -323,7 +323,7 @@ describe('Plan 1 BOM Fusion Tree, DetailDrawer Header & Hyperlink Navigation', (
     expect(onOpenPartDetail).toHaveBeenCalledWith('300-0101');
   });
 
-  it('triggers onOpenPartDetail on SAP/name click and onSelectPart drawer on row click in PlmPartsMasterTable', () => {
+  it('triggers onOpenPartDetail on SAP/name click and onSelectPart drawer on row click in PlmPartsMasterTable', async () => {
     const part = makePart({ sap: '9005-8888', name: '低噪运放 OPA1612', productType: '9005', spec: 'SOIC-8' });
     const onSelectPart = vi.fn();
     const onOpenPartDetail = vi.fn();
@@ -349,18 +349,26 @@ describe('Plan 1 BOM Fusion Tree, DetailDrawer Header & Hyperlink Navigation', (
       />,
     );
 
-    const row = container.querySelector<HTMLTableRowElement>('tr[data-plm-part-row="9005-8888"]')!;
-    fireEvent.click(row.querySelector<HTMLButtonElement>('[data-plm-part-link="sap"]')!);
+    const sapBtn = await waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>('[role="row"][row-id="9005-8888"] [data-plm-part-link="sap"]');
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
+    fireEvent.click(sapBtn);
     expect(onOpenPartDetail).toHaveBeenCalledWith('9005-8888');
     expect(onSelectPart).not.toHaveBeenCalled();
 
-    fireEvent.click(row.querySelector<HTMLButtonElement>('[data-plm-part-link="name"]')!);
+    const nameBtn = container.querySelector<HTMLButtonElement>('[role="row"][row-id="9005-8888"] [data-plm-part-link="name"]')!;
+    fireEvent.click(nameBtn);
     expect(onOpenPartDetail).toHaveBeenCalledTimes(2);
     expect(onSelectPart).not.toHaveBeenCalled();
 
-    // Click elsewhere on the row (e.g., spec cell) -> opens right drawer
+    // Click elsewhere on the row (e.g., spec cell) -> opens right drawer (and does not swallow repeat clicks)
     fireEvent.click(screen.getByText('SOIC-8'));
     expect(onSelectPart).toHaveBeenCalledTimes(1);
     expect(onSelectPart.mock.calls[0]?.[0]?.sap).toBe('9005-8888');
+
+    fireEvent.click(screen.getByText('SOIC-8'));
+    expect(onSelectPart).toHaveBeenCalledTimes(2);
   });
 });

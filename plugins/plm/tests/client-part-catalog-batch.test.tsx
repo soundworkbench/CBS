@@ -61,7 +61,7 @@ it('restricts batch triggers, defaults to all_cleansable, and supports switching
   ]);
 });
 
-it('renders draft spec preview, batch-approve checkboxes for external_draft and pending_review, and cleansing progress chips', () => {
+it('renders draft spec preview, batch-approve checkboxes for external_draft and pending_review, and cleansing progress chips', async () => {
   api.role = 'plm_admin';
   const onCleansing = vi.fn();
   const base = {
@@ -105,7 +105,7 @@ it('renders draft spec preview, batch-approve checkboxes for external_draft and 
       onNextPage={() => {}}
     />,
   );
-  expect(screen.getByText('0603 100nF 50V X7R')).toBeTruthy();
+  expect(await screen.findByText('0603 100nF 50V X7R')).toBeTruthy();
   expect(screen.getByText('0603 10kΩ ±1%')).toBeTruthy();
   expect(screen.getAllByText('草稿').length).toBeGreaterThanOrEqual(2);
   expect(screen.getByText('官方目录')).toBeTruthy();
