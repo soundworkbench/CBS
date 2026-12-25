@@ -241,7 +241,7 @@ export interface Wave4SessionGuardOptions {
 
 /**
  * Unified Wave 4 session & DB-role pre-gate:
- * - Rejects anonymous, guest, guest-only, or empty DB-role sessions with 401 BEFORE any module handler runs.
+ * - Rejects anonymous and guest-only sessions with 401. An empty role set fails an explicit allowlist with 403.
  * - Fails closed with 503/403 whenever DB role verification errors out or cannot confirm a valid internal role.
  * - When `options.allowedDbRoles` is supplied, positively enforces DB-role membership (unrelated roles -> 403).
  * - NEVER trusts spoofed `X-Role` header or `currentUser.roles` and NEVER swallows DB errors to let handlers run.
@@ -277,7 +277,7 @@ export function wrapWave4ActionWithSessionGuard(
     const { queriedOk, queryError, roles: dbRoles } = await queryDbRolesForWave4Session(ctx, db, rawId);
     const nonGuestDbRoles = dbRoles.filter((r) => !WAVE4_GUEST_IDENTIFIERS.has(r.toLowerCase()));
 
-    if (nonGuestDbRoles.length === 0) {
+    if (nonGuestDbRoles.length === 0 && (!options.allowedDbRoles || dbRoles.length > 0 || queryError)) {
       if (queriedOk) {
         sendError(
           ctx,
