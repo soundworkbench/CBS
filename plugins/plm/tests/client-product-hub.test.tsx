@@ -1498,8 +1498,14 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
     shouldFailLinkedDocs = false;
     fireEvent.click(document.querySelector('[data-retry-source="bom-linked-docs"]')!);
     await waitFor(() => {
-      const missingRow = document.querySelector('tr[data-bom-sap="20010088"]')!;
-      const confirmedRow = document.querySelector('tr[data-bom-sap="20010099"]')!;
+      const missingRow = document
+        .querySelector('[data-bom-sap="20010088"]')
+        ?.closest('[role="row"]')!;
+      const confirmedRow = document
+        .querySelector('[data-bom-sap="20010099"]')
+        ?.closest('[role="row"]')!;
+      expect(missingRow).toBeTruthy();
+      expect(confirmedRow).toBeTruthy();
       expect(missingRow.textContent).toContain('未核实');
       expect(missingRow.textContent).not.toContain('无锁');
       expect(missingRow.textContent).not.toContain('无图档');
@@ -1655,9 +1661,9 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
     );
 
     await waitFor(() => {
-      expect(container.querySelector('tr[data-bom-sap="20010088"]')).toBeTruthy();
-      expect(container.querySelector('tr[data-bom-sap="20010099"]')).toBeTruthy();
-      expect(container.querySelector('tr[data-bom-sap="20010105"]')).toBeTruthy();
+      expect(container.querySelector('[data-bom-sap="20010088"]')).toBeTruthy();
+      expect(container.querySelector('[data-bom-sap="20010099"]')).toBeTruthy();
+      expect(container.querySelector('[data-bom-sap="20010105"]')).toBeTruthy();
     });
 
     expect(
@@ -1665,13 +1671,13 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
     ).toHaveLength(0);
 
     const lvl1Pad = parseFloat(
-      container.querySelector<HTMLElement>('tr[data-bom-sap="20010088"] .tree-content')!.style.paddingLeft,
+      container.querySelector<HTMLElement>('[data-bom-sap="20010088"] .tree-content')!.style.paddingLeft,
     );
     const lvl2Pad = parseFloat(
-      container.querySelector<HTMLElement>('tr[data-bom-sap="20010099"] .tree-content')!.style.paddingLeft,
+      container.querySelector<HTMLElement>('[data-bom-sap="20010099"] .tree-content')!.style.paddingLeft,
     );
     const lvl3Pad = parseFloat(
-      container.querySelector<HTMLElement>('tr[data-bom-sap="20010105"] .tree-content')!.style.paddingLeft,
+      container.querySelector<HTMLElement>('[data-bom-sap="20010105"] .tree-content')!.style.paddingLeft,
     );
     expect(lvl2Pad).toBeGreaterThan(lvl1Pad);
     expect(lvl3Pad).toBeGreaterThan(lvl2Pad);
