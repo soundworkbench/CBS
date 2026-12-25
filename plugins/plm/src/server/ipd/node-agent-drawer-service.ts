@@ -37,7 +37,7 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from './ipd-mappers';
-import { isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables, reviewDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
+import { applyReviewReferences, isLocalOrdinaryNode, projectTemplateKey, resolveNodeDeliverables, reviewDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 import { archiveSlots } from './review-archive';
 
@@ -45,6 +45,7 @@ export type AgentDeliverableStatus = (typeof deliverableStatuses)[number];
 export type ReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
 
 export interface NodeAgentDeliverableDto extends DeliverablePrecheckMeta {
+  referenceTemplate?: import('../../shared/ipd/templateTypes').ReviewReferenceTemplate;
   id: number | string | null;
   projectId: string;
   nodeKey: string;
@@ -260,7 +261,7 @@ export async function loadNodeAgentDrawer(
     templateKey,
     node,
     savedRows.map(mapDeliverableRow),
-    templateKey ? template : null,
+    template,
   );
 
   const items: NodeAgentDeliverableDto[] = savedRows.map(mapAgentDeliverableRow);
@@ -292,6 +293,7 @@ export async function loadNodeAgentDrawer(
     }
   }
 
+  applyReviewReferences(template, node, items);
   let latestReviewFinding: NodeReviewFindingDto | null = null;
   const findingsCol = db.getCollection('rd_ipd_review_findings');
   if (findingsCol?.model) {
@@ -592,6 +594,9 @@ export async function saveNodeDeliverableContent(
     }
 
     const deliverable = mapAgentDeliverableRow(savedRow);
+    if (isReviewNodeKey(input.nodeKey) || node.node_type === 'gate') {
+      applyReviewReferences(await loadIpdTemplate(db, projectTemplateKey(project), transaction), node, [deliverable]);
+    }
     const files = await filesByDeliverable(db, [savedRow], transaction);
     deliverable.attachments = files.get(String(savedRow.id)) ?? [];
     if (uploaded && !deliverable.attachments.some(item => item.id === uploaded?.file.id)) {

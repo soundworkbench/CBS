@@ -165,6 +165,7 @@ export async function requestAccessControlAction<T>(
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
+  const endpoint = action === 'attachmentsRegister' ? 'workbenchShell:attachmentsRegister' : `plmWorkbench:${action}`;
   const cleanParams: Record<string, string> = {};
   if (options.params) {
     for (const [k, v] of Object.entries(options.params)) {
@@ -178,7 +179,7 @@ export async function requestAccessControlAction<T>(
   if (client && typeof client.request === 'function') {
     try {
       const resp = await client.request({
-        url: `plmWorkbench:${action}`,
+        url: endpoint,
         method,
         params: Object.keys(cleanParams).length > 0 ? cleanParams : undefined,
         data: method === 'POST' ? options.data : undefined,
@@ -186,12 +187,12 @@ export async function requestAccessControlAction<T>(
       const body = resp && typeof resp === 'object' && 'data' in resp ? resp.data : resp;
       return unwrapResponseData<T>(body);
     } catch (err) {
-      throw extractApiError(err, `调用 plmWorkbench:${action} 失败`);
+      throw extractApiError(err, `调用 ${endpoint} 失败`);
     }
   }
 
   const query = new URLSearchParams(cleanParams).toString();
-  const url = `/api/plmWorkbench:${action}${query ? `?${query}` : ''}`;
+  const url = `/api/${endpoint}${query ? `?${query}` : ''}`;
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...getAuthHeaders(),

@@ -87,7 +87,7 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     const newTpl = tplRes.body.templates.find((t: any) => t.templateKey === 'ipd_product_dev_flow_20260923');
     expect(newTpl.nodes).toHaveLength(144);
     expect(newTpl.deliverables).toHaveLength(180);
-    const tpl = tplRes.body.templates.find((t: any) => t.templateKey === 'pdp_demo_v1');
+    const tpl = tplRes.body.templates.find((t: any) => t.templateKey === 'ipd_v1_standard');
     expect(tpl.deliverables).toHaveLength(64);
     expect(tpl.criteria).toHaveLength(104);
     expect(tpl.criteria.filter((c: any) => c.isVeto)).toHaveLength(16);

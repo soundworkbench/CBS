@@ -1,3 +1,4 @@
+import { orderedTemplates, STANDARD_IPD_TEMPLATE_KEY } from '../../shared/ipd/templateCatalog';
 import { CBB_FLOW_TEMPLATE } from '../../shared/ipd/cbbFlowTemplate';
 import { SOFTWARE_FLOW_TEMPLATE } from '../../shared/ipd/softwareFlowTemplate';
 import { CUSTOMER_FLOW_TEMPLATE } from '../../shared/ipd/customerFlowTemplate';
@@ -134,6 +135,7 @@ export interface IpdTemplate {
   version: string;
   isActive: boolean;
   description?: string;
+  sortOrder?: number;
   phases: IpdTemplatePhase[];
   lanes: IpdTemplateLane[];
   nodes: IpdTemplateNode[];
@@ -222,6 +224,7 @@ export interface IpdWorkflowNodeRecord extends Pick<
 }
 
 export interface IpdNodeDeliverable {
+  referenceTemplate?: import('../../shared/ipd/templateTypes').ReviewReferenceTemplate;
   id?: number | string;
   projectWorkItemId: string;
   nodeKey: string;
@@ -495,69 +498,40 @@ function buildProductDevVariantTemplate(
     category: 'PDP',
     version: PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
     isActive: true,
-    description: `${name}（${phases.length}阶段·${nodes.length}节点）`,
     phases,
     lanes: [...IPD_STANDARD_LANES],
     nodes,
   };
 }
 
-export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = [
+export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = orderedTemplates<IpdTemplate>([
   {
     templateKey: PRODUCT_DEV_FLOW_TEMPLATE_KEY,
     name: PRODUCT_DEV_FLOW_TEMPLATE_NAME,
     category: 'PDP',
     version: PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
     isActive: true,
-    description: '产品开发流程（6阶段·144节点）· 17 阶段评审 · 180 交付物',
     phases: [...PRODUCT_DEV_FLOW_PHASES],
     lanes: [...IPD_STANDARD_LANES],
     nodes: [...PRODUCT_DEV_FLOW_NODES],
   },
   buildProductDevVariantTemplate(TREND_DEV_FLOW_TEMPLATE_KEY, '趋势开发流程', 'concept'),
   buildProductDevVariantTemplate(PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY, '产品改进流程', 'plan'),
+  CUSTOMER_FLOW_TEMPLATE,
+  PRE_RESEARCH_FLOW_TEMPLATE,
+  SOFTWARE_FLOW_TEMPLATE,
+  CBB_FLOW_TEMPLATE,
   {
-    ...PRE_RESEARCH_FLOW_TEMPLATE,
-    description: `预研开发流程（${PRE_RESEARCH_FLOW_TEMPLATE.phases.length}阶段·${PRE_RESEARCH_FLOW_TEMPLATE.nodes.length}节点）`,
-  },
-  {
-    ...CUSTOMER_FLOW_TEMPLATE,
-    description: `应用开发流程（${CUSTOMER_FLOW_TEMPLATE.phases.length}阶段·${CUSTOMER_FLOW_TEMPLATE.nodes.length}节点）`,
-  },
-  {
-    ...SOFTWARE_FLOW_TEMPLATE,
-    description: `软研流程（${SOFTWARE_FLOW_TEMPLATE.phases.length}阶段·${SOFTWARE_FLOW_TEMPLATE.nodes.length}节点）`,
-  },
-  {
-    ...CBB_FLOW_TEMPLATE,
-    description: `CBB流程（${CBB_FLOW_TEMPLATE.phases.length}阶段·${CBB_FLOW_TEMPLATE.nodes.length}节点）`,
-  },
-  {
-    templateKey: DEFAULT_IPD_TEMPLATE_KEY,
+    templateKey: STANDARD_IPD_TEMPLATE_KEY,
     name: '标准研发流程（旧7阶段）',
     category: 'PDP',
     version: '2.0',
     isActive: true,
-    description: '保留旧 7 阶段模板 · 4 泳道 · 24 管控节点',
     phases: [...IPD_STANDARD_PHASES],
     lanes: [...IPD_STANDARD_LANES],
     nodes: [...DEFAULT_PDP_TEMPLATE_NODES],
   },
-  {
-    templateKey: 'tdp_v1_standard',
-    name: '技术开发预研流程 TDP',
-    category: 'TDP',
-    version: '1.0',
-    isActive: true,
-    description: '核心技术预研与 CBB 货架入库流程（5 阶段）',
-    phases: IPD_STANDARD_PHASES.filter((p) => p.key !== 'release'),
-    lanes: [...IPD_STANDARD_LANES],
-    nodes: DEFAULT_PDP_TEMPLATE_NODES.filter(n => n.phaseKey !== 'release').map(n => ({
-      ...n, successors: n.successors.filter(key =>
-        DEFAULT_PDP_TEMPLATE_NODES.some(next => next.nodeKey === key && next.phaseKey !== 'release')),
-    })),
-  },
-];
+]);
 
 // ==================== Pure Domain Helpers ====================
 

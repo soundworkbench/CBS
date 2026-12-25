@@ -112,6 +112,7 @@ export function Step1DeliverablesView({
         deliverables.map((item) => {
           const key = String(item.id ?? item.deliverableName);
           const busy = savingKey === key;
+          const reference = item.referenceTemplate;
           const badge = deliverableBadge(item);
           const hasMarkdown = Boolean(item.contentMarkdown?.trim());
           const hasAttachments = (item.attachments?.length ?? 0) > 0;
@@ -144,6 +145,19 @@ export function Step1DeliverablesView({
                   )}
                 </div>
               </div>
+
+              {reference && (
+                <div className="flex min-w-0 items-center gap-2 rounded-md bg-muted px-2 py-1 text-[12px]">
+                  <StatusPill tone="quiet">参考模板</StatusPill>
+                  <span className="min-w-0 flex-1 truncate" title={reference.fileName}>{reference.fileName}</span>
+                  {reference.note && reference.note !== '参考模板' && <span className="truncate" title={reference.note}>{reference.note}</span>}
+                  <Button size="sm" variant="outline" className="shrink-0"
+                    onClick={() => void downloadDeliverable(reference.attachmentId, reference.fileName)
+                      .catch(() => onDownloadError('下载参考模板失败，请刷新后重试。'))}>
+                    <Download size={12} aria-hidden="true" />下载参考模板
+                  </Button>
+                </div>
+              )}
 
               {!hasAttachments ? (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>

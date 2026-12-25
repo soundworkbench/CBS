@@ -1,3 +1,4 @@
+import { reviewReferenceSlots } from '../../shared/ipd/reviewReferences';
 import { currentTemplateName } from '../../shared/ipd/customerFlowTemplate';
 import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
@@ -141,6 +142,22 @@ export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
       suggestedArtifactKind: spec?.suggestedArtifactKind ?? 'document' as const,
     }];
   });
+}
+
+// Enrich only the response. Project snapshots, progress and submitted files are independent.
+export function applyReviewReferences(
+  template: IpdTemplate | null, row: Row, items: Pick<IpdNodeDeliverable, 'deliverableName' | 'referenceTemplate'>[],
+) {
+  if (!template || !items.length) return;
+  const node = template.nodes.find(n => n.nodeKey === row.node_key)
+    ?? template.nodes.find(n => n.code === row.code)
+    ?? template.nodes.find(n => n.name === row.name);
+  if (!node || node.nodeType !== 'gate' || row.node_type === 'activity') return;
+  const refs = new Map(reviewReferenceSlots(template, node).map(d => [slotName(d.name), d.referenceTemplate]));
+  for (const item of items) {
+    const reference = refs.get(slotName(item.deliverableName));
+    if (reference) item.referenceTemplate = reference;
+  }
 }
 
 export function resolveNodeDeliverables(

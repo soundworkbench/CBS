@@ -1,3 +1,6 @@
+import { serverAttachments } from '../../../workbench-shell/src/shared/attachments';
+import { referenceDomain } from '../shared/ipd/reviewReferences';
+import { referencePolicy } from './ipd/review-references';
 import { registerDeliverableDomain } from './ipd/deliverable-attachments';
 import { registerWorkItemAttachments } from './ipd-ops/work-item-attachments';
 import { registerTestEvidence } from './test-mgmt/evidence';
@@ -344,6 +347,7 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
     },
   });
   if (!resourceManager || !unregisterNavigation) return unregisterNavigation;
+  const unregisterReferences = serverAttachments({ resourceManager }).registerDomain(referenceDomain, referencePolicy(db));
   const unregisterFiles = registerDeliverableDomain(resourceManager, db);
   const unregisterWorkItemFiles = registerWorkItemAttachments({ resourceManager }, db);
   const unregisterEvidence = registerTestEvidence(resourceManager, db);
@@ -353,6 +357,7 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
     unregisterEvidence();
     unregisterWorkItemFiles();
     unregisterFiles();
+    unregisterReferences();
     unregisterNavigation();
   };
 }

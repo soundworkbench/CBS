@@ -144,7 +144,8 @@ describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 180 delivera
       const { templates, defaultTemplateKey } = ctx.body.data;
       expect(defaultTemplateKey).toBe(PRODUCT_DEV_FLOW_TEMPLATE_KEY);
       expect(templates[0].phases).toEqual(PRODUCT_DEV_FLOW_PHASES);
-      expect(templates[1].phases).toEqual(expected);
+      expect(templates[7].templateKey).toBe('ipd_v1_standard');
+      expect(templates[7].phases).toEqual(expected);
       expect((await loadIpdTemplate(db, DEFAULT_IPD_TEMPLATE_KEY))?.phases).toEqual(expected);
       expect(stored.phases_json).toHaveLength(6);
     });

@@ -202,6 +202,7 @@ export interface IpdWorkflowNodeRecord {
 }
 
 export interface IpdNodeDeliverable {
+  referenceTemplate?: import('./templateTypes').ReviewReferenceTemplate;
   hasSubmittedAttachment?: boolean;
   id?: number | string;
   projectWorkItemId: string;

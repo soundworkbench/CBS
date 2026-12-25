@@ -11,6 +11,7 @@ import {
   PRODUCT_DEV_FLOW_TEMPLATE_KEY,
   PRODUCT_DEV_FLOW_TEMPLATE_NAME,
   PRODUCT_DEV_FLOW_TEMPLATE_VERSION, currentTemplateName, LEGACY_CUSTOMER_FLOW_NAME,
+  STANDARD_IPD_TEMPLATE_KEY, templateMetadata,
   type IpdProjectGrade,
   type IpdTemplate,
   type IpdTemplateNode,
@@ -63,6 +64,7 @@ export function reviewDefaults(template: IpdTemplate): IpdTemplate {
     : []);
   return {
     ...template,
+    ...templateMetadata(template.templateKey),
     reviewInitiatorPolicy: template.reviewInitiatorPolicy ?? { ...defaultInitiators },
     deliverables: template.deliverables.map(d => ({
       ...d, deliveryTiming: d.deliveryTiming ?? (decisions.has(d.name) ? 'post_review_auto_archive' : 'pre_review_required'),
@@ -366,5 +368,6 @@ export async function loadIpdTemplate(
     const row = await tplCol.model.findOne({ where: { template_key: templateKey }, transaction });
     if (row) return mapTemplateRow(toPlainRow(row), templateKey);
   }
+  if (templateKey === STANDARD_IPD_TEMPLATE_KEY) return loadIpdTemplate(db, DEFAULT_IPD_TEMPLATE_KEY, transaction);
   return BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? null;
 }

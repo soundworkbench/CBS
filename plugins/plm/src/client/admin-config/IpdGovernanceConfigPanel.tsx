@@ -1,3 +1,4 @@
+import { ReviewReferenceEditor } from './ReviewReferenceEditor';
 import React, { useEffect, useState } from 'react';
 import {
   Button, Input, StatusPill, Switch,
@@ -66,12 +67,15 @@ function positiveInt(raw: string, fallback: number, max: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
 }
 
-function buildTemplatePayload(tpl: IpdTemplate): IpdTemplate {
+function buildTemplatePayload(tpl: IpdTemplate, previous?: IpdTemplate) {
+  const linked = new Set(previous?.deliverables.filter(d => d.referenceTemplate).map(d => d.key));
   return {
     templateKey: tpl.templateKey, name: tpl.name, category: tpl.category,
     version: tpl.version, isActive: tpl.isActive,
     phases: tpl.phases.map(p => ({ key: p.key, label: p.label.trim(), order: p.order })),
-    lanes: tpl.lanes, nodes: tpl.nodes, deliverables: tpl.deliverables,
+    lanes: tpl.lanes, nodes: tpl.nodes,
+    deliverables: tpl.deliverables.map(d => linked.has(d.key) && !d.referenceTemplate
+      ? { ...d, referenceTemplate: null } : d),
     reviewInitiatorPolicy: tpl.reviewInitiatorPolicy,
     criteria: tpl.criteria.map(c => ({ ...c, title: c.title.trim() })),
     guardrails: tpl.guardrails,
@@ -89,6 +93,7 @@ export function IpdGovernanceConfigPanel({
   const [selectedKey, setSelectedKey] = useState('');
   const [tplDraft, setTplDraft] = useState<IpdTemplate | null>(null);
   const [tplLoading, setTplLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
   const [tplSaving, setTplSaving] = useState(false);
   const [tplMessage, setTplMessage] = useState('');
   const [tplError, setTplError] = useState('');
@@ -194,13 +199,13 @@ export function IpdGovernanceConfigPanel({
   }
 
   async function saveTemplate() {
-    if (!tplDraft || tplSaving) return;
+    if (!tplDraft || tplSaving || uploading) return;
     setTplSaving(true);
     setTplMessage('');
     setTplError('');
     try {
       const saved = await requestAccessControlAction<IpdTemplate>('ipdTemplateAdminSave', {
-        method: 'POST', data: buildTemplatePayload(tplDraft),
+        method: 'POST', data: buildTemplatePayload(tplDraft, templates.find(t => t.templateKey === selectedKey)),
       });
       setTemplates(prev => prev.map(t => (t.templateKey === saved.templateKey ? saved : t)));
       setTplDraft(structuredClone(saved));
@@ -277,7 +282,7 @@ export function IpdGovernanceConfigPanel({
           <h3 className="font-medium">IPD 流程模板与评审要素管理</h3>
           {tplDraft && <StatusPill tone={tplDraft.isActive ? 'ok' : 'quiet'}>{tplDraft.isActive ? '已启用' : '已停用'}</StatusPill>}
           <span className="flex-1 text-[13px] text-muted-foreground">{tplDraft ? `v${tplDraft.lockVersion ?? 0}` : ''}</span>
-          <Button disabled={busy || tplSaving || !tplDraft} onClick={() => void saveTemplate()}>保存流程模板</Button>
+          <Button disabled={busy || tplSaving || uploading || !tplDraft} onClick={() => void saveTemplate()}>保存流程模板</Button>
         </div>
         {tplError && <p role="alert" className="text-[13px] text-destructive">{tplError}</p>}
         {tplMessage && <p role="status" className="text-[13px]">{tplMessage}</p>}
@@ -285,7 +290,7 @@ export function IpdGovernanceConfigPanel({
           : !tplDraft ? <p className="text-[13px] text-muted-foreground">暂无可维护的流程模板。</p>
           : <div className="grid gap-4">
             <div className="rd-config-row">
-              <RdSelect aria-label="选择流程模板" value={selectedKey}
+              <RdSelect aria-label="选择流程模板" value={selectedKey} disabled={tplSaving || uploading}
                 options={templates.map(t => ({ value: t.templateKey, label: `${t.name} (${t.version})` }))}
                 onValueChange={selectTemplate} />
               <label className="inline-flex items-center gap-2 text-[13px]">
@@ -319,6 +324,14 @@ export function IpdGovernanceConfigPanel({
                 ))}
               </div>
             </div>
+            <ReviewReferenceEditor key={selectedKey} template={tplDraft} disabled={busy || tplSaving || uploading}
+              onBusy={setUploading} onChange={(key, referenceTemplate) => {
+                setTplMessage('');
+                setTplError('');
+                setTplDraft(prev => prev && prev.templateKey === selectedKey ? {
+                  ...prev, deliverables: prev.deliverables.map(d => d.key === key ? { ...d, referenceTemplate } : d),
+                } : prev);
+              }} />
             {documents.length > 0 && (
               <details className="min-w-0 text-[13px]">
                 <summary className="cursor-pointer font-medium">交付时机 · {documents.filter(d =>
