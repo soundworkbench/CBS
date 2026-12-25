@@ -342,7 +342,9 @@ describe('CbbTrlScorePanel JSDOM Interactions', () => {
     await act(async () => {
       customFilterBtn.click();
     });
-    expect(container.querySelector('[data-testid="bom-part-row-72160099"]')).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-testid="bom-part-row-72160099"]')).not.toBeNull();
+    });
     expect(container.querySelector('[data-testid="bom-part-row-72130001"]')).toBeNull();
 
     const saveBtn = container.querySelector<HTMLButtonElement>('[data-testid="bom-reuse-save-snapshot-btn"]')!;
@@ -350,7 +352,9 @@ describe('CbbTrlScorePanel JSDOM Interactions', () => {
       saveBtn.click();
     });
     expect(onSaveSnapshot).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[data-testid="snapshot-row-10"]')).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-testid="snapshot-row-10"]')).not.toBeNull();
+    });
   });
 
   it('renders TRL 1–9 segment with controlled owner role select, TRL < 6 warning, and bottleneck check', async () => {

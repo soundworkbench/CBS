@@ -4,6 +4,11 @@ import type { APIClientLike } from '@nocobase/client';
 import {
   CollectionView,
   DetailDrawer,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
   type HierarchyTreeColumn,
   type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
@@ -15,7 +20,6 @@ import {
   TabsList,
   TabsTrigger,
   VisualThumbnailGrid,
-  WorkbenchDataCard,
   WorkbenchDataTableToolbar,
   WorkbenchEmpty,
   WorkbenchError,
@@ -33,7 +37,6 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
-  X,
 } from 'lucide-react';
 import {
   PRODUCT_LIFECYCLE_STAGES,
@@ -44,7 +47,6 @@ import {
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
-import { Overlay } from '../ui/Overlay';
 import { RdSelect } from '../ui/RdSelect';
 import {
   CANONICAL_LINE_CODES,
@@ -1526,11 +1528,8 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
             )}
           </div>
         ) : (
-        <WorkbenchDataCard
-          toolbar={directoryToolbar}
-          footerSummary={directoryFooterSummary}
-          footer={directoryFooter}
-        >
+        <div className="rd-ph-cards-surface" data-products-directory-surface="true">
+          <div className="rd-ph-cards-toolbar">{directoryToolbar}</div>
           {loading ? (
             <WorkbenchLoading message="正在加载产品目录…" />
           ) : error ? (
@@ -1555,6 +1554,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                         defaultDisplayMode="tree"
                         tableEngine="grid"
                         density="compact"
+                        exportable={{ fileName: '产品目录.csv' }}
                         searchable={false}
                         activeId={previewProduct ? `product:${resolveProductKey(previewProduct)}` : null}
                         tree={{
@@ -1660,7 +1660,13 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
 
             </>
           )}
-        </WorkbenchDataCard>
+          {!loading && !error && (
+            <div className="rd-ph-cards-footer">
+              <div>{directoryFooterSummary}</div>
+              <div>{directoryFooter}</div>
+            </div>
+          )}
+        </div>
         )}
       </Tabs>
 
@@ -1785,31 +1791,20 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       )}
 
       {/* Create Candidate Product Modal */}
-      {createOpen && (
-        <Overlay
-          aria-label="新建候选产品"
-          className="rd-ph-modal-backdrop"
-          dismissOnBackdrop
-          onRequestClose={() => !createBusy && setCreateOpen(false)}
-        >
-          <form className="rd-ph-modal" onSubmit={handleCreateSubmit}>
-            <div className="rd-ph-card-head">
-              <div>
-                <h3 className="rd-ph-card-title">新建候选产品（Candidate）</h3>
-                <div className="rd-ph-card-sub">
-                  新立项产品默认创建为候选产品，后续可通过「转正绑定」关联正式产品主档。
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label="关闭弹窗"
-                onClick={() => setCreateOpen(false)}
-              >
-                <X size={15} aria-hidden="true" />
-              </Button>
-            </div>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(next) => {
+          if (!next && !createBusy) setCreateOpen(false);
+        }}
+      >
+        <DialogContent aria-label="新建候选产品" style={{ maxWidth: 640 }}>
+          <DialogHeader>
+            <DialogTitle>新建候选产品（Candidate）</DialogTitle>
+            <DialogDescription>
+              新立项产品默认创建为候选产品，后续可通过「转正绑定」关联正式产品主档。
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {createError && (
               <div className="rd-ph-error-box" role="alert">
                 {createError}
@@ -1923,103 +1918,95 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
               </Button>
             </div>
           </form>
-        </Overlay>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {/* Governed Candidate -> Formal Promotion Modal */}
-      {promoteTarget && (
-        <Overlay
-          aria-label="候选产品转正绑定"
-          className="rd-ph-modal-backdrop"
-          dismissOnBackdrop
-          onRequestClose={() => !promoteBusy && setPromoteTarget(null)}
-        >
-          <form className="rd-ph-modal" onSubmit={handlePromoteSubmit}>
-            <div className="rd-ph-card-head">
-              <div>
-                <h3 className="rd-ph-card-title">候选产品转正绑定（Formal）</h3>
-                <div className="rd-ph-card-sub">
+      <Dialog
+        open={Boolean(promoteTarget)}
+        onOpenChange={(next) => {
+          if (!next && !promoteBusy) setPromoteTarget(null);
+        }}
+      >
+        <DialogContent aria-label="候选产品转正绑定" style={{ maxWidth: 640 }}>
+          {promoteTarget && (
+            <>
+              <DialogHeader>
+                <DialogTitle>候选产品转正绑定（Formal）</DialogTitle>
+                <DialogDescription>
                   目标产品：{promoteTarget.display_name}（{promoteTarget.product_code}）
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handlePromoteSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="rd-ph-callout" data-tone="warn">
+                  <span className="rd-ph-card-sub">
+                    治理约束：候选产品转正为正式产品时，必须显式绑定规划产品 ID（planning_product_id）或本体实体 ID（ontology_entity_id）至少其一，以确保权威主数据单一来源。
+                  </span>
                 </div>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label="关闭弹窗"
-                onClick={() => setPromoteTarget(null)}
-              >
-                <X size={15} aria-hidden="true" />
-              </Button>
-            </div>
 
-            <div className="rd-ph-callout" data-tone="warn">
-              <span className="rd-ph-card-sub">
-                治理约束：候选产品转正为正式产品时，必须显式绑定规划产品 ID（planning_product_id）或本体实体 ID（ontology_entity_id）至少其一，以确保权威主数据单一来源。
-              </span>
-            </div>
+                {promoteError && (
+                  <div className="rd-ph-error-box" role="alert">
+                    {promoteError}
+                  </div>
+                )}
 
-            {promoteError && (
-              <div className="rd-ph-error-box" role="alert">
-                {promoteError}
-              </div>
-            )}
+                <div className="rd-ph-form-grid">
+                  <label className="rd-ph-field">
+                    <span>规划产品 ID (planning_product_id)</span>
+                    <input
+                      className="rd-ph-input"
+                      aria-label="规划产品 ID"
+                      placeholder="例如 PLAN-PRD-001"
+                      value={promotePlanningId}
+                      onChange={(e) => setPromotePlanningId(e.target.value)}
+                    />
+                  </label>
+                  <label className="rd-ph-field">
+                    <span>本体实体 ID (ontology_entity_id)</span>
+                    <input
+                      className="rd-ph-input"
+                      aria-label="本体实体 ID"
+                      placeholder="例如 ont_pm_001"
+                      value={promoteOntologyId}
+                      onChange={(e) => setPromoteOntologyId(e.target.value)}
+                    />
+                  </label>
+                  <label className="rd-ph-field">
+                    <span>转正后生命周期阶段</span>
+                    <RdSelect
+                      aria-label="转正后生命周期阶段"
+                      value={promoteStage}
+                      onValueChange={(next) => setPromoteStage(next as ProductLifecycleStage)}
+                      options={PRODUCT_LIFECYCLE_STAGES.map((st) => ({
+                        value: st,
+                        label: LIFECYCLE_STAGE_LABELS[st].label,
+                      }))}
+                    />
+                  </label>
+                </div>
 
-            <div className="rd-ph-form-grid">
-              <label className="rd-ph-field">
-                <span>规划产品 ID (planning_product_id)</span>
-                <input
-                  className="rd-ph-input"
-                  aria-label="规划产品 ID"
-                  placeholder="例如 PLAN-PRD-001"
-                  value={promotePlanningId}
-                  onChange={(e) => setPromotePlanningId(e.target.value)}
-                />
-              </label>
-              <label className="rd-ph-field">
-                <span>本体实体 ID (ontology_entity_id)</span>
-                <input
-                  className="rd-ph-input"
-                  aria-label="本体实体 ID"
-                  placeholder="例如 ont_pm_001"
-                  value={promoteOntologyId}
-                  onChange={(e) => setPromoteOntologyId(e.target.value)}
-                />
-              </label>
-              <label className="rd-ph-field">
-                <span>转正后生命周期阶段</span>
-                <RdSelect
-                  aria-label="转正后生命周期阶段"
-                  value={promoteStage}
-                  onValueChange={(next) => setPromoteStage(next as ProductLifecycleStage)}
-                  options={PRODUCT_LIFECYCLE_STAGES.map((st) => ({
-                    value: st,
-                    label: LIFECYCLE_STAGE_LABELS[st].label,
-                  }))}
-                />
-              </label>
-            </div>
-
-            <div className="rd-ph-form-actions">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={promoteBusy}
-                onClick={() => setPromoteTarget(null)}
-              >
-                取消
-              </Button>
-              <Button
-                type="submit"
-                disabled={promoteBusy}
-                data-submit-promote-formal="true"
-              >
-                {promoteBusy ? '转正中…' : '确认转正绑定'}
-              </Button>
-            </div>
-          </form>
-        </Overlay>
-      )}
+                <div className="rd-ph-form-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={promoteBusy}
+                    onClick={() => setPromoteTarget(null)}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={promoteBusy}
+                    data-submit-promote-formal="true"
+                  >
+                    {promoteBusy ? '转正中…' : '确认转正绑定'}
+                  </Button>
+                </div>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 };

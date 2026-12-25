@@ -417,26 +417,6 @@ interface PlmBomHierarchySectionProps {
   lifecycleOptions: Array<{ value: string; label: string }>;
 }
 
-function filterTreeByQuickFilter<T>(
-  nodes: readonly HierarchyTreeNode<T>[],
-  match: (node: HierarchyTreeNode<T>) => boolean,
-): HierarchyTreeNode<T>[] {
-  const result: HierarchyTreeNode<T>[] = [];
-  for (const node of nodes) {
-    const filteredChildren = node.children ? filterTreeByQuickFilter(node.children, match) : undefined;
-    if (match(node) || (filteredChildren && filteredChildren.length > 0)) {
-      result.push(
-        filteredChildren && filteredChildren.length > 0
-          ? { ...node, children: filteredChildren }
-          : node.children
-            ? { ...node, children: [] }
-            : node,
-      );
-    }
-  }
-  return result;
-}
-
 const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
   tableKey,
   nodes,
@@ -455,38 +435,6 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
   onLifecycleChange,
   lifecycleOptions,
 }: PlmBomHierarchySectionProps) {
-  const [activePresetId, setActivePresetId] = useState<string>(
-    () => BOM_COLUMN_PRESETS[0]?.id ?? 'engineering',
-  );
-  const [activeQuickFilterId, setActiveQuickFilterId] = useState<string | null>(null);
-
-  const activeQuickFilter = useMemo(
-    () => (activeQuickFilterId ? quickFilters.find((qf) => qf.id === activeQuickFilterId) ?? null : null),
-    [activeQuickFilterId, quickFilters],
-  );
-
-  const effectiveColumns = useMemo(() => {
-    const preset = BOM_COLUMN_PRESETS.find((p) => p.id === activePresetId);
-    if (!preset) return columns;
-    const byKey = new Map(columns.map((col) => [col.key, col]));
-    const ordered: HierarchyTreeColumn<BomTreeNodeData>[] = [];
-    for (const key of preset.columnKeys) {
-      const col = byKey.get(key);
-      if (col) ordered.push(col);
-    }
-    return ordered.length > 0 ? ordered : columns;
-  }, [activePresetId, columns]);
-
-  const visibleColumnKeys = useMemo(
-    () => effectiveColumns.map((col) => col.key),
-    [effectiveColumns],
-  );
-
-  const effectiveNodes = useMemo(
-    () => (activeQuickFilter ? filterTreeByQuickFilter(nodes, activeQuickFilter.match) : nodes),
-    [activeQuickFilter, nodes],
-  );
-
   const { nodeById, flatItems } = useMemo(() => {
     const map = new Map<string, HierarchyTreeNode<BomTreeNodeData>>();
     const items: BomTreeNodeData[] = [];
@@ -497,9 +445,9 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
         if (node.children?.length) visit(node.children);
       }
     };
-    visit(effectiveNodes);
+    visit(nodes);
     return { nodeById: map, flatItems: items };
-  }, [effectiveNodes]);
+  }, [nodes]);
 
   const handleDelegatedRowClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
@@ -537,57 +485,7 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
             onChange={onLifecycleChange}
             options={lifecycleOptions}
           />
-          {nodes.length > 0 && (
-            <div
-              role="group"
-              aria-label="列视图预设"
-              className="sw-rc-tree-presets"
-              data-slot="tree-column-presets"
-            >
-              {BOM_COLUMN_PRESETS.map((preset) => (
-                <Button
-                  key={preset.id}
-                  size="sm"
-                  variant={activePresetId === preset.id ? 'secondary' : 'ghost'}
-                  aria-pressed={activePresetId === preset.id}
-                  onClick={() => setActivePresetId(preset.id)}
-                >
-                  {preset.label}
-                </Button>
-              ))}
-            </div>
-          )}
         </div>
-        {nodes.length > 0 && quickFilters.length > 0 && (
-          <div
-            role="group"
-            aria-label="快速筛选"
-            className="sw-rc-tree-quick-filters"
-            data-slot="tree-quick-filters"
-          >
-            {quickFilters.map((qf) => {
-              const pressed = activeQuickFilterId === qf.id;
-              return (
-                <button
-                  key={qf.id}
-                  type="button"
-                  className="sw-rc-tree-qf-chip"
-                  data-slot="tree-quick-filter"
-                  data-tone={qf.tone}
-                  aria-pressed={pressed}
-                  onClick={() =>
-                    setActiveQuickFilterId((prev) => (prev === qf.id ? null : qf.id))
-                  }
-                >
-                  <span>{qf.label}</span>
-                  {qf.count != null && (
-                    <span className="sw-rc-tree-qf-count">{qf.count}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {nodes.length === 0 ? (
@@ -607,14 +505,14 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
           tableEngine="grid"
           gridHeight="max(480px, calc(100vh - 300px))"
           density="compact"
+          exportable={{ fileName: 'SAP-EBOM.csv' }}
           searchable={false}
           activeId={selectedId}
-          visibleColumns={visibleColumnKeys}
           tree={{
             'aria-label': 'SAP EBOM 树表',
             firstColumnLabel: 'BOM 结构与物料',
-            nodes: effectiveNodes,
-            columns: effectiveColumns,
+            nodes,
+            columns,
             density: 'compact',
             stickyFirstColumn: true,
             focusable: true,
