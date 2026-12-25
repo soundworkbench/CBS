@@ -20,6 +20,7 @@ import { readStorage, useMedia, writeStorage } from './shell-state';
 import { useCurrentUserContext } from '@nocobase/client';
 import { suspendRuntimeTheme } from './runtime-theme';
 import { inChinese, isBusinessDomain, workbenchScope } from '../shared/catalog';
+import { designSystemDomains, isDesignSystemPath, isDesignSystemViewer } from '../shared/design-system';
 import { workbenchRegistry } from '../shared/browser-registry';
 import { pendingAggregateSchema } from './recovery';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
@@ -506,10 +507,10 @@ function PreferencesDialog({ domains, defaultHome, busy, error, save, close, tri
 }
 
 function SidebarUserMenuBody({
-  domains, current, preferences, api, displayName, avatar, busy, isAdmin, save, close, openPreferences, openMcp, openFeedback, openAdminCenter, words,
+  domains, current, preferences, api, displayName, avatar, busy, isAdmin, galleryOnly, save, close, openPreferences, openMcp, openFeedback, openAdminCenter, words,
 }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
-  displayName: string; avatar: React.ReactNode; busy: boolean; isAdmin: boolean;
+  displayName: string; avatar: React.ReactNode; busy: boolean; isAdmin: boolean; galleryOnly: boolean;
   openPreferences: () => void; openMcp: () => void; openFeedback: () => void; openAdminCenter: () => void;
   save: (changes: Partial<ShellPreferences>) => void; close: () => void; words: ShellWords;
 }) {
@@ -541,50 +542,52 @@ function SidebarUserMenuBody({
       </div>
     </div>
     <div role="separator" className="sw-user-menu-sep" />
-    <div data-slot="settings-group" data-section="personal" role="group" aria-label={words.personalTools}>
-      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
-        aria-haspopup="dialog" onClick={openPreferences}>
-        <SettingLabel icon="home" label={words.preferences} />
-      </button>
-      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
-        aria-haspopup="dialog" onClick={openMcp}>
-        <SettingLabel icon="key" label={words.mcpAccess} />
-      </button>
-      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
-        aria-haspopup="dialog" onClick={openFeedback}>
-        <SettingLabel icon="feedback" label={words.feedback} />
-      </button>
-    </div>
-    {hasGovernance && <>
+    {!galleryOnly && <>
+      <div data-slot="settings-group" data-section="personal" role="group" aria-label={words.personalTools}>
+        <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
+          aria-haspopup="dialog" onClick={openPreferences}>
+          <SettingLabel icon="home" label={words.preferences} />
+        </button>
+        <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
+          aria-haspopup="dialog" onClick={openMcp}>
+          <SettingLabel icon="key" label={words.mcpAccess} />
+        </button>
+        <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
+          aria-haspopup="dialog" onClick={openFeedback}>
+          <SettingLabel icon="feedback" label={words.feedback} />
+        </button>
+      </div>
+      {hasGovernance && <>
+        <div role="separator" className="sw-user-menu-sep" />
+        <div data-slot="settings-group" data-section="governance" role="group" aria-label={words.workbenchGovernance}>
+          {builtinBlueprintRoute && <a href={builtinBlueprintRoute} className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item" onClick={close}>
+            <SettingLabel icon="map" label={words.systemBlueprint} />
+          </a>}
+          {tools.map(link)}
+          {isAdmin && <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
+            aria-haspopup="dialog" onClick={openAdminCenter}>
+            <SettingLabel icon="shield" label={words.adminCenter} section="admin" />
+          </button>}
+          {admin.map(link)}
+        </div>
+      </>}
       <div role="separator" className="sw-user-menu-sep" />
-      <div data-slot="settings-group" data-section="governance" role="group" aria-label={words.workbenchGovernance}>
-        {builtinBlueprintRoute && <a href={builtinBlueprintRoute} className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item" onClick={close}>
-          <SettingLabel icon="map" label={words.systemBlueprint} />
-        </a>}
-        {tools.map(link)}
-        {isAdmin && <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
-          aria-haspopup="dialog" onClick={openAdminCenter}>
-          <SettingLabel icon="shield" label={words.adminCenter} section="admin" />
-        </button>}
-        {admin.map(link)}
+      <div className="sw-user-menu-appearance">
+        <SunMoon size={15} strokeWidth={1.75} aria-hidden />
+        <span className="flex-1 truncate">{words.appearance}</span>
+        <div role="tablist" aria-label={words.appearance}>
+          {(['system', 'light', 'dark'] as const).map(theme => {
+            const Glyph = themeIcons[theme];
+            return <button key={theme} type="button" role="tab" data-value={theme} disabled={busy}
+              aria-selected={preferences.theme === theme} aria-label={words[theme]} title={words[theme]}
+              onClick={() => save({ theme })}>
+              <Glyph size={15} strokeWidth={1.75} aria-hidden />
+            </button>;
+          })}
+        </div>
       </div>
+      <div role="separator" className="sw-user-menu-sep" />
     </>}
-    <div role="separator" className="sw-user-menu-sep" />
-    <div className="sw-user-menu-appearance">
-      <SunMoon size={15} strokeWidth={1.75} aria-hidden />
-      <span className="flex-1 truncate">{words.appearance}</span>
-      <div role="tablist" aria-label={words.appearance}>
-        {(['system', 'light', 'dark'] as const).map(theme => {
-          const Glyph = themeIcons[theme];
-          return <button key={theme} type="button" role="tab" data-value={theme} disabled={busy}
-            aria-selected={preferences.theme === theme} aria-label={words[theme]} title={words[theme]}
-            onClick={() => save({ theme })}>
-            <Glyph size={15} strokeWidth={1.75} aria-hidden />
-          </button>;
-        })}
-      </div>
-    </div>
-    <div role="separator" className="sw-user-menu-sep" />
     {confirm ? <div className="sw-confirm">
       <p>{words.confirm}</p>
       <div>
@@ -603,10 +606,10 @@ function SidebarUserMenuBody({
 }
 
 function SidebarUserMenu({
-  domains, current, preferences, api, viewerKey, busy, isAdmin, save, open, onOpenChange, trigger, openPreferences, openMcp, openFeedback, openAdminCenter, words,
+  domains, current, preferences, api, viewerKey, busy, isAdmin, galleryOnly, save, open, onOpenChange, trigger, openPreferences, openMcp, openFeedback, openAdminCenter, words,
 }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
-  viewerKey?: string; busy: boolean; isAdmin: boolean; save: (changes: Partial<ShellPreferences>) => void;
+  viewerKey?: string; busy: boolean; isAdmin: boolean; galleryOnly: boolean; save: (changes: Partial<ShellPreferences>) => void;
   open: boolean; onOpenChange: (open: boolean) => void; words: ShellWords;
   trigger: React.RefObject<HTMLButtonElement>; openPreferences: () => void; openMcp: () => void; openFeedback: () => void; openAdminCenter: () => void;
 }) {
@@ -642,7 +645,7 @@ function SidebarUserMenu({
           openingDialog.current = false;
         }}>
         <SidebarUserMenuBody domains={domains} current={current} preferences={preferences} api={api}
-          isAdmin={isAdmin}
+          isAdmin={isAdmin} galleryOnly={galleryOnly}
           openPreferences={() => { openingDialog.current = true; openPreferences(); }}
           openMcp={() => { openingDialog.current = true; openMcp(); }}
           openFeedback={() => { openingDialog.current = true; openFeedback(); }}
@@ -713,11 +716,13 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
   const [error, setError] = useState(false);
   const registrations = useSyncExternalStore(workbenchRegistry.subscribe, workbenchRegistry.getSnapshot,
     workbenchRegistry.getSnapshot);
-  const domains = useMemo(() => session.domains.filter(isBusinessDomain), [session.domains]);
+  const galleryOnly = isDesignSystemViewer(session.roles);
+  const domains = useMemo(() => galleryOnly ? designSystemDomains(session.domains)
+    : session.domains.filter(isBusinessDomain), [galleryOnly, session.domains]);
   const prefetch = usePrefetch(domains, registrations, api);
-  const matched = domains.find(domain => pathWithin(location, domain.basePath));
+  const matched = domains.find(domain => galleryOnly ? isDesignSystemPath(location) : pathWithin(location, domain.basePath));
   const scope = matched ? undefined : workbenchScope(location, registrations);
-  const denied = !!scope && scope !== 'my';
+  const denied = galleryOnly ? !matched : !!scope && scope !== 'my';
   const home = denied && shellPath.safeParse(session.defaultLandingPath).success
     ? domains.find(domain => pathWithin(session.defaultLandingPath, domain.basePath)) : undefined;
   const current = matched ?? (denied ? home ?? domains[0] : undefined);
@@ -728,6 +733,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
   }, [current, trimmedBrandName, trimmedBrandShortName, chinese, location, api]);
   const shortcut = typeof navigator !== 'undefined' && /Mac|iPad|iPhone/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   useEffect(() => {
+    if (galleryOnly) return;
     const key = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -737,7 +743,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [galleryOnly]);
   useEffect(() => {
     if (previousPreferences.current !== session.preferences) {
       previousPreferences.current = session.preferences;
@@ -771,7 +777,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       ...(session.roles?.length ? { roles: session.roles } : {}),
     };
   }, [session.viewerKey, session.roles]);
-  const pending = usePending(domains, session.pending, registrations, location, api, verified, actor);
+  const pending = usePending(domains, session.pending, registrations, location, api, verified && !galleryOnly, actor);
   const close = React.useCallback(() => setPanel(null), []);
   const toggle = (section: Overlay) => setPanel(previous => previous === section ? null : section);
   const saving = useRef<AbortController>();
@@ -808,6 +814,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     }
   }
   function allowed(path: string) {
+    if (galleryOnly) return shellPath.safeParse(path).success && isDesignSystemPath(path);
     return shellPath.safeParse(path).success &&
       (domains.some(domain => pathWithin(path, domain.basePath)) || pathWithin(path, '/blueprint'));
   }
@@ -910,7 +917,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       </DropdownMenuContent>
     </DropdownMenu>
   </div>;
-  const isAdmin = useMemo(() => (session.roles ?? []).some(role => role === 'root' || role === 'admin'), [session.roles]);
+  const isAdmin = !galleryOnly && (session.roles ?? []).some(role => role === 'root' || role === 'admin');
   const userFooter = <SidebarUserMenu
     domains={domains}
     current={current}
@@ -919,6 +926,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     viewerKey={verified ? session.viewerKey : undefined}
     busy={busy || !verified}
     isAdmin={isAdmin}
+    galleryOnly={galleryOnly}
     save={save}
     trigger={userButton}
     openPreferences={() => { setError(false); setPanel('preferences'); }}
@@ -941,16 +949,18 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       <header className="sw-inset-header">
         <SidebarTrigger className="sw-icon-button sw-sidebar-toggle" expand={words.expand}
           collapse={words.collapse} aria-controls="sw-inset-sidebar-slot" />
-        <button type="button" ref={searchButton} className="sw-search-trigger" onClick={() => setPanel('search')} aria-label={searchLabel}
-          aria-keyshortcuts="Control+K Meta+K">
-          <Icon name="search" /><span>{searchLabel}</span><kbd className="sw-key">{shortcut}</kbd>
-        </button>
-        <div className="sw-account">
-          <button type="button" className="sw-inbox-trigger" aria-label={words.inbox + (pending.count ? ' (' + pending.count + ')' : '')}
-            aria-haspopup="dialog" onClick={() => toggle('inbox')}><Icon name="inbox" /><span>{words.pending}</span>
-            {!!pending.count && <span className="sw-badge">{pending.count > 99 ? '99+' : pending.count}</span>}
+        {!galleryOnly && <>
+          <button type="button" ref={searchButton} className="sw-search-trigger" onClick={() => setPanel('search')} aria-label={searchLabel}
+            aria-keyshortcuts="Control+K Meta+K">
+            <Icon name="search" /><span>{searchLabel}</span><kbd className="sw-key">{shortcut}</kbd>
           </button>
-        </div>
+          <div className="sw-account">
+            <button type="button" className="sw-inbox-trigger" aria-label={words.inbox + (pending.count ? ' (' + pending.count + ')' : '')}
+              aria-haspopup="dialog" onClick={() => toggle('inbox')}><Icon name="inbox" /><span>{words.pending}</span>
+              {!!pending.count && <span className="sw-badge">{pending.count > 99 ? '99+' : pending.count}</span>}
+            </button>
+          </div>
+        </>}
       </header>
       <main className="sw-content" data-testid="sw-main-content">
         <React.Suspense fallback={<div className="sw-transition" role="status" aria-busy="true" />}>
@@ -962,18 +972,20 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
         </React.Suspense>
       </main>
     </SidebarInset>
-    {panel === 'preferences' && <PreferencesDialog domains={domains} defaultHome={preferences.defaultHome}
-      busy={busy || !verified} error={error} save={save} close={close} trigger={userButton} words={words} />}
-    {panel === 'mcp' && <McpAccessDialog icon={<KeyRound size={18} strokeWidth={1.75} aria-hidden />} api={api} domains={domains} roles={session.roles}
-      chinese={chinese} close={close} trigger={userButton} />}
-    {panel === 'feedback' && <FeedbackDialog collectFeedbackContext={collectFeedbackContext} key={session.viewerKey} currentDomain={current} theme={resolvedTheme}
-      chinese={chinese} close={close} trigger={userButton} />}
-    {panel === 'admin' && isAdmin && <AdminCenterDialog api={api} domains={domains} roles={session.roles}
-      chinese={chinese} close={close} trigger={userButton} />}
-    {error && panel !== 'preferences' && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
-    {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api} actor={actor}
-      close={close} change={setPanel} shortcut={shortcut} go={go} words={words} />}
-    {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} words={words} />}
+    {!galleryOnly && <>
+      {panel === 'preferences' && <PreferencesDialog domains={domains} defaultHome={preferences.defaultHome}
+        busy={busy || !verified} error={error} save={save} close={close} trigger={userButton} words={words} />}
+      {panel === 'mcp' && <McpAccessDialog icon={<KeyRound size={18} strokeWidth={1.75} aria-hidden />} api={api} domains={domains} roles={session.roles}
+        chinese={chinese} close={close} trigger={userButton} />}
+      {panel === 'feedback' && <FeedbackDialog collectFeedbackContext={collectFeedbackContext} key={session.viewerKey} currentDomain={current} theme={resolvedTheme}
+        chinese={chinese} close={close} trigger={userButton} />}
+      {panel === 'admin' && isAdmin && <AdminCenterDialog api={api} domains={domains} roles={session.roles}
+        chinese={chinese} close={close} trigger={userButton} />}
+      {error && panel !== 'preferences' && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
+      {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api} actor={actor}
+        close={close} change={setPanel} shortcut={shortcut} go={go} words={words} />}
+      {panel === 'inbox' && <Inbox pending={pending} domains={domains} close={close} words={words} />}
+    </>}
   </div>;
 }
 
@@ -1012,7 +1024,7 @@ function usePending(
   const pending = serverPending && serverPending.key === key ? serverPending.summary : initial;
   const [local, setLocal] = useState<ShellPendingSummary[]>([]);
   useBrowserEffect(() => {
-    if (api.current?.() === false) return;
+    if (isDesignSystemViewer(actor?.roles) || api.current?.() === false) return;
     let live = true;
     setLocal([]);
     const refresh = async () => {

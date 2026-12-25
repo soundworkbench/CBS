@@ -45,7 +45,7 @@ export function registerMcp(app: HostApp, db: McpDatabase) {
     try {
       if (ctx.request.method !== (write ? 'POST' : 'GET')) throw new McpError(405, 'Method not allowed');
       const run = async (tx?: object) => {
-        const actor = await keys.identity(String(userId), state, tx);
+        const actor = await keys.identity(String(userId), state, tx, name === 'mcpCatalog' ? 'catalog' : 'business');
         audit.userId = actor.userId;
         const input = ctx.action?.params?.values ?? ctx.request.body;
         switch (name) {

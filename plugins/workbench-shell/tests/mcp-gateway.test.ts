@@ -179,6 +179,22 @@ describe('shell MCP resource', () => {
     expect(await rpc(token, call('unknown'))).toMatchObject({ status: 404 });
   });
 
+  it('exposes no tools or new keys to gallery viewers and blocks old keys including aliases', async () => {
+    const { roles, issue, session, rpc, sql } = await fixture();
+    const { token } = await issue();
+    const role = 'design_system_viewer';
+    roles.set('1', [role, 'member', 'editor', 'root']);
+    expect(await session('mcpCatalog', {}, '1', role)).toEqual({ domains: [], tools: [] });
+    await expect(session('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '1', role)).rejects.toThrow('403');
+    expect(sql.prepare('SELECT COUNT(*) AS n FROM sw_mcp_api_keys').get()).toMatchObject({ n: 1 });
+    expect(await rpc(token, { ...ping, method: 'tools/list' })).toMatchObject({ body: { result: { tools: [] } } });
+    for (const name of ['old_read', read.name, write.name, 'shell_blueprints_summary']) {
+      expect(await rpc(token, call(name))).toMatchObject({ status: 403 });
+    }
+    await expect(session('blueprintsList', {}, '1', role)).rejects.toThrow('403');
+    await expect(session('notificationsList', {}, '1', role)).rejects.toThrow('403');
+  });
+
   it('lists canonical names, honors active session roles and rechecks live DB grants on every bearer request', async () => {
     const { roles, users, issue, session, rpc, logs } = await fixture();
     const { token, key } = await issue();

@@ -17,6 +17,7 @@ import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './m
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { canonicalLocation, isBusinessDomain, shellOrganization } from '../shared/catalog';
+import { designSystemDomains, DESIGN_SYSTEM_PATH, isDesignSystemViewer } from '../shared/design-system';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, workbenchDomainSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchMenu, type WorkbenchRegistration } from '../shared/registration';
@@ -170,7 +171,8 @@ async function resolveDynamicMenus(
   }
 }
 
-export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: readonly string[]) {
+export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: readonly string[]): WorkbenchRegistration[] {
+  if (isDesignSystemViewer(roles)) return designSystemDomains(registrations.filter(isBusinessDomain));
   const catalog = shellOrganization.shell.domains;
   const order = new Map(Object.keys(catalog).map((id, index) => [id, index]));
   return registrations.filter(isBusinessDomain).filter(domain => hasRequiredRole(domain, roles)).map(domain => ({
@@ -219,6 +221,7 @@ export function resolvePreferences(
 
 export function landingPath(domains: readonly WorkbenchDomain[], roles: string[], preferences: ShellPreferences) {
   domains = domains.filter(isBusinessDomain);
+  if (isDesignSystemViewer(roles)) return designSystemDomains(domains).length ? DESIGN_SYSTEM_PATH : '/';
   const pinned = domains.find(({ basePath }) => basePath === preferences.defaultHome);
   if (pinned) return pinned.basePath;
   const roleLanding = Object.entries(shellOrganization.shell.landingByRole)
@@ -242,6 +245,7 @@ function createPendingReader(db: SearchDatabase, registry: ReturnType<typeof ser
   let snapshot = registry.getSnapshot();
   const cache = new Map<string, PendingEntry>();
   return function read(id: string, roles: string[], domains: WorkbenchRegistration[], load: boolean) {
+    if (isDesignSystemViewer(roles)) return { count: 0, items: [] };
     // A registration can replace its adapter without changing the domain path.
     const current = registry.getSnapshot();
     if (current !== snapshot) {
@@ -338,7 +342,8 @@ export class WorkbenchShellPlugin extends Plugin {
           pendingFor(id, roles, domains, ctx.query?.includePending === '1'),
         ]);
         const prefs = resolvePreferences(row, resolvedDomains);
-        const blueprintIds = new Set(serverBlueprintRegistry(this.app).listSummaries().map(({ id: bpId }) => bpId));
+        const blueprintIds = isDesignSystemViewer(roles) ? undefined
+          : new Set(serverBlueprintRegistry(this.app).listSummaries().map(({ id: bpId }) => bpId));
         return {
           viewerKey: id, roles,
           domains: resolvedDomains.map(domain => toPublicDomain(domain, blueprintIds)),
@@ -349,6 +354,7 @@ export class WorkbenchShellPlugin extends Plugin {
       }),
       pending: action('GET', async (_ctx, id, roles, domains) => pendingFor(id, roles, domains, true)),
       search: action('GET', async (ctx, id, roles, domains) => {
+        if (isDesignSystemViewer(roles)) return [];
         const input = z.string().trim().max(100).safeParse(ctx.query?.q ?? '');
         if (!input.success) ctx.throw(400, 'Invalid search query');
         if (!input.data) return [];
@@ -362,7 +368,8 @@ export class WorkbenchShellPlugin extends Plugin {
         const tables = tableOutcome.status === 'fulfilled' ? tableOutcome.value : [];
         return [...tables, ...adapters].slice(0, 32);
       }),
-      preferences: action('POST', async (ctx, id, _roles, domains) => {
+      preferences: action('POST', async (ctx, id, roles, domains) => {
+        if (isDesignSystemViewer(roles)) return ctx.throw(403, 'Read-only role');
         const input = PREF_UPDATE.safeParse(ctx.action?.params?.values);
         if (!input.success) return ctx.throw(400, 'Invalid shell preferences');
         const { favorites, defaultHome, theme } = input.data;

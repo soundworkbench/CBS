@@ -20,6 +20,45 @@ function mount(value = session, location = '/rd') {
   return { view, api, user: userEvent.setup() };
 }
 
+const galleryPath = '/platform/design-system';
+const gallerySession: ShellBootstrap = {
+  ...session, roles: ['design_system_viewer', 'root'], defaultLandingPath: galleryPath,
+  domains: [...session.domains, {
+    id: 'platform', shortName: 'Platform', group: 'enabling', basePath: '/platform',
+    menus: [{ key: 'entities', label: 'Entities', path: '/platform' },
+      { key: 'components', label: '设计系统', path: galleryPath }],
+  }],
+};
+
+it('shows only the gallery in navigation and the switcher and keeps sign-out available', async () => {
+  const { user, api } = mount(gallerySession, galleryPath);
+  expect(el('main article').textContent).toBe('Content');
+  expect(Array.from(document.querySelectorAll('aside a'), a => a.getAttribute('href'))).toEqual([galleryPath]);
+  expect(document.querySelector('.sw-search-trigger, .sw-inbox-trigger')).toBeNull();
+  await user.keyboard('{Control>}k{/Control}');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(api.search).not.toHaveBeenCalled();
+  await user.click(el('.sw-team-switcher'));
+  expect(document.querySelectorAll('.sw-domain-link')).toHaveLength(1);
+  expect(el('.sw-domain-link').getAttribute('href')).toBe(galleryPath);
+  expect(el('.sw-domain-link').textContent).toContain('设计系统');
+  await user.keyboard('{Escape}');
+  await user.click(el('.sw-nav-user'));
+  expect(document.querySelector('.sw-user-menu [data-slot="settings-group"]')).toBeNull();
+  expect(el('.sw-signout')).toBeTruthy();
+});
+
+it('accepts the compatibility route and never mounts business or nested routes', () => {
+  const { view, api } = mount(gallerySession, '/platform/components?tab=ui');
+  expect(el('main article').textContent).toBe('Content');
+  for (const location of ['/platform', '/platform/entities', '/platform/audit', '/platform/components/item',
+    galleryPath + '/other', '/rd', '/hub', '/blueprint/platform']) {
+    view.rerender(<WorkbenchShell session={gallerySession} api={api} location={location}><article>Content</article></WorkbenchShell>);
+    expect(document.querySelector('main article')).toBeNull();
+    expect(el('main .sw-access-denied')).toBeTruthy();
+  }
+});
+
 it('renders one deduplicated inset header and a single-row SidebarFooter user menu', async () => {
   const { user } = mount();
   expect(document.querySelectorAll('.sw-inset-header, .sw-topbar')).toHaveLength(1);
