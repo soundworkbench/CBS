@@ -690,10 +690,6 @@
   transform: scale(0.975);
 }
 
-.sw-rd-root .rd-pd-kpi-value[title] {
-  color: var(--muted-foreground);
-}
-
 .sw-rd-root .rd-pd-gates {
   display: flex;
   flex-wrap: wrap;
@@ -737,26 +733,10 @@
 }
 
 /* Keyframes (Pure GPU Composited) */
-@keyframes rd-pd-ruler-flow {
-  0% { transform: translateX(-110%); }
-  100% { transform: translateX(260%); }
-}
-
-@keyframes rd-pd-ruler-probe {
-  0% { transform: translateX(-110%); opacity: 0.2; }
-  50% { opacity: 0.75; }
-  100% { transform: translateX(260%); opacity: 0.15; }
-}
-
 @keyframes rd-pd-timeline-flow {
   0% { transform: translateY(-100%); opacity: 0.25; }
   50% { opacity: 0.9; }
   100% { transform: translateY(280%); opacity: 0.15; }
-}
-
-@keyframes rd-pd-stage-breathe {
-  0%, 100% { box-shadow: 0 0 0 3px var(--rd-pd-primary-soft); }
-  50% { box-shadow: 0 0 0 6px var(--rd-pd-primary-glow); }
 }
 
 @keyframes rd-pd-btn-sheen {

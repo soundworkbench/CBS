@@ -12,7 +12,7 @@ import { IPD_STANDARD_PDP_NODES } from '../src/shared/ipd/demo';
 import { injectAllWorkbenchApiClients } from '../src/client/api/injectAllApiClients';
 import { matchBomSummary } from '../src/client/plm/PlmCrossLinkCard';
 import { reviewNodeCommentId } from '../src/shared/collab-ops/reviewNode';
-import { buildStageChecklist, buildStageSteps, mapDetailNodeStage, resolveCurrentStageIndex,
+import { buildStageChecklist, buildStageSteps, formatProjectDisplayCode, mapDetailNodeStage, resolveCurrentStageIndex,
   resolveProjectDetailTab, PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS, PROJECT_DETAIL_TAB_GROUPS } from '../src/client/components/projectDetailModel';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
@@ -210,9 +210,11 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
   it('distinguishes self-scoped hours, project totals and failed statistics without duplicating overview KPIs', async () => {
     const first = renderProject({ scope: 'self' });
     await waitFor(() => {
-      expect(first.container.querySelector('[data-kpi="critical-defects"] .rd-pd-kpi-value')?.textContent).toBe('1');
-      expect(first.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
-      expect(first.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-label')?.textContent).toBe('本人累计工时');
+      expect(first.container.querySelector('[data-slot="record-mini-metrics"]')).toBeTruthy();
+      expect(first.container.querySelector('.rd-pd-kpis')).toBeNull();
+      expect(first.container.querySelector('.rd-pd-switcher')).toBeNull();
+      expect(first.container.querySelector('[data-kpi="critical-defects"]')?.textContent).toBe('1');
+      expect(first.container.querySelector('[data-kpi="total-hours"]')?.textContent).toBe('14.5 h');
       expect(first.container.querySelectorAll('[data-overview-kpi]')).toHaveLength(0);
       expect(screen.getAllByText('未结严重缺陷')).toHaveLength(1);
       expect(screen.getAllByText('本人累计工时')).toHaveLength(1);
@@ -232,8 +234,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     second.unmount();
     const third = renderProject({ scope: 'all' });
     await waitFor(() => {
-      expect(third.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
-      expect(third.container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-label')?.textContent).toBe('累计工时');
+      expect(third.container.querySelector('[data-kpi="total-hours"]')?.textContent).toBe('14.5 h');
       expect(third.container.querySelectorAll('[data-overview-kpi]')).toHaveLength(0);
       expect(screen.getAllByText('未结严重缺陷')).toHaveLength(1);
       expect(screen.getAllByText('累计工时')).toHaveLength(1);
@@ -269,11 +270,14 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     });
   });
 
-  it('enforces 7-stage ruler, 8 tabs <= 5 chars, legacy aliases (wbs->tasks, review->reviews), unlinked badge, step collapse defaults, veto block/unlock and real ipdFeishuCardSend dry_run receipt', async () => {
+  it('enforces CBS v2 3-column primitives, 7-stage stepper, team tab migration, focusBanner, related groups, veto block/unlock and real ipdFeishuCardSend dry_run receipt', async () => {
     expect(resolveProjectDetailTab('wbs')).toBe('tasks');
     expect(resolveProjectDetailTab('review')).toBe('reviews');
+    expect(resolveProjectDetailTab('team')).toBe('team');
     expect(resolveProjectDetailTab('bom')).toBe('bom');
     expect(resolveProjectDetailTab('unknown', 'overview')).toBe('overview');
+    expect(formatProjectDisplayCode({ id: '7199774775' })).toBe('PRJ-4775');
+    expect(formatProjectDisplayCode({ id: '7199774775', planningProductCode: 'CRY-2026' })).toBe('CRY-2026');
 
     const feishuSpy = vi.fn();
     const apiClient = makeMockApiClient(feishuSpy);
@@ -299,21 +303,20 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       </div>,
     );
 
-    // 7-stage ruler & 8 tabs (all <= 5 chars)
+    // 7-stage RecordDetailStepper & 6 tab groups (all <= 5 chars)
     expect(PROJECT_DETAIL_STAGES).toHaveLength(7);
-    const ruler = screen.getByRole('group', { name: 'IPD 7阶段推进标尺' });
-    expect(Array.from(ruler.querySelectorAll('.rd-pd-stage-label'), el => el.textContent)).toEqual(
+    const stepper = screen.getByRole('navigation', { name: 'IPD 7阶段推进标尺' });
+    expect(stepper.getAttribute('data-slot')).toBe('record-detail-stepper');
+    expect(Array.from(stepper.querySelectorAll('.sw-rc-lifecycle-label'), el => el.textContent)).toEqual(
       ['立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP']);
-    expect(ruler.querySelectorAll('[data-slot="status-pill"]')).toHaveLength(7);
-    expect(ruler.querySelector('.sw-status-dot')).toBeNull();
-    expect(ruler.querySelector('[data-stage-key="charter"]')?.textContent).toContain('未开始节点 0/0');
-    expect(ruler.querySelector('[data-stage-key="develop"]')?.textContent).toContain('进行中节点 1/3');
-    await waitFor(() => expect(ruler.querySelector('[data-stage-key="develop"]')?.textContent).toContain('有卡点节点 1/3'));
-    expect(PROJECT_DETAIL_TABS).toHaveLength(10);
+    expect(stepper.querySelector('[data-step-id="charter"]')?.textContent).toContain('未开始 0/0');
+    expect(stepper.querySelector('[data-step-id="develop"]')?.textContent).toContain('进行中 1/3');
+    await waitFor(() => expect(stepper.querySelector('[data-step-id="develop"]')?.textContent).toContain('有卡点 1/3'));
+    expect(PROJECT_DETAIL_TABS).toHaveLength(11);
     for (const tab of PROJECT_DETAIL_TABS) {
       expect(tab.label.length).toBeLessThanOrEqual(5);
     }
-    expect(PROJECT_DETAIL_TAB_GROUPS).toHaveLength(5);
+    expect(PROJECT_DETAIL_TAB_GROUPS).toHaveLength(6);
     expect(PROJECT_DETAIL_TAB_GROUPS.find((g) => g.key === 'execution')?.tabs).toEqual([
       'plan', 'tasks', 'requirements', 'timesheet',
     ]);
@@ -322,6 +325,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     }
     expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
       '概览',
+      '团队0',
       '文档',
       '执行',
       '质量',
@@ -329,19 +333,32 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     ]);
     expect(container.querySelector('[data-project-subnav]')).toBeNull();
 
-    // Default overview tab renders explicit 未显式关联产品 badge when no rd_product_project_links exist
+    // v2 primitives: copyable code, 4 quick actions, property group, focusBanner, right rail without duplicate stage progress
+    expect(container.querySelector('[data-slot="record-code-copy"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="record-quick-action"]')).toHaveLength(4);
+    expect(container.querySelector('[data-slot="record-property-group"]')).toBeTruthy();
+    expect(container.querySelector('.rd-pd-switcher')).toBeNull();
+    expect(container.querySelector('[data-project-linked-products="true"]')).toBeNull();
     expect(container.querySelector('[data-project-subview="overview"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-team-card="true"]')).toBeNull();
     await waitFor(() => {
-      expect(container.querySelector('[data-unlinked-product-badge="true"]')?.textContent).toContain('未显式关联产品');
+      expect(container.querySelector('[data-slot="record-focus-banner"]')).toBeTruthy();
     });
+    expect(container.querySelector('.sw-rc-associations h3')?.textContent).toBe('关联与风险');
+    expect(container.querySelector('.sw-rc-associations')?.textContent).not.toContain('阶段进度');
+    expect(container.querySelector('[data-slot="record-related-empty-action"]')?.textContent).toContain('绑定受控产品');
 
-    // Header KPIs & source pill & + 新建任务
+    // Header miniMetrics & sync status & + 新建任务
     expect(screen.getByText('原生项目')).toBeTruthy();
     expect(container.querySelector('[data-project-create-task="true"]')).toBeTruthy();
     await waitFor(() => {
-      expect(container.querySelector('[data-kpi="critical-defects"] .rd-pd-kpi-value')?.textContent).toBe('1');
-      expect(container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
+      expect(container.querySelector('[data-kpi="critical-defects"]')?.textContent).toBe('1');
+      expect(container.querySelector('[data-kpi="total-hours"]')?.textContent).toBe('14.5 h');
     });
+
+    // Switch to team tab -> renders ProjectTeamConfigCard
+    fireEvent.click(container.querySelector('[data-project-tab-group="team"]')!);
+    expect(container.querySelector('[data-project-subview="team"]')).toBeTruthy();
 
     // Switch to quality group -> reviews sub-tab for checklist, TrGatePanel, PlmTrReadinessCard & Feishu dry_run
     fireEvent.click(container.querySelector('[data-project-tab-group="quality"]')!);
@@ -485,7 +502,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
         />
       </div>,
     );
-    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '文档', '执行', '质量', '工程']);
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '团队0', '文档', '执行', '质量', '工程']);
     expect(first.container.querySelector('[data-project-tab-group="execution"]')?.getAttribute('aria-selected')).toBe('true');
     expect(first.container.querySelector('[data-project-subtab="tasks"]')?.getAttribute('data-active')).toBe('true');
     expect(first.container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
@@ -663,14 +680,14 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(window.location.pathname).toBe('/plm/ipd/projects');
   });
 
-  it('includes unified motion easing, GPU light-flow animations, and prefers-reduced-motion disablement without legacy sheet overrides, !important, or hex colors', () => {
+  it('includes unified motion easing, GPU light-flow animations, and prefers-reduced-motion disablement without legacy ruler/kpi/sheet overrides, !important, or hex colors', () => {
     const projectDetailCss = ['project-header', 'project-detail'].map(file =>
       readFileSync(path.resolve(__dirname, '../src/client/styles/' + file + '.css'), 'utf8'),
     ).join('\n');
-    expect(projectDetailCss).toContain('repeat(var(--stage-count, 7), minmax(96px, 1fr))');
-    expect(projectDetailCss).toContain('min-width: calc(var(--stage-count, 7) * 96px);');
+    expect(projectDetailCss).not.toContain('.rd-pd-ruler');
+    expect(projectDetailCss).not.toContain('.rd-pd-kpis');
+    expect(projectDetailCss).not.toContain('.rd-pd-switcher');
     expect(projectDetailCss).toContain('cubic-bezier(0.22, 1, 0.36, 1)');
-    expect(projectDetailCss).toContain('@keyframes rd-pd-ruler-flow');
     expect(projectDetailCss).toContain('@keyframes rd-pd-timeline-flow');
     expect(projectDetailCss).toContain('@keyframes rd-pd-btn-sheen');
     expect(projectDetailCss).not.toContain('rd-pd-node-sheet');

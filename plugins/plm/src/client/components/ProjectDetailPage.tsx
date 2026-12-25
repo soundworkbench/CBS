@@ -2,23 +2,38 @@ import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import projectHeaderCss from '../styles/project-header.css?raw';
 import projectPanelCss from '../styles/project-detail.css?raw';
 import type { RdSnapshotResponse } from '../../shared/types';
-import { Check, ChevronLeft, Pencil, Plus, RefreshCw, ShieldCheck, Star } from 'lucide-react';
+import { ChevronLeft, ClipboardCheck, Pencil, Plus, Star, Users } from 'lucide-react';
 import { invalidateSwr, pages } from '../api/routeCache';
-import { PROJECT_DETAIL_TAB_GROUPS, detailStageSummaries, type ProjectDetailTabAlias, type ProjectDetailTabKey } from './projectDetailModel';
+import {
+  PRODUCT_VERSION_TRACK_LABELS,
+  PROJECT_DETAIL_TAB_GROUPS,
+  detailStageSummaries,
+  formatProjectDisplayCode,
+  type ProjectDetailStageKey,
+  type ProjectDetailTabAlias,
+  type ProjectDetailTabKey,
+} from './projectDetailModel';
 import { useProjectDetail } from './useProjectDetail';
 import { preloadProjectDetailPanelTab, ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectEditDrawer } from './ProjectEditDrawer';
 import { extractSnapshotMemberNames } from './projectMemberNames';
 import type { APIClientLike } from '@nocobase/client';
-import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
-  PropertyGrid,
   RecordDetailLayout,
-  RelatedRecordsSection,
+  RecordDetailStepper,
+  RecordFocusBanner,
+  RecordPropertyGroup,
+  RecordQuickActions,
+  RecordRelatedGroup,
+  type RecordDetailStep,
+  type RecordDetailStepStatus,
   type RecordDetailTab,
+  type RecordMiniMetricItem,
+  type RecordQuickActionItem,
+  type RecordRelatedItem,
 } from '@soundworkbench/workbench-kit';
 import { refreshSnapshot } from '../api/overviewCache';
-import { RdSelect } from '../ui/RdSelect';
 import type { PlmTabKey } from '../plm/PlmView';
 import type { WorkbenchCurrentUser } from './useWorkbenchRouter';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
@@ -74,15 +89,16 @@ function ProjectDetail(props: ProjectDetailPageProps) {
   const model = useProjectDetail(props);
   const {
     project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer,
-    editDrawerOpen, setEditDrawerOpen, detailStages, currentStageIndex, activeStageMeta, setSelectedStageKey,
-    activeTab, activeTabGroup, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey,
-    sheetOpen, setSheetOpen, setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt,
+    editDrawerOpen, setEditDrawerOpen, detailStages, activeStageMeta, setSelectedStageKey,
+    activeTab, activeTabGroup, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope,
+    teamConfiguredCount, teamTotalRoles, linkedProducts, linkedProductsLoading, checklist,
+    setGateKey, sheetOpen, setSheetOpen, setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt,
     setFeishuError, loadProjectDetailData, selectedNode, selectedNodeDetail, openInDocsTab,
-    projectId, snapshot, apiClient, onBack, onSwitchProject, onDataChanged, onToast,
+    projectId, snapshot, apiClient, onBack, onDataChanged, onToast,
   } = model;
   const rootRef = useRef<HTMLElement | null>(null);
   const summaries = useMemo(
-    () => project ? detailStageSummaries(project, workflowNodes, ipdDetail) : [],
+    () => (project ? detailStageSummaries(project, workflowNodes, ipdDetail) : []),
     [project, workflowNodes, ipdDetail],
   );
   const fallbackMembers = useMemo(() => extractSnapshotMemberNames(snapshot), [snapshot]);
@@ -92,8 +108,28 @@ function ProjectDetail(props: ProjectDetailPageProps) {
     if (!root) return;
     const backBtn = root.querySelector<HTMLButtonElement>('.sw-rc-identity button');
     if (backBtn) backBtn.setAttribute('data-project-back', 'true');
+
+    const quickBar = root.querySelector<HTMLElement>('[data-slot="record-quick-actions"]');
+    if (quickBar) {
+      const createBtn = quickBar.querySelector<HTMLButtonElement>('button[aria-label="新建任务"]');
+      if (createBtn && canEditProject) createBtn.setAttribute('data-project-create-task', 'true');
+      const editBtn = quickBar.querySelector<HTMLButtonElement>('button[aria-label="编辑项目"]');
+      if (editBtn && canEditProject) editBtn.setAttribute('data-project-edit', 'true');
+    }
+
+    for (const stepEl of root.querySelectorAll<HTMLElement>('[data-slot="record-detail-step"]')) {
+      const stepId = stepEl.getAttribute('data-step-id');
+      const stepBtn = stepEl.querySelector<HTMLButtonElement>('button');
+      if (stepId && stepBtn) {
+        stepBtn.setAttribute('data-stage-key', stepId);
+        stepBtn.setAttribute('aria-pressed', stepId === activeStageMeta.key ? 'true' : 'false');
+      }
+    }
+
     for (const group of PROJECT_DETAIL_TAB_GROUPS) {
-      const trigger = root.querySelector<HTMLButtonElement>(`.sw-rc-activity [data-slot="tabs-trigger"][data-value="${group.key}"]`);
+      const trigger = root.querySelector<HTMLButtonElement>(
+        `.sw-rc-activity [data-slot="tabs-trigger"][data-value="${group.key}"]`,
+      );
       if (trigger) {
         trigger.setAttribute('data-project-tab-group', group.key);
         if (group.tabs.length === 1 && group.tabs[0]) {
@@ -109,7 +145,16 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         else activeEl.blur();
       }
     }
-  }, [project?.id, activeTab, activeTabGroup]);
+  }, [
+    project?.id,
+    activeTab,
+    activeTabGroup,
+    activeStageMeta.key,
+    canEditProject,
+    detailStages.length,
+    sendingFeishu,
+    togglingId,
+  ]);
 
   if (!project) {
     return (
@@ -131,6 +176,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
     );
   }
 
+  const displayCode = formatProjectDisplayCode(project, ipdDetail);
   const pdtManager =
     (project.localEditedFields?.includes('lpdt_role_code') ? project.lpdtRoleCode || '待分配' : null) ||
     roadmapItem?.owner ||
@@ -154,160 +200,294 @@ function ProjectDetail(props: ProjectDetailPageProps) {
           ? 'quiet'
           : 'info';
 
-  const projectOptions = snapshot.projects
-    .filter((p) => !p.tst || p.id === project.id)
-    .map((p) => ({ value: p.id, label: p.n }));
   const isOverdue = Boolean(project.rel && !project.fin && projectCategory !== '已结项' && project.od > 0);
-  const alertCount = (criticalOpenCount ?? 0) + (isOverdue ? 1 : 0);
+  const alertCount =
+    (criticalOpenCount ?? 0) + (isOverdue ? 1 : 0) + (checklist.vetoBlockedCount > 0 ? 1 : 0);
 
-  const stageRuler = (
-    <div className="rd-pd-ruler-wrap">
-      <div
-        className="rd-pd-ruler"
-        role="group"
-        aria-label={`IPD ${detailStages.length}阶段推进标尺`}
-        data-stage-count={detailStages.length}
-        style={{ '--stage-count': detailStages.length } as React.CSSProperties}
-      >
-        {detailStages.map((stage, idx) => {
-          const summary = summaries[idx] ?? { key: stage.key, stage: stage.label, tone: 'quiet' as const, label: '未开始', done: 0, total: 0 };
-          const stageState = summary.tone === 'ok' ? 'done' : idx === currentStageIndex ? 'current' : 'upcoming';
-          const connectorState = stageState === 'current' ? 'probing' : stageState;
-          const isSelected = stage.key === activeStageMeta.key;
-          return (
-            <div className="rd-pd-stage-cell" key={stage.key}>
-              {idx < detailStages.length - 1 && (
-                <span
-                  className="rd-pd-stage-connector"
-                  data-state={connectorState}
-                  aria-hidden="true"
-                />
-              )}
-              <button
-                type="button"
-                className="rd-pd-stage-btn"
-                disabled={sendingFeishu || !!togglingId}
-                data-stage-key={stage.key}
-                data-stage-state={stageState}
-                data-selected={isSelected ? 'true' : 'false'}
-                aria-pressed={isSelected}
-                onClick={() => {
-                  setSelectedStageKey(stage.key);
-                  setGateKey(undefined);
-                  setFeishuReceipt(null);
-                  setFeishuError(null);
-                }}
-              >
-                <span className="rd-pd-stage-node" aria-hidden="true">
-                  {stageState === 'done' ? <Check size={13} strokeWidth={2.5} /> : idx + 1}
-                </span>
-                <span className="rd-pd-stage-label">{stage.label}</span>
-                <StatusPill tone={summary.tone}>{summary.label}</StatusPill>
-                <span className="rd-pd-stage-count">节点 {summary.done}/{summary.total}</span>
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+  const readinessPct =
+    checklist.totalCount > 0 ? Math.round((checklist.passedCount / checklist.totalCount) * 100) : null;
+  const stageMetricLabel =
+    readinessPct != null ? `${activeStageMeta.shortLabel} · ${readinessPct}%` : activeStageMeta.label;
 
-  const detailTabs: RecordDetailTab[] = PROJECT_DETAIL_TAB_GROUPS.map((group) => ({
-    id: group.key,
-    label: group.label,
-    content: activeTabGroup.key === group.key
-      ? <ProjectDetailPanel project={project} linkedPartCode={linkedPartCode} model={model} />
-      : null,
-  }));
+  const syncStatusLabel = isNative
+    ? '原生项目'
+    : project.localEditedFields && project.localEditedFields.length > 0
+      ? '飞书同步 · 已本地修改'
+      : '飞书同步';
+
+  const quickActionItems: RecordQuickActionItem[] = canEditProject
+    ? [
+        {
+          id: 'create-task',
+          label: '新建任务',
+          icon: <Plus size={15} aria-hidden="true" />,
+          tone: 'accent',
+          onClick: () => {
+            setActiveTab('tasks');
+            setCreateRequest((n) => n + 1);
+          },
+        },
+        {
+          id: 'reviews',
+          label: '发起评审',
+          icon: <ClipboardCheck size={15} aria-hidden="true" />,
+          active: activeTab === 'reviews',
+          onClick: () => setActiveTab('reviews'),
+        },
+        {
+          id: 'team',
+          label: '配团队',
+          icon: <Users size={15} aria-hidden="true" />,
+          active: activeTab === 'team',
+          onClick: () => setActiveTab('team'),
+        },
+        {
+          id: 'edit-project',
+          label: '编辑项目',
+          icon: <Pencil size={15} aria-hidden="true" />,
+          onClick: () => setEditDrawerOpen(true),
+        },
+      ]
+    : [
+        {
+          id: 'reviews',
+          label: '发起评审',
+          icon: <ClipboardCheck size={15} aria-hidden="true" />,
+          active: activeTab === 'reviews',
+          onClick: () => setActiveTab('reviews'),
+        },
+        {
+          id: 'team',
+          label: '配团队',
+          icon: <Users size={15} aria-hidden="true" />,
+          active: activeTab === 'team',
+          onClick: () => setActiveTab('team'),
+        },
+      ];
+
+  const miniMetrics: RecordMiniMetricItem[] = [
+    {
+      id: 'critical-defects',
+      label: '未结严重缺陷',
+      value: (
+        <span
+          data-kpi="critical-defects"
+          title={criticalOpenCount === null ? '缺陷数据加载失败' : undefined}
+        >
+          {criticalOpenCount ?? '—'}
+        </span>
+      ),
+      tone: (criticalOpenCount ?? 0) > 0 ? 'danger' : 'default',
+    },
+    {
+      id: 'total-hours',
+      label: hoursScope === 'self' ? '本人累计工时' : '累计工时',
+      value: (
+        <span
+          data-kpi="total-hours"
+          title={totalHours === null ? '工时数据加载失败' : undefined}
+        >
+          {totalHours == null ? '—' : `${totalHours} h`}
+        </span>
+      ),
+    },
+  ];
 
   const detailProperties = [
     {
-      id: 'project-switch',
-      title: '切换项目',
+      id: 'project-core-props',
+      title: '核心属性',
       content: (
-        <div className="rd-pd-switcher">
-          <RdSelect
-            aria-label="快速切换研发项目"
-            value={project.id}
-            onValueChange={(nextId) => {
-              if (nextId && nextId !== project.id) onSwitchProject(nextId);
-            }}
-            options={projectOptions}
-          />
-        </div>
-      ),
-    },
-    {
-      id: 'project-meta',
-      title: '项目摘要',
-      content: (
-        <PropertyGrid
-          columns={1}
+        <RecordPropertyGroup
           items={[
             { id: 'manager', label: '项目经理', value: pdtManager },
-            { id: 'part', label: '关联料号', value: linkedPartCode ?? '待关联', mono: Boolean(linkedPartCode) },
             { id: 'release', label: '计划发布日', value: releaseDate, tabular: true },
-            { id: 'stage', label: '当前阶段', value: activeStageMeta.label },
+            {
+              id: 'core-team',
+              label: '核心团队',
+              value: `已配 ${teamConfiguredCount}/${teamTotalRoles} 角色 · 点此配置`,
+              editable: true,
+              editLabel: '配置项目核心团队',
+              onEdit: () => setActiveTab('team'),
+            },
+            {
+              id: 'sync-status',
+              label: '飞书同步状态',
+              value: (
+                <span
+                  data-project-source={isNative ? 'native' : 'meegle'}
+                  data-project-local-edited={project.localEditedFields?.length ? 'true' : 'false'}
+                >
+                  {syncStatusLabel}
+                </span>
+              ),
+            },
           ]}
         />
       ),
     },
+  ];
+
+  const stepperSteps: RecordDetailStep[] = detailStages.map((stage, idx) => {
+    const summary = summaries[idx] ?? {
+      key: stage.key,
+      stage: stage.label,
+      tone: 'quiet' as const,
+      label: '未开始',
+      done: 0,
+      total: 0,
+    };
+    const status: RecordDetailStepStatus =
+      stage.key === activeStageMeta.key
+        ? summary.tone === 'danger'
+          ? 'blocked'
+          : 'current'
+        : summary.tone === 'ok'
+          ? 'completed'
+          : summary.tone === 'danger'
+            ? 'blocked'
+            : 'upcoming';
+    return {
+      id: stage.key,
+      label: stage.label,
+      meta: `${summary.label} ${summary.done}/${summary.total}`,
+      status,
+    };
+  });
+
+  const overviewFocusBanner = (() => {
+    if (activeTab !== 'overview') return undefined;
+    if (checklist.vetoBlockedCount > 0) {
+      return (
+        <RecordFocusBanner
+          tone="danger"
+          title={`${activeStageMeta.shortLabel}阶段存在 ${checklist.vetoBlockedCount} 项一票否决未通过`}
+          description="请先在评审清单完成阻断项核验，再发起阶段评审。"
+          actionLabel="前往评审"
+          onAction={() => setActiveTab('reviews')}
+        />
+      );
+    }
+    if (!linkedProductsLoading && linkedProducts.length === 0) {
+      return (
+        <RecordFocusBanner
+          tone="warn"
+          title="尚未显式绑定目标受控产品"
+          description="请在工程 BOM 中显式绑定受控产品与目标版本，以便打通料号与评审就绪度。"
+          actionLabel="前往 BOM 绑定"
+          onAction={() => setActiveTab('bom')}
+        />
+      );
+    }
+    if (isOverdue) {
+      return (
+        <RecordFocusBanner
+          tone="warn"
+          title={`当前项目已延期 ${project.od} 天`}
+          description={`计划发布日为 ${releaseDate}，建议尽快核查关键路径节点排期。`}
+          actionLabel="查看计划"
+          onAction={() => setActiveTab('plan')}
+        />
+      );
+    }
+    return undefined;
+  })();
+
+  const detailTabs: RecordDetailTab[] = PROJECT_DETAIL_TAB_GROUPS.map((group) => ({
+    id: group.key,
+    label: group.label,
+    count: group.key === 'team' ? teamConfiguredCount : undefined,
+    content:
+      activeTabGroup.key === group.key ? (
+        <ProjectDetailPanel project={project} linkedPartCode={linkedPartCode} model={model} />
+      ) : null,
+  }));
+
+  const riskSignalItems: RecordRelatedItem[] = [];
+  if (checklist.vetoBlockedCount > 0) {
+    riskSignalItems.push({
+      id: 'signal-veto',
+      title: `${activeStageMeta.shortLabel}一票否决未通过`,
+      meta: `${checklist.vetoBlockedCount} 项阻断需清零`,
+      status: <StatusPill tone="danger">阻断</StatusPill>,
+      onClick: () => setActiveTab('reviews'),
+    });
+  }
+  if (isOverdue) {
+    riskSignalItems.push({
+      id: 'signal-overdue',
+      title: `项目延期 ${project.od} 天`,
+      meta: `计划发布日 ${releaseDate}`,
+      status: <StatusPill tone="warn">延期</StatusPill>,
+      onClick: () => setActiveTab('plan'),
+    });
+  }
+  if ((criticalOpenCount ?? 0) > 0) {
+    riskSignalItems.push({
+      id: 'signal-defects',
+      title: `${criticalOpenCount} 项未结严重缺陷`,
+      meta: '点击查看问题列表',
+      status: <StatusPill tone="danger">严重</StatusPill>,
+      onClick: () => setActiveTab('issues'),
+    });
+  }
+
+  const productBomItems: RecordRelatedItem[] = linkedProducts.map((entry) => ({
+    id: `linked-${entry.link.id}`,
+    code: entry.product.product_code,
+    title: entry.product.display_name,
+    meta: entry.targetVersion
+      ? `目标版本 ${entry.targetVersion.version_code}（${
+          PRODUCT_VERSION_TRACK_LABELS[entry.targetVersion.version_track] ??
+          entry.targetVersion.version_track
+        }）`
+      : '目标版本待绑定',
+    status: entry.link.is_primary ? <StatusPill tone="info">主交付</StatusPill> : undefined,
+    onClick: () => props.onNavigateToPlm({ productId: entry.product.product_code, tab: 'products' }),
+  }));
+
+  const qualityHoursItems: RecordRelatedItem[] = [
     {
-      id: 'project-kpis',
-      title: '关键指标',
-      content: (
-        <div className="rd-pd-kpis min-w-0">
-          <div className="rd-pd-kpi min-w-0" data-kpi="critical-defects">
-            <span className="rd-pd-kpi-label">未结严重缺陷</span>
-            <span
-              className="rd-pd-kpi-value"
-              title={criticalOpenCount === null ? '缺陷数据加载失败' : undefined}
-              data-danger={(criticalOpenCount ?? 0) > 0 ? 'true' : 'false'}
-            >
-              {criticalOpenCount ?? '—'}
-            </span>
-          </div>
-          <div className="rd-pd-kpi min-w-0" data-kpi="total-hours">
-            <span className="rd-pd-kpi-label">{hoursScope === 'self' ? '本人累计工时' : '累计工时'}</span>
-            <span className="rd-pd-kpi-value" title={totalHours === null ? '工时数据加载失败' : undefined}>
-              {totalHours == null ? '—' : `${totalHours} h`}
-            </span>
-          </div>
-        </div>
+      id: 'quick-defects',
+      title: '严重缺陷',
+      meta:
+        criticalOpenCount === null
+          ? '缺陷数据加载失败'
+          : criticalOpenCount === 0
+            ? '当前无未结严重缺陷'
+            : '点击核查严重缺陷',
+      status: (
+        <StatusPill tone={(criticalOpenCount ?? 0) > 0 ? 'danger' : 'quiet'}>
+          {criticalOpenCount ?? '—'}
+        </StatusPill>
       ),
+      onClick: () => setActiveTab('issues'),
+    },
+    {
+      id: 'quick-hours',
+      title: hoursScope === 'self' ? '本人工时' : '项目工时',
+      meta: totalHours === null ? '工时数据加载失败' : '点击查看工时明细',
+      status: <StatusPill tone="quiet">{totalHours == null ? '—' : `${totalHours} h`}</StatusPill>,
+      onClick: () => setActiveTab('timesheet'),
     },
   ];
 
   const relatedPanel = (
     <>
-      <RelatedRecordsSection
-        title="关联产品"
-        count={linkedPartCode ? 1 : 0}
-        emptyText="暂未关联产品料号"
-        items={linkedPartCode ? [{
-          id: `part-${linkedPartCode}`,
-          title: `料号 ${linkedPartCode}`,
-          meta: '查看工程 BOM 与 PLM 视图',
-          onClick: () => props.onNavigateToPlm({ productId: linkedPartCode, tab: 'products' }),
-        }] : []}
+      <RecordRelatedGroup
+        title="实时阻断与风险信号"
+        items={riskSignalItems}
+        emptyText="当前无阻断或延期风险"
       />
-      <RelatedRecordsSection
-        title="阶段进度"
-        count={summaries.length}
-        emptyText="暂无阶段节点"
-        items={summaries.map((s) => ({
-          id: `stage-${s.key}`,
-          title: s.stage,
-          meta: `节点 ${s.done}/${s.total}`,
-          status: { label: s.label, tone: s.tone },
-          onClick: () => {
-            setSelectedStageKey(s.key);
-            setGateKey(undefined);
-            setFeishuReceipt(null);
-            setFeishuError(null);
-          },
-        }))}
+      <RecordRelatedGroup
+        title="目标受控产品与 BOM"
+        items={productBomItems}
+        actionLabel="管理 BOM"
+        onAction={() => setActiveTab('bom')}
+        emptyActionLabel="绑定受控产品"
+        onEmptyAction={() => setActiveTab('bom')}
       />
+      <RecordRelatedGroup title="质量与工时速览" items={qualityHoursItems} />
     </>
   );
 
@@ -319,30 +499,20 @@ function ProjectDetail(props: ProjectDetailPageProps) {
       data-project-source={isNative ? 'native' : 'meegle'}
     >
       <RecordDetailLayout
-        code={project.id}
+        code={displayCode}
+        copyableCode
+        onCopyCode={async (code) => {
+          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+            await navigator.clipboard.writeText(code);
+          }
+          onToast?.(`已复制编号 ${code}`);
+        }}
         title={project.n}
         backLabel="项目"
         onBack={onBack}
         subtitle={
           <div className="rd-pd-title-row">
-            <span
-              className="rd-pd-source-pill"
-              data-project-source={isNative ? 'native' : 'meegle'}
-              data-project-local-edited={project.localEditedFields?.length ? 'true' : 'false'}
-            >
-              {isNative ? (
-                <ShieldCheck size={12} aria-hidden="true" />
-              ) : (
-                <RefreshCw size={12} aria-hidden="true" />
-              )}
-              <span>
-                {isNative
-                  ? '原生项目'
-                  : project.localEditedFields && project.localEditedFields.length > 0
-                    ? '飞书同步 · 已本地修改'
-                    : '飞书同步'}
-              </span>
-            </span>
+            {project.ln && <span>{project.ln}</span>}
             {project.lv === '公司级' && (
               <StatusPill tone="warn" data-project-company-priority="true">
                 <Star size={11} fill="currentColor" aria-hidden="true" style={{ marginRight: 3 }} />
@@ -359,31 +529,25 @@ function ProjectDetail(props: ProjectDetailPageProps) {
             {isOverdue && <StatusPill tone="danger">延期 {project.od} 天</StatusPill>}
           </div>
         }
-        metric={activeStageMeta.label}
-        actions={canEditProject ? (
-          <>
-            <Button
-              size="sm"
-              variant="outline"
-              data-project-edit="true"
-              onClick={() => setEditDrawerOpen(true)}
-            >
-              <Pencil size={13} aria-hidden="true" />
-              <span>编辑项目</span>
-            </Button>
-            <Button
-              size="sm"
-              className="rd-pd-press"
-              data-project-create-task="true"
-              onClick={() => { setActiveTab('tasks'); setCreateRequest(n => n + 1); }}
-            >
-              <Plus size={14} aria-hidden="true" />
-              <span>新建任务</span>
-            </Button>
-          </>
-        ) : undefined}
+        metric={stageMetricLabel}
+        actions={<RecordQuickActions items={quickActionItems} />}
+        miniMetrics={miniMetrics}
         properties={detailProperties}
-        composer={stageRuler}
+        lifecycleBar={
+          <RecordDetailStepper
+            steps={stepperSteps}
+            currentStepId={activeStageMeta.key}
+            aria-label={`IPD ${detailStages.length}阶段推进标尺`}
+            readonly={sendingFeishu || Boolean(togglingId)}
+            onSelectStep={(stepId) => {
+              setSelectedStageKey(stepId as ProjectDetailStageKey);
+              setGateKey(undefined);
+              setFeishuReceipt(null);
+              setFeishuError(null);
+            }}
+          />
+        }
+        focusBanner={overviewFocusBanner}
         tabs={detailTabs}
         activeTab={activeTabGroup.key}
         onTabChange={(groupKey) => {
@@ -394,6 +558,8 @@ function ProjectDetail(props: ProjectDetailPageProps) {
             if (nextTab !== 'tasks') setCreateRequest(0);
           }
         }}
+        rightTitle="关联与风险"
+        rightCollapsible
         related={relatedPanel}
         alertCount={alertCount}
       />
@@ -411,7 +577,10 @@ function ProjectDetail(props: ProjectDetailPageProps) {
           !canEditNodes &&
           !(canEditProject && (selectedNodeDetail?.syncedEditable || selectedNodeDetail?.source === 'native'))
         }
-        canEditNode={(canEditNodes || (canEditProject && selectedNodeDetail?.source === 'native')) && selectedNodeDetail?.source !== 'meegle'}
+        canEditNode={
+          (canEditNodes || (canEditProject && selectedNodeDetail?.source === 'native')) &&
+          selectedNodeDetail?.source !== 'meegle'
+        }
         canEditSchedule={
           canEditProject &&
           (canEditNodes ||
@@ -445,16 +614,20 @@ function ProjectDetail(props: ProjectDetailPageProps) {
             await loadProjectDetailData(undefined, true);
             await onDataChanged?.();
           }}
-          onDeleted={viewer?.roles.some(r => ['root', 'admin', 'rd_admin'].includes(r)) ? async () => {
-            setEditDrawerOpen(false);
-            invalidateSwr('project:');
-            pages.tasks.invalidate(viewer);
-            pages.issues.invalidate(viewer);
-            onBack();
-            if (apiClient) await refreshSnapshot(viewer, apiClient, true).catch(() => undefined);
-            await onDataChanged?.();
-            onToast?.('项目已删除');
-          } : undefined}
+          onDeleted={
+            viewer?.roles.some((r) => ['root', 'admin', 'rd_admin'].includes(r))
+              ? async () => {
+                  setEditDrawerOpen(false);
+                  invalidateSwr('project:');
+                  pages.tasks.invalidate(viewer);
+                  pages.issues.invalidate(viewer);
+                  onBack();
+                  if (apiClient) await refreshSnapshot(viewer, apiClient, true).catch(() => undefined);
+                  await onDataChanged?.();
+                  onToast?.('项目已删除');
+                }
+              : undefined
+          }
           onSaved={async () => {
             setEditDrawerOpen(false);
             invalidateSwr('project:');

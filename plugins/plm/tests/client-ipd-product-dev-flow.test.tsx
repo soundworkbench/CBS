@@ -205,11 +205,9 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
       );
     });
 
-    const ruler6 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
-    expect(ruler6?.getAttribute('data-stage-count')).toBe('6');
-    expect(ruler6?.style.getPropertyValue('--stage-count')).toBe('6');
-    expect(ruler6?.getAttribute('aria-label')).toBe('IPD 6阶段推进标尺');
-    expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(6);
+    const stepper6 = container.querySelector('[data-slot="record-detail-stepper"]') as HTMLElement | null;
+    expect(stepper6?.getAttribute('aria-label')).toBe('IPD 6阶段推进标尺');
+    expect(container.querySelectorAll('[data-slot="record-detail-step"]')).toHaveLength(6);
 
     // L3 children are collapsed by default; parent summary node is visible
     expect(container.querySelector('[data-task-node="node_6_1"]')).not.toBeNull();
@@ -282,11 +280,9 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
         />,
       );
     });
-    const ruler7 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
-    expect(ruler7?.getAttribute('data-stage-count')).toBe('7');
-    expect(ruler7?.style.getPropertyValue('--stage-count')).toBe('7');
-    expect(ruler7?.getAttribute('aria-label')).toBe('IPD 7阶段推进标尺');
-    expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(7);
+    const stepper7 = container.querySelector('[data-slot="record-detail-stepper"]') as HTMLElement | null;
+    expect(stepper7?.getAttribute('aria-label')).toBe('IPD 7阶段推进标尺');
+    expect(container.querySelectorAll('[data-slot="record-detail-step"]')).toHaveLength(7);
 
     // 3. 5-stage software template renders dynamic 5-column ruler
     await act(async () => {
@@ -303,11 +299,9 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
         />,
       );
     });
-    const ruler5 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
-    expect(ruler5?.getAttribute('data-stage-count')).toBe('5');
-    expect(ruler5?.style.getPropertyValue('--stage-count')).toBe('5');
-    expect(ruler5?.getAttribute('aria-label')).toBe('IPD 5阶段推进标尺');
-    expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(5);
+    const stepper5 = container.querySelector('[data-slot="record-detail-stepper"]') as HTMLElement | null;
+    expect(stepper5?.getAttribute('aria-label')).toBe('IPD 5阶段推进标尺');
+    expect(container.querySelectorAll('[data-slot="record-detail-step"]')).toHaveLength(5);
 
     // 4. 8-stage CBB template renders dynamic 8-column ruler
     await act(async () => {
@@ -324,11 +318,9 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
         />,
       );
     });
-    const ruler8 = container.querySelector('.rd-pd-ruler') as HTMLElement | null;
-    expect(ruler8?.getAttribute('data-stage-count')).toBe('8');
-    expect(ruler8?.style.getPropertyValue('--stage-count')).toBe('8');
-    expect(ruler8?.getAttribute('aria-label')).toBe('IPD 8阶段推进标尺');
-    expect(container.querySelectorAll('.rd-pd-stage-cell')).toHaveLength(8);
+    const stepper8 = container.querySelector('[data-slot="record-detail-stepper"]') as HTMLElement | null;
+    expect(stepper8?.getAttribute('aria-label')).toBe('IPD 8阶段推进标尺');
+    expect(container.querySelectorAll('[data-slot="record-detail-step"]')).toHaveLength(8);
   });
 
   it('ProjectsView renders mixed 6-stage and 7-stage projects with zero TypeError, aligns 发布MP, switches to weekly/board, and opens reviews', async () => {
