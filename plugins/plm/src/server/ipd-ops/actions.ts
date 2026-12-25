@@ -46,6 +46,7 @@ import { listIpdReviewCriteria, listIpdReviewFlows } from './reviews-service';
 import { convertIpdRiskToTask } from './risk-conversion';
 import { createIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
 import { getIpdScheduleWeeklyLoad } from './schedule-service';
+import { getRdDashboard } from './rd-dashboard-service';
 import { createIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
 import { runIssueDueReminders } from './issue-due-reminders';
 import { getWorkItemHistory } from './work-item-history';
@@ -187,6 +188,19 @@ export function createIpdOpsActions(
     ...createDeleteActions(db, handleIpdOpsActionError),
     ...createLinkActions(db),
     ...createComplaintActions(db, handleIpdOpsActionError),
+    ipdRdDashboard: async (ctx, next) => {
+      try {
+        const roles = await requireIpdWave2aRole(ctx, db, 'ipd.read', '研发看板', 'FORBIDDEN_READ_ROLE');
+        const user = ctx.state.currentUser!;
+        sendJson(ctx, await getRdDashboard(db, {
+          module: ctx.action?.params?.module ?? ctx.request?.query?.module,
+          productLine: ctx.action?.params?.productLine ?? ctx.request?.query?.productLine,
+        }, { userId: String(user.id), roles, displayName: user.nickname || user.username }));
+      } catch (error) {
+        handleIpdOpsActionError(ctx, error);
+      }
+      await next();
+    },
     // ---- Unified WBS Tasks ----
     ipdTasksList: async (ctx, next) => {
       try {

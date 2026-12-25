@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Lock } from 'lucide-react';
 import {
   dictionaries, systemDictionaries, headings, ledgers, locked, modules, PMO_MANAGEABLE_CONFIG_MODULES, tones, widths,
   type AdminData, type Column, type Config, type Dictionary, type Layout, type Ledger, type Module, type Option,
-  type Policy, type PolicySettings,
+  type Policy, type PolicySettings, type RdDashboardPolicy,
 } from '../../shared/adminConfig';
 import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
@@ -63,6 +63,41 @@ const styles = `
 `;
 const panel = 'rd-config-panel';
 const row = 'rd-config-row';
+
+const dashboardInputs = {
+  criticalIssueStayDays: ['致命问题升级天数', 365],
+  majorIssueStayDays: ['严重问题升级天数', 365],
+  reviewSignoffOverdueHours: ['评审会签超期小时数', 365 * 24],
+  riskStaleDays: ['高风险未更新天数', 365],
+  testExitPassRatePct: ['测试准出通过率（%）', 100],
+  capacityIdlePct: ['空闲负载下限（%）', 100],
+} satisfies Record<Exclude<keyof RdDashboardPolicy, 'planRateOnlyInProgress'>, [string, number]>;
+
+function DashboardSettings({ value, save }: {
+  value: RdDashboardPolicy;
+  save: (action: 'save' | 'reset', value?: RdDashboardPolicy) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(value);
+  return <section className={panel}>
+    <h3 className="font-medium">{modules.rd_dashboard_policy}</h3>
+    <label className={row + ' my-3'}>
+      <Switch checked={draft.planRateOnlyInProgress}
+        onCheckedChange={checked => setDraft({ ...draft, planRateOnlyInProgress: checked })} />
+      计划完成率与预警仅统计进行中项目
+    </label>
+    {keys(dashboardInputs).map(key => <label className={row + ' my-2'} key={key}>
+      {dashboardInputs[key][0]}
+      <Input type="number" min={1} max={dashboardInputs[key][1]} step={1} value={draft[key] || ''}
+        onChange={event => setDraft({ ...draft, [key]: Number(event.target.value) })} />
+    </label>)}
+    <div className={row}>
+      <Button variant="outline" onClick={() => void save('reset')}>恢复看板默认值</Button>
+      <Button disabled={keys(dashboardInputs).some(key => !Number.isInteger(draft[key]) ||
+        draft[key] < 1 || draft[key] > dashboardInputs[key][1])}
+        onClick={() => void save('save', draft)}>保存看板阈值</Button>
+    </div>
+  </section>;
+}
 const tabs = {
   columns: '台账列配置',
   dictionary: '下拉字典',
@@ -282,7 +317,11 @@ export function ConfigCenter() {
         escalationVersion={data.versions.escalation_policy ?? 0}
         busy={busy}
         onSavePolicy={savePolicy}
-      /> : activeTab === 'policy' && isSystemAdmin ? <PolicyMatrixConfigPanel
+      /> : activeTab === 'policy' && isSystemAdmin ? <>
+      {data.settings.rd_dashboard_policy && <DashboardSettings
+        key={data.versions.rd_dashboard_policy} value={data.settings.rd_dashboard_policy}
+        save={(action, value) => savePolicy('rd_dashboard_policy', action, value)} />}
+      <PolicyMatrixConfigPanel
         mcpPolicy={data.settings.mcp_role_policy}
         mcpVersion={data.versions.mcp_role_policy ?? 0}
         sapTypes={data.settings.sap_material_types}
@@ -291,7 +330,7 @@ export function ConfigCenter() {
         gtmVersion={data.versions.gtm_policy ?? 0}
         busy={busy}
         onSavePolicy={savePolicy}
-      /> : activeTab === 'history' ? <section className={panel}>
+      /></> : activeTab === 'history' ? <section className={panel}>
         <div className={row}>
           <RdSelect aria-label="按模块筛选" className="w-44" value={filter} onValueChange={setFilter}
             options={[{ value: 'all', label: '全部模块' }, ...choices(modules)]} />

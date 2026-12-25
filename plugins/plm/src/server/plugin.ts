@@ -710,7 +710,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       'ipdProjectDocsList', 'ipdStageDeliverableReviews', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
-      'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdWorkItemHistory']);
+      'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdWorkItemHistory', 'ipdRdDashboard']);
     for (const [name, handler] of Object.entries(actions)) {
       if (!enabled.has(name)) {
         actions[name] = mcpDirectActions.has(name)

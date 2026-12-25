@@ -13,6 +13,10 @@ const materialLabels = [
 export function defaultPolicies(): PolicySettings {
   const days = { warningDays: 3, overdueDays: 1, escalationDays: 3 };
   return {
+    rd_dashboard_policy: {
+      planRateOnlyInProgress: true, criticalIssueStayDays: 3, majorIssueStayDays: 7,
+      reviewSignoffOverdueHours: 48, riskStaleDays: 14, testExitPassRatePct: 95, capacityIdlePct: 50,
+    },
     sap_material_types: materialLabels.map((label, i) => {
       const code = String(9001 + i);
       return {
@@ -52,6 +56,11 @@ const roles = z.array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)).max(100)
   .refine(items => new Set(items).size === items.length);
 const writers = roles.refine(items => !items.some(role => plmConstraints.neverWrite.has(role)));
 const schemas = {
+  rd_dashboard_policy: z.object({
+    planRateOnlyInProgress: z.boolean(), criticalIssueStayDays: day, majorIssueStayDays: day,
+    reviewSignoffOverdueHours: positive.max(365 * 24), riskStaleDays: day,
+    testExitPassRatePct: positive.max(100), capacityIdlePct: positive.max(100),
+  }).strict(),
   sap_material_types: z.array(z.object({
     code: z.string().regex(/^90(?:0[1-9]|1[0-2])$/), label, isFinishedProduct: z.boolean(),
     cleansable: z.boolean(), bomGroup: identifier, precodePrefix: identifier, enabled: z.boolean(),
