@@ -207,14 +207,20 @@ describe('研发看板菜单、路由与主看板交互', () => {
 
     // 4 大板块与阈值徽章
     expect(screen.getByTestId('rd-dashboard-plan-completion').textContent).toContain('82.4%');
-    expect(screen.getByTestId('rd-dashboard-issues').textContent).toContain('超阈值 ≥3天');
-    expect(screen.getByTestId('rd-dashboard-issues').textContent).toContain('超阈值 ≥7天');
+    await waitFor(() => {
+      expect(screen.getByTestId('rd-dashboard-issues').textContent).toContain('超阈值 ≥3天');
+      expect(screen.getByTestId('rd-dashboard-issues').textContent).toContain('超阈值 ≥7天');
+    });
 
     // 预警等级切换筛选
     const warningsBox = screen.getByTestId('rd-dashboard-warnings');
-    expect(warningsBox.querySelectorAll('[data-warning-project]').length).toBe(2);
+    await waitFor(() => {
+      expect(warningsBox.querySelectorAll('[data-warning-project]').length).toBe(2);
+    });
     fireEvent.click(within(warningsBox).getByRole('tab', { name: /二级/ }));
-    expect(warningsBox.querySelectorAll('[data-warning-project]').length).toBe(1);
+    await waitFor(() => {
+      expect(warningsBox.querySelectorAll('[data-warning-project]').length).toBe(1);
+    });
     expect(warningsBox.textContent).toContain('声学模组 V1');
 
     // 点击项目名称进入详情

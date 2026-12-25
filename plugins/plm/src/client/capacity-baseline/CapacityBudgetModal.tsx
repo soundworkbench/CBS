@@ -1,8 +1,16 @@
-import { Alert, Button } from '@soundworkbench/workbench-kit/patterns';
-import { X } from 'lucide-react';
-import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+} from '@soundworkbench/workbench-kit';
+import { RdSelect } from '../ui/RdSelect';
 import {
   CAPACITY_DEPT_CODES,
   CAPACITY_DEPT_META,
@@ -12,12 +20,7 @@ import {
   type CapacityBudgetUpsertInput,
   type CapacityDeptCode,
 } from '../../shared/capacity-baseline/index';
-import {
-  CB_TOKENS,
-  inputControlStyle,
-  modalBackdropStyle,
-  modalCardStyle,
-} from './capacityBaselineStyles';
+import { CB_TOKENS, inputControlStyle } from './capacityBaselineStyles';
 
 export interface CapacityBudgetModalProps {
   open: boolean;
@@ -116,106 +119,99 @@ export const CapacityBudgetModal: React.FC<CapacityBudgetModalProps> = ({
   const displayError = localError || errorMessage;
 
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(submitting)} protectChanges
-      aria-label="配置专业组月度 FTE 产能池"
-      data-testid="capacity-budget-modal"
-      style={modalBackdropStyle}
-    >
-      <form noValidate onSubmit={handleSave} style={modalCardStyle}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 600, color: CB_TOKENS.textPrimary }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent
+        aria-label="配置专业组月度 FTE 产能池"
+        data-testid="capacity-budget-modal"
+        style={{ maxWidth: 460 }}
+      >
+        <form noValidate onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <DialogHeader>
+            <DialogTitle style={{ fontSize: 15, fontWeight: 600, color: CB_TOKENS.textPrimary }}>
               配置专业组月度 FTE 产能池
-            </div>
-            <div style={{ fontSize: 12, color: CB_TOKENS.textSecondary, marginTop: 2 }}>
+            </DialogTitle>
+            <DialogDescription style={{ fontSize: 12, color: CB_TOKENS.textSecondary }}>
               按 1 FTE ≈ {DEFAULT_MONTHLY_HOURS_PER_FTE} 小时/月自动换算，可按节假日手动微调
-            </div>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
+              <span style={{ color: CB_TOKENS.textSecondary }}>研发专业组</span>
+              <RdSelect
+                data-testid="budget-dept-select"
+                value={deptCode}
+                onValueChange={(nextValue) => setDeptCode(nextValue as CapacityDeptCode)}
+                style={inputControlStyle}
+                options={CAPACITY_DEPT_CODES.map((code) => ({ value: code, label: CAPACITY_DEPT_META[code].name }))}
+              />
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
+              <span style={{ color: CB_TOKENS.textSecondary }}>月份 (YYYY-MM)</span>
+              <Input
+                data-testid="budget-month-input"
+                type="text"
+                value={yearMonth}
+                onChange={(e) => setYearMonth(e.target.value)}
+                placeholder="2026-06"
+              />
+            </label>
           </div>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" disabled={submitting} onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </Button>
-        </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
-            <span style={{ color: CB_TOKENS.textSecondary }}>研发专业组</span>
-            <RdSelect
-              data-testid="budget-dept-select"
-              value={deptCode}
-              onValueChange={(nextValue) => setDeptCode(nextValue as CapacityDeptCode)}
-              style={inputControlStyle}
-              options={CAPACITY_DEPT_CODES.map((code) => ({ value: code, label: CAPACITY_DEPT_META[code].name }))}
-            />
-          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
+              <span style={{ color: CB_TOKENS.textSecondary }}>标准可用人力 (FTE)</span>
+              <Input
+                data-testid="budget-fte-input"
+                type="number"
+                step="any"
+                min="0.1"
+                value={fteText}
+                onChange={(e) => handleFteChange(e.target.value)}
+              />
+            </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
-            <span style={{ color: CB_TOKENS.textSecondary }}>月份 (YYYY-MM)</span>
-            <input
-              data-testid="budget-month-input"
-              type="text"
-              value={yearMonth}
-              onChange={(e) => setYearMonth(e.target.value)}
-              placeholder="2026-06"
-              style={inputControlStyle}
-            />
-          </label>
-        </div>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
+              <span style={{ color: CB_TOKENS.textSecondary }}>月度可用总工时 (h)</span>
+              <Input
+                data-testid="budget-hours-input"
+                type="number"
+                step="1"
+                min="1"
+                value={hoursText}
+                onChange={(e) => setHoursText(e.target.value)}
+              />
+            </label>
+          </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
-            <span style={{ color: CB_TOKENS.textSecondary }}>标准可用人力 (FTE)</span>
-            <input
-              data-testid="budget-fte-input"
-              type="number"
-              step="any"
-              min="0.1"
-              value={fteText}
-              onChange={(e) => handleFteChange(e.target.value)}
-              style={inputControlStyle}
-            />
-          </label>
+          {displayError && (
+            <Alert variant="destructive">
+              {displayError}
+            </Alert>
+          )}
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
-            <span style={{ color: CB_TOKENS.textSecondary }}>月度可用总工时 (h)</span>
-            <input
-              data-testid="budget-hours-input"
-              type="number"
-              step="1"
-              min="1"
-              value={hoursText}
-              onChange={(e) => setHoursText(e.target.value)}
-              style={inputControlStyle}
-            />
-          </label>
-        </div>
-
-        {displayError && (
-          <Alert variant="destructive">
-            {displayError}
-          </Alert>
-        )}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onClose}
-            disabled={submitting}
-          >
-            取消
-          </Button>
-          <Button
-            type="submit"
-            size="sm"
-            data-testid="budget-save-btn"
-            disabled={submitting}
-          >
-            {submitting ? '保存中…' : '保存产能预算'}
-          </Button>
-        </div>
-      </form>
-    </Overlay>
+          <DialogFooter style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClose}
+              disabled={submitting}
+            >
+              取消
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              data-testid="budget-save-btn"
+              disabled={submitting}
+            >
+              {submitting ? '保存中…' : '保存产能预算'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 };

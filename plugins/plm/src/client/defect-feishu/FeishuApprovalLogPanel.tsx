@@ -1,9 +1,13 @@
-import { errorText } from '../api/feedback';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CollectionView,
+  StatusPill,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import { Eye, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
+import { errorText } from '../api/feedback';
+import { RdSelect } from '../ui/RdSelect';
 import {
   FEISHU_APPROVAL_CARD_STATUSES,
   FEISHU_APPROVAL_STATUS_LABELS,
@@ -28,12 +32,22 @@ import {
   BTN_PRIMARY,
   BTN_SECONDARY,
   CARD_BOX,
-  CARD_STATUS_BADGE,
   ERROR_BANNER,
   INPUT_STYLE,
   KPI_BOX,
   SUCCESS_BANNER,
 } from './styles';
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const FEISHU_EXPORTABLE = { fileName: '飞书审批记录.csv' } as const;
+const getFeishuCardId = (card: FeishuApprovalCardRecord) => card.cardToken;
+const APPROVAL_STATUS_TONE: Record<FeishuApprovalCardStatus, 'warn' | 'ok' | 'danger' | 'quiet'> = {
+  pending: 'warn',
+  approved: 'ok',
+  rejected: 'danger',
+  expired: 'quiet',
+  cancelled: 'quiet',
+};
 
 export interface FeishuApprovalLogPanelProps {
   apiClient?: APIClientLike | null;
@@ -144,11 +158,15 @@ export function FeishuApprovalLogPanel({
 
   const items = data?.items ?? [];
 
-  const columns = useMemo<WorkbenchColumn<FeishuApprovalCardRecord>[]>(() => [
+  const columns = useMemo<readonly CollectionColumnOption<FeishuApprovalCardRecord>[]>(() => [
     {
       key: 'cardToken',
-      header: '卡片编号 / 关联单据',
-      cell: (card) => (
+      label: '卡片编号 / 关联单据',
+      primary: true,
+      minWidth: 190,
+      filter: 'text',
+      filterValueGetter: (card) => `${card.cardToken} ${FEISHU_APPROVAL_TARGET_LABELS[card.targetType]} ${card.targetId}`,
+      render: (card) => (
         <div data-testid={`feishu-card-row-${card.cardToken}`}>
           <div style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>{card.cardToken}</div>
           <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 3 }}>
@@ -159,8 +177,11 @@ export function FeishuApprovalLogPanel({
     },
     {
       key: 'title',
-      header: '标题与发送方式',
-      cell: (card) => (
+      label: '标题与发送方式',
+      minWidth: 220,
+      filter: 'text',
+      filterValueGetter: (card) => `${card.title} ${deliveryLabels[card.deliveryMode]}`,
+      render: (card) => (
         <div>
           <div style={{ fontWeight: 500 }}>{card.title}</div>
           <span style={{ display: 'inline-block', marginTop: 4, fontSize: 12, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>
@@ -171,20 +192,27 @@ export function FeishuApprovalLogPanel({
     },
     {
       key: 'status',
-      header: '审批状态',
-      cell: (card) => {
-        const st = CARD_STATUS_BADGE[card.status];
-        return (
-          <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
-            {FEISHU_APPROVAL_STATUS_LABELS[card.status]}
-          </span>
-        );
-      },
+      label: '审批状态',
+      width: 108,
+      minWidth: 96,
+      filter: 'text',
+      filterValueGetter: (card) => FEISHU_APPROVAL_STATUS_LABELS[card.status],
+      render: (card) => (
+        <StatusPill tone={APPROVAL_STATUS_TONE[card.status] ?? 'quiet'}>
+          {FEISHU_APPROVAL_STATUS_LABELS[card.status]}
+        </StatusPill>
+      ),
     },
     {
       key: 'decision',
-      header: '审批结果',
-      cell: (card) => (
+      label: '审批结果',
+      minWidth: 170,
+      filter: 'text',
+      filterValueGetter: (card) =>
+        card.decidedByName
+          ? `${displayRoles(card.decidedByName)} ${card.decisionComment ?? ''}`.trim()
+          : '等待审批结果',
+      render: (card) => (
         <div style={{ fontSize: 12, color: 'var(--foreground)' }}>
           {card.decidedByName ? (
             <div>
@@ -199,8 +227,10 @@ export function FeishuApprovalLogPanel({
     },
     {
       key: 'actions',
-      header: '操作',
-      cell: (card) => (
+      label: '操作',
+      width: 112,
+      minWidth: 100,
+      render: (card) => (
         <button
           type="button"
           data-testid={`feishu-preview-btn-${card.cardToken}`}
@@ -255,7 +285,7 @@ export function FeishuApprovalLogPanel({
       {showTestForm && (
         <form data-testid="feishu-dispatch-form" onSubmit={(e) => void handleDispatchTestCard(e)} style={{ ...CARD_BOX, background: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
-            <ShieldCheck size={15} color="var(--cs-success-fg)" />
+            <ShieldCheck size={15} color="var(--color-success, var(--primary))" />
             新建测试审批卡片（仅预览，不会发送给审批人）
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
@@ -358,18 +388,22 @@ export function FeishuApprovalLogPanel({
         </div>
       )}
 
-      <div style={{ ...CARD_BOX, padding: 0, overflowX: 'auto' }}>
-        <WorkbenchDataTable
-          label="飞书审批记录"
-          rows={items}
-          columns={columns}
-          rowKey={(card) => card.cardToken}
-          loading={loading && items.length === 0}
-          toolbar={null}
-          pagination={null}
-          empty="暂无飞书审批卡片记录"
-        />
-      </div>
+      <CollectionView<FeishuApprovalCardRecord>
+        label="飞书审批记录"
+        manual
+        items={items}
+        getItemId={getFeishuCardId}
+        totalCount={items.length}
+        columns={columns}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        exportable={FEISHU_EXPORTABLE}
+        loading={loading && items.length === 0}
+        loadingMessage="正在加载飞书审批记录…"
+        emptyTitle="暂无飞书审批卡片记录"
+      />
     </div>
   );
 }
