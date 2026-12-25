@@ -118,6 +118,7 @@ beforeAll(async () => {
       id serial PRIMARY KEY, entry_date text, project_id text, project_name text, department text, work_type text,
       category text, hours numeric, onsite_type text, transit_hours numeric, onsite_allowance_eligible boolean,
       total_hours numeric, summary text, submitted_by_user_id text, lock_version int);
+    CREATE TABLE users (id text, nickname text);
     CREATE TABLE "rolesUsers" ("userId" text,"roleName" text);
     INSERT INTO "rolesUsers" VALUES ('23','rd_member'),('1','admin'),('2','root'),('3','rd_meegle_sync');`);
   await applyIpdAdditiveSchemaMigration(db);
@@ -137,6 +138,7 @@ beforeEach(async () => {
   vi.stubEnv('MEEGLE_WRITEBACK_ENABLED', 'true');
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('network forbidden'); }));
   await pg.exec(`
+    TRUNCATE users;
     TRUNCATE rd_requirement_acceptance_audit,rd_ipd_requirements,rd_ipd_risks,rd_ipd_issues,rd_ipd_timesheets,rd_project_weekly_snapshots,rd_projects,rd_workflow_nodes,rd_ipd_tasks,rd_node_audit_logs,rd_meegle_writeback_outbox,rd_meegle_writeback_audit RESTART IDENTITY;
     UPDATE rd_meegle_writeback_config SET enabled=false,version=0;
     INSERT INTO rd_projects (work_item_id,name,source,data_source,lock_version,stage,status)
@@ -692,9 +694,29 @@ describe('Path A server outbox', () => {
     await expect(edit('Second', 2)).rejects.toThrow('INVALID_WRITEBACK_ENVELOPE');
   });
 
-  it('publishes only the project name and protects the local release date while consuming upstream workflow fields', async () => {
+  it('keeps list edits local through repeated inbound syncs even with writeback enabled', async () => {
+    await pg.exec("INSERT INTO users VALUES ('41','local')");
     await enable();
-    await updateIpdProject(db, { projectId: 'P1', expectedLockVersion: 1, name: 'Local', stage: 'B',
+    await updateIpdProject(db, {
+      projectId: 'P1', expectedLockVersion: 1, localOnly: true, name: 'Local', productLine: '公研',
+      stage: '验证', isKeyProject: true, projectCategory: '维护中', lpdtRoleCode: '41',
+    }, actor);
+    for (const upstream of ['Remote', 'Next']) {
+      await syncMeegleToDb(db, full(upstream));
+      expect((await rows('SELECT * FROM rd_projects'))[0]).toMatchObject({
+        name: 'Local', line_name: '公研', stage: '验证', is_key_project: true, lpdt_role_code: 'local',
+        project_category: '维护中', lock_version: 2,
+        local_edited_fields: ['is_key_project', 'line_name', 'lpdt_role_code', 'name', 'project_category', 'stage'],
+        raw_json: { project: { st: '验证', lv: '公司级', n: 'Local' } },
+      });
+    }
+    expect(await jobs()).toEqual([]);
+  });
+
+  it('publishes only the project name and protects the local release date while consuming upstream workflow fields', async () => {
+    await pg.exec("INSERT INTO users VALUES ('41','local')");
+    await enable();
+    await updateIpdProject(db, { projectId: 'P1', expectedLockVersion: 1, name: 'Local', stage: '验证',
       status: 'done', plannedReleaseDate: '2027-03-03', pvtDate: '2027-02-02', lpdtRoleCode: 'local' }, actor);
     const [job] = await claimWriteback(db, {});
     expect(job.type_key).toBe(TYPES.project);

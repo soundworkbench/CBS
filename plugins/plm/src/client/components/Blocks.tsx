@@ -80,7 +80,7 @@ export function RdRoadmapBlock() {
   const [snapshot, setSnapshot] = useState<RdSnapshotResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projTab, setProjTab] = useState<ProjectTab>('list');
-  const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
+  const [rmLevel, setRmLevel] = useState<'ALL' | '公司级' | '部门级'>('ALL');
   const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
   const [ovShowTest, setOvShowTest] = useState<boolean>(false);
   const [selectedRm, setSelectedRm] = useState<{projectId: string; tab: DetailTab; nodeKey?: string} | null>(null);

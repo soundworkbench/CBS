@@ -262,7 +262,7 @@ describe('Issue #171 Client UI: Product Line, Project Manager Combobox, Project 
 
   it('ProjectsView links 公司级 priority switch/badge and suppresses overdue for 已结项 projects', () => {
     function Harness() {
-      const [rmLevel, setRmLevel] = React.useState<'ALL' | '公司级'>('ALL');
+      const [rmLevel, setRmLevel] = React.useState<'ALL' | '公司级' | '部门级'>('ALL');
       return (
         <ProjectsView
           projects={baseProjects}

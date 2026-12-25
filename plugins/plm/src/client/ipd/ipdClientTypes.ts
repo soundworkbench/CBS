@@ -170,6 +170,9 @@ export interface UpdateIpdProjectInput {
   weekly?: Partial<import('../../shared/weekly').Weekly>;
   projectId: string;
   expectedLockVersion: number;
+  localOnly?: true;
+  productLine?: string;
+  projectLevel?: 'company' | 'department';
   name?: string;
   stage?: string;
   status?: 'open' | 'done' | 'archived';

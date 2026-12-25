@@ -160,9 +160,10 @@ export function nodeStage(node: Pick<WorkflowNode, 'st' | 't' | 'n'>, templateKe
 }
 
 export function currentProjectStage(project: RdProject, nodes: WorkflowNode[], templateKey = stageTemplateKey(project)): ProjectStage {
+  if (project.localEditedFields?.includes('stage')) return normalizeProjectStage(project.st, '', '', templateKey);
   if (project.fin) return getProjectStagesForTemplate(templateKey).at(-1)!;
   const active = nodes.find(node => node.s === 'doing');
-  return active && !project.localEditedFields?.includes('stage')
+  return active
     ? nodeStage(active, templateKey) : normalizeProjectStage(project.st, '', '', templateKey);
 }
 

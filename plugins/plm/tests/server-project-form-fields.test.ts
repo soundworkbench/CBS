@@ -108,6 +108,8 @@ describe('Issue #171 Server: Project form fields, Zero-PII employee directory, l
     ).rejects.toMatchObject({ code: 'PII_VIOLATION', status: 400 });
 
     // 4. Update projectCategory -> 已结项, isKeyProject -> false (部门级), lineName -> 声像噪声
+    db.collection({ name: 'users', fields: [{ name: 'nickname', type: 'string' }] });
+    await db.getCollection('users')!.model.create({ nickname: '林工' });
     const updated = await updateIpdProject(
       db,
       {

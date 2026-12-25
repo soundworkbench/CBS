@@ -1,3 +1,7 @@
+import { getProjectStagesForTemplate, stageTemplateKey } from '../../shared/projectStages';
+import { editableProjectLines } from '../../shared/product-lines';
+import { readPlatformLines } from '../platform-lines';
+import { readSelectableDirectory } from './employee-directory-service';
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { projectScope } from '../project-scope';
 import { weeklyFields } from '../../shared/weekly';
@@ -77,6 +81,29 @@ export async function updateIpdProject(
     );
   }
 
+  if (input.productLine !== undefined) {
+    if (input.lineName !== undefined && input.lineName !== input.productLine) {
+      throw new IpdServiceError('INVALID_INPUT', 400, '产品线参数不一致');
+    }
+    input.lineName = input.productLine;
+  }
+  if (input.projectLevel !== undefined) {
+    const keyProject = input.projectLevel === 'company';
+    if (input.isKeyProject !== undefined && input.isKeyProject !== keyProject) {
+      throw new IpdServiceError('INVALID_INPUT', 400, '项目等级参数不一致');
+    }
+    input.isKeyProject = keyProject;
+  }
+  if (input.lpdtRoleCode) {
+    const { entries } = await readSelectableDirectory(db);
+    const matches = entries.filter(person => person.userId === input.lpdtRoleCode || person.name === input.lpdtRoleCode);
+    if (matches.length !== 1) {
+      assertZeroPiiPayload(input.lpdtRoleCode, '项目负责人');
+      throw new IpdServiceError('INVALID_INPUT', 400, '请从组织目录选择唯一的项目负责人');
+    }
+    input.lpdtRoleCode = matches[0].name;
+  }
+
   assertZeroPiiPayload(
     {
       name: input.name,
@@ -88,6 +115,13 @@ export async function updateIpdProject(
     },
     '研发项目更新内容',
   );
+
+  if (input.lineName && !editableProjectLines(await readPlatformLines(db)).includes(input.lineName)) {
+    const prior = await requireCollection(db, 'rd_projects').model.findAll({
+      attributes: ['line_name'], where: { line_name: input.lineName }, limit: 1,
+    });
+    if (!prior.length) throw new IpdServiceError('INVALID_INPUT', 400, '请选择有效的产品线');
+  }
 
   return runInTransaction(db, async (transaction) => {
     const txOpts = { transaction };
@@ -120,6 +154,17 @@ export async function updateIpdProject(
       );
     }
 
+    const rawJson = parseJsonObject<Record<string, any>>(existing.raw_json) ?? {};
+    if (input.stage) {
+      const template = stageTemplateKey({
+        templateKey: String(existing.template_key ?? rawJson.templateKey ?? rawJson.project?.templateKey ?? '').trim(),
+        tpl: String(existing.template_name ?? rawJson.project?.tpl ?? ''),
+      });
+      if (!getProjectStagesForTemplate(template).some(s => s.shortLabel === input.stage || s.label === input.stage)) {
+        throw new IpdServiceError('INVALID_INPUT', 400, '所选阶段不属于当前项目流程');
+      }
+    }
+
     const patch: Record<string, unknown> = {};
     const beforeSnapshot: Record<string, unknown> = {};
     const afterSnapshot: Record<string, unknown> = {};
@@ -132,7 +177,9 @@ export async function updateIpdProject(
       // Pinning the upstream value is itself a change, even when the dates coincide.
       const pinDate = col === 'planned_release_date' && isSynced && nextVal !== null
         && !parseLocalEditedFields(existing.local_edited_fields).has(col);
-      if (nextVal === curNorm && !pinDate) return;
+      // A workflow node may currently mask the stored stage.
+      const pinStage = col === 'stage' && input.localOnly && !parseLocalEditedFields(existing.local_edited_fields).has(col);
+      if (nextVal === curNorm && !pinDate && !pinStage) return;
       patch[col] = nextVal;
       beforeSnapshot[col] = curNorm;
       afterSnapshot[col] = nextVal;
@@ -156,8 +203,9 @@ export async function updateIpdProject(
     if (input.projectMembers && JSON.stringify(input.projectMembers) !== JSON.stringify(existing.project_members ?? [])) {
       applyField('project_members', input.projectMembers, existing.project_members ?? []);
     }
-    applyField('is_key_project', input.isKeyProject, Boolean(existing.is_key_project));
-    const rawJson = parseJsonObject<Record<string, any>>(existing.raw_json) ?? {};
+    const wasKey = Boolean(existing.is_key_project) || (isSynced && rawJson.project?.lv === '公司级'
+      && !parseLocalEditedFields(existing.local_edited_fields).has('is_key_project'));
+    applyField('is_key_project', input.isKeyProject, wasKey);
     const currentCategory = normalizeProjectCategory(
       (typeof existing.project_category === 'string' && existing.project_category.trim()) ||
         rawJson.project?.category,
@@ -178,7 +226,7 @@ export async function updateIpdProject(
     }
 
     const nowDate = new Date(nowMs);
-    if (isSynced) {
+    if (isSynced || (input.localOnly && 'stage' in patch)) {
       patch.local_edited_fields = mergeLocalEditedFields(existing.local_edited_fields, changedFields);
       patch.local_edited_at = nowDate;
       patch.local_edited_by = actorUserId;
@@ -187,7 +235,11 @@ export async function updateIpdProject(
     // Mirror edited metadata into raw_json.project & raw_json.roadmap so snapshot projection stays 100% consistent
     let rawJsonTouched = false;
     const nextRawJson: Record<string, any> = { ...rawJson };
-    if (rawJson.project && typeof rawJson.project === 'object') {
+    if (isSynced && 'stage' in patch) {
+      nextRawJson.localStageOverride = Boolean(input.localOnly);
+      rawJsonTouched = true;
+    }
+    if (rawJson.project !== null && (rawJson.project || 'stage' in patch || 'is_key_project' in patch)) {
       const nextProj = { ...rawJson.project };
       if ('project_members' in patch) nextProj.projectMembers = patch.project_members;
       if ('name' in patch) nextProj.n = patch.name;
@@ -263,7 +315,7 @@ export async function updateIpdProject(
     if (weeklyColumns.some(column => column in patch)) {
       await captureWeekly(db, transaction, input.projectId, nowDate);
     }
-    if (isSynced) await enqueueEdits(db, transaction, actor, [{ kind: 'project', row: existing, patch }]);
+    if (isSynced && !input.localOnly) await enqueueEdits(db, transaction, actor, [{ kind: 'project', row: existing, patch }]);
     const refreshed = await projCol.model.findOne({
       where: { work_item_id: input.projectId },
       ...txOpts,
