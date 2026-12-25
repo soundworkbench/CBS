@@ -324,9 +324,12 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     });
     expect(container.querySelector('.sw-page-header h1')?.textContent).toBe('上市增长');
     expect(container.querySelectorAll('.sw-page-header h1')).toHaveLength(1);
-    const filters = container.querySelectorAll<HTMLElement>('.sw-table-toolbar [role="combobox"]');
-    expect(filters).toHaveLength(2);
-    for (const filter of filters) expect(filter.style.width).not.toBe('100%');
+    expect(container.querySelector('.sw-table-toolbar')).toBeNull();
+    const cvToolbar = container.querySelector<HTMLElement>('.sw-cv-toolbar');
+    expect(cvToolbar).toBeTruthy();
+    expect(cvToolbar?.querySelector('input[type="search"]')).toBeTruthy();
+    expect(cvToolbar?.textContent).toContain('IPD 评审里程碑');
+    expect(cvToolbar?.textContent).toContain('计划状态');
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'));
     const labels = tabs.map((tab) => tab.textContent!.trim());
     expect(labels).toEqual(['产品表现', '盈利分析', '上市计划', '样板与复盘']);

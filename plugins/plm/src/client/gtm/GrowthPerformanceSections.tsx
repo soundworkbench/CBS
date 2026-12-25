@@ -1,10 +1,6 @@
-import React, { useState } from 'react';
-import { Button, StatusPill, Table } from '@soundworkbench/workbench-kit/patterns';
-import {
-  ArrowUpRight,
-  Plus,
-  RotateCcw,
-} from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Button, CollectionView, StatusPill } from '@soundworkbench/workbench-kit';
+import { Plus } from 'lucide-react';
 import type { PostLaunchReviewRecord, PlrReviewWindow } from '../../shared/commercial-loop/index';
 import type {
   LeadAttributionStatus,
@@ -13,12 +9,20 @@ import type {
 } from '../../shared/product-workbench/index';
 import { RdSelect } from '../ui/RdSelect';
 import type { LeadAttributionUpsertInput, PlrConvertGapToActionInput } from './gtmApi';
+import {
+  createGapLoopColumns,
+  createLeadAttributionColumns,
+  formatInt,
+  formatMoneyK,
+  GapLoopGridContext,
+  type GapLoopDisplayMeta,
+} from './GrowthPerformanceGridColumns';
 
-export interface GapLoopDisplayMeta {
-  reqCode?: string;
-  taskCode?: string;
-  idempotentHit?: boolean;
-}
+export type { GapLoopDisplayMeta };
+
+const LIST_ONLY_MODES = ['list'] as const;
+const getLeadRowId = (item: RdProductLeadAttributionRecord) => String(item.id);
+const getGapRowId = (item: RdMetricGapActionRecord) => String(item.id);
 
 const GAP_METRIC_OPTIONS = [
   { value: 'actual_net_revenue_k', label: '单品净营收 (actual_net_revenue_k)' },
@@ -28,29 +32,11 @@ const GAP_METRIC_OPTIONS = [
   { value: 'actual_arr_k', label: '订阅 ARR (actual_arr_k)' },
 ];
 
-const LEAD_STATUS_META: Record<
-  LeadAttributionStatus,
-  { label: string; tone: 'ok' | 'warn' | 'neutral' }
-> = {
-  verified: { label: '已核实', tone: 'ok' },
-  pending_verify: { label: '待核实', tone: 'warn' },
-  unconnected: { label: '未接入', tone: 'neutral' },
-};
-
 function parseOptionalNum(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const num = Number(trimmed);
   return Number.isFinite(num) ? num : null;
-}
-
-function formatMoneyK(v: number): string {
-  const sign = v < 0 ? '-' : '';
-  return `${sign}¥${Math.abs(v).toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}k`;
-}
-
-function formatInt(v: number): string {
-  return v.toLocaleString('zh-CN');
 }
 
 export interface GrowthLeadAttributionSectionProps {
@@ -113,8 +99,10 @@ export const GrowthLeadAttributionSection: React.FC<GrowthLeadAttributionSection
     setBookedK('');
   };
 
+  const leadColumns = useMemo(() => createLeadAttributionColumns(), []);
+
   return (
-    <section className="sw-growth-card" data-growth-lead-attribution="true">
+    <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-growth-lead-attribution="true">
       <div className="sw-growth-card-header">
         <div>
           <h2 className="sw-growth-title">
@@ -223,45 +211,21 @@ export const GrowthLeadAttributionSection: React.FC<GrowthLeadAttributionSection
         </form>
       )}
 
-      <Table>
-        <thead>
-          <tr>
-            <th>来源产品 → 目标专业设备</th>
-            <th>窗口 / 规则</th>
-            <th>线索 / 成单</th>
-            <th>辅助商机 / 成单额</th>
-            <th>核验状态</th>
-          </tr>
-        </thead>
-        <tbody>
-          {leadItems.length === 0 ? (
-            <tr>
-              <td colSpan={5}>暂无专业设备导流协同归因记录（该指标独立列示，不计入产品直接净营收）。</td>
-            </tr>
-          ) : (
-            leadItems.map((item) => {
-              const st = LEAD_STATUS_META[item.verification_status] ?? LEAD_STATUS_META.pending_verify;
-              return (
-                <tr key={item.id}>
-                  <td>产品 #{item.source_product_id} → 专业设备 #{item.target_pro_product_id}</td>
-                  <td>{item.review_window} · {item.attribution_rule}</td>
-                  <td>
-                    {item.qualified_leads_count != null ? formatInt(item.qualified_leads_count) : <StatusPill tone="neutral">未接入</StatusPill>}
-                    {' / '}
-                    {item.converted_orders_count != null ? formatInt(item.converted_orders_count) : <StatusPill tone="neutral">未接入</StatusPill>}
-                  </td>
-                  <td>
-                    {item.attributed_pipeline_k != null ? formatMoneyK(item.attributed_pipeline_k) : <StatusPill tone="neutral">未接入</StatusPill>}
-                    {' / '}
-                    {item.attributed_booked_rev_k != null ? formatMoneyK(item.attributed_booked_rev_k) : <StatusPill tone="neutral">未接入</StatusPill>}
-                  </td>
-                  <td><StatusPill tone={st.tone}>{st.label}</StatusPill></td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </Table>
+      <CollectionView<RdProductLeadAttributionRecord>
+        label="专业设备导流协同归因"
+        manual
+        items={leadItems}
+        getItemId={getLeadRowId}
+        totalCount={leadItems.length}
+        columns={leadColumns}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable={{ fileName: '专业设备导流协同归因.csv' }}
+        emptyTitle="暂无专业设备导流协同归因记录（该指标独立列示，不计入产品直接净营收）。"
+      />
     </section>
   );
 };
@@ -319,8 +283,14 @@ export const GrowthGapLoopSection: React.FC<GrowthGapLoopSectionProps> = ({
     });
   };
 
+  const gapColumns = useMemo(() => createGapLoopColumns(), []);
+  const gapCtx = useMemo(
+    () => ({ gapMetaById, canWrite, busy, onReopen, onNavigatePath }),
+    [gapMetaById, canWrite, busy, onReopen, onNavigatePath],
+  );
+
   return (
-    <section className="sw-growth-card" data-growth-gap-loop="true">
+    <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-growth-gap-loop="true">
       <div className="sw-growth-card-header">
         <div>
           <h2 className="sw-growth-title">
@@ -385,79 +355,23 @@ export const GrowthGapLoopSection: React.FC<GrowthGapLoopSectionProps> = ({
         </form>
       )}
 
-      <Table>
-        <thead>
-          <tr>
-            <th>偏差指标 / 摘要</th>
-            <th>关联需求</th>
-            <th>验证任务与待办入口</th>
-            <th>轮次与状态</th>
-            <th>独立复验</th>
-          </tr>
-        </thead>
-        <tbody>
-          {gapActions.length === 0 ? (
-            <tr>
-              <td colSpan={5}>暂无复盘纠偏闭环台账，可点击上方按钮将实际指标差距转化为需求与验证任务。</td>
-            </tr>
-          ) : (
-            gapActions.map((ga) => {
-              const meta = gapMetaById[ga.id];
-              const reqLabel = meta?.reqCode ?? (ga.requirement_id ? `REQ-#${ga.requirement_id}` : '—');
-              const taskCode = meta?.taskCode ?? (ga.verification_task_id ? `TSK-#${ga.verification_task_id}` : '');
-              const inboxHref = taskCode ? `/plm/ipd/tasks?taskCode=${encodeURIComponent(taskCode)}` : '';
-              return (
-                <tr key={ga.id} data-growth-gap-row={ga.id}>
-                  <td>
-                    <div className="sw-growth-mono">{ga.metric_key}</div>
-                    <div className="sw-growth-kpi-meta">{ga.gap_summary || '—'}</div>
-                  </td>
-                  <td className="sw-growth-mono">{reqLabel}</td>
-                  <td>
-                    {taskCode ? (
-                      <div className="sw-growth-actions">
-                        <span className="sw-growth-mono">{taskCode}</span>
-                        <a
-                          href={inboxHref}
-                          className="sw-growth-link"
-                          data-growth-task-link={taskCode}
-                          onClick={(ev) => {
-                            if (onNavigatePath) {
-                              ev.preventDefault();
-                              onNavigatePath(inboxHref);
-                            }
-                          }}
-                        >
-                          前往任务待办 <ArrowUpRight size={12} />
-                        </a>
-                      </div>
-                    ) : '—'}
-                  </td>
-                  <td>
-                    <div className="sw-growth-actions">
-                      <StatusPill tone="info">第 {ga.verification_round} 轮验证</StatusPill>
-                      {meta?.idempotentHit && <StatusPill tone="ok">幂等复用</StatusPill>}
-                    </div>
-                  </td>
-                  <td>
-                    {canWrite && onReopen && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        data-growth-reopen-btn={ga.id}
-                        onClick={() => void onReopen(ga)}
-                      >
-                        <RotateCcw size={13} />发起独立复验
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </Table>
+      <GapLoopGridContext.Provider value={gapCtx}>
+        <CollectionView<RdMetricGapActionRecord>
+          label="复盘纠偏闭环台账"
+          manual
+          items={gapActions}
+          getItemId={getGapRowId}
+          totalCount={gapActions.length}
+          columns={gapColumns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable={{ fileName: '复盘纠偏闭环台账.csv' }}
+          emptyTitle="暂无复盘纠偏闭环台账，可点击上方按钮将实际指标差距转化为需求与验证任务。"
+        />
+      </GapLoopGridContext.Provider>
     </section>
   );
 };

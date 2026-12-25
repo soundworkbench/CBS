@@ -1,16 +1,23 @@
-import { Alert, Button, StatusPill, Table, Textarea, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Button, CollectionView, StatusPill, Textarea } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ClipboardCheck, GitBranch, Lock, Plus, RotateCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ClipboardCheck, Lock, Plus } from 'lucide-react';
 import {
   PLR_REVIEW_WINDOWS, type BusinessCaseRecord, type PlrReviewWindow,
   type PostLaunchReviewCreateInput, type PostLaunchReviewRecord,
 } from '../../shared/commercial-loop/index';
 import type { RdMetricGapActionRecord } from '../../shared/product-workbench/index';
 import {
-  CL_TOKENS, formatMoneyK, formatPct, inputStyle, mutedBoxStyle, numericTdStyle, numericThStyle,
-  PLR_VERDICT_LABELS, PLR_WINDOW_LABELS, tableStyle, tdStyle, textareaStyle, thStyle,
+  createPostLaunchReviewColumns,
+  PlrGridContext,
+  type PlrGapDisplayMeta,
+} from './PostLaunchReviewGridColumns';
+import {
+  CL_TOKENS, inputStyle, mutedBoxStyle, PLR_WINDOW_LABELS, textareaStyle,
 } from './styles';
+
+const LIST_ONLY_MODES = ['list'] as const;
+const getPlrRowId = (rec: PostLaunchReviewRecord) => String(rec.id);
 
 export interface PlrGapConvertRequest {
   idempotency_key: string;
@@ -67,18 +74,6 @@ export interface PostLaunchReviewSectionProps {
   defaultProductId?: number | null;
 }
 
-interface GapDisplayMeta {
-  reqCode?: string;
-  taskCode?: string;
-  idempotentHit?: boolean;
-}
-
-const COMPLETENESS_PILL = {
-  verified: { label: '已核实', tone: 'ok' as const },
-  partial: { label: '待核实', tone: 'warn' as const },
-  unconnected: { label: '未接入', tone: 'neutral' as const },
-};
-
 const GAP_METRICS = [
   { value: 'actual_net_revenue_k', label: '单品净营收' },
   { value: 'actual_gross_margin_pct', label: '实际毛利率' },
@@ -127,7 +122,7 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
   const [gapAssigneeId, setGapAssigneeId] = useState('u-pm-owner');
   const [gapSummary, setGapSummary] = useState('');
   const [localGapActions, setLocalGapActions] = useState<RdMetricGapActionRecord[]>([]);
-  const [gapMetaById, setGapMetaById] = useState<Record<number, GapDisplayMeta>>({});
+  const [gapMetaById, setGapMetaById] = useState<Record<number, PlrGapDisplayMeta>>({});
   const [loopBusy, setLoopBusy] = useState(false);
   const [loopMessage, setLoopMessage] = useState<string | null>(null);
   const projectIdInputRef = useRef<HTMLInputElement | null>(null);
@@ -241,7 +236,7 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
     }
   };
 
-  const handleReopenGap = async (ga: RdMetricGapActionRecord) => {
+  const handleReopenGap = useCallback(async (ga: RdMetricGapActionRecord) => {
     if (!onReopenGap) return;
     setLoopBusy(true);
     setLoopMessage(null);
@@ -269,51 +264,79 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
     } finally {
       setLoopBusy(false);
     }
-  };
+  }, [onReopenGap]);
+
+  const handleToggleConvert = useCallback((plrId: number) => {
+    setConvertPlrId((prev) => (prev === plrId ? null : plrId));
+  }, []);
+
+  const plrColumns = useMemo(() => createPostLaunchReviewColumns(), []);
+  const plrGridCtx = useMemo(
+    () => ({
+      mergedGapActions,
+      gapMetaById,
+      convertPlrId,
+      canWrite,
+      loopBusy,
+      hasConvertGap: Boolean(onConvertGap),
+      hasReopenGap: Boolean(onReopenGap),
+      onToggleConvert: handleToggleConvert,
+      onReopenGap: (ga: RdMetricGapActionRecord) => { void handleReopenGap(ga); },
+      onNavigatePath,
+    }),
+    [
+      mergedGapActions,
+      gapMetaById,
+      convertPlrId,
+      canWrite,
+      loopBusy,
+      onConvertGap,
+      onReopenGap,
+      handleToggleConvert,
+      handleReopenGap,
+      onNavigatePath,
+    ],
+  );
+  const convertingRec = useMemo(
+    () => (convertPlrId !== null ? items.find((item) => item.id === convertPlrId) ?? null : null),
+    [convertPlrId, items],
+  );
 
   if (!canViewBusinessFinancials) {
     return (
-      <WorkbenchDataCard
-        data-plr-financials-locked="true"
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Lock size={15} color={CL_TOKENS.textSecondary} />
-            <strong style={{ fontSize: 14 }}>上市后商业复盘台账（90 / 180 / 365 天）</strong>
-            <StatusPill tone="warn">财务指标已隐藏</StatusPill>
-          </div>
-        }
-      >
+      <section data-plr-financials-locked="true" style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Lock size={15} color={CL_TOKENS.textSecondary} />
+          <strong style={{ fontSize: 14 }}>上市后商业复盘台账（90 / 180 / 365 天）</strong>
+          <StatusPill tone="warn">财务指标已隐藏</StatusPill>
+        </div>
         <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>
           商业复盘营收、毛利率与财务偏差数据仅限经营/规划/管理角色可见。
         </div>
-      </WorkbenchDataCard>
+      </section>
     );
   }
 
   return (
-    <WorkbenchDataCard
-      data-plr-section="true"
-      title={
+    <section data-plr-section="true" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <ClipboardCheck size={16} color={CL_TOKENS.brand} />
           <strong style={{ fontSize: 14 }}>上市后商业复盘台账（90 / 180 / 365 天）</strong>
           <StatusPill tone="neutral">共 {items.length} 条复盘记录</StatusPill>
         </div>
-      }
-      actions={
-        canWrite ? (
+        {canWrite && (
           <Button variant="default" size="sm" disabled={busy} onClick={() => setFormOpen((v) => !v)}>
             <Plus size={14} />{formOpen ? '收起复盘表单' : '录入上市后复盘'}
           </Button>
-        ) : undefined
-      }
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {loopMessage && (
-          <Alert variant="default" role="status" style={{ fontSize: 12 }}>
-            {loopMessage}
-          </Alert>
         )}
+      </div>
+
+      {loopMessage && (
+        <Alert variant="default" role="status" style={{ fontSize: 12 }}>
+          {loopMessage}
+        </Alert>
+      )}
 
       {canWrite && formOpen && (
         <form onSubmit={handleSubmit} style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -350,166 +373,54 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
         </form>
       )}
 
-      <Table style={tableStyle}>
-        <thead>
-          <tr>
-            <th style={thStyle}>项目 / 窗口</th>
-            <th style={thStyle}>计划 vs 实际营收</th>
-            <th style={numericThStyle}>营收偏差率</th>
-            <th style={numericThStyle}>计划 vs 实际毛利率</th>
-            <th style={thStyle}>达成判定</th>
-            <th style={thStyle}>复盘结论与纠偏闭环</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.length === 0 ? (
-            <tr>
-              <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
-                暂无上市后复盘记录，点击右上角「录入上市后复盘」对比商业论证基线。
-              </td>
-            </tr>
-          ) : (
-            items.map((rec) => {
-              const verdictMeta = PLR_VERDICT_LABELS[rec.verdict];
-              const achieveRatio =
-                rec.planned_revenue_k > 0
-                  ? Math.min(140, Math.max(0, (rec.actual_revenue_k / rec.planned_revenue_k) * 100))
-                  : 0;
-              const compPill = rec.data_completeness_status
-                ? COMPLETENESS_PILL[rec.data_completeness_status]
-                : null;
-              const linkedGaps = mergedGapActions.filter((g) => g.plr_id === rec.id);
-              const isConverting = convertPlrId === rec.id;
+      {canWrite && onConvertGap && convertingRec && (
+        <div style={{ ...mutedBoxStyle, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, alignItems: 'end' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            复盘 #{convertingRec.id} 偏差指标
+            <RdSelect aria-label="复盘偏差指标" style={inputStyle} value={gapMetricKey} onValueChange={setGapMetricKey} options={GAP_METRICS} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            闭环责任人 ID
+            <input aria-label="闭环责任人 ID" style={inputStyle} value={gapAssigneeId} onChange={(e) => setGapAssigneeId(e.target.value)} placeholder="责任人用户 ID" />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            闭环偏差摘要
+            <input aria-label="闭环偏差摘要" style={inputStyle} value={gapSummary} onChange={(e) => setGapSummary(e.target.value)} placeholder="偏差说明与改进目标" />
+          </label>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={loopBusy}
+              data-plr-convert-gap-submit={convertingRec.id}
+              onClick={() => void handleConvertGapSubmit(convertingRec)}
+            >
+              确认转改进闭环
+            </Button>
+            <Button variant="outline" size="sm" disabled={loopBusy} onClick={() => setConvertPlrId(null)}>
+              取消
+            </Button>
+          </div>
+        </div>
+      )}
 
-              return (
-                <tr key={rec.id} data-plr-row={rec.id}>
-                  <td style={tdStyle}>
-                    <div style={{ fontWeight: 600 }}>项目 #{rec.project_id}</div>
-                    <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>
-                      {PLR_WINDOW_LABELS[rec.review_window]}
-                      {rec.business_case_id ? ` · 论证 #${rec.business_case_id}` : ''}
-                    </div>
-                    {compPill && (
-                      <div style={{ marginTop: 4 }}>
-                        <StatusPill tone={compPill.tone}>{compPill.label}</StatusPill>
-                      </div>
-                    )}
-                  </td>
-                  <td style={tdStyle}>
-                    <div style={{ fontSize: 12 }}>
-                      计划 {formatMoneyK(rec.planned_revenue_k)} → <strong>实际 {formatMoneyK(rec.actual_revenue_k)}</strong>
-                    </div>
-                    <div style={{ marginTop: 4, height: 6, width: 140, background: CL_TOKENS.surfaceMuted, borderRadius: 999, overflow: 'hidden' }}>
-                      <div
-                        style={{
-                          width: `${Math.min(100, achieveRatio)}%`,
-                          height: '100%',
-                          background: rec.variance_pct >= 0 ? CL_TOKENS.success : rec.variance_pct >= -10 ? CL_TOKENS.info : CL_TOKENS.warning,
-                        }}
-                      />
-                    </div>
-                    {(rec.actual_units !== undefined || rec.actual_arr_k !== undefined) && (
-                      <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary, marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <span>销量：{rec.actual_units != null ? `${rec.actual_units} 台` : <StatusPill tone="neutral">未接入</StatusPill>}</span>
-                        <span>ARR：{rec.actual_arr_k != null ? formatMoneyK(rec.actual_arr_k) : <StatusPill tone="neutral">未接入</StatusPill>}</span>
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ ...numericTdStyle, fontWeight: 600, color: rec.variance_pct >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
-                    {formatPct(rec.variance_pct, true)}
-                  </td>
-                  <td style={numericTdStyle}>
-                    {formatPct(rec.planned_margin_pct)} → <strong>{formatPct(rec.actual_margin_pct)}</strong>
-                  </td>
-                  <td style={tdStyle}>
-                    <StatusPill tone={verdictMeta.tone}>{verdictMeta.label}</StatusPill>
-                  </td>
-                  <td style={tdStyle}>
-                    <div style={{ fontSize: 12, maxWidth: 320 }}>{rec.lessons_learned_md || '—'}</div>
-                    {rec.action_items_json.length > 0 && (
-                      <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary, marginTop: 3 }}>
-                        改进措施 {rec.action_items_json.length} 项：{rec.action_items_json[0]?.title}
-                      </div>
-                    )}
-                    {linkedGaps.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                        {linkedGaps.map((ga) => {
-                          const meta = gapMetaById[ga.id];
-                          const taskCode = meta?.taskCode ?? (ga.verification_task_id ? `TSK-#${ga.verification_task_id}` : '');
-                          const reqLabel = meta?.reqCode ?? (ga.requirement_id ? `REQ-#${ga.requirement_id}` : '');
-                          const href = taskCode ? `/plm/ipd/tasks?taskCode=${encodeURIComponent(taskCode)}` : '';
-                          return (
-                            <div key={ga.id} data-plr-gap-action={ga.id} style={{ ...mutedBoxStyle, padding: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                              <StatusPill tone="info">第 {ga.verification_round} 轮验证</StatusPill>
-                              {meta?.idempotentHit && <StatusPill tone="ok">幂等复用</StatusPill>}
-                              {reqLabel && <span>{reqLabel}</span>}
-                              {taskCode && (
-                                <a
-                                  href={href}
-                                  style={{ color: CL_TOKENS.info, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 2 }}
-                                  onClick={(ev) => {
-                                    if (onNavigatePath) {
-                                      ev.preventDefault();
-                                      onNavigatePath(href);
-                                    }
-                                  }}
-                                >
-                                  {taskCode} <ArrowUpRight size={12} />
-                                </a>
-                              )}
-                              {canWrite && onReopenGap && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={loopBusy}
-                                  data-plr-reopen-gap-btn={ga.id}
-                                  onClick={() => void handleReopenGap(ga)}
-                                >
-                                  <RotateCcw size={12} />发起独立复验
-                                </Button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {canWrite && onConvertGap && (
-                      <div style={{ marginTop: 6 }}>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={loopBusy}
-                          data-plr-convert-gap-btn={rec.id}
-                          onClick={() => setConvertPlrId(isConverting ? null : rec.id)}
-                        >
-                          <GitBranch size={12} />{isConverting ? '取消转闭环' : '偏差转需求与验证任务'}
-                        </Button>
-                        {isConverting && (
-                          <div style={{ ...mutedBoxStyle, marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            <RdSelect aria-label="复盘偏差指标" style={inputStyle} value={gapMetricKey} onValueChange={setGapMetricKey} options={GAP_METRICS} />
-                            <input aria-label="闭环责任人 ID" style={inputStyle} value={gapAssigneeId} onChange={(e) => setGapAssigneeId(e.target.value)} placeholder="责任人用户 ID" />
-                            <input aria-label="闭环偏差摘要" style={inputStyle} value={gapSummary} onChange={(e) => setGapSummary(e.target.value)} placeholder="偏差说明与改进目标" />
-                            <Button
-                              variant="default"
-                              size="sm"
-                              disabled={loopBusy}
-                              data-plr-convert-gap-submit={rec.id}
-                              onClick={() => void handleConvertGapSubmit(rec)}
-                            >
-                              确认转改进闭环
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </Table>
-      </div>
-    </WorkbenchDataCard>
+      <PlrGridContext.Provider value={plrGridCtx}>
+        <CollectionView<PostLaunchReviewRecord>
+          label="上市后商业复盘台账"
+          manual
+          items={items}
+          getItemId={getPlrRowId}
+          totalCount={items.length}
+          columns={plrColumns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable={{ fileName: '上市后商业复盘台账.csv' }}
+          emptyTitle="暂无上市后复盘记录，点击右上角「录入上市后复盘」对比商业论证基线。"
+        />
+      </PlrGridContext.Provider>
+    </section>
   );
 };
