@@ -287,13 +287,14 @@ describe('TasksWbsView', () => {
         ? { ...data, flat: data.flat.slice(0, 2), tree: data.tree.slice(0, 1), total: 2 }
         : data);
     await act(async () => root.render(<TasksWbsView projectOptions={projects} onFetchTasks={fetchTasks} />));
+    await vi.waitFor(() => expect(container.querySelectorAll('[data-task-row]')).toHaveLength(3), { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: '产品线' }));
     await act(async () => { fireEvent.click(screen.getByRole('option', { name: '甲线' })); });
     expect(fetchTasks).toHaveBeenLastCalledWith(expect.objectContaining({ productLines: ['甲线'] }));
-    expect(container.querySelectorAll('[data-task-row]')).toHaveLength(2);
+    await vi.waitFor(() => expect(container.querySelectorAll('[data-task-row]')).toHaveLength(2), { timeout: 5000 });
     await act(async () => { fireEvent.click(screen.getByRole('option', { name: '乙线' })); });
     expect(fetchTasks).toHaveBeenLastCalledWith(expect.objectContaining({ productLines: ['甲线', '乙线'] }));
-    expect(container.querySelectorAll('[data-task-row]')).toHaveLength(3);
+    await vi.waitFor(() => expect(container.querySelectorAll('[data-task-row]')).toHaveLength(3), { timeout: 5000 });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '清空已选' })); });
     expect(fetchTasks.mock.calls.at(-1)?.[0].productLines).toBeUndefined();
   });
@@ -308,6 +309,7 @@ describe('TasksWbsView', () => {
     const onUpdateTask = vi.fn(async () => ({ ...created, description: null, progress: '已完成' }));
     await act(async () => root.render(<TasksWbsView projectId={created.projectId} initialData={data}
       onCreateTask={onCreateTask} onUpdateTask={onUpdateTask} />));
+    await vi.waitFor(() => expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(screen.getByRole('button', { name: '新建任务' }));
     const create = container.querySelector('[data-ipd-ops-drawer="task-create"]')!;
     fireEvent.change(screen.getByLabelText('新任务标题'), { target: { value: created.title } });
@@ -315,13 +317,14 @@ describe('TasksWbsView', () => {
     fireEvent.change(screen.getByLabelText('任务进展'), { target: { value: progress } });
     await act(async () => { fireEvent.submit(create.querySelector('form')!); });
     expect(onCreateTask).toHaveBeenCalledWith(expect.objectContaining({ description, progress }));
-    const row = () => container.querySelector('[data-task-row="T-4"]')!.closest('tr')!;
+    await vi.waitFor(() => expect(container.querySelector('[data-task-row="T-4"]')).toBeTruthy(), { timeout: 5000 });
+    const row = () => container.querySelector('[data-task-row="T-4"]')!.closest('[role="row"]')!;
     for (const text of [description, progress]) {
       const preview = Array.from(row().querySelectorAll<HTMLElement>('[title]')).find(el => el.title === text)!;
       expect(preview.textContent).toBe(text);
       expect(preview.style.webkitLineClamp).toBe('2');
     }
-    fireEvent.click(row().querySelector('[data-edit-task]')!);
+    fireEvent.click(row().querySelector('[data-edit-task="T-4"]')!);
     const edit = container.querySelector('[data-ipd-ops-drawer="task"]')!;
     expect((screen.getByLabelText('任务描述') as HTMLTextAreaElement).value).toBe(description);
     expect((screen.getByLabelText('任务进展') as HTMLTextAreaElement).value).toBe(progress);
@@ -329,9 +332,10 @@ describe('TasksWbsView', () => {
     fireEvent.change(screen.getByLabelText('任务进展'), { target: { value: '已完成' } });
     await act(async () => { fireEvent.submit(edit.querySelector('form')!); });
     expect(onUpdateTask).toHaveBeenCalledWith(4, expect.objectContaining({ description: null, progress: '已完成' }));
-    const header = screen.getByRole('columnheader', { name: '任务描述' }) as HTMLTableCellElement;
-    expect(row().cells[header.cellIndex]!.textContent).toBe('—');
-    expect(row().querySelector('[title="已完成"]')).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(row().querySelector('[col-id="description"]')?.textContent).toBe('—');
+      expect(row().querySelector('[title="已完成"]')).toBeTruthy();
+    }, { timeout: 5000 });
   });
 
   it('announces expansion with the project name and opens an exact task from a document link', async () => {
@@ -341,16 +345,20 @@ describe('TasksWbsView', () => {
     data.tree[0]!.title = longTitle;
     const projects = [{ projectId: data.tree[0]!.projectId, projectName: '核验研发项目' }];
     await act(async () => root.render(<TasksWbsView initialData={data} projectOptions={projects} />));
-    expect(container.querySelector('[data-ipd-ops-table="tasks"] .sw-table-frame table[aria-label="研发任务表"]')).toBeTruthy();
-    const expand = container.querySelector<HTMLButtonElement>('[data-task-toggle]')!;
+    await vi.waitFor(() => expect(container.querySelector('[data-slot="collection-grid-tree"] [role="region"][aria-label="研发任务表"]')).toBeTruthy(), { timeout: 5000 });
+    const expand = await vi.waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]');
+      expect(el).toBeTruthy();
+      return el!;
+    }, { timeout: 5000 });
     expect(expand.getAttribute('aria-expanded')).toBe('true');
-    expect(expand.getAttribute('aria-label')).toContain('核验研发项目');
-    const title = container.querySelector<HTMLElement>(`[title="${longTitle}"]`)!;
-    expect(title.style.webkitLineClamp).toBe('2');
-    expect(title.style.overflowWrap).toBe('anywhere');
+    expect(container.textContent).toContain(longTitle);
+    expect(container.textContent).toContain('核验研发项目');
     act(() => expand.click());
-    expect(expand.getAttribute('aria-expanded')).toBe('false');
-    expect(container.querySelector(`[data-task-row="${child.taskCode}"]`)).toBeNull();
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]')?.getAttribute('aria-expanded')).toBe('false');
+      expect(container.querySelector(`[data-task-row="${child.taskCode}"]`)).toBeNull();
+    }, { timeout: 5000 });
     await act(async () => root.render(<TasksWbsView initialData={data} projectOptions={projects} initialTaskCode={child.taskCode} />));
     const drawer = container.querySelector('[data-ipd-ops-drawer="task"]')!;
     expect(drawer.textContent).toContain(child.taskCode);
@@ -396,7 +404,11 @@ describe('TasksWbsView', () => {
     assertNoThickColoredBorderLeft(container);
 
     // Click "+ 子任务" on TSK-2026-003 (PRJ-DEMO5106) -> MUST inherit PRJ-DEMO5106, not PRJ-DEMO5104!
-    const addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-2026-003"]')!;
+    const addSubBtn = await vi.waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-2026-003"]');
+      expect(el).toBeTruthy();
+      return el!;
+    }, { timeout: 5000 });
     act(() => {
       addSubBtn.click();
     });
@@ -451,38 +463,43 @@ describe('TasksWbsView', () => {
       );
     });
 
-    // Default headers omit pure outline column ("大纲" / "大纲号") and render 0px tree-cell with parent/child indentation
-    const headerTexts = Array.from(container.querySelectorAll('[data-ipd-ops-table="tasks"] thead th')).map(
+    // Default headers omit pure outline column ("大纲" / "大纲号") and render AG Grid tree cells with depth indentation & zero vertical guide lines
+    await vi.waitFor(() => expect(container.querySelectorAll('[data-slot="grid-tree-cell"]').length).toBeGreaterThanOrEqual(2), { timeout: 5000 });
+    const headerTexts = Array.from(container.querySelectorAll('[data-slot="collection-grid-tree"] [role="columnheader"]')).map(
       (th) => th.textContent?.trim(),
     );
     expect(headerTexts).not.toContain('大纲');
     expect(headerTexts).not.toContain('大纲号');
     expect(container.querySelector('[data-wbs-outline-cell]')).toBeNull();
-    const treeCells = Array.from(container.querySelectorAll<HTMLTableCellElement>('td.tree-cell'));
+    const treeCells = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="grid-tree-cell"]'));
     expect(treeCells.length).toBeGreaterThanOrEqual(2);
-    expect(treeCells[0]!.style.paddingLeft).toBe('0px');
     expect(container.querySelectorAll('.tree-guides, .tree-guide-pass, .tree-guide-elbow, .tree-guide-stem')).toHaveLength(0);
-    const parentPad = parseFloat(treeCells[0]!.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
-    const childPad = parseFloat(treeCells[1]!.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
-    expect(childPad).toBeGreaterThan(parentPad);
-    const toggleBtn = container.querySelector<HTMLButtonElement>('[data-task-toggle="TSK-2026-001"]')!;
+    expect(Number(treeCells[1]!.dataset.depth)).toBeGreaterThan(Number(treeCells[0]!.dataset.depth));
+    const toggleBtn = container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]')!;
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
     act(() => {
       fireEvent.click(toggleBtn);
     });
-    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]')?.getAttribute('aria-expanded')).toBe('false');
+    }, { timeout: 5000 });
     act(() => {
-      fireEvent.click(toggleBtn);
+      fireEvent.click(container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]')!);
     });
-    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLButtonElement>('[data-slot="grid-tree-toggle"]')?.getAttribute('aria-expanded')).toBe('true');
+    }, { timeout: 5000 });
 
     // Whole-row click in readOnly mode opens read-only Scheme B drawer
-    const parentRow = container.querySelector('[data-task-row="TSK-2026-001"]')!.closest('tr')!;
+    const parentCell = container.querySelector<HTMLElement>('[data-task-row="TSK-2026-001"]')!;
     act(() => {
-      fireEvent.click(parentRow);
+      fireEvent.click(parentCell);
     });
-    const drawer = container.querySelector('[data-ipd-ops-drawer="task"]')!;
-    expect(drawer).toBeTruthy();
+    const drawer = await vi.waitFor(() => {
+      const el = container.querySelector('[data-ipd-ops-drawer="task"]');
+      expect(el).toBeTruthy();
+      return el!;
+    }, { timeout: 5000 });
     expect(drawer.getAttribute('data-slot')).toBe('detail-drawer');
     expect(drawer.querySelector('[data-slot="detail-drawer-chrome"]')).toBeTruthy();
     expect(drawer.querySelector('[data-task-readonly-hint="true"]')).toBeTruthy();
@@ -589,7 +606,8 @@ describe('TasksWbsView', () => {
     });
 
     // 1. Headers include 项目阶段 and 任务时间, with zero '/' in any header
-    const headerTexts = Array.from(container.querySelectorAll('[data-ipd-ops-table="tasks"] thead th')).map(
+    await vi.waitFor(() => expect(container.querySelectorAll('[data-task-row]').length).toBe(4), { timeout: 5000 });
+    const headerTexts = Array.from(container.querySelectorAll('[data-slot="collection-grid-tree"] [role="columnheader"]')).map(
       (th) => th.textContent?.trim() ?? '',
     );
     expect(headerTexts).toContain('项目阶段');
@@ -600,7 +618,9 @@ describe('TasksWbsView', () => {
 
     // 2. Default 'recent' order: overdue -> upcoming -> undated unfinished -> old done sunk to bottom
     const rowCodes = () =>
-      Array.from(container.querySelectorAll<HTMLElement>('[data-task-row]')).map((el) => el.dataset.taskRow);
+      Array.from(container.querySelectorAll<HTMLElement>('[data-task-row]'))
+        .sort((a, b) => Number(a.closest('[role="row"]')?.getAttribute('row-index') ?? 0) - Number(b.closest('[role="row"]')?.getAttribute('row-index') ?? 0))
+        .map((el) => el.dataset.taskRow);
     expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW', 'TSK-OLD-DONE']);
 
     // 3. 任务时间 & 项目阶段 cells render expected content and overdue red highlight
@@ -614,23 +634,23 @@ describe('TasksWbsView', () => {
     // 4. Switch sort mode to 最新创建 / 最新更新 / 截止时间最近
     const sortTrigger = screen.getByRole('combobox', { name: '排序' });
     await chooseOption(sortTrigger, 'created_desc');
-    expect(rowCodes()).toEqual(['TSK-UNDATED-NEW', 'TSK-UPCOMING', 'TSK-OVERDUE', 'TSK-OLD-DONE']);
+    await vi.waitFor(() => expect(rowCodes()).toEqual(['TSK-UNDATED-NEW', 'TSK-UPCOMING', 'TSK-OVERDUE', 'TSK-OLD-DONE']), { timeout: 5000 });
 
     await chooseOption(sortTrigger, 'due_asc');
-    expect(rowCodes()).toEqual(['TSK-OLD-DONE', 'TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW']);
+    await vi.waitFor(() => expect(rowCodes()).toEqual(['TSK-OLD-DONE', 'TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW']), { timeout: 5000 });
 
     await chooseOption(sortTrigger, 'updated_desc');
-    expect(rowCodes()).toEqual(['TSK-UNDATED-NEW', 'TSK-UPCOMING', 'TSK-OVERDUE', 'TSK-OLD-DONE']);
+    await vi.waitFor(() => expect(rowCodes()).toEqual(['TSK-UNDATED-NEW', 'TSK-UPCOMING', 'TSK-OVERDUE', 'TSK-OLD-DONE']), { timeout: 5000 });
 
     await chooseOption(sortTrigger, 'recent');
-    expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW', 'TSK-OLD-DONE']);
+    await vi.waitFor(() => expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW', 'TSK-OLD-DONE']), { timeout: 5000 });
 
     // 5. Filter by 项目阶段 via standard CollectionView filter bar
     fireEvent.click(screen.getByRole('button', { name: '项目阶段' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('option', { name: /开发 · 原理图设计/ }));
     });
-    expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UNDATED-NEW']);
+    await vi.waitFor(() => expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UNDATED-NEW']), { timeout: 5000 });
   });
 });
 

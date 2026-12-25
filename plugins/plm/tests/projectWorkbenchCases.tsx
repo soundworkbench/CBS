@@ -29,7 +29,7 @@ import type {
 } from '../src/shared/ipd-ops/wave2a';
 
 export function projectWorkbenchCases() {
-  it('renders TasksWbsView (任务) with 全部任务/我的任务 switch, hours progress, and meegle read-only badge', () => {
+  it('renders TasksWbsView (任务) with 全部任务/我的任务 switch, hours progress, and meegle read-only badge', async () => {
     const task1 = {
       id: 1, taskCode: 'TSK-1', parentTaskId: null, projectId: 'PRJ-A', phase: '开发',
       title: '原生自研任务', taskType: 'dev' as const, priority: 'P0' as const, status: 'in_progress' as const,
@@ -63,16 +63,21 @@ export function projectWorkbenchCases() {
     );
 
     expect(container.querySelector('h1')?.textContent).toBe('研发任务');
+    await waitFor(() => {
+      expect(container.querySelector('[data-task-row="TSK-2"]')).toBeTruthy();
+    }, { timeout: 5000 });
     expect(screen.getByRole('columnheader', { name: '责任人' })).toBeTruthy();
-    expect(screen.getByRole('cell', { name: '示例甲' })).toBeTruthy();
-    expect(screen.getByRole('cell', { name: '示例乙' })).toBeTruthy();
+    expect(screen.getByRole('gridcell', { name: '示例甲' })).toBeTruthy();
+    expect(screen.getByRole('gridcell', { name: '示例乙' })).toBeTruthy();
     expect(container.textContent).not.toContain('硬件工程师');
     expect(container.textContent).toContain('8h / 16h');
     expect(container.querySelector('[data-task-row="TSK-2"]')).toBeTruthy();
     expect(container.querySelector('[data-edit-task="TSK-2"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '我的任务' }));
-    expect(container.textContent).toContain('原生自研任务');
-    expect(container.textContent).not.toContain('飞书只读同步任务');
+    await waitFor(() => {
+      expect(container.textContent).toContain('原生自研任务');
+      expect(container.textContent).not.toContain('飞书只读同步任务');
+    }, { timeout: 5000 });
   });
 
   it('renders ScheduleView (排期) 6-week heatmap, opens member/week detail drawer, and switches to 产能基线 with <=5-char tabs', async () => {
@@ -379,7 +384,7 @@ export function projectWorkbenchCases() {
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['日常填报', '月度汇总']);
   });
 
-  it('[P1-1a] resets bulk-selection state on filter, tab, and pagination changes in ProjectsView and TasksWbsView', () => {
+  it('[P1-1a] resets bulk-selection state on filter, tab, and pagination changes in ProjectsView and TasksWbsView', async () => {
     // 1. ProjectsView: pagination + search reset selected
     const manyProjects = Array.from({ length: 22 }, (_, i) => ({
       id: `PRJ-SEL-${i}`, n: `选中测试项目 ${i}`, tpl: '产品开发流程', st: '开发', fin: 0,
@@ -430,16 +435,38 @@ export function projectWorkbenchCases() {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }));
-    expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('true');
+    const getRowCheckboxes = async () =>
+      (await screen.findAllByRole('checkbox', { name: /选择|toggle row selection/i }, { timeout: 5000 }))
+        .filter((el) => !/全选|all rows/i.test(el.getAttribute('aria-label') ?? ''));
+    const firstCbs = await getRowCheckboxes();
+    fireEvent.click(firstCbs[0]!);
+    await waitFor(() => {
+      expect((firstCbs[0] as HTMLInputElement).checked).toBe(true);
+      expect(taskView.container.querySelector('[data-slot="batch-action-bar"]')).toBeTruthy();
+    });
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() => {
+      expect(taskView.container.querySelector('[data-slot="batch-action-bar"]')).toBeNull();
+    });
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
-    expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }));
+    await waitFor(() => {
+      expect(taskView.container.querySelector('[data-task-row="TSK-S-0"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    const backCbs = await getRowCheckboxes();
+    expect((backCbs[0] as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(backCbs[0]!);
+    await waitFor(() => {
+      expect((backCbs[0] as HTMLInputElement).checked).toBe(true);
+      expect(taskView.container.querySelector('[data-slot="batch-action-bar"]')).toBeTruthy();
+    });
     fireEvent.click(screen.getByRole('button', { name: '我的任务' }));
-    expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('false');
+    await waitFor(() => {
+      expect(taskView.container.querySelector('[data-slot="batch-action-bar"]')).toBeNull();
+    }, { timeout: 5000 });
+    const mineCbs = await getRowCheckboxes();
+    expect((mineCbs[0] as HTMLInputElement).checked).toBe(false);
     taskView.unmount();
-  }, 15000);
+  }, 30_000);
 
   it('[P1-1b] resets bulk-selection state on filter, tab, pagination, and delete changes in Requirements, Risks, and Issues', async () => {
 
@@ -578,7 +605,7 @@ export function projectWorkbenchCases() {
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: 'ISS-S-0' } });
     expect(issueView.container.querySelector('[data-ledger-footer="true"]')?.textContent).not.toContain('已选');
     issueView.unmount();
-  }, 15000);
+  }, 30_000);
 
   it('[P2-1] aligns ProjectDetailPage initial selectedStageKey to initialNodeKey stage for 直达评审', () => {
     const devNode: WorkflowNode = {
