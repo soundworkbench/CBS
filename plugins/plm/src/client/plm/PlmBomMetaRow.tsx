@@ -1,4 +1,4 @@
-import { WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
+import { StatusPill, WorkbenchFacetedFilter } from '@soundworkbench/workbench-kit/patterns';
 import { SingleFacet } from '../ui/tableFilters';
 import React from 'react';
 import type { PlmBomResponse } from '../../shared/plm/index.js';
@@ -60,7 +60,7 @@ export function PlmBomMetaRow({
             )}
             {bom.plant && (
               <>
-                <span>·</span>
+                <span className="rd-ebom-meta-sep" aria-hidden="true">·</span>
                 <span>
                   工厂 <strong>{bom.plant}</strong>
                 </span>
@@ -68,11 +68,11 @@ export function PlmBomMetaRow({
             )}
             {bom.bomUsage && (
               <>
-                <span>·</span>
+                <span className="rd-ebom-meta-sep" aria-hidden="true">·</span>
                 <span>用途 {bom.bomUsage}</span>
               </>
             )}
-            <span>·</span>
+            <span className="rd-ebom-meta-sep" aria-hidden="true">·</span>
             <span>{bom.bomVersionStatus || bom.sapStatus}</span>
           </>
         ) : (
@@ -95,24 +95,24 @@ export function PlmBomMetaRow({
                 <span>
                   基线 <strong>{bomDiff.baseRev}</strong>
                 </span>
-                <span>→</span>
+                <span className="rd-ebom-meta-sep" aria-hidden="true">→</span>
                 <span className="plm-meta-accent">{bomDiff.draftRev}</span>
-                <span>·</span>
+                <span className="rd-ebom-meta-sep" aria-hidden="true">·</span>
                 <span>{bomDiff.sapStatus}</span>
               </>
             )}
-            <span>·</span>
+            <span className="rd-ebom-meta-sep" aria-hidden="true">·</span>
             <span>
               组件 <strong>{formatCount(rawBomRowCount)}</strong> 项
             </span>
             {typeof bomResponse?.maxDepthReached === 'number' && bomResponse.maxDepthReached > 0 && (
               <>
-                <span>·</span>
+                <span className="rd-ebom-meta-sep" aria-hidden="true">·</span>
                 <span>展开至 L{bomResponse.maxDepthReached}</span>
               </>
             )}
             {bomResponse?.truncated && (
-              <span className="cs-badge cs-badge--warning">已截断</span>
+              <StatusPill tone="warn">已截断</StatusPill>
             )}
           </>
         )}

@@ -382,7 +382,17 @@ describe('PlmBomTree v2.3 CollectionGridTree & CategoryTreeSidebar integration (
       { timeout: 5000 },
     );
 
-    // 1. 4 columnPresets: 工程结构 / 电子 SMT / 图档合规 / 成本风险
+    // 1. Unified compact control bar consolidates search, lifecycle filter, columnPresets & quickFilters
+    const headerBar = container.querySelector<HTMLElement>('.rd-ebom-bar')!;
+    const controlBar = container.querySelector<HTMLElement>('[data-plm-ebom-controls="true"]')!;
+    expect(headerBar).toBeTruthy();
+    expect(controlBar).toBeTruthy();
+    expect(headerBar.querySelector('#plmBomSearch')).toBeNull();
+    expect(controlBar.querySelector('#plmBomSearch')).toBeTruthy();
+    expect(controlBar.querySelector('[data-slot="tree-column-presets"]')).toBeTruthy();
+    expect(controlBar.querySelector('[data-slot="tree-quick-filters"]')).toBeTruthy();
+
+    // 4 columnPresets: 工程结构 / 电子 SMT / 图档合规 / 成本风险
     const presetButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[data-slot="tree-column-presets"] button'),
     ).map((b) => b.textContent?.trim());
