@@ -957,3 +957,89 @@ form.lab-row { align-items: end; }
   gap: 12px;
   min-width: 0;
 }
+.lab-detail-forms-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sw-muted-surface);
+  font-size: var(--sw-fs-body, 13px);
+}
+.lab-bom-header-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: var(--sw-fs-meta, 12px);
+  color: var(--sw-muted-text);
+  font-variant-numeric: tabular-nums;
+}
+.lab-bom-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--sw-accent-soft);
+  color: var(--primary, var(--sw-accent));
+  font-size: var(--sw-fs-meta, 12px);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.lab-bom-table td,
+.lab-bom-table th {
+  border-inline: 0;
+}
+.lab-bom-row { cursor: pointer; }
+.lab-bom-row[data-selected="true"] {
+  background: var(--sw-accent-soft);
+}
+.lab-bom-cell-tree {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lab-bom-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sw-muted-text);
+  cursor: pointer;
+}
+.lab-bom-toggle:hover { background: var(--sw-hover); color: var(--sw-text); }
+.lab-triage-shell {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--sw-surface);
+  border: 1px solid var(--sw-hairline, var(--sw-border));
+  border-radius: 8px;
+}
+.lab-triage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.lab-triage-head h2 {
+  margin: 0;
+  font-size: var(--sw-fs-section, 14px);
+  line-height: var(--sw-lh-section, 20px);
+  font-weight: 600;
+}
+.lab-triage-floating-drawer {
+  inset-block: 10px;
+  inset-inline-end: 10px;
+  height: calc(100dvh - 20px);
+  border-radius: 12px;
+}

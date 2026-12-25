@@ -62,6 +62,8 @@ export {
   RecordPropertyGroup,
   RecordFocusBanner,
   RecordRelatedGroup,
+  RecordWorkflowAccordion,
+  type RecordDetailPreset,
   type RecordDetailLayoutProps,
   type RecordDetailTab,
   type RecordDetailStepStatus,
@@ -71,19 +73,24 @@ export {
   type RecordQuickActionsProps,
   type RecordMiniMetricItem,
   type RecordMiniMetricsProps,
+  type RecordPropertyEditableConfig,
   type RecordPropertyItem,
   type RecordPropertyGroupProps,
   type RecordFocusBannerTone,
   type RecordFocusBannerProps,
   type RecordRelatedItem,
   type RecordRelatedGroupProps,
+  type RecordWorkflowStepStatus,
+  type RecordWorkflowGateItem,
+  type RecordWorkflowStep,
+  type RecordWorkflowAccordionProps,
 } from './record-detail-layout'
 export {
   RelatedRecordsSection,
   type RelatedRecordsSectionProps,
   type RelatedRecordItem,
 } from './related-records-section'
-export { TimelineList, type TimelineItem, type TimelineListProps } from './timeline-list'
+export { TimelineList, type TimelineItem, type TimelineItemKind, type TimelineListProps } from './timeline-list'
 export {
   InlineEditableTable,
   type InlineEditableColumn,

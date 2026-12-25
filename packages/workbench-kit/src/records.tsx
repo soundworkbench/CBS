@@ -23,7 +23,7 @@ export {
   type RelatedRecordsSectionProps,
 } from './related-records-section'
 
-export { TimelineList, type TimelineItem, type TimelineListProps } from './timeline-list'
+export { TimelineList, type TimelineItem, type TimelineItemKind, type TimelineListProps } from './timeline-list'
 
 export * from './record-forms'
 export * from './attachments'

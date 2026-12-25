@@ -214,3 +214,30 @@ it('renders L3 popover shadow summary with full value tooltip and valid integrat
     document.documentElement.style.removeProperty('--sw-shadow-popover')
   }
 })
+
+it('presents all four record detail forms (A/B/C/D) interactively in the record showcase', () => {
+  render(<DesignShowcaseView initialTab="record" />)
+
+  // B 型: 工程宽画布 (MEMS BOM) with zero-jump right inspector linkage
+  fireEvent.click(screen.getByRole('radio', { name: 'B 型 · 工程宽画布 (MEMS BOM)' }))
+  const bomArticle = screen.getByRole('article', { name: '128 阵元 MEMS 声学阵列模组 BOM' })
+  expect(bomArticle.dataset.preset).toBe('engineering-wide')
+  fireEvent.click(within(bomArticle).getByText('并行波束成形 FPGA 处理器'))
+  expect(within(bomArticle).getByRole('complementary', { name: '器件检查器' }).textContent).toContain('IC-FPGA-XC7')
+
+  // C 型: 合规阶段流 (QMS 8D) with gate unlock
+  fireEvent.click(screen.getByRole('radio', { name: 'C 型 · 合规阶段流 (QMS 8D)' }))
+  const capaArticle = screen.getByRole('article', { name: '8D 质量纠正与预防 · 低温频响漂移' })
+  expect(capaArticle.dataset.preset).toBe('workflow-2col')
+  expect(within(capaArticle).getByRole<HTMLButtonElement>('button', { name: '流转至下一阶段 (2/3)' }).disabled).toBe(true)
+  fireEvent.click(within(capaArticle).getByRole('checkbox', { name: '声学实验室签核根因验证报告' }))
+  expect(within(capaArticle).getByRole<HTMLButtonElement>('button', { name: '流转至下一阶段 (3/3)' }).disabled).toBe(false)
+
+  // D 型: 悬浮抽屉分拣 (缺陷队列)
+  fireEvent.click(screen.getByRole('radio', { name: 'D 型 · 悬浮抽屉分拣 (缺陷队列)' }))
+  fireEvent.click(screen.getByRole('button', { name: '开始连续分拣' }))
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.textContent).toContain('BUG-2026-312')
+  fireEvent.click(within(dialog).getByRole('button', { name: '下一条' }))
+  expect(screen.getByRole('dialog').textContent).toContain('BUG-2026-315')
+})
