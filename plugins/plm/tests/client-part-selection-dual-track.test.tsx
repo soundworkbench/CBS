@@ -98,7 +98,7 @@ describe('part selection dual-track interaction', () => {
     expect(nameLink.className).toContain('rd-part-link');
     expect(screen.queryByRole('link', { name: '物料详情' })).toBeNull();
 
-    const row = sapLink.closest('tr')!;
+    const row = sapLink.closest<HTMLElement>('[role="row"]')!;
     // Clicking checkbox does not open drawer or detail
     fireEvent.click(within(row).getByRole('checkbox', { name: `对比 ${COMPANY.mpn}` }));
     expect(onSelectCompanyPart).not.toHaveBeenCalled();
@@ -157,7 +157,7 @@ describe('part selection dual-track interaction', () => {
     expect(screen.getByRole('link', { name: '规格书' }).getAttribute('href')).toBe(EXTERNAL.datasheetUrl);
 
     // Clicking external row opens Scheme B drawer
-    const extRow = mpnLink.closest('tr')!;
+    const extRow = mpnLink.closest<HTMLElement>('[role="row"]')!;
     fireEvent.click(within(extRow).getByText(EXTERNAL.lifecycle));
 
     const sheet = await screen.findByRole('dialog');

@@ -1,7 +1,7 @@
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useMemo, useState } from 'react';
+import React, { createContext, useContext, useMemo, useState } from 'react';
 import {
   DFMEA_STATUS_LABELS,
   DFMEA_STATUSES,
@@ -50,6 +50,76 @@ interface InlineClosureDraft {
   post_d: string;
   status: DfmeaStatus;
   recommended_action: string;
+}
+
+const LIST_ONLY_MODES = ['list'] as const;
+const getDfmeaRowId = (item: DfmeaItemRecord) => String(item.id);
+
+interface DfmeaCellCtx {
+  projectById: Map<number, DfmeaProjectOption>;
+  editingId: number | null;
+  hasClosureDraft: boolean;
+  convertingId: number | null;
+  onToggleEdit: (item: DfmeaItemRecord, isEditing: boolean) => void;
+  onConvert: (item: DfmeaItemRecord) => void;
+}
+
+const DfmeaCellContext = createContext<DfmeaCellCtx | null>(null);
+
+function DfmeaCodeCell({ item }: { item: DfmeaItemRecord }) {
+  const ctx = useContext(DfmeaCellContext);
+  const riskColor = getRiskDotColor(item.rpn_initial, item.severity_s);
+  const projMeta = item.project_id !== null ? ctx?.projectById.get(item.project_id) : undefined;
+  return (
+    <div
+      ref={(el) => {
+        const row = el?.closest<HTMLElement>('[role="row"][row-id]');
+        if (row) row.dataset.testid = `dfmea-row-${item.id}`;
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, color: TEXT_PRIMARY }}>
+        <StatusDot
+          color={riskColor}
+          title={item.is_high_risk ? '高危警报 (RPN≥100 或 S≥9)' : '常规风险'}
+          testId={`dfmea-risk-dot-${item.id}`}
+        />
+        <span>{item.dfmea_code}</span>
+      </div>
+      <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{item.product_sap_code}</div>
+      <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 2 }}>
+        {item.project_id !== null
+          ? `项目：${projMeta ? projMeta.name : `#${item.project_id}`}`
+          : '未绑定研发项目'}
+      </div>
+    </div>
+  );
+}
+
+function DfmeaActionsCell({ item }: { item: DfmeaItemRecord }) {
+  const ctx = useContext(DfmeaCellContext);
+  if (!ctx) return null;
+  const isEditing = ctx.editingId === item.id && ctx.hasClosureDraft;
+  const disabledConvert =
+    item.linked_task_id !== null || !item.recommended_action.trim() || ctx.convertingId === item.id;
+  return (
+    <div style={{ display: 'inline-flex', gap: 6, whiteSpace: 'nowrap' }}>
+      <button type="button" style={BTN_SECONDARY_STYLE} onClick={() => ctx.onToggleEdit(item, isEditing)}>
+        {isEditing ? '关闭编辑' : '措施闭环'}
+      </button>
+      <button
+        type="button"
+        disabled={disabledConvert}
+        style={{ ...BTN_SECONDARY_STYLE, opacity: item.linked_task_id !== null || !item.recommended_action.trim() ? 0.55 : 1 }}
+        onClick={() => ctx.onConvert(item)}
+      >
+        {item.linked_task_id !== null
+          ? `任务 #${item.linked_task_id}`
+          : ctx.convertingId === item.id
+            ? '派发中...'
+            : '转研发任务'}
+      </button>
+    </div>
+  );
 }
 
 export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
@@ -146,42 +216,38 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
     [closureDraft, editingId, rows],
   );
 
-  const columns = useMemo<readonly WorkbenchColumn<DfmeaItemRecord>[]>(() => [
+  const cellCtx: DfmeaCellCtx = {
+    projectById,
+    editingId,
+    hasClosureDraft: closureDraft !== null,
+    convertingId,
+    onToggleEdit: (item, isEditing) => {
+      if (isEditing) {
+        setEditingId(null);
+        setClosureDraft(null);
+      } else {
+        openClosureEditor(item);
+      }
+    },
+    onConvert: (item) => {
+      void handleConvertClick(item);
+    },
+  };
+
+  const columns = useMemo<readonly CollectionColumnOption<DfmeaItemRecord>[]>(() => [
     {
       key: 'dfmea_code',
-      header: '编号 / 产品 / 项目',
-      cell: (item) => {
-        const riskColor = getRiskDotColor(item.rpn_initial, item.severity_s);
-        const projMeta = item.project_id !== null ? projectById.get(item.project_id) : undefined;
-        return (
-          <div
-            ref={(el) => {
-              const tr = el?.closest('tr');
-              if (tr) tr.dataset.testid = `dfmea-row-${item.id}`;
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, color: TEXT_PRIMARY }}>
-              <StatusDot
-                color={riskColor}
-                title={item.is_high_risk ? '高危警报 (RPN≥100 或 S≥9)' : '常规风险'}
-                testId={`dfmea-risk-dot-${item.id}`}
-              />
-              <span>{item.dfmea_code}</span>
-            </div>
-            <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{item.product_sap_code}</div>
-            <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 2 }}>
-              {item.project_id !== null
-                ? `项目：${projMeta ? projMeta.name : `#${item.project_id}`}`
-                : '未绑定研发项目'}
-            </div>
-          </div>
-        );
-      },
+      label: '编号 / 产品 / 项目',
+      primary: true,
+      minWidth: 180,
+      render: (item) => <DfmeaCodeCell item={item} />,
     },
     {
       key: 'subsystem',
-      header: '子系统',
-      cell: (item) => (
+      label: '子系统',
+      width: 112,
+      minWidth: 96,
+      render: (item) => (
         <span style={{ color: TEXT_SECONDARY }}>
           {DFMEA_SUBSYSTEM_LABELS[item.subsystem] ?? item.subsystem}
         </span>
@@ -189,8 +255,9 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
     },
     {
       key: 'failure_mode',
-      header: '失效模式与起因',
-      cell: (item) => (
+      label: '失效模式与起因',
+      minWidth: 220,
+      render: (item) => (
         <div style={{ maxWidth: 260 }}>
           <div style={{ fontWeight: 600, color: TEXT_PRIMARY }}>{item.failure_mode}</div>
           <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 2 }}>后果：{item.failure_effect}</div>
@@ -200,16 +267,12 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
     },
     {
       key: 'rpn_initial',
-      header: '初始 RPN (S×O×D)',
-      cell: (item) => (
+      label: '初始 RPN (S×O×D)',
+      width: 148,
+      minWidth: 132,
+      render: (item) => (
         <div style={{ whiteSpace: 'nowrap' }}>
-          <div
-            style={{
-              fontWeight: 700,
-              fontSize: 13,
-              color: item.is_high_risk ? 'var(--cs-danger-fg)' : TEXT_PRIMARY,
-            }}
-          >
+          <div style={{ fontWeight: 700, fontSize: 13, color: item.is_high_risk ? 'var(--cs-danger-fg)' : TEXT_PRIMARY }}>
             RPN {item.rpn_initial}
           </div>
           <div style={{ fontSize: 12, color: TEXT_MUTED }}>
@@ -220,8 +283,9 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
     },
     {
       key: 'recommended_action',
-      header: '预防措施与残余 RPN',
-      cell: (item) => (
+      label: '预防措施与残余 RPN',
+      minWidth: 200,
+      render: (item) => (
         <div style={{ maxWidth: 240 }}>
           <div style={{ color: TEXT_PRIMARY }}>
             {item.recommended_action || <span style={{ color: TEXT_MUTED }}>未填写措施</span>}
@@ -236,8 +300,10 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
     },
     {
       key: 'status',
-      header: '状态 / 责任角色',
-      cell: (item) => (
+      label: '状态 / 责任角色',
+      width: 140,
+      minWidth: 124,
+      render: (item) => (
         <div style={{ whiteSpace: 'nowrap' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             <StatusDot color={DFMEA_STATUS_DOT_COLOR[item.status]} />
@@ -257,63 +323,17 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
     },
     {
       key: 'actions',
-      header: '操作',
+      label: '操作',
       align: 'right',
-      cell: (item) => {
-        const isEditing = editingId === item.id && closureDraft !== null;
-        return (
-          <div style={{ display: 'inline-flex', gap: 6, whiteSpace: 'nowrap' }}>
-            <button
-              type="button"
-              style={BTN_SECONDARY_STYLE}
-              onClick={() =>
-                isEditing
-                  ? (setEditingId(null), setClosureDraft(null))
-                  : openClosureEditor(item)
-              }
-            >
-              {isEditing ? '关闭编辑' : '措施闭环'}
-            </button>
-            <button
-              type="button"
-              disabled={
-                item.linked_task_id !== null ||
-                !item.recommended_action.trim() ||
-                convertingId === item.id
-              }
-              style={{
-                ...BTN_SECONDARY_STYLE,
-                opacity:
-                  item.linked_task_id !== null || !item.recommended_action.trim()
-                    ? 0.55
-                    : 1,
-              }}
-              onClick={() => handleConvertClick(item)}
-            >
-              {item.linked_task_id !== null
-                ? `任务 #${item.linked_task_id}`
-                : convertingId === item.id
-                  ? '派发中...'
-                  : '转研发任务'}
-            </button>
-          </div>
-        );
-      },
+      width: 196,
+      minWidth: 176,
+      render: (item) => <DfmeaActionsCell item={item} />,
     },
-  ], [closureDraft, convertingId, editingId, projectOptions]);
+  ], []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div
-        style={{
-          ...CARD_STYLE,
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '10px 14px',
-        }}
-      >
+      <div style={{ ...CARD_STYLE, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <input
             aria-label="搜索 DFMEA"
@@ -327,49 +347,28 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
             value={filter.subsystem ?? 'ALL'}
             onValueChange={(nextValue) => onFilterChange({ subsystem: nextValue as DfmeaSubsystem | 'ALL', page: 1 })}
             style={{ ...INPUT_STYLE, width: 132 }}
-            options={[
-              { value: 'ALL', label: '全部子系统' },
-              ...DFMEA_SUBSYSTEMS.map((s) => ({ value: s, label: DFMEA_SUBSYSTEM_LABELS[s] })),
-            ]}
+            options={[{ value: 'ALL', label: '全部子系统' }, ...DFMEA_SUBSYSTEMS.map((s) => ({ value: s, label: DFMEA_SUBSYSTEM_LABELS[s] }))]}
           />
           <RdSelect
             aria-label="闭环状态筛选"
             value={filter.status ?? 'ALL'}
             onValueChange={(nextValue) => onFilterChange({ status: nextValue as DfmeaStatus | 'ALL', page: 1 })}
             style={{ ...INPUT_STYLE, width: 132 }}
-            options={[
-              { value: 'ALL', label: '全部状态' },
-              ...DFMEA_STATUSES.map((st) => ({ value: st, label: DFMEA_STATUS_LABELS[st] })),
-            ]}
+            options={[{ value: 'ALL', label: '全部状态' }, ...DFMEA_STATUSES.map((st) => ({ value: st, label: DFMEA_STATUS_LABELS[st] }))]}
           />
           <label
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 12,
-              color: TEXT_PRIMARY,
-              cursor: 'pointer',
-              padding: '4px 8px',
-              borderRadius: 8,
-              border: BORDER_SUBTLE,
+              display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: TEXT_PRIMARY,
+              cursor: 'pointer', padding: '4px 8px', borderRadius: 8, border: BORDER_SUBTLE,
               backgroundColor: filter.high_risk_only ? 'var(--cs-danger-bg)' : SURFACE_BASE,
             }}
           >
-            <Checkbox
-              checked={Boolean(filter.high_risk_only)}
-              onCheckedChange={(next) => onFilterChange({ high_risk_only: next === true, page: 1 })}
-            />
+            <Checkbox checked={Boolean(filter.high_risk_only)} onCheckedChange={(next) => onFilterChange({ high_risk_only: next === true, page: 1 })} />
             <StatusDot color="var(--cs-danger-fg)" />
             <span>仅看高危 (RPN≥100 或 S≥9)</span>
           </label>
         </div>
-
-        <button
-          type="button"
-          style={BTN_PRIMARY_STYLE}
-          onClick={() => setShowCreate((prev) => !prev)}
-        >
+        <button type="button" style={BTN_PRIMARY_STYLE} onClick={() => setShowCreate((prev) => !prev)}>
           {showCreate ? '收起表单' : '+ 新增 DFMEA 条目'}
         </button>
       </div>
@@ -384,16 +383,25 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
       )}
 
       <div style={{ ...CARD_STYLE, padding: 0, overflowX: 'auto' }}>
-        <WorkbenchDataTable<DfmeaItemRecord>
-          label="DFMEA 失效模式表"
-          rows={rows}
-          columns={columns}
-          rowKey={(item) => item.id}
-          selected={(item) => editingId === item.id || projectPromptId === item.id}
-          pagination={null}
-          loading={loading && rows.length === 0}
-          empty="暂无匹配的 DFMEA 风险条目"
-        />
+        <DfmeaCellContext.Provider value={cellCtx}>
+          <CollectionView<DfmeaItemRecord>
+            label="DFMEA 失效模式表"
+            manual
+            items={rows}
+            getItemId={getDfmeaRowId}
+            totalCount={rows.length}
+            activeId={editingId !== null ? String(editingId) : projectPromptId !== null ? String(projectPromptId) : undefined}
+            columns={columns}
+            modes={LIST_ONLY_MODES}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
+            loading={loading && rows.length === 0}
+            loadingMessage="正在加载 DFMEA 条目..."
+            emptyTitle="暂无匹配的 DFMEA 风险条目"
+          />
+        </DfmeaCellContext.Provider>
       </div>
 
       {pickingItem && (
@@ -447,84 +455,29 @@ export const DfmeaSection: React.FC<DfmeaSectionProps> = ({
 
       {editingItem && closureDraft && (
         <div style={{ ...CARD_STYLE, backgroundColor: SURFACE_MUTED, padding: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>
-            {editingItem.dfmea_code} · 措施闭环编辑
-          </div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>{editingItem.dfmea_code} · 措施闭环编辑</div>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1.2fr auto', gap: 8, alignItems: 'end' }}>
             <div>
               <label style={LABEL_STYLE}>预防/整改措施</label>
-              <input
-                aria-label="行内措施内容"
-                value={closureDraft.recommended_action}
-                onChange={(e) =>
-                  setClosureDraft({ ...closureDraft, recommended_action: e.target.value })
-                }
-                style={INPUT_STYLE}
-              />
+              <input aria-label="行内措施内容" value={closureDraft.recommended_action} onChange={(e) => setClosureDraft({ ...closureDraft, recommended_action: e.target.value })} style={INPUT_STYLE} />
             </div>
             <div>
               <label style={LABEL_STYLE}>措施后 S</label>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                aria-label="措施后 S"
-                value={closureDraft.post_s}
-                onChange={(e) =>
-                  setClosureDraft({ ...closureDraft, post_s: e.target.value })
-                }
-                style={INPUT_STYLE}
-              />
+              <input type="number" min={1} max={10} aria-label="措施后 S" value={closureDraft.post_s} onChange={(e) => setClosureDraft({ ...closureDraft, post_s: e.target.value })} style={INPUT_STYLE} />
             </div>
             <div>
               <label style={LABEL_STYLE}>措施后 O</label>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                aria-label="措施后 O"
-                value={closureDraft.post_o}
-                onChange={(e) =>
-                  setClosureDraft({ ...closureDraft, post_o: e.target.value })
-                }
-                style={INPUT_STYLE}
-              />
+              <input type="number" min={1} max={10} aria-label="措施后 O" value={closureDraft.post_o} onChange={(e) => setClosureDraft({ ...closureDraft, post_o: e.target.value })} style={INPUT_STYLE} />
             </div>
             <div>
               <label style={LABEL_STYLE}>措施后 D</label>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                aria-label="措施后 D"
-                value={closureDraft.post_d}
-                onChange={(e) =>
-                  setClosureDraft({ ...closureDraft, post_d: e.target.value })
-                }
-                style={INPUT_STYLE}
-              />
+              <input type="number" min={1} max={10} aria-label="措施后 D" value={closureDraft.post_d} onChange={(e) => setClosureDraft({ ...closureDraft, post_d: e.target.value })} style={INPUT_STYLE} />
             </div>
             <div>
               <label style={LABEL_STYLE}>闭环状态</label>
-              <RdSelect
-                aria-label="行内闭环状态"
-                value={closureDraft.status}
-                onValueChange={(nextValue) => setClosureDraft({
-                    ...closureDraft,
-                    status: nextValue as DfmeaStatus,
-                  })}
-                style={INPUT_STYLE}
-                options={DFMEA_STATUSES.map((st) => ({ value: st, label: DFMEA_STATUS_LABELS[st] }))}
-              />
+              <RdSelect aria-label="行内闭环状态" value={closureDraft.status} onValueChange={(nextValue) => setClosureDraft({ ...closureDraft, status: nextValue as DfmeaStatus })} style={INPUT_STYLE} options={DFMEA_STATUSES.map((st) => ({ value: st, label: DFMEA_STATUS_LABELS[st] }))} />
             </div>
-            <button
-              type="button"
-              disabled={submitting}
-              style={BTN_PRIMARY_STYLE}
-              onClick={() => handleSaveClosure(editingItem)}
-            >
-              保存闭环
-            </button>
+            <button type="button" disabled={submitting} style={BTN_PRIMARY_STYLE} onClick={() => handleSaveClosure(editingItem)}>保存闭环</button>
           </div>
         </div>
       )}

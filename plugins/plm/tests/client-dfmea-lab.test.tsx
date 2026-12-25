@@ -5,6 +5,7 @@ import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DfmeaLabPanel,
@@ -318,11 +319,19 @@ describe('Wave 4B Lane Q — DfmeaLabPanel Interactive UI', () => {
     });
 
     assertNoColoredBorderLeft(container);
-    const riskDot = container.querySelector<HTMLElement>('[data-testid="dfmea-risk-dot-101"]');
-    expect(riskDot?.style.backgroundColor).toBe('var(--cs-danger-fg)');
+    const riskDot = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>('[data-testid="dfmea-risk-dot-101"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(riskDot.style.backgroundColor).toBe('var(--cs-danger-fg)');
 
     // Row 101 has project_id=501 -> clicking convert passes real project_id=501 directly
-    const row101 = container.querySelector<HTMLElement>('[data-testid="dfmea-row-101"]')!;
+    const row101 = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>('[data-testid="dfmea-row-101"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
     const convertBtn101 = Array.from(row101.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('转研发任务'),
     )!;

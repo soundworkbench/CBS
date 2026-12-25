@@ -5,6 +5,7 @@ import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   IntelSignalListResponse,
@@ -217,10 +218,10 @@ describe('Wave 4 Lane L: IntelIntakePanel & API Client (JSDOM)', () => {
     });
 
     // Verify rendered descending score order
-    const score10 = container.querySelector('[data-testid="intel-score-10"]');
-    const score11 = container.querySelector('[data-testid="intel-score-11"]');
-    expect(score10?.textContent).toBe('87.0');
-    expect(score11?.textContent).toBe('67.0');
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="intel-score-10"]')?.textContent).toBe('87.0');
+      expect(container.querySelector('[data-testid="intel-score-11"]')?.textContent).toBe('67.0');
+    });
 
     // Filter by product_line triggers API call
     const lineSelect = container.querySelector<HTMLButtonElement>('[data-testid="filter-product-line"]')!;
