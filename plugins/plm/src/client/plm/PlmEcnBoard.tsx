@@ -145,10 +145,13 @@ export function PlmEcnBoard({
         label: '变更单号',
         primary: true,
         locked: true,
+        pinned: 'left',
         sortKey: 'id',
         width: 156,
         minWidth: 132,
         maxWidth: 220,
+        filter: 'text',
+        filterValueGetter: (ecn) => [ecn.id, ecn.sourceEcrNo].filter(Boolean).join(' '),
         render: (ecn) => (
           <span className="inline-flex flex-col items-start gap-1">
             <span className="plm-code" style={{ fontWeight: 600 }}>
@@ -166,6 +169,8 @@ export function PlmEcnBoard({
         key: 'title',
         label: '变更主题与关联项目',
         minWidth: 240,
+        filter: 'text',
+        filterValueGetter: (ecn) => [ecn.title, ecn.feishuLink].filter(Boolean).join(' '),
         render: (ecn) => (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -198,6 +203,8 @@ export function PlmEcnBoard({
         width: 104,
         minWidth: 88,
         maxWidth: 140,
+        filter: 'text',
+        filterValueGetter: (ecn) => ecn.status,
         render: (ecn) => <StatusPill tone={getEcnStatusTone(ecn.status)}>{ecn.status}</StatusPill>,
       },
       {
@@ -206,6 +213,8 @@ export function PlmEcnBoard({
         width: 220,
         minWidth: 176,
         maxWidth: 320,
+        filter: 'text',
+        filterValueGetter: (ecn) => ecn.steps.map((s) => s.name).join(' '),
         render: (ecn) => {
           const ccbApproved = (ecn.ccbSignoffs ?? []).filter(
             (s) => s.decision === 'approved',
@@ -245,6 +254,8 @@ export function PlmEcnBoard({
         width: 104,
         minWidth: 84,
         maxWidth: 148,
+        filter: 'text',
+        filterValueGetter: (ecn) => ecn.tool,
         render: (ecn) => <span className="plm-tool">{ecn.tool}</span>,
       },
       {
@@ -253,6 +264,8 @@ export function PlmEcnBoard({
         width: 108,
         minWidth: 88,
         maxWidth: 156,
+        filter: 'text',
+        filterValueGetter: (ecn) => ecn.sapSync,
         render: (ecn) => (
           <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
             {ecn.sapSync}
@@ -267,6 +280,8 @@ export function PlmEcnBoard({
         width: 148,
         minWidth: 124,
         maxWidth: 200,
+        filter: 'date',
+        filterValueGetter: (ecn) => ecn.date,
         render: (ecn) => (
           <span
             className="rd-col-nowrap"
@@ -360,6 +375,7 @@ export function PlmEcnBoard({
                 pageSize={ECN_PAGE_SIZE}
                 density="compact"
                 tableEngine="grid"
+                exportable={{ fileName: '工程变更单ECN.csv' }}
                 activeId={selectedEcnId}
                 onActiveIdChange={(id) => {
                   if (!id) return;

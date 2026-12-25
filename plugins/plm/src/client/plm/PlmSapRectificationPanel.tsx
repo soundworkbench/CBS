@@ -279,6 +279,8 @@ export function PlmSapRectificationPanel({
         width: 72,
         minWidth: 64,
         maxWidth: 96,
+        filter: 'text',
+        filterValueGetter: (item) => item.severity,
         render: (item) => (
           <StatusPill tone={item.severity === 'P0' ? 'danger' : 'warn'}>{item.severity}</StatusPill>
         ),
@@ -289,6 +291,8 @@ export function PlmSapRectificationPanel({
         width: 152,
         minWidth: 128,
         maxWidth: 200,
+        filter: 'text',
+        filterValueGetter: (item) => SAP_RECTIFICATION_CATEGORY_LABELS[item.category] ?? item.category,
         render: (item) => (
           <span className="rd-col-nowrap" style={{ fontWeight: 500 }}>
             {SAP_RECTIFICATION_CATEGORY_LABELS[item.category] ?? item.category}
@@ -301,6 +305,8 @@ export function PlmSapRectificationPanel({
         width: 184,
         minWidth: 140,
         maxWidth: 260,
+        filter: 'text',
+        filterValueGetter: (item) => [item.parentSap, item.parentName].filter(Boolean).join(' '),
         render: (item) =>
           item.parentSap ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -332,6 +338,8 @@ export function PlmSapRectificationPanel({
         width: 184,
         minWidth: 140,
         maxWidth: 260,
+        filter: 'text',
+        filterValueGetter: (item) => [item.childSap, item.childName].filter(Boolean).join(' '),
         render: (item) =>
           item.childSap ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -361,7 +369,10 @@ export function PlmSapRectificationPanel({
         key: 'summary',
         label: '异常摘要',
         primary: true,
+        pinned: 'left',
         minWidth: 240,
+        filter: 'text',
+        filterValueGetter: (item) => item.summary,
         render: (item) => (
           <span className="rd-cell-clamp-2" title={item.summary}>
             {item.summary}
@@ -374,6 +385,8 @@ export function PlmSapRectificationPanel({
         width: 100,
         minWidth: 88,
         maxWidth: 128,
+        filter: 'text',
+        filterValueGetter: (item) => (item.status === 'resolved' ? '已自动消项' : '待整改'),
         render: (item) => (
           <StatusPill tone={item.status === 'resolved' ? 'ok' : 'warn'}>
             {item.status === 'resolved' ? '已自动消项' : '待整改'}
@@ -387,6 +400,8 @@ export function PlmSapRectificationPanel({
         width: 140,
         minWidth: 124,
         maxWidth: 180,
+        filter: 'date',
+        filterValueGetter: (item) => item.lastSeenAt ?? '',
         render: (item) => (
           <span
             className="rd-col-nowrap"
@@ -447,6 +462,7 @@ export function PlmSapRectificationPanel({
         defaultDisplayMode="list"
         tableEngine="grid"
         density="compact"
+        exportable={{ fileName: 'SAP整改清单.csv' }}
         pageSize={PAGE_SIZE}
         offset={(page - 1) * PAGE_SIZE}
         onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / PAGE_SIZE) + 1)}

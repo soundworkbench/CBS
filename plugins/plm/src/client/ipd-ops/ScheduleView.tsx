@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
 import {
   Alert,
   StatusPill,
-  WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter,
   WorkbenchPageHeader,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -62,11 +65,25 @@ const MemoScheduleGrid = React.memo(function MemoScheduleGrid({
   totalCount,
   columns,
   loading,
+  search,
+  onSearchChange,
+  filters,
+  filterValues,
+  onFilterValuesChange,
+  onClearAllFilters,
+  footer,
 }: {
   items: readonly IpdScheduleRow[];
   totalCount: number;
   columns: readonly CollectionColumnOption<IpdScheduleRow>[];
   loading: boolean;
+  search: string;
+  onSearchChange: (next: string) => void;
+  filters: readonly CollectionFilterDef<IpdScheduleRow>[];
+  filterValues: CollectionFilterValues;
+  onFilterValuesChange: (next: CollectionFilterValues) => void;
+  onClearAllFilters: () => void;
+  footer?: React.ReactNode;
 }) {
   return (
     <CollectionView<IpdScheduleRow>
@@ -80,10 +97,19 @@ const MemoScheduleGrid = React.memo(function MemoScheduleGrid({
       defaultDisplayMode="list"
       tableEngine="grid"
       density="compact"
-      searchable={false}
+      exportable={{ fileName: '6周排期负载表.csv' }}
+      searchable
+      searchPlaceholder="搜索成员、专业组或部门…"
+      search={search}
+      onSearchChange={onSearchChange}
+      filters={filters}
+      filterValues={filterValues}
+      onFilterValuesChange={onFilterValuesChange}
+      onClearAllFilters={onClearAllFilters}
       loading={loading}
       loadingMessage="正在加载 6 周排期负载…"
       emptyTitle="当前筛选条件下暂无排期负载记录"
+      footer={footer}
     />
   );
 });
@@ -179,12 +205,55 @@ export function ScheduleView({
     [filteredRows, pageOffset],
   );
 
-  const hasActiveFilters = Boolean(query.trim() || loadFilter.length || projectFilter.length);
-  const resetFilters = () => {
+  const resetFilters = useCallback(() => {
     setQuery('');
     setLoadFilter([]);
     setProjectFilter([]);
-  };
+  }, []);
+
+  const collectionFilters = useMemo<readonly CollectionFilterDef<IpdScheduleRow>[]>(() => {
+    const defs: CollectionFilterDef<IpdScheduleRow>[] = [
+      {
+        key: 'load',
+        label: '负荷状态',
+        pinned: true,
+        options: IPD_SCHEDULE_LOAD_LEVELS.map((level) => ({
+          value: level,
+          label: IPD_SCHEDULE_LOAD_LABELS[level],
+          count: allRows.filter((row) => row.cells.some((c) => c.loadLevel === level)).length,
+        })),
+      },
+    ];
+    if (projectOptions.length > 0) {
+      defs.push({
+        key: 'project',
+        label: '项目',
+        pinned: true,
+        searchable: true,
+        options: projectOptions.map((p) => ({
+          value: p.projectId,
+          label: formatProjectDisplayName(p.projectId, p.projectName),
+          count: allRows.filter((row) =>
+            row.cells.some((c) => c.tasks.some((t) => t.projectId === p.projectId)),
+          ).length,
+        })),
+      });
+    }
+    return defs;
+  }, [allRows, projectOptions]);
+
+  const collectionFilterValues = useMemo<CollectionFilterValues>(
+    () => ({
+      ...(loadFilter.length ? { load: loadFilter } : {}),
+      ...(projectFilter.length ? { project: projectFilter } : {}),
+    }),
+    [loadFilter, projectFilter],
+  );
+
+  const handleCollectionFiltersChange = useCallback((next: CollectionFilterValues) => {
+    setLoadFilter([...(next.load ?? [])]);
+    setProjectFilter([...(next.project ?? [])]);
+  }, []);
 
   const columns = useMemo<readonly CollectionColumnOption<IpdScheduleRow>[]>(
     () => [
@@ -194,6 +263,8 @@ export function ScheduleView({
         primary: true,
         pinned: 'left',
         minWidth: 130,
+        filter: 'text',
+        filterValueGetter: (row) => row.label,
         render: (row) => (
           <span
             className="rd-col-nowrap"
@@ -208,6 +279,8 @@ export function ScheduleView({
         key: 'deptName',
         label: '部门',
         minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (row) => row.deptName || '',
         render: (row) => (
           <span style={{ color: 'var(--muted-foreground)' }}>{row.deptName || '—'}</span>
         ),
@@ -217,6 +290,8 @@ export function ScheduleView({
         label: week.label,
         align: 'right',
         minWidth: 124,
+        filter: 'number',
+        filterValueGetter: (row) => row.cells.find((c) => c.weekKey === week.weekKey)?.utilizationPct ?? null,
         render: (row) => {
           const cell = row.cells.find((c) => c.weekKey === week.weekKey);
           if (!cell) return '—';
@@ -251,6 +326,8 @@ export function ScheduleView({
         label: '峰值负载',
         align: 'right',
         minWidth: 120,
+        filter: 'number',
+        filterValueGetter: (row) => row.peakUtilizationPct,
         render: (row) => {
           const peak = peakLevelOf(row);
           return (
@@ -301,58 +378,24 @@ export function ScheduleView({
       ) : (
         <>
           {errorMsg && <Alert variant="destructive" onRetry={loadSchedule}>{errorMsg}</Alert>}
-          <div className="rd-ledger-card">
-            <WorkbenchDataTableToolbar
-              search={{
-                'aria-label': '搜索成员或专业组',
-                placeholder: '搜索成员、专业组或部门…',
-                value: query,
-                onChange: (e) => setQuery(e.target.value),
-              }}
-              filters={
-                <>
-                  <WorkbenchFacetedFilter
-                    title="负荷状态"
-                    value={loadFilter}
-                    onChange={setLoadFilter}
-                    options={IPD_SCHEDULE_LOAD_LEVELS.map((level) => ({
-                      value: level,
-                      label: IPD_SCHEDULE_LOAD_LABELS[level],
-                      count: allRows.filter((row) => row.cells.some((c) => c.loadLevel === level)).length,
-                    }))}
-                  />
-                  {projectOptions.length > 0 && (
-                    <WorkbenchFacetedFilter
-                      title="项目"
-                      value={projectFilter}
-                      onChange={setProjectFilter}
-                      options={projectOptions.map((p) => ({
-                        value: p.projectId,
-                        label: formatProjectDisplayName(p.projectId, p.projectName),
-                        count: allRows.filter((row) =>
-                          row.cells.some((c) => c.tasks.some((t) => t.projectId === p.projectId)),
-                        ).length,
-                      }))}
-                    />
-                  )}
-                </>
+          <div className="rd-ledger-table-wrap">
+            <MemoScheduleGrid
+              items={pagedRows}
+              totalCount={filteredRows.length}
+              columns={columns}
+              loading={loading && !data}
+              search={query}
+              onSearchChange={setQuery}
+              filters={collectionFilters}
+              filterValues={collectionFilterValues}
+              onFilterValuesChange={handleCollectionFiltersChange}
+              onClearAllFilters={resetFilters}
+              footer={
+                <LedgerFooter
+                  summary={`共 ${filteredRows.length} 行排期负载`}
+                  pagination={pagination}
+                />
               }
-              hasActiveFilters={hasActiveFilters}
-              onReset={resetFilters}
-            />
-
-            <div className="rd-ledger-table-wrap">
-              <MemoScheduleGrid
-                items={pagedRows}
-                totalCount={filteredRows.length}
-                columns={columns}
-                loading={loading && !data}
-              />
-            </div>
-
-            <LedgerFooter
-              summary={`共 ${filteredRows.length} 行排期负载`}
-              pagination={pagination}
             />
           </div>
         </>

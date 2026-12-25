@@ -168,6 +168,10 @@ export function buildTaskCollectionFilters({
 export function buildTaskCollectionColumns(
   ledgerColumns: LedgerView['columns'],
   readOnly: boolean,
+  options?: {
+    projectNames?: ReadonlyMap<string, string | undefined>;
+    typeLabelMap?: ReadonlyMap<string, string>;
+  },
 ): CollectionColumnOption<IpdTaskRecord>[] {
   const widthByKey = new Map(ledgerColumns.map((c) => [c.key, c.width]));
   const orderedKeys: string[] = [];
@@ -179,21 +183,55 @@ export function buildTaskCollectionColumns(
   for (const key of Object.keys(headings.tasks)) {
     if (!orderedKeys.includes(key)) orderedKeys.push(key);
   }
+  const projectNames = options?.projectNames;
+  const typeLabelMap = options?.typeLabelMap;
+  const filterMetaByKey: Record<
+    string,
+    { filter: 'text' | 'number' | 'date'; filterValueGetter: (task: IpdTaskRecord) => string | number | null }
+  > = {
+    title: { filter: 'text', filterValueGetter: (t) => `${t.taskCode} ${t.title}`.trim() },
+    projectName: {
+      filter: 'text',
+      filterValueGetter: (t) => formatProjectDisplayName(t.projectId, projectNames?.get(t.projectId)),
+    },
+    description: { filter: 'text', filterValueGetter: (t) => t.description || '' },
+    progress: { filter: 'text', filterValueGetter: (t) => t.progress || '' },
+    taskType: {
+      filter: 'text',
+      filterValueGetter: (t) => typeLabelMap?.get(t.taskType) ?? IPD_TASK_TYPE_LABELS[t.taskType] ?? t.taskType,
+    },
+    phase: { filter: 'text', filterValueGetter: (t) => t.phase?.trim() || '' },
+    priority: { filter: 'text', filterValueGetter: (t) => IPD_TASK_PRIORITY_LABELS[t.priority] ?? t.priority },
+    status: { filter: 'text', filterValueGetter: (t) => IPD_TASK_STATUS_LABELS[t.status] ?? t.status },
+    ownerName: {
+      filter: 'text',
+      filterValueGetter: (t) => {
+        const ext = t as IpdTaskRecord & { ownerName?: string | null };
+        return cleanOwnerDisplayName(t.assigneeName) || cleanOwnerDisplayName(ext.ownerName) || '待分配';
+      },
+    },
+    ownerRole: { filter: 'text', filterValueGetter: (t) => t.ownerRole || '' },
+    hours: { filter: 'number', filterValueGetter: (t) => t.loggedHours ?? t.estimatedHours ?? null },
+    dates: { filter: 'date', filterValueGetter: (t) => t.plannedEnd?.trim() || t.plannedStart?.trim() || '' },
+  };
   return orderedKeys
     .filter((key) => !readOnly || key !== 'actions')
     .map((key) => {
       const tier = widthByKey.get(key) ?? 'standard';
       const px = columnWidth(tier);
       const isTitle = key === 'title';
+      const filterMeta = filterMetaByKey[key];
       return {
         key,
         label: headings.tasks[key] ?? key,
         primary: isTitle,
+        ...(isTitle ? { pinned: 'left' as const } : {}),
         locked: TASK_LOCKED_KEYS.has(key),
         defaultHidden: TASK_DEFAULT_HIDDEN_KEYS.has(key),
         ...(isTitle
           ? { minWidth: tier === 'wide' ? 240 : tier === 'compact' ? 180 : 220 }
           : { width: px, minWidth: px }),
+        ...(filterMeta ? { filter: filterMeta.filter, filterValueGetter: filterMeta.filterValueGetter } : {}),
       };
     });
 }
