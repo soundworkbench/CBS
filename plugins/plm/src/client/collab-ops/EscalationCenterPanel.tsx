@@ -1,7 +1,8 @@
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
+import { CollectionView, StatusPill, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   BellRing,
@@ -35,15 +36,26 @@ import {
   cardContainerStyle,
   COLLAB_BORDER,
   COLLAB_TOKENS,
-  deliveryToneColor,
   formatCollabTime,
-  levelToneColor,
   pillStyle,
   primaryBtnStyle,
   secondaryBtnStyle,
   selectInputStyle,
   statusDotStyle,
 } from './collabStyles';
+
+const LEVEL_TONE: Record<EscalationLevel, 'warn' | 'danger' | 'info'> = {
+  L1_soon: 'info',
+  L2_overdue: 'warn',
+  L3_manager: 'danger',
+};
+
+const DELIVERY_TONE: Record<DeliveryMode, 'quiet' | 'ok' | 'warn' | 'info'> = {
+  dry_run: 'quiet',
+  allowlist_sent: 'info',
+  blocked_non_allowlist: 'warn',
+  live_sent: 'ok',
+};
 
 export interface EscalationCenterPanelProps {
   apiClient?: APIClientLike | null;
@@ -119,6 +131,10 @@ export function EscalationCenterPanel({
     }
   }, [onLoadLogs]);
 
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   useEffect(() => {
     if (initialData !== null) return;
     void loadLogs();
@@ -165,16 +181,17 @@ export function EscalationCenterPanel({
     [expandedLogId, visibleLogs],
   );
 
-  const columns = useMemo<readonly WorkbenchColumn<EscalationLogRecord>[]>(() => [
+  const columns = useMemo<readonly CollectionColumnOption<EscalationLogRecord>[]>(() => [
     {
       key: 'createdAt',
-      header: '时间',
-      cell: (log) => (
+      label: '时间',
+      width: 152,
+      minWidth: 140,
+      filter: true,
+      filterValueGetter: (log) => formatCollabTime(log.createdAt),
+      render: (log) => (
         <span
-          ref={(el) => {
-            const tr = el?.closest('tr');
-            if (tr) tr.dataset.testid = `escalation-log-row-${log.id}`;
-          }}
+          data-testid={`escalation-log-row-${log.id}`}
           style={{ whiteSpace: 'nowrap', color: COLLAB_TOKENS.textSecondary, fontVariantNumeric: 'tabular-nums' }}
         >
           {formatCollabTime(log.createdAt)}
@@ -183,8 +200,13 @@ export function EscalationCenterPanel({
     },
     {
       key: 'entity',
-      header: '对象',
-      cell: (log) => (
+      label: '对象',
+      primary: true,
+      minWidth: 180,
+      filter: true,
+      filterValueGetter: (log) =>
+        `${COLLAB_ENTITY_LABELS[log.entityType] ?? '其他事项'} ${log.entityId} ${typeof log.payload?.entityTitle === 'string' ? log.payload.entityTitle : ''}`,
+      render: (log) => (
         <div>
           <div style={{ fontWeight: 500 }}>
             {COLLAB_ENTITY_LABELS[log.entityType] ?? '其他事项'} · {log.entityId}
@@ -197,33 +219,45 @@ export function EscalationCenterPanel({
     },
     {
       key: 'escalationLevel',
-      header: '升级级别',
-      cell: (log) => (
-        <span style={{ ...pillStyle, whiteSpace: 'nowrap' }}>
-          <span aria-hidden="true" style={statusDotStyle(levelToneColor(log.escalationLevel))} />
-          <span>{ESCALATION_LEVEL_LABELS[log.escalationLevel]}</span>
-        </span>
+      label: '升级级别',
+      width: 120,
+      minWidth: 108,
+      filter: true,
+      filterValueGetter: (log) => ESCALATION_LEVEL_LABELS[log.escalationLevel],
+      render: (log) => (
+        <StatusPill tone={LEVEL_TONE[log.escalationLevel]}>
+          {ESCALATION_LEVEL_LABELS[log.escalationLevel]}
+        </StatusPill>
       ),
     },
     {
       key: 'recipientName',
-      header: '通知角色',
-      cell: (log) => displayRoles(log.recipientName),
+      label: '通知角色',
+      width: 140,
+      minWidth: 120,
+      filter: true,
+      filterValueGetter: (log) => displayRoles(log.recipientName),
+      render: (log) => displayRoles(log.recipientName),
     },
     {
       key: 'deliveryMode',
-      header: '安全投递状态',
-      cell: (log) => (
-        <span style={{ ...pillStyle, background: COLLAB_TOKENS.surface, whiteSpace: 'nowrap' }}>
-          <span aria-hidden="true" style={statusDotStyle(deliveryToneColor(log.deliveryMode))} />
-          <span>{deliveryLabels[log.deliveryMode]}</span>
-        </span>
+      label: '安全投递状态',
+      width: 152,
+      minWidth: 136,
+      filter: true,
+      filterValueGetter: (log) => deliveryLabels[log.deliveryMode],
+      render: (log) => (
+        <StatusPill tone={DELIVERY_TONE[log.deliveryMode]}>
+          {deliveryLabels[log.deliveryMode]}
+        </StatusPill>
       ),
     },
     {
       key: 'actions',
-      header: '操作',
-      cell: (log) => {
+      label: '操作',
+      width: 156,
+      minWidth: 144,
+      render: (log) => {
         const isExpanded = expandedLogId === log.id;
         return (
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
@@ -421,20 +455,20 @@ export function EscalationCenterPanel({
         </div>
       </div>
 
-      <div data-testid="escalation-logs-table" style={{ overflowX: 'auto', border: COLLAB_BORDER, borderRadius: 8 }}>
-        <WorkbenchDataTable<EscalationLogRecord>
+      <div data-testid="escalation-logs-table">
+        <CollectionView<EscalationLogRecord>
           label="超期催办记录列表"
-          rows={visibleLogs}
+          items={visibleLogs}
           columns={columns}
-          rowKey={(log) => log.id}
-          selected={(log) => expandedLogId === log.id}
-          pagination={null}
+          getItemId={(log) => String(log.id)}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable
           loading={loading}
-          empty={
-            <span data-testid="escalation-logs-empty">
-              暂无符合条件的催办记录，可点击上方「预览催办」查看待催办事项。
-            </span>
-          }
+          emptyTitle="暂无符合条件的催办记录，可点击上方「预览催办」查看待催办事项。"
         />
       </div>
 
