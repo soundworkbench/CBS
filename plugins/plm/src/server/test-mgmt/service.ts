@@ -1,7 +1,12 @@
 import { buildTestCasesXlsx } from './excel-codec';
+import { attachmentIdsSchema } from '../../shared/ipd-ops/collaboration';
+import { assertRunEvidence } from './evidence';
+import { deviations, evaluateSteps } from './measurements';
+import { caseValues, checkLinks, projectRequirements } from './case-import';
+export { parseAndImportTestCases } from './case-import';
 import { resolvePerson } from '../ipd-ops/responsible-person';
 import {
-  computePlanSummary, isIssueOpen, planVersions, readPlan, roundPct, selectedRound, startRound, newRun,
+  computePlanSummary, isIssueOpen, planVersions, readPlan, roundInfo, roundPct, selectedRound, startRound, newRun,
 } from './rounds-service';
 export { computePlanSummary, createTestPlanRound, listTestPlanRounds } from './rounds-service';
 import { coverageStatusFor } from '../../shared/testCoverage';
@@ -99,6 +104,9 @@ function normalizeSteps(raw: unknown): TestCaseStep[] {
     out.push({
       step,
       expected: String(rec.expected ?? '').trim(),
+      ...(typeof rec.minValue === 'number' && { minValue: rec.minValue }),
+      ...(typeof rec.maxValue === 'number' && { maxValue: rec.maxValue }),
+      ...(typeof rec.unit === 'string' && { unit: rec.unit }),
     });
   }
   return out;
@@ -540,6 +548,7 @@ export async function listTestCases(
   db: Database,
   filter: TestCasesListFilter = {},
 ): Promise<TestCasesListResponse> {
+  await projectScope(db)?.requireProject(filter.projectId);
   const [caseRows, suiteRows, runRows] = await Promise.all([
     readCollectionRowsSafe(db, 'rd_test_cases'),
     readCollectionRowsSafe(db, 'rd_test_suites'),
@@ -592,6 +601,7 @@ export async function listTestCases(
     .sort((a, b) => b.id - a.id);
 
   const baseScoped = allCases.filter((tc) => {
+    if (filter.projectId && tc.projectId !== filter.projectId) return false;
     if (allowedSuiteIds) {
       if (tc.suiteId === null || !allowedSuiteIds.has(tc.suiteId)) return false;
     }
@@ -672,8 +682,8 @@ export async function createTestCase(
     suiteName = String(toPlainRow(suiteRow).name ?? '');
   }
 
-  const steps = data.steps ?? data.stepsJson ?? [];
-  const linkedReqIds = normalizeLinkedReqIds(data.linkedReqIds);
+  await projectScope(db)?.requireProject(data.projectId);
+  if (data.linkedReqIds.length) checkLinks(data.linkedReqIds, await projectRequirements(db, data.projectId));
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const existing = (await model.findAll()).map(toPlainRow);
@@ -696,22 +706,10 @@ export async function createTestCase(
     }
 
     try {
-      const now = new Date();
-      const created = await model.create({
-        case_code: caseCode,
-        suite_id: data.suiteId ?? null,
-        title: data.title,
-        case_type: data.caseType,
-        priority: data.priority,
-        status: data.status,
-        preconditions: data.preconditions,
-        steps_json: steps,
-        linked_req_ids: linkedReqIds,
-        owner_role: data.ownerRole,
-        lock_version: 1,
-        created_by: actor.userId,
-        created_at: now,
-        updated_at: now,
+      const created = await runInTestTx(db, async tx => {
+        const row = await model.create(caseValues(data, caseCode, actor, 'manual'), txOpts(tx));
+        await auditTestWrite(db, tx, actor, 'testCaseCreate', { caseCode, projectId: data.projectId });
+        return row;
       });
       return { ok: true, testCase: mapCaseRow(toPlainRow(created), suiteName, null) };
     } catch (err) {
@@ -734,7 +732,7 @@ export async function updateTestCase(
   db: Database,
   id: number,
   input: unknown,
-  _actor: TestMgmtActor,
+  actor: TestMgmtActor,
 ): Promise<{ ok: true; testCase: TestCaseRecord }> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new TestMgmtError('INVALID_CASE_ID', 400, '测试用例 ID 无效');
@@ -797,7 +795,13 @@ export async function updateTestCase(
       ? normalizeLinkedReqIds(data.linkedReqIds)
       : normalizeLinkedReqIds(existing.linked_req_ids);
 
+  const projectId = data.projectId === undefined ? existing.project_id ?? null : data.projectId;
+  await projectScope(db)?.requireProject(projectId);
+  if (nextReqIds.length && (data.linkedReqIds || data.projectId !== undefined)) {
+    checkLinks(nextReqIds, await projectRequirements(db, projectId));
+  }
   const updates = {
+    project_id: projectId,
     suite_id: nextSuiteId,
     title: data.title ?? existing.title,
     case_type: data.caseType ?? existing.case_type ?? 'functional',
@@ -811,10 +815,13 @@ export async function updateTestCase(
     updated_at: new Date(),
   };
 
-  const updateRes = await model.update(updates, {
-    where: { id, deleted_at: null, lock_version: expectedLockVersion },
+  await runInTestTx(db, async tx => {
+    const updateRes = await model.update(updates, {
+      where: { id, deleted_at: null, lock_version: expectedLockVersion }, ...txOpts(tx),
+    });
+    assertCasUpdated(updateRes, `测试用例 ${existing.case_code}`, expectedLockVersion);
+    await auditTestWrite(db, tx, actor, 'testCaseUpdate', { id, projectId, expectedLockVersion });
   });
-  assertCasUpdated(updateRes, `测试用例 ${existing.case_code}`, expectedLockVersion);
 
   const refreshed = await model.findOne({ where: { id, deleted_at: null } });
   return {
@@ -1395,12 +1402,25 @@ export async function recordTestPlanRun(
 
   const write = async (tx: unknown) => {
     await requireActiveRun(db, existing, tx);
+    await assertRunEvidence(db, tx, data.runId, data.evidenceAttachmentIds);
+    if (data.evidenceAttachmentIds) Object.assign(updates, { evidence_attachment_ids: data.evidenceAttachmentIds });
+    let failed = deviations(existing).length > 0;
+    if (data.stepResults) {
+      const testCase = await requireModel(db, 'rd_test_cases').findOne({
+        where: { id: existing.case_id, deleted_at: null }, lock: true, ...txOpts(tx),
+      });
+      if (!testCase) throw new TestMgmtError('TEST_CASE_NOT_FOUND', 404, '测试用例不存在');
+      const results = evaluateSteps(normalizeSteps(toPlainRow(testCase).steps_json), data.stepResults);
+      Object.assign(updates, { step_results_json: results });
+      failed = results.some(s => s.autoVerdict === 'fail');
+    }
+    if (updates.result === 'pass' && failed) updates.result = 'fail';
     const updateRes = await runModel.update(updates, {
       where: { id: data.runId, lock_version: casVersion }, ...txOpts(tx),
     });
     assertCasUpdated(updateRes, `执行记录 #${data.runId}`, casVersion);
     if (!outerTx) {
-      await auditTestWrite(db, tx, actor, 'testPlanRunRecord', { runId: data.runId, result: data.result });
+      await auditTestWrite(db, tx, actor, 'testPlanRunRecord', { runId: data.runId, result: updates.result });
     }
   };
   // The MCP write tool already owns the transaction and the audit entry.
@@ -1498,9 +1518,15 @@ export async function createIssueFromTestPlanRun(
       `[${existingRun.case_code}] ${existingRun.case_title} 测试未通过`
     ).slice(0, 240);
 
+    const selected = attachmentIdsSchema.safeParse(data.evidenceAttachmentIds ?? existingRun.evidence_attachment_ids ?? []);
+    if (!selected.success) throw new TestMgmtError('INVALID_EVIDENCE', 400, '证据编号无效');
+    await assertRunEvidence(db, tx, data.runId, selected.data);
     const reproParts = [
       `来源测试计划：${existingPlan.plan_code}（${existingPlan.name} / ${existingPlan.stage}）`,
       `关联用例：${existingRun.case_code} ${existingRun.case_title}`,
+      `第 ${existingRun.round_no ?? 1} 轮，硬件 ${existingPlan.hw_version || '-'}，固件 ${existingPlan.fw_version || '-'}，软件 ${existingPlan.sw_version || '-'}`,
+      ...deviations(existingRun).map(s =>
+        `步骤 ${s.stepIndex + 1} 实测 ${s.measuredValue}${s.unit ?? ''}，范围 [${s.minValue ?? '-∞'}, ${s.maxValue ?? '∞'}]，偏差 ${s.deviation}${s.unit ?? ''}`),
       data.description ? `问题描述：${data.description}` : null,
       data.reproSteps ? `复现步骤：${data.reproSteps}` : null,
       existingRun.actual_note ? `测试实测记录：${existingRun.actual_note}` : null,
@@ -1523,6 +1549,8 @@ export async function createIssueFromTestPlanRun(
       toWorkbenchActor(actor),
       nowMs,
       tx,
+      false,
+      selected.data,
     );
 
     const currentLock = Number(existingRun.lock_version ?? 1);
@@ -1547,6 +1575,9 @@ export async function createIssueFromTestPlanRun(
       ...txOpts(tx),
     });
     assertCasUpdated(updateRes, `执行记录 #${data.runId}`, currentLock);
+    await auditTestWrite(db, tx, actor, 'testPlanRunCreateIssue', {
+      runId: data.runId, issueId: createdIssue.id, evidenceCount: selected.data.length,
+    });
 
     const refreshedRun = await runModel.findOne({ where: { id: data.runId }, ...txOpts(tx) });
     return {
@@ -1666,6 +1697,7 @@ export async function getTestCoverageReport(
     );
 
     const matchedCases = nonDeprecatedCases.filter((tc) => {
+      if (tc.project_id && tc.project_id !== req.project_id) return false;
       const linked = normalizeLinkedReqIds(tc.linked_req_ids);
       return linked.some((tok) => matchTokens.has(tok.toLowerCase()));
     });
@@ -1845,4 +1877,57 @@ export async function exportTestCases(db: Database, input: unknown) {
     })).map(toPlainRow);
   }
   return buildTestCasesXlsx(cases.map(c => mapCaseRow(c, names.get(Number(c.suite_id)))));
+}
+
+export async function getTestPlanFullReport(db: Database, planId: number) {
+  const plan = await readPlan(db, planId);
+  await projectScope(db)?.requireProject(plan.project_id);
+  const current = selectedRound(plan);
+  const where = { plan_id: planId };
+  // A failed lookup must not turn a missing defect list into a release recommendation.
+  const [metadata, records, gates] = await Promise.all([
+    requireModel(db, 'rd_test_plan_rounds').findAll({ where }) as Promise<unknown[]>,
+    requireModel(db, 'rd_test_plan_runs').findAll({ where }) as Promise<unknown[]>,
+    gatesForPlans(db, [plan]),
+  ]);
+  const runs = await activeRuns(db, records.map(toPlainRow));
+  const linked = [...new Set(runs.map(r => Number(r.linked_issue_id)).filter(Boolean))];
+  const issues: unknown[] = linked.length ? await requireModel(db, 'rd_ipd_issues').findAll({
+    where: { id: linked, project_id: plan.project_id || 'UNASSIGNED' },
+  }) : [];
+  const byId = new Map(issues.map(toPlainRow).filter(i => !i.deleted_at).map(i => [Number(i.id), i]));
+  const openIssues = [...byId.values()].filter(i => isIssueOpen(i.status)).map(i => ({
+    id: Number(i.id), issueCode: i.issue_code, title: i.title, status: i.status, severity: i.severity,
+  }));
+  const grouped = new Map<number, Record<string, any>[]>();
+  const meta = new Map(metadata.map(toPlainRow).map(r => [Number(r.round_no), r]));
+  for (const run of runs) {
+    const n = Number(run.round_no ?? 1);
+    if (!grouped.has(n)) grouped.set(n, []);
+    grouped.get(n)!.push(run);
+  }
+  const numbers = [...new Set([current, ...meta.keys(), ...grouped.keys()])].sort((a, b) => a - b);
+  let previous: number | undefined;
+  const rounds = numbers.map(roundNo => {
+    const summary = computePlanSummary(grouped.get(roundNo) ?? [], byId);
+    const passRateDelta = previous === undefined ? null : Number((summary.passRate - previous).toFixed(1));
+    previous = summary.passRate;
+    const row = meta.get(roundNo) ?? { id: 0, plan_id: planId, round_no: roundNo,
+      name: '第 ' + roundNo + ' 轮', ...planVersions({}, plan) };
+    return { ...roundInfo(row), summary, passRateDelta };
+  });
+  const summary = rounds.find(r => r.roundNo === current)!.summary;
+  const blockingCount = openIssues.filter(i => i.severity === 'S0' || i.severity === 'S1').length;
+  const unresolvedCount = linked.length - byId.size;
+  const eligible = summary.totalCases > 0 && summary.passCount * 100 >= summary.totalCases * 95 &&
+    blockingCount === 0 && unresolvedCount === 0;
+  return {
+    plan: mapPlanRow(plan, summary, gates), rounds, openIssues,
+    releaseRecommendation: { eligible, blockingCount, unresolvedCount, threshold: 95,
+      advice: eligible ? '建议发布' : '暂缓发布' },
+    deviations: runs.flatMap(run => deviations(run).map(step => ({
+      runId: Number(run.id), caseCode: run.case_code, roundNo: Number(run.round_no ?? 1), ...step,
+    }))),
+    signOff: ['测试负责人', '质量负责人', '项目负责人'].map(role => ({ role, signature: null, signedAt: null })),
+  };
 }

@@ -118,7 +118,7 @@ export async function startRound(db: Database, tx: unknown, plan: Row, actor: Te
   }, txOpts(tx)));
 }
 
-function roundInfo(row: Row) {
+export function roundInfo(row: Row) {
   return {
     id: Number(row.id), planId: Number(row.plan_id), roundNo: Number(row.round_no),
     name: row.name, scope: row.scope, changeNote: row.change_note ?? '',

@@ -1,6 +1,7 @@
 import { COVERAGE_LABELS, type TestCoverageStatus } from '../../shared/testCoverage';
 export { TEST_COVERAGE_STATUSES, CLOSED_ISSUE_RETEST_STATUSES, type TestCoverageStatus } from '../../shared/testCoverage';
 import { z } from 'zod';
+import { attachmentIdsSchema } from '../../shared/ipd-ops/collaboration';
 import { IPD_ISSUE_SEVERITIES, isValidCalendarDate } from '../../shared/ipd-ops/types';
 
 // ==================== Domain Enums & Constants ====================
@@ -66,12 +67,30 @@ const PartialNullableTrimmedString = (max: number) =>
     .optional()
     .transform((val) => (val === undefined ? undefined : val === '' ? null : val));
 
+const limits = {
+  minValue: z.number().finite().optional(),
+  maxValue: z.number().finite().optional(),
+  unit: z.string().trim().max(32).optional(),
+};
+const ordered = ({ minValue, maxValue }: { minValue?: number; maxValue?: number }) =>
+  minValue == null || maxValue == null || minValue <= maxValue;
+
 export const TestCaseStepSchema = z
   .object({
+    ...limits,
     step: z.string().trim().min(1).max(1000),
     expected: z.string().trim().max(1000).default(''),
   })
-  .strict();
+  .strict().refine(ordered, '下限不能大于上限');
+
+export const StepResultSchema = z.object({
+  ...limits,
+  stepIndex: z.number().int().min(0).max(99),
+  measuredValue: z.number().finite().nullable().optional(),
+  note: z.string().trim().max(1000).optional(),
+}).strict().refine(ordered, '下限不能大于上限');
+export type StepReading = z.infer<typeof StepResultSchema>;
+export type StepResult = StepReading & { autoVerdict: 'pass' | 'fail' | 'na'; deviation: number | null };
 
 export type TestCaseStep = z.infer<typeof TestCaseStepSchema>;
 
@@ -109,6 +128,7 @@ export type TestSuiteUpdateInput = z.input<typeof TestSuiteUpdateSchema>;
 
 export const TestCaseCreateSchema = z
   .object({
+    projectId: PartialNullableTrimmedString(128),
     caseCode: z.string().trim().min(2).max(64).optional(),
     suiteId: z.number().int().positive().nullable().optional(),
     title: z.string().trim().min(1).max(255),
@@ -127,6 +147,7 @@ export type TestCaseCreateInput = z.input<typeof TestCaseCreateSchema>;
 
 export const TestCaseUpdateSchema = z
   .object({
+    projectId: PartialNullableTrimmedString(128),
     id: z.number().int().positive().optional(),
     suiteId: z.number().int().positive().nullable().optional(),
     title: z.string().trim().min(1).max(255).optional(),
@@ -229,6 +250,8 @@ export type TestPlanAddCasesInput = z.input<typeof TestPlanAddCasesSchema>;
 
 export const TestPlanRunRecordSchema = z
   .object({
+    stepResults: z.array(StepResultSchema).max(100).optional(),
+    evidenceAttachmentIds: attachmentIdsSchema.optional(),
     runId: z.number().int().positive(),
     result: z.enum(TEST_RUN_RESULTS),
     actualNote: z.string().trim().max(4000).optional(),
@@ -241,6 +264,7 @@ export type TestPlanRunRecordInput = z.input<typeof TestPlanRunRecordSchema>;
 
 export const TestPlanRunCreateIssueSchema = z
   .object({
+    evidenceAttachmentIds: attachmentIdsSchema.optional(),
     runId: z.number().int().positive(),
     title: z.string().trim().min(1).max(240).optional(),
     severity: z.enum(IPD_ISSUE_SEVERITIES).default('S1'),
@@ -311,6 +335,7 @@ export interface TestCaseRecord {
 }
 
 export interface TestCasesListFilter {
+  projectId?: string;
   suiteId?: number;
   includeSubSuites?: boolean;
   search?: string;
@@ -426,7 +451,7 @@ export interface TestPlansListResponse {
 
 export interface TestPlanRunRecord {
   roundNo: number;
-  stepResultsJson: unknown[];
+  stepResultsJson: StepResult[];
   evidenceAttachmentIds: (number | string)[];
   id: number;
   planId: number;

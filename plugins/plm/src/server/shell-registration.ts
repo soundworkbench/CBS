@@ -1,5 +1,6 @@
 import { registerDeliverableDomain } from './ipd/deliverable-attachments';
 import { registerWorkItemAttachments } from './ipd-ops/work-item-attachments';
+import { registerTestEvidence } from './test-mgmt/evidence';
 import { registerWorkItemNotices } from './ipd-ops/work-item-notices';
 import { allProjects, forProjectViewer, projectScope } from './project-scope';
 import { resolveSafeUserDisplayName } from './mcp/key-service';
@@ -345,9 +346,11 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
   if (!resourceManager || !unregisterNavigation) return unregisterNavigation;
   const unregisterFiles = registerDeliverableDomain(resourceManager, db);
   const unregisterWorkItemFiles = registerWorkItemAttachments({ resourceManager }, db);
+  const unregisterEvidence = registerTestEvidence(resourceManager, db);
   const unregisterNotices = registerWorkItemNotices({ resourceManager }, db);
   return () => {
     unregisterNotices();
+    unregisterEvidence();
     unregisterWorkItemFiles();
     unregisterFiles();
     unregisterNavigation();

@@ -87,6 +87,11 @@ export const extendedDomainTools = [
     targetEntity: 'rd_test_plan_runs', invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.testPlanRunRecord,
   }, z.strictObject({
     runId: id, result: z.enum(TEST_RUN_RESULTS), actualNote: z.string().max(4000).optional(), expectedLockVersion: id,
+    stepResults: z.array(z.strictObject({
+      stepIndex: z.number().int().min(0).max(99), measuredValue: z.number().nullable().optional(),
+      minValue: z.number().optional(), maxValue: z.number().optional(),
+      unit: z.string().max(32).optional(), note: z.string().max(1000).optional(),
+    })).max(100).optional(),
   }), async (db, args, auth, tx) => {
     const data = await recordTestPlanRun(bindModel(db, 'rd_test_plan_runs', tx), args, {
       userId: auth.userId, roleLabel: auth.roles[0], effectiveRoles: auth.roles, rolesVerifiedFromDb: true,

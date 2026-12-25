@@ -27,7 +27,7 @@ import { V2272_LOGGED_IN_ACTION_NAMES, WAVE4_LOGGED_IN_ACTION_NAMES } from './pl
 import { PRODUCT_WORKBENCH_ACTION_NAMES } from './product-workbench/actions';
 import { TECH_TREE_ACTION_NAMES } from './tech-tree/actions';
 import { MCP_LOGGED_IN_ACTION_NAMES, MCP_TOKEN_ACTION_NAMES } from './mcp';
-import { TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
+import { ALL_TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
 import { GIT_VAULT_ACTION_NAMES } from './git-vault/actions';
 import { GIT_VAULT_COLLECTION_NAMES } from './git-vault/collections';
 import { QMS_PRIVATE_TABLES } from './qms-bridge/schema';
@@ -122,7 +122,7 @@ export const LOGGED_IN_ACTIONS = [
   // Personal MCP Self-Service & Team Governance (7 loggedIn browser actions; ZERO public key actions)
   ...MCP_LOGGED_IN_ACTION_NAMES,
   // Native Test Management (21 actions; ZERO public actions, ZERO hard-delete actions)
-  ...TEST_MGMT_ACTION_NAMES,
+  ...ALL_TEST_MGMT_ACTION_NAMES,
   // QMS Bridge actions (strict RBAC + policy gate + audit; ZERO public actions)
   ...QMS_BRIDGE_ACTION_NAMES,
   // PLM Headless Bare Git+LFS Controlled Vault (11 actions; ZERO public actions)
@@ -153,7 +153,7 @@ export const PUBLIC_CALLBACK_ACTIONS = [
 export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
   ...ACCESS_CONTROL_ACTION_NAMES.filter(name => name !== 'accessProfileMe'),
   ...configActions, ...complaintActions, ...reminderActions, ...PART_SELECTOR_ACTION_NAMES,
-  ...GIT_VAULT_ACTION_NAMES, ...QMS_BRIDGE_ACTION_NAMES, ...BATCH_SPEC_ACTIONS, ...TEST_MGMT_ACTION_NAMES,
+  ...GIT_VAULT_ACTION_NAMES, ...QMS_BRIDGE_ACTION_NAMES, ...BATCH_SPEC_ACTIONS, ...ALL_TEST_MGMT_ACTION_NAMES,
   'mcpKeysList', 'mcpAdminKeysList', 'mcpAdminKeyRevoke', 'mcpAdminAuditList',
   ...TOKEN_OR_ROLE_ACTIONS, ...PUBLIC_CALLBACK_ACTIONS,
   'engineeringCatalog', 'meegleWritebackStatus', 'meegleWritebackToggle', 'syncSapInventory',
