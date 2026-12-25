@@ -1,6 +1,87 @@
 import { DESIGN_SYSTEM_VIEWER } from '../shared/design-system';
 import { allowlistTable } from './admin-allowlist';
+import { id } from './admin-members';
+import type { Handler, HostApp } from './index';
 import type { McpDatabase } from './mcp-keys';
+
+type Context = Parameters<Handler>[0];
+type BlacklistLookup = (token: string) => boolean | Promise<boolean>;
+export interface StudioJwt {
+  verify?(token: string): { userId?: unknown } | Promise<{ userId?: unknown }>;
+  blacklistService?: {
+    has?: BlacklistLookup;
+    isBlacklisted?: BlacklistLookup;
+    isInBlacklist?: BlacklistLookup;
+    contains?: BlacklistLookup;
+    exists?: BlacklistLookup;
+    check?: BlacklistLookup;
+  };
+}
+
+export function cbsToken(ctx: Context) {
+  const authorization = ctx.headers?.authorization ?? ctx.headers?.Authorization;
+  if (typeof authorization === 'string') {
+    const bearer = /^Bearer[ \t]+([^\s,]+)$/i.exec(authorization.trim());
+    if (bearer) return bearer[1];
+  }
+  const cookie = ctx.cookies?.get('nocobase_token');
+  if (cookie) return cookie;
+  const raw = ctx.headers?.cookie ?? ctx.headers?.Cookie;
+  return typeof raw === 'string' ? /(?:^|;)\s*nocobase_token=([^;\s]+)/.exec(raw)?.[1] : undefined;
+}
+
+async function signOutUser(app: HostApp, ctx: Context) {
+  const current = id.safeParse(ctx.state?.currentUser?.id).data;
+  if (current) return current;
+  try {
+    const user = await ctx.auth?.check?.();
+    const checked = id.safeParse(user?.id ?? ctx.state?.currentUser?.id).data;
+    if (checked) return checked;
+  } catch {
+    // Public sign-out can run before the host authenticator is ready.
+  }
+  try {
+    const token = cbsToken(ctx);
+    if (token) return id.safeParse((await app.authManager?.jwt?.verify?.(token))?.userId).data;
+  } catch {
+    // Let the host handle invalid credentials without exposing token details.
+  }
+}
+
+export function studioSignOut(app: HostApp, revoke: (userId: string) => void): Handler {
+  const handled = new WeakSet<Context>();
+  return async (ctx, next) => {
+    const method = ctx.method ?? ctx.request.method;
+    if ((method !== 'POST' && method !== 'GET') || handled.has(ctx)) return next();
+    const userId = await signOutUser(app, ctx);
+    // Leave the resource hook available if only the auth middleware can identify the user.
+    if (userId) handled.add(ctx);
+    const result = await next();
+    if (ctx.status === undefined || (ctx.status >= 200 && ctx.status < 300)) {
+      const resolved = userId ?? (!handled.has(ctx) && id.safeParse(ctx.state?.currentUser?.id).data);
+      if (resolved) {
+        handled.add(ctx);
+        revoke(resolved);
+      }
+    }
+    return result;
+  };
+}
+
+export async function validCbsSession(app: HostApp, token: string, userId: string) {
+  try {
+    const jwt = app.authManager?.jwt;
+    if (!jwt) return true;
+    const list = jwt.blacklistService;
+    const lookup = list?.has ?? list?.isBlacklisted ?? list?.isInBlacklist ?? list?.contains ?? list?.exists ?? list?.check;
+    if (lookup && await lookup.call(list, token)) return false;
+    if (!jwt.verify) return !!lookup;
+    const payload = await jwt.verify(token);
+    return id.safeParse(payload?.userId).data === userId;
+  } catch {
+    return false;
+  }
+}
 
 export const identityFields = ['email', 'username', 'employee_no', 'employeeNo', 'feishu_open_id', 'feishuOpenId'];
 

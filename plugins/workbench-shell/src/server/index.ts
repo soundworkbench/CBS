@@ -14,6 +14,7 @@ import { EXCEPTIONS } from './admin-drift';
 import { GOVERNANCE, registerAdminCenter, syncGovernance } from './admin-center';
 import { registerMcp } from './plugin';
 import { internalStudioActions, registerDesignStudio } from './design-studio';
+import { studioSignOut, type StudioJwt } from './design-studio-access';
 import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './mcp-keys';
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
@@ -68,7 +69,11 @@ const PREF_UPDATE = PREF_FIELDS.partial().strict().refine((value) => Object.keys
 interface Context extends RoleRequest {
   action?: { resourceName?: string; actionName?: string; params?: { values?: unknown } };
   query?: Record<string, unknown>;
-  request: { method: string; body?: unknown };
+  method?: string;
+  path?: string;
+  request: { method: string; path?: string; body?: unknown };
+  cookies?: { get(name: string): string | undefined };
+  auth?: { check?(): Promise<{ id?: unknown } | null | undefined> };
   status?: number;
   type?: string;
   body: unknown;
@@ -94,6 +99,8 @@ export interface HostDatabase extends SearchDatabase {
 
 export interface HostApp {
   proxy?: boolean;
+  use?(handler: Handler, options: { tag: string; before: string[] }): void;
+  authManager?: { jwt?: StudioJwt };
   resourceManager: {
     use(handler: Handler, options: { tag: string; before: 'setCurrentRole'; after: 'auth' } | { tag: string; before: 'auth' }): void;
     define(definition: { name: string; actions: Record<string, Handler>; only: string[] }): void;
@@ -413,17 +420,13 @@ export class WorkbenchShellPlugin extends Plugin {
         return next();
       }) as Handler,
     };
+    const signOut = studioSignOut(this.app, studio.revokeUserSessions);
+    this.app.use?.((ctx, next) => {
+      const path = ctx.path ?? ctx.request.path;
+      return path?.endsWith('/auth:signOut') ? signOut(ctx, next) : next();
+    }, { tag: 'workbench-shell-sign-out', before: ['auth', 'resourceManager', 'resourcer'] });
     this.app.resourceManager.use(async (ctx, next) => {
-      if (ctx.action?.resourceName === 'auth' && ctx.action.actionName === 'signOut' && ctx.request.method === 'POST') {
-        // The host may clear currentUser while handling sign-out.
-        const userId = ctx.state?.currentUser?.id;
-        const result = await next();
-        if ((typeof userId === 'string' || typeof userId === 'number') &&
-          (ctx.status === undefined || (ctx.status >= 200 && ctx.status < 300))) {
-          studio.revokeUserSessions(String(userId));
-        }
-        return result;
-      }
+      if (ctx.action?.resourceName === 'auth' && ctx.action.actionName === 'signOut') return signOut(ctx, next);
       if (ctx.action?.resourceName?.split('.').some(name => platformTables.includes(name))) {
         ctx.throw(403, 'Use scoped platform configuration actions');
       }
