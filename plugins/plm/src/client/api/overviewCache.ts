@@ -24,7 +24,7 @@ onSwrClear(clearLegacyOverview);
 export function routeData(nav: NavKey) {
   const planning = nav === 'waist' || nav === 'ptree' || nav === 'ttree';
   const view: SnapshotView | undefined = nav === 'flow' || nav === 'projects' || nav === 'weekly' ? 'full'
-    : ['tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule', 'reviews', 'insights', 'eng-prototypes'].includes(nav)
+    : ['tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule', 'reviews', 'plan-changes', 'insights', 'eng-prototypes'].includes(nav)
       ? 'projects' : undefined;
   return { view, planning };
 }

@@ -360,7 +360,17 @@ export function RdDashboardPage({
                       </TableCell>
                       <TableCell>{item.productLine || '—'}</TableCell>
                       <TableCell>{item.projectGradeLabel}</TableCell>
-                      <TableCell style={NUM_CELL_STYLE}>{fmtRate(item.rate)}</TableCell>
+                      <TableCell style={NUM_CELL_STYLE}>
+                        <span>{fmtRate(item.rate)}</span>
+                        {(item.changeCount ?? 0) > 0 && (
+                          <span
+                            data-plan-rate-discount={item.projectId}
+                            style={{ display: 'block', fontSize: 11, color: 'var(--muted-foreground)' }}
+                          >
+                            {item.baseRate != null ? `${fmtRate(item.baseRate)} ` : ''}×{item.changeFactor ?? 0.9}^{item.changeCount}（变更 {item.changeCount} 次）
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         {item.mainDelayedReview
                           ? `${item.mainDelayedReview.label}（逾期 ${item.mainDelayedReview.overdueDays} 天）`
@@ -443,7 +453,17 @@ export function RdDashboardPage({
                         </TableCell>
                         <TableCell>{item.productLine || '—'}</TableCell>
                         <TableCell>{item.projectGradeLabel}</TableCell>
-                        <TableCell style={NUM_CELL_STYLE}>{fmtRate(item.rate)}</TableCell>
+                        <TableCell style={NUM_CELL_STYLE}>
+                          <span>{fmtRate(item.rate)}</span>
+                          {(item.changeCount ?? 0) > 0 && (
+                            <span
+                              data-warning-rate-discount={item.projectId}
+                              style={{ display: 'block', fontSize: 11, color: 'var(--muted-foreground)' }}
+                            >
+                              {item.baseRate != null ? `${fmtRate(item.baseRate)} ` : ''}×{item.changeFactor ?? 0.9}^{item.changeCount}（变更 {item.changeCount} 次）
+                            </span>
+                          )}
+                        </TableCell>
                         <TableCell>
                           {meta ? <StatusPill tone={meta.tone}>{meta.label}</StatusPill> : '—'}
                         </TableCell>

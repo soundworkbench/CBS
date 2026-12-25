@@ -33,6 +33,9 @@ export interface RdDashboardProjectBrief {
 
 export interface RdDashboardPlanProject extends RdDashboardProjectBrief {
   rate: number;
+  baseRate?: number | null;
+  changeCount?: number;
+  changeFactor?: number;
   warningLevel: 'none' | 'level1' | 'level2' | 'level3';
   currentReview: string | null;
   overdueDays: number;

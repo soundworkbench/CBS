@@ -413,7 +413,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(24);
+    expect(mainButtons).toHaveLength(25);
     expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
     expect(container.querySelector('[data-nav-id="insights:intel"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
@@ -432,6 +432,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'issues',
       'tests',
       'reviews',
+      'plan-changes',
       'schedule',
       'timesheet',
       'plm:parts',
@@ -498,6 +499,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'issues',
       'tests',
       'reviews',
+      'plan-changes',
       'schedule',
       'timesheet',
       'plm:parts',
@@ -541,6 +543,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'issues',
       'tests',
       'reviews',
+      'plan-changes',
       'schedule',
       'timesheet',
       'plm:parts',

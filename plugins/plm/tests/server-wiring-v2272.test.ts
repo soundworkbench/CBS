@@ -361,7 +361,7 @@ describe('2.2.72 production wiring', () => {
       ['/rd/eng/prototypes', 'eng-prototypes'], ['/rd/eng/certs', 'eng-certs'], ['/rd/eng/reuse', 'eng-reuse'],
       ['/rd/insights', 'insights'], ['/rd/ipd/workbox', 'projects'],
       ['/rd/ipd', 'projects'], ['/rd/ipd/requirements', 'requirements'], ['/rd/ipd/risks', 'risks'],
-      ['/rd/ipd/schedule', 'schedule'], ['/rd/ipd/reviews', 'reviews'],
+      ['/rd/ipd/schedule', 'schedule'], ['/rd/ipd/reviews', 'reviews'], ['/rd/ipd/plan-changes', 'plan-changes'],
       ['/rd/sunset', 'admin'], ['/rd/escalation', 'admin'], ['/rd/access', 'admin'], ['/rd/audit', 'admin'], ['/rd/admin', 'admin'],
       ['/rd/gtm', 'biz-growth'], ['/rd/plm', 'plm'], ['/rd/plm/docs', 'plm'], ['/rd/plm/changes', 'plm'],
       ['/rd/overview', 'overview'], ['/rd-workbench', 'biz-overview'], ['/rd-workbench/flow', 'projects'], ['/rd/ipd/flow', 'projects'],

@@ -41,6 +41,7 @@ const modules = {
   issues: 'ipd_issues_list',
   tests: 'test_plans_list',
   reviews: 'ipd_reviews_list',
+  'plan-changes': 'ipd_plan_changes_list',
   schedule: 'schedule_capacity_list',
   timesheet: 'ipd_timesheet_list',
   'plm-parts': 'plm_parts_search',
@@ -226,10 +227,10 @@ describe('MCP coverage and access guard', () => {
 
   it('covers every L2 entry and keeps the tool catalog unique and restricted', () => {
     const keys = RD_SHELL_DOMAIN.menus.flatMap(group => group.children.map(child => child.key));
-    expect(keys).toHaveLength(24);
+    expect(keys).toHaveLength(25);
     expect(keys.sort()).toEqual(Object.keys(modules).sort());
     const { domains } = MCP_DOMAIN_COVERAGE_MANIFEST;
-    expect(Object.keys(domains)).toHaveLength(25);
+    expect(Object.keys(domains)).toHaveLength(26);
     expect(Object.keys(domains).sort()).toEqual([...keys, 'pre-research'].sort());
     expect(Object.values(domains).flat().sort()).toEqual(MCP_TOOLS.map(tool => tool.name).sort());
     expect(MCP_TOOLS).toHaveLength(73);
