@@ -52,6 +52,8 @@ const HEAT_CELL_NUM_STYLE = {
 } as const;
 
 const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const SCHEDULE_EXPORTABLE = { fileName: '6周排期负载表.csv' } as const;
+const EMPTY_PROJECT_OPTIONS: IpdProjectOption[] = [];
 const getScheduleRowId = (row: IpdScheduleRow) => row.rowKey;
 
 function peakLevelOf(row: IpdScheduleRow): IpdScheduleLoadLevel {
@@ -71,7 +73,6 @@ const MemoScheduleGrid = React.memo(function MemoScheduleGrid({
   filterValues,
   onFilterValuesChange,
   onClearAllFilters,
-  footer,
 }: {
   items: readonly IpdScheduleRow[];
   totalCount: number;
@@ -83,7 +84,6 @@ const MemoScheduleGrid = React.memo(function MemoScheduleGrid({
   filterValues: CollectionFilterValues;
   onFilterValuesChange: (next: CollectionFilterValues) => void;
   onClearAllFilters: () => void;
-  footer?: React.ReactNode;
 }) {
   return (
     <CollectionView<IpdScheduleRow>
@@ -97,7 +97,7 @@ const MemoScheduleGrid = React.memo(function MemoScheduleGrid({
       defaultDisplayMode="list"
       tableEngine="grid"
       density="compact"
-      exportable={{ fileName: '6周排期负载表.csv' }}
+      exportable={SCHEDULE_EXPORTABLE}
       searchable
       searchPlaceholder="搜索成员、专业组或部门…"
       search={search}
@@ -109,7 +109,6 @@ const MemoScheduleGrid = React.memo(function MemoScheduleGrid({
       loading={loading}
       loadingMessage="正在加载 6 周排期负载…"
       emptyTitle="当前筛选条件下暂无排期负载记录"
-      footer={footer}
     />
   );
 });
@@ -124,7 +123,7 @@ export interface ScheduleViewProps {
 
 export function ScheduleView({
   apiClient,
-  projectOptions = [],
+  projectOptions = EMPTY_PROJECT_OPTIONS,
   initialData,
   onFetchSchedule = fetchIpdScheduleWeeklyLoad,
   onFetchDashboard,
@@ -390,12 +389,10 @@ export function ScheduleView({
               filterValues={collectionFilterValues}
               onFilterValuesChange={handleCollectionFiltersChange}
               onClearAllFilters={resetFilters}
-              footer={
-                <LedgerFooter
-                  summary={`共 ${filteredRows.length} 行排期负载`}
-                  pagination={pagination}
-                />
-              }
+            />
+            <LedgerFooter
+              summary={`共 ${filteredRows.length} 行排期负载`}
+              pagination={pagination}
             />
           </div>
         </>
