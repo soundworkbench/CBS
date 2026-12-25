@@ -382,15 +382,19 @@ describe('PlmBomTree v2.3 CollectionGridTree & CategoryTreeSidebar integration (
       { timeout: 5000 },
     );
 
-    // 1. Unified compact control bar consolidates search, lifecycle filter, columnPresets & quickFilters
+    // 1. Native CollectionGridTree renders columnPresets & quickFilters; control bar only keeps search & lifecycle filter
     const headerBar = container.querySelector<HTMLElement>('.rd-ebom-bar')!;
     const controlBar = container.querySelector<HTMLElement>('[data-plm-ebom-controls="true"]')!;
+    const gridTree = container.querySelector<HTMLElement>('[data-slot="collection-grid-tree"]')!;
     expect(headerBar).toBeTruthy();
     expect(controlBar).toBeTruthy();
+    expect(gridTree).toBeTruthy();
     expect(headerBar.querySelector('#plmBomSearch')).toBeNull();
     expect(controlBar.querySelector('#plmBomSearch')).toBeTruthy();
-    expect(controlBar.querySelector('[data-slot="tree-column-presets"]')).toBeTruthy();
-    expect(controlBar.querySelector('[data-slot="tree-quick-filters"]')).toBeTruthy();
+    expect(controlBar.querySelector('[data-slot="tree-column-presets"]')).toBeNull();
+    expect(controlBar.querySelector('[data-slot="tree-quick-filters"]')).toBeNull();
+    expect(gridTree.querySelector('[data-slot="tree-column-presets"]')).toBeTruthy();
+    expect(gridTree.querySelector('[data-slot="tree-quick-filters"]')).toBeTruthy();
 
     // 4 columnPresets: 工程结构 / 电子 SMT / 图档合规 / 成本风险
     const presetButtons = Array.from(

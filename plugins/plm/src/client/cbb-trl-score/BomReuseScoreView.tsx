@@ -1,4 +1,4 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import React, { useMemo, useState } from 'react';
 import {
   REUSE_GRADE_META,
@@ -8,14 +8,11 @@ import {
 } from '../../shared/cbb-trl-score/index';
 import {
   CTS_TOKENS,
-  cardStyle,
   gradePalette,
   inputStyle,
   partCategoryBadge,
   primaryBtnStyle,
   secondaryBtnStyle,
-  tdStyle,
-  thStyle,
 } from './cbbTrlScoreStyles';
 
 export type BomPartFilterMode = 'all' | 'new_custom' | 'cbb_reused' | 'preferred';
@@ -41,6 +38,136 @@ function formatDateTimeShort(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 }
+
+const KPI_TILE_STYLE: React.CSSProperties = {
+  backgroundColor: CTS_TOKENS.bgCard,
+  border: `1px solid ${CTS_TOKENS.border}`,
+  borderRadius: CTS_TOKENS.radiusControl,
+  padding: '12px 14px',
+};
+
+const PART_COLUMNS: readonly CollectionColumnOption<BomReusePartDetail>[] = [
+  {
+    key: 'sapCode',
+    label: 'SAP 料号',
+    width: 140,
+    filter: 'text',
+    render: (part) => (
+      <span data-testid={`bom-part-row-${part.sapCode}`} style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+        {part.sapCode}
+      </span>
+    ),
+  },
+  {
+    key: 'name',
+    label: '物料名称',
+    filter: 'text',
+    render: (part) => (
+      <div>
+        <div>{part.name}</div>
+        <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>
+          {part.category}{part.cbbCode ? ` · CBB:${part.cbbCode}` : ''}
+        </div>
+      </div>
+    ),
+  },
+  { key: 'minLevel', label: '层级', width: 80, filter: 'number', render: (part) => `L${part.minLevel}` },
+  {
+    key: 'totalQtyPerUnit',
+    label: '单机用量',
+    width: 110,
+    align: 'right',
+    filter: 'number',
+    render: (part) => `${part.totalQtyPerUnit} ${part.unit}`,
+  },
+  {
+    key: 'classification',
+    label: '复用归类',
+    width: 150,
+    filter: 'text',
+    filterValueGetter: (part) => partCategoryBadge(part.classification).label,
+    render: (part) => {
+      const badge = partCategoryBadge(part.classification);
+      return <span style={badge.style}>{badge.label}</span>;
+    },
+  },
+  {
+    key: 'crossProductCount',
+    label: '跨 FERT 整机复用',
+    width: 140,
+    filter: 'number',
+    render: (part) => (
+      <span style={{ fontWeight: part.isDeFactoReused ? 700 : 400, color: part.isDeFactoReused ? CTS_TOKENS.brand : CTS_TOKENS.textSecondary }}>
+        {part.crossProductCount} 款整机
+      </span>
+    ),
+  },
+  {
+    key: 'reuseGradeLabel',
+    label: '主数据等级',
+    width: 130,
+    filter: 'text',
+    render: (part) => <span style={{ fontSize: '12px', color: CTS_TOKENS.textSecondary }}>{part.reuseGradeLabel}</span>,
+  },
+];
+
+const SNAPSHOT_COLUMNS: readonly CollectionColumnOption<BomReuseSnapshotRecord>[] = [
+  {
+    key: 'snapshotAt',
+    label: '快照时间',
+    width: 150,
+    filter: 'text',
+    filterValueGetter: (snap) => formatDateTimeShort(snap.snapshotAt),
+    render: (snap) => (
+      <span data-testid={`snapshot-row-${snap.id}`} style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>
+        {formatDateTimeShort(snap.snapshotAt)}
+      </span>
+    ),
+  },
+  {
+    key: 'productSapCode',
+    label: '整机料号',
+    width: 130,
+    filter: 'text',
+    render: (snap) => <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{snap.productSapCode}</span>,
+  },
+  { key: 'projectCode', label: '项目编码', width: 140, filter: 'text', render: (snap) => snap.projectCode || '—' },
+  { key: 'totalUniqueParts', label: '唯一物料', width: 95, align: 'right', filter: 'number' },
+  { key: 'preferredRatePct', label: '优选率', width: 95, align: 'right', filter: 'number', render: (snap) => `${snap.preferredRatePct.toFixed(1)}%` },
+  { key: 'cbbReuseRatePct', label: 'CBB 复用率', width: 110, align: 'right', filter: 'number', render: (snap) => `${snap.cbbReuseRatePct.toFixed(1)}%` },
+  { key: 'newCustomPartCount', label: '专用新料', width: 95, align: 'right', filter: 'number' },
+  {
+    key: 'reuseGrade',
+    label: '评级',
+    width: 90,
+    filter: 'text',
+    filterValueGetter: (snap) => `${REUSE_GRADE_META[snap.reuseGrade].letter} 级`,
+    render: (snap) => {
+      const sp = gradePalette(snap.reuseGrade);
+      const meta = REUSE_GRADE_META[snap.reuseGrade];
+      return (
+        <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: CTS_TOKENS.radiusPill, fontSize: '12px', fontWeight: 600, backgroundColor: sp.bg, color: sp.fg, border: `1px solid ${sp.border}` }}>
+          {meta.letter} 级
+        </span>
+      );
+    },
+  },
+  {
+    key: 'gatePassRecommended',
+    label: '放行建议',
+    width: 100,
+    filter: 'text',
+    filterValueGetter: (snap) => (snap.gatePassRecommended ? '建议放行' : '建议复审'),
+    render: (snap) => <span style={{ whiteSpace: 'nowrap', fontSize: '12px' }}>{snap.gatePassRecommended ? '建议放行' : '建议复审'}</span>,
+  },
+  {
+    key: 'actorName',
+    label: '留痕人',
+    width: 110,
+    filter: 'text',
+    render: (snap) => <span style={{ fontSize: '12px', color: CTS_TOKENS.textSecondary }}>{snap.actorName}</span>,
+  },
+];
 
 export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
   productSapCode,
@@ -84,15 +211,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Query & Action Bar */}
-      <div
-        style={{
-          ...cardStyle,
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'flex-end',
-          gap: '12px',
-        }}
-      >
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '12px' }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '210px' }}>
           <span style={{ fontSize: '12px', fontWeight: 600, color: CTS_TOKENS.textSecondary }}>
             整机 SAP 料号（FERT）
@@ -166,92 +285,41 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
         >
           <div
             data-testid="bom-reuse-grade-card"
-            style={{
-              ...cardStyle,
-              backgroundColor: palette.bg,
-              border: `1px solid ${palette.border}`,
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
+            style={{ ...KPI_TILE_STYLE, backgroundColor: palette.bg, border: `1px solid ${palette.border}`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '8px' }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: '12px', fontWeight: 600, color: palette.fg }}>
-                综合通用化评级
-              </span>
-              <span
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  padding: '2px 8px',
-                  borderRadius: CTS_TOKENS.radiusPill,
-                  backgroundColor: 'var(--card)',
-                  color: palette.fg,
-                  border: `1px solid ${palette.border}`,
-                }}
-              >
+              <span style={{ fontSize: '12px', fontWeight: 600, color: palette.fg }}>综合通用化评级</span>
+              <span style={{ fontSize: '12px', fontWeight: 700, padding: '2px 8px', borderRadius: CTS_TOKENS.radiusPill, backgroundColor: 'var(--card)', color: palette.fg, border: `1px solid ${palette.border}` }}>
                 {summary.gatePassRecommended ? '建议通过评审' : '建议复审收敛'}
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
-              <span style={{ fontSize: '32px', fontWeight: 800, color: palette.fg, lineHeight: 1 }}>
-                {gradeMeta.letter}
-              </span>
-              <span style={{ fontSize: '14px', fontWeight: 700, color: palette.fg }}>
-                {summary.compositeReuseRatePct.toFixed(1)}%
-              </span>
-              <span style={{ fontSize: '12px', color: CTS_TOKENS.textSecondary }}>
-                ({gradeMeta.thresholdText})
-              </span>
+              <span style={{ fontSize: '32px', fontWeight: 800, color: palette.fg, lineHeight: 1 }}>{gradeMeta.letter}</span>
+              <span style={{ fontSize: 'var(--sw-text-card-title, 14px)', fontWeight: 700, color: palette.fg }}>{summary.compositeReuseRatePct.toFixed(1)}%</span>
+              <span style={{ fontSize: '12px', color: CTS_TOKENS.textSecondary }}>({gradeMeta.thresholdText})</span>
             </div>
-            <div style={{ fontSize: '12px', color: CTS_TOKENS.textSecondary, lineHeight: 1.45 }}>
-              {summary.reviewRecommendation}
-            </div>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textSecondary, lineHeight: 1.45 }}>{summary.reviewRecommendation}</div>
           </div>
 
-          <div style={cardStyle}>
+          <div style={KPI_TILE_STYLE}>
             <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>唯一子件总数</div>
-            <div
-              data-testid="kpi-total-parts"
-              style={{ fontSize: '26px', fontWeight: 700, marginTop: '6px' }}
-            >
-              {summary.totalUniqueParts}
-            </div>
+            <div data-testid="kpi-total-parts" style={{ fontSize: '26px', fontWeight: 700, marginTop: '6px' }}>{summary.totalUniqueParts}</div>
             <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
               BOM 展开 {summary.maxDepthReached} 层 · {summary.totalBomLines} 行
             </div>
           </div>
 
-          <div style={cardStyle}>
+          <div style={KPI_TILE_STYLE}>
             <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>优选标准件占比</div>
-            <div
-              data-testid="kpi-preferred-rate"
-              style={{
-                fontSize: '26px',
-                fontWeight: 700,
-                marginTop: '6px',
-                color: CTS_TOKENS.success,
-              }}
-            >
+            <div data-testid="kpi-preferred-rate" style={{ fontSize: '26px', fontWeight: 700, marginTop: '6px', color: CTS_TOKENS.success }}>
               {summary.preferredRatePct.toFixed(1)}%
             </div>
-            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
-              优选件 {summary.preferredPartCount} 种
-            </div>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>优选件 {summary.preferredPartCount} 种</div>
           </div>
 
-          <div style={cardStyle}>
+          <div style={KPI_TILE_STYLE}>
             <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>CBB 与跨机型复用率</div>
-            <div
-              data-testid="kpi-cbb-rate"
-              style={{
-                fontSize: '26px',
-                fontWeight: 700,
-                marginTop: '6px',
-                color: CTS_TOKENS.brand,
-              }}
-            >
+            <div data-testid="kpi-cbb-rate" style={{ fontSize: '26px', fontWeight: 700, marginTop: '6px', color: CTS_TOKENS.brand }}>
               {summary.cbbReuseRatePct.toFixed(1)}%
             </div>
             <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
@@ -259,35 +327,16 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             </div>
           </div>
 
-          <div style={cardStyle}>
+          <div style={KPI_TILE_STYLE}>
             <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>单机型专用新料</div>
-            <div
-              data-testid="kpi-new-custom-count"
-              style={{
-                fontSize: '26px',
-                fontWeight: 700,
-                marginTop: '6px',
-                color:
-                  summary.newCustomPartCount > 0 ? CTS_TOKENS.danger : CTS_TOKENS.success,
-              }}
-            >
+            <div data-testid="kpi-new-custom-count" style={{ fontSize: '26px', fontWeight: 700, marginTop: '6px', color: summary.newCustomPartCount > 0 ? CTS_TOKENS.danger : CTS_TOKENS.success }}>
               {summary.newCustomPartCount}
             </div>
-            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>
-              占比 {summary.newCustomRatePct.toFixed(1)}%
-            </div>
+            <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted, marginTop: '4px' }}>占比 {summary.newCustomRatePct.toFixed(1)}%</div>
           </div>
         </div>
       ) : (
-        <div
-          style={{
-            ...cardStyle,
-            textAlign: 'center',
-            color: CTS_TOKENS.textMuted,
-            padding: '28px 16px',
-            fontSize: '13px',
-          }}
-        >
+        <div style={{ ...KPI_TILE_STYLE, textAlign: 'center', color: CTS_TOKENS.textMuted, padding: '28px 16px', fontSize: '13px' }}>
           输入整机 SAP 料号（如 FERT 成品）后点击「一键计算复用评分」，系统将自动展开多级 BOM 并统计跨机型复用与专用新料。
         </div>
       )}
@@ -313,7 +362,7 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
 
       {/* Parts Breakdown Table */}
       {summary ? (
-        <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div
             style={{
               display: 'flex',
@@ -378,76 +427,24 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             </div>
           </div>
 
-          <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                <th style={thStyle}>SAP 料号</th>
-                <th style={thStyle}>物料名称</th>
-                <th style={thStyle}>层级</th>
-                <th style={thStyle}>单机用量</th>
-                <th style={thStyle}>复用归类</th>
-                <th style={thStyle}>跨 FERT 整机复用</th>
-                <th style={thStyle}>主数据等级</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredParts.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    style={{ ...tdStyle, textAlign: 'center', color: CTS_TOKENS.textMuted }}
-                  >
-                    当前筛选条件下无匹配物料
-                  </td>
-                </tr>
-              ) : (
-                filteredParts.map((part) => {
-                  const badge = partCategoryBadge(part.classification);
-                  return (
-                    <tr key={part.sapCode} data-testid={`bom-part-row-${part.sapCode}`}>
-                      <td style={{ ...tdStyle, fontFamily: 'monospace', fontWeight: 600 }}>
-                        {part.sapCode}
-                      </td>
-                      <td style={tdStyle}>
-                        <div>{part.name}</div>
-                        <div style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>
-                          {part.category}
-                          {part.cbbCode ? ` · CBB:${part.cbbCode}` : ''}
-                        </div>
-                      </td>
-                      <td style={tdStyle}>L{part.minLevel}</td>
-                      <td style={tdStyle}>
-                        {part.totalQtyPerUnit} {part.unit}
-                      </td>
-                      <td style={tdStyle}>
-                        <span style={badge.style}>{badge.label}</span>
-                      </td>
-                      <td style={tdStyle}>
-                        <span
-                          style={{
-                            fontWeight: part.isDeFactoReused ? 700 : 400,
-                            color: part.isDeFactoReused
-                              ? CTS_TOKENS.brand
-                              : CTS_TOKENS.textSecondary,
-                          }}
-                        >
-                          {part.crossProductCount} 款整机
-                        </span>
-                      </td>
-                      <td style={{ ...tdStyle, fontSize: '12px', color: CTS_TOKENS.textSecondary }}>
-                        {part.reuseGradeLabel}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </Table>
+          <CollectionView<BomReusePartDetail>
+            label="BOM 物料复用明细"
+            items={filteredParts}
+            getItemId={(part) => part.sapCode}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            exportable={{ fileName: `${summary.productSapCode}-BOM复用明细.csv` }}
+            searchable={false}
+            columns={PART_COLUMNS}
+            emptyTitle="当前筛选条件下无匹配物料"
+          />
         </div>
       ) : null}
 
       {/* Review Snapshot History */}
-      <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: '14px', fontWeight: 700 }}>
             TR2/TR3 通用化评审快照留痕（{snapshots.length}）
@@ -456,76 +453,21 @@ export const BomReuseScoreView: React.FC<BomReuseScoreViewProps> = ({
             <span style={{ fontSize: '12px', color: CTS_TOKENS.textMuted }}>加载中…</span>
           ) : null}
         </div>
-        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>快照时间</th>
-              <th style={thStyle}>整机料号</th>
-              <th style={thStyle}>项目编码</th>
-              <th style={thStyle}>唯一物料</th>
-              <th style={thStyle}>优选率</th>
-              <th style={thStyle}>CBB 复用率</th>
-              <th style={thStyle}>专用新料</th>
-              <th style={thStyle}>评级</th>
-              <th style={thStyle}>放行建议</th>
-              <th style={thStyle}>留痕人</th>
-            </tr>
-          </thead>
-          <tbody>
-            {snapshots.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={10}
-                  style={{ ...tdStyle, textAlign: 'center', color: CTS_TOKENS.textMuted }}
-                >
-                  暂无评审快照留痕，打分后可点击「保存 TR2/TR3 评审快照」落库归档。
-                </td>
-              </tr>
-            ) : (
-              snapshots.map((snap) => {
-                const sp = gradePalette(snap.reuseGrade);
-                const meta = REUSE_GRADE_META[snap.reuseGrade];
-                return (
-                  <tr key={snap.id} data-testid={`snapshot-row-${snap.id}`}>
-                    <td style={{ ...tdStyle, fontSize: '12px', whiteSpace: 'nowrap' }}>
-                      {formatDateTimeShort(snap.snapshotAt)}
-                    </td>
-                    <td style={{ ...tdStyle, fontFamily: 'monospace', fontWeight: 600 }}>
-                      {snap.productSapCode}
-                    </td>
-                    <td style={tdStyle}>{snap.projectCode || '—'}</td>
-                    <td style={tdStyle}>{snap.totalUniqueParts}</td>
-                    <td style={tdStyle}>{snap.preferredRatePct.toFixed(1)}%</td>
-                    <td style={tdStyle}>{snap.cbbReuseRatePct.toFixed(1)}%</td>
-                    <td style={tdStyle}>{snap.newCustomPartCount}</td>
-                    <td style={tdStyle}>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          padding: '2px 8px',
-                          borderRadius: CTS_TOKENS.radiusPill,
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          backgroundColor: sp.bg,
-                          color: sp.fg,
-                          border: `1px solid ${sp.border}`,
-                        }}
-                      >
-                        {meta.letter} 级
-                      </span>
-                    </td>
-                    <td style={{ ...tdStyle, whiteSpace: 'nowrap', fontSize: '12px' }}>
-                      {snap.gatePassRecommended ? '建议放行' : '建议复审'}
-                    </td>
-                    <td style={{ ...tdStyle, fontSize: '12px', color: CTS_TOKENS.textSecondary }}>
-                      {snap.actorName}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </Table>
+        <CollectionView<BomReuseSnapshotRecord>
+          label="TR2/TR3 通用化评审快照留痕"
+          items={snapshots}
+          getItemId={(snap) => String(snap.id)}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: 'BOM复用评审快照.csv' }}
+          searchable={false}
+          loading={snapshotsLoading && snapshots.length === 0}
+          columns={SNAPSHOT_COLUMNS}
+          emptyTitle="暂无评审快照留痕"
+          emptyDescription="打分后可点击「保存 TR2/TR3 评审快照」落库归档。"
+        />
       </div>
     </div>
   );

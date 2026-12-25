@@ -909,11 +909,23 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
       expect(container.querySelector('[data-tt-metric="platforms"]')?.textContent).toBe('7');
     });
 
-    // Renders 4 domains, 11 core techs, subtechnologies, and 7 platforms
-    expect(container.querySelectorAll('[data-tech-domain]').length).toBe(4);
-    expect(container.querySelectorAll('[data-tech-node]').length).toBe(11);
+    // Renders AG Grid CollectionView tree with 4 domains + 11 core techs + 2 subtechnologies (17 data rows + 1 header = 18) and 7 platforms
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy();
+      expect(container.querySelector('[role="treegrid"], [role="grid"]')?.getAttribute('aria-rowcount')).toBe('18');
+    });
     expect(container.querySelectorAll('[data-tech-subnode]').length).toBe(2);
     expect(container.querySelectorAll('[data-tech-platform-card]').length).toBe(7);
+
+    // Collapsing to level 1 verifies all 4 domains in the grid viewport, then expanding all restores techs & subtechnologies
+    fireEvent.click(screen.getByRole('button', { name: '收至一级' }));
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-tech-domain]').length).toBe(4);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-tech-trl-badge="T-MEMS-ARRAY"]')).toBeTruthy();
+    });
 
     // TRL 1-9 and CBB Shelf linkage badges rendered
     expect(container.querySelector('[data-tech-trl-badge="T-MEMS-ARRAY"]')?.textContent).toContain(
@@ -1049,7 +1061,8 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
       <EngReuseView apiClient={mockHost.client as any} initialTab="tech_tree" />,
     );
     await waitFor(() => {
-      expect(tt.container.querySelectorAll('[data-tech-node]').length).toBe(11);
+      expect(tt.container.querySelector('[role="treegrid"], [role="grid"]')?.getAttribute('aria-rowcount')).toBe('18');
+      expect(tt.container.querySelectorAll('[data-tech-node]').length).toBeGreaterThan(0);
     });
     expect(tt.container.querySelector('[data-tech-tree-add-node="true"]')).toBeNull();
     expect(tt.container.querySelector('[data-tech-tree-add-platform="true"]')).toBeNull();
@@ -1172,8 +1185,9 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
       'rd_pmo',
       <ProductsDirectoryView apiClient={mockHost.client as any} onOpenProduct={vi.fn()} />,
     );
-    await waitFor(() => expect(dir.container.querySelector('[data-slot="data-card"]')).toBeTruthy());
-    expect(dir.container.querySelector('[data-slot="data-card"] select')).toBeNull();
+    await waitFor(() => expect(dir.container.querySelector('[data-products-view="list"]')).toBeTruthy());
+    expect(dir.container.querySelector('[data-slot="data-card"]')).toBeNull();
+    expect(dir.container.querySelector('[data-products-directory-surface="true"] select')).toBeNull();
     expect(dir.container.querySelector('h1')?.querySelector('.sw-status-pill')).toBeNull();
     dir.unmount();
 

@@ -1,7 +1,12 @@
 import { X } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@soundworkbench/workbench-kit';
 import { Button, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
-import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
 import {
   ALLOWED_TECH_OWNER_ROLES,
@@ -117,45 +122,33 @@ export const TechTrlModal: React.FC<TechTrlModalProps> = ({
   };
 
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(submitting)} protectChanges
-      aria-label={editing ? '更新核心技术 TRL 评估' : '新增核心技术 TRL 评估'}
-      data-testid="tech-trl-modal"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.45)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-
-      }}
-    >
-      <form
-        onSubmit={handleSubmit}
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
+      <DialogContent
+        showCloseButton={false}
+        aria-label={editing ? '更新核心技术 TRL 评估' : '新增核心技术 TRL 评估'}
+        data-testid="tech-trl-modal"
         style={{
-          width: '100%',
           maxWidth: '560px',
-          backgroundColor: CTS_TOKENS.bgCard,
-          borderRadius: CTS_TOKENS.radiusCard,
-          border: `1px solid ${CTS_TOKENS.border}`,
-          padding: '20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '14px',
           maxHeight: '90vh',
           overflowY: 'auto',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-            {editing ? `更新 TRL 评估 · ${editing.techCode}` : '新增核心技术 TRL 1–9 评估'}
-          </h3>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </Button>
-        </div>
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px',
+          }}
+        >
+          <DialogHeader style={{ display: 'flex', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <DialogTitle style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
+              {editing ? `更新 TRL 评估 · ${editing.techCode}` : '新增核心技术 TRL 1–9 评估'}
+            </DialogTitle>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
+              <X size={16} aria-hidden="true" />
+            </Button>
+          </DialogHeader>
 
         {error ? <div style={bannerStyle('error')}>{error}</div> : null}
 
@@ -312,7 +305,8 @@ export const TechTrlModal: React.FC<TechTrlModalProps> = ({
             {submitting ? '保存中…' : editing ? '保存评估更新' : '创建 TRL 评估'}
           </button>
         </div>
-      </form>
-    </Overlay>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 };

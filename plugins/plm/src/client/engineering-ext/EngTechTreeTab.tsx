@@ -1,18 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
+  CollectionView,
+  DetailDrawer,
+  type CollectionFilterDef,
+  type HierarchyTreeColumn,
+  type HierarchyTreeNode,
+} from '@soundworkbench/workbench-kit';
+import {
   Button,
   StatusPill,
-  Table,
-  WorkbenchDataTableToolbar,
   WorkbenchEmpty,
-  WorkbenchError,
-  WorkbenchFacetedFilter,
-  WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
-  ChevronDown,
-  ChevronRight,
   Cpu,
   Link2,
   Pencil,
@@ -23,7 +23,6 @@ import {
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
-import { Overlay } from '../ui/Overlay';
 import { RdSelect } from '../ui/RdSelect';
 import {
   TECH_TREE_STATUSES,
@@ -93,6 +92,38 @@ type DrawerState =
       tech: TechTreeTechNodeView;
     };
 
+type TechTreeGridRow =
+  | {
+      kind: 'domain';
+      id: string;
+      domainCode: string;
+      domain: TechTreeDomainView;
+      statuses: string[];
+      linkages: string[];
+      searchText: string;
+    }
+  | {
+      kind: 'technology';
+      id: string;
+      domainCode: string;
+      domain: TechTreeDomainView;
+      tech: TechTreeTechNodeView;
+      statuses: string[];
+      linkages: string[];
+      searchText: string;
+    }
+  | {
+      kind: 'subtechnology';
+      id: string;
+      domainCode: string;
+      domain: TechTreeDomainView;
+      tech: TechTreeTechNodeView;
+      sub: TechTreeSubNodeView;
+      statuses: string[];
+      linkages: string[];
+      searchText: string;
+    };
+
 export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
   apiClient,
   canWrite: canWriteProp,
@@ -114,11 +145,6 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
   hasTreeRef.current = Boolean(tree);
 
   const [query, setQuery] = useState('');
-  const [selectedDomains, setSelectedDomains] = useState<string[]>([]);
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
-  const [selectedLinkages, setSelectedLinkages] = useState<string[]>([]);
-  const [collapsedDomains, setCollapsedDomains] = useState<Record<string, boolean>>({});
-  const [collapsedTechs, setCollapsedTechs] = useState<Record<string, boolean>>({});
 
   // SSOT Edit Drawer state
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
@@ -214,59 +240,6 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
     }));
   }, [domains]);
 
-  const filteredDomains = useMemo<TechTreeDomainView[]>(() => {
-    const needle = query.trim().toLowerCase();
-    return domains
-      .filter((d) => selectedDomains.length === 0 || selectedDomains.includes(d.nodeCode))
-      .map((domain) => {
-        const domainMatchesQuery =
-          !needle ||
-          domain.displayName.toLowerCase().includes(needle) ||
-          domain.nodeCode.toLowerCase().includes(needle);
-
-        const matchedTechs = domain.technologies.flatMap((tech) => {
-          const techStatuses = tech.statuses.length > 0 ? tech.statuses : ['待评价'];
-          if (
-            selectedStatuses.length > 0 &&
-            !techStatuses.some((s) => selectedStatuses.includes(s))
-          ) {
-            return [];
-          }
-          if (selectedLinkages.length > 0) {
-            const matchLinkage = selectedLinkages.some((key) => {
-              if (key === 'has_trl') return Boolean(tech.trlSummary || tech.trlTechCode);
-              if (key === 'trl_risk') return Boolean(tech.trlSummary?.npiBlocked);
-              if (key === 'has_cbb') return tech.cbbLinks.length > 0;
-              return !tech.trlSummary && !tech.trlTechCode;
-            });
-            if (!matchLinkage) return [];
-          }
-
-          if (!needle || domainMatchesQuery) return [tech];
-
-          const techHay = [
-            tech.displayName,
-            tech.nodeCode,
-            tech.trlTechCode ?? '',
-            tech.ownerRole,
-            tech.summary,
-            ...tech.cbbLinks.map((c) => `${c.sapCode} ${c.name ?? ''}`),
-          ]
-            .join(' ')
-            .toLowerCase();
-          if (techHay.includes(needle)) return [tech];
-
-          const matchedSubs = tech.subtechnologies.filter((sub) =>
-            [sub.displayName, sub.nodeCode, sub.summary].join(' ').toLowerCase().includes(needle),
-          );
-          return matchedSubs.length > 0 ? [{ ...tech, subtechnologies: matchedSubs }] : [];
-        });
-
-        return { ...domain, technologies: matchedTechs };
-      })
-      .filter((d) => d.technologies.length > 0 || (!selectedStatuses.length && !selectedLinkages.length && !query.trim()));
-  }, [domains, query, selectedDomains, selectedStatuses, selectedLinkages]);
-
   const filteredPlatforms = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return platforms;
@@ -278,16 +251,134 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
     );
   }, [platforms, query]);
 
-  const hasActiveFilters = Boolean(
-    query.trim() || selectedDomains.length || selectedStatuses.length || selectedLinkages.length,
+  const techTreeFilters = useMemo<CollectionFilterDef<TechTreeGridRow>[]>(
+    () => [
+      {
+        key: 'domain',
+        label: '技术领域',
+        options: domainFilterOptions,
+        pinned: true,
+        getValue: (item) => item.domainCode,
+      },
+      {
+        key: 'status',
+        label: '掌握状态',
+        options: statusFilterOptions,
+        pinned: true,
+        getValue: (item) => item.statuses,
+      },
+      {
+        key: 'linkage',
+        label: '联动状态',
+        options: linkageFilterOptions,
+        pinned: true,
+        getValue: (item) => item.linkages,
+      },
+    ],
+    [domainFilterOptions, statusFilterOptions, linkageFilterOptions],
   );
 
-  const resetFilters = () => {
-    setQuery('');
-    setSelectedDomains([]);
-    setSelectedStatuses([]);
-    setSelectedLinkages([]);
-  };
+  const { techTreeNodes, techTreeFlatItems } = useMemo(() => {
+    const flatItems: TechTreeGridRow[] = [];
+    const nodes: HierarchyTreeNode<TechTreeGridRow>[] = domains.map((domain) => {
+      const domainId = `domain:${domain.nodeCode}`;
+      const domainRow: TechTreeGridRow = {
+        kind: 'domain',
+        id: domainId,
+        domainCode: domain.nodeCode,
+        domain,
+        statuses: [],
+        linkages: [],
+        searchText: `${domain.displayName} ${domain.nodeCode} ${domain.ownerRole} ${domain.summary}`,
+      };
+      flatItems.push(domainRow);
+
+      const techChildren: HierarchyTreeNode<TechTreeGridRow>[] = domain.technologies.map((tech) => {
+        const techId = `tech:${domain.nodeCode}/${tech.nodeCode}`;
+        const techStatuses = tech.statuses.length > 0 ? tech.statuses : ['待评价'];
+        const techLinkages: string[] = [];
+        if (tech.trlSummary || tech.trlTechCode) techLinkages.push('has_trl');
+        else techLinkages.push('no_trl');
+        if (tech.trlSummary?.npiBlocked) techLinkages.push('trl_risk');
+        if (tech.cbbLinks.length > 0) techLinkages.push('has_cbb');
+
+        const techRow: TechTreeGridRow = {
+          kind: 'technology',
+          id: techId,
+          domainCode: domain.nodeCode,
+          domain,
+          tech,
+          statuses: techStatuses,
+          linkages: techLinkages,
+          searchText: [
+            domain.displayName,
+            domain.nodeCode,
+            tech.displayName,
+            tech.nodeCode,
+            tech.trlTechCode ?? '',
+            tech.ownerRole,
+            tech.summary,
+            ...tech.cbbLinks.map((c) => `${c.sapCode} ${c.name ?? ''}`),
+          ].join(' '),
+        };
+        flatItems.push(techRow);
+
+        const subChildren: HierarchyTreeNode<TechTreeGridRow>[] = tech.subtechnologies.map((sub) => {
+          const subId = `sub:${domain.nodeCode}/${tech.nodeCode}/${sub.nodeCode}`;
+          const subStatuses = sub.statuses.length > 0 ? sub.statuses : techStatuses;
+          const subRow: TechTreeGridRow = {
+            kind: 'subtechnology',
+            id: subId,
+            domainCode: domain.nodeCode,
+            domain,
+            tech,
+            sub,
+            statuses: subStatuses,
+            linkages: techLinkages,
+            searchText: `${domain.displayName} ${tech.displayName} ${sub.displayName} ${sub.nodeCode} ${sub.summary}`,
+          };
+          flatItems.push(subRow);
+          return {
+            id: subId,
+            title: sub.displayName,
+            subtitle: (
+              <span className="rd-eng-mono" data-tech-subnode={sub.nodeCode}>
+                {sub.nodeCode}
+              </span>
+            ),
+            data: subRow,
+          };
+        });
+
+        return {
+          id: techId,
+          title: tech.displayName,
+          subtitle: (
+            <span className="rd-tt-submeta" data-tech-node={tech.nodeCode}>
+              <span className="rd-eng-mono">{tech.nodeCode}</span>
+              <span>· {tech.ownerRole}</span>
+            </span>
+          ),
+          data: techRow,
+          ...(subChildren.length > 0 ? { children: subChildren } : {}),
+        };
+      });
+
+      return {
+        id: domainId,
+        title: domain.displayName,
+        subtitle: (
+          <span className="rd-eng-mono" data-tech-domain={domain.nodeCode}>
+            {domain.nodeCode}
+          </span>
+        ),
+        data: domainRow,
+        children: techChildren,
+      };
+    });
+
+    return { techTreeNodes: nodes, techTreeFlatItems: flatItems };
+  }, [domains]);
 
   const openNodeDrawer = (state: Extract<DrawerState, { mode: 'node' }>) => {
     setDrawer(state);
@@ -516,6 +607,220 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
     );
   };
 
+  const techTreeColumns = useMemo<HierarchyTreeColumn<TechTreeGridRow>[]>(() => {
+    const cols: HierarchyTreeColumn<TechTreeGridRow>[] = [
+      {
+        key: 'status',
+        label: '掌握状态',
+        render: (row) => {
+          if (row.kind === 'domain') {
+            return (
+              <StatusPill tone="neutral">
+                {row.domain.technologies.length} 项核心技术
+              </StatusPill>
+            );
+          }
+          if (row.kind === 'technology') {
+            const displayStatuses =
+              row.tech.statuses.length > 0 ? row.tech.statuses : ['待评价'];
+            return (
+              <div className="rd-tt-badge-wrap">
+                {displayStatuses.map((st) => (
+                  <StatusPill key={st} tone={STATUS_TONE[st] ?? 'neutral'}>
+                    {st}
+                  </StatusPill>
+                ))}
+              </div>
+            );
+          }
+          return (
+            <div className="rd-tt-badge-wrap">
+              {row.sub.statuses.length > 0 ? (
+                row.sub.statuses.map((st) => (
+                  <StatusPill key={st} tone={STATUS_TONE[st] ?? 'neutral'}>
+                    {st}
+                  </StatusPill>
+                ))
+              ) : (
+                <span className="rd-eng-card-sub">承接上级状态</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'trl',
+        label: 'TRL 1–9 联动',
+        render: (row) => {
+          if (row.kind === 'domain') {
+            return <span className="rd-eng-card-sub">{row.domain.ownerRole}</span>;
+          }
+          if (row.kind === 'technology') {
+            return renderTrlBadge(row.tech);
+          }
+          return <span className="rd-eng-card-sub">—</span>;
+        },
+      },
+      {
+        key: 'linkage',
+        label: 'CBB 货架与产品联动',
+        render: (row) => {
+          if (row.kind === 'domain') {
+            return <span className="rd-eng-card-sub">{row.domain.summary || '—'}</span>;
+          }
+          if (row.kind === 'technology') {
+            return (
+              <div className="rd-tt-linkage-cell">
+                {renderCbbBadges(row.tech)}
+                <StatusPill tone="neutral">关联产品 {row.tech.productCount}</StatusPill>
+              </div>
+            );
+          }
+          return <span className="rd-eng-card-sub">{row.sub.summary || '—'}</span>;
+        },
+      },
+    ];
+
+    if (canWrite) {
+      cols.push({
+        key: 'actions',
+        label: '维护操作',
+        render: (row) => {
+          if (row.kind === 'domain') {
+            const { domain } = row;
+            return (
+              <div className="rd-tt-row-actions">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-add-tech-in-domain={domain.nodeCode}
+                  onClick={() =>
+                    openNodeDrawer({
+                      mode: 'node',
+                      nodeKind: 'technology',
+                      domainCode: domain.nodeCode,
+                    })
+                  }
+                >
+                  <Plus size={12} aria-hidden="true" />
+                  <span>核心技术</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-edit-tech-node={domain.nodeCode}
+                  onClick={() =>
+                    openNodeDrawer({
+                      mode: 'node',
+                      nodeKind: 'domain',
+                      domainCode: domain.nodeCode,
+                      existing: {
+                        nodeCode: domain.nodeCode,
+                        displayName: domain.displayName,
+                        statuses: [],
+                        trlTechCode: null,
+                        ownerRole: domain.ownerRole,
+                        summary: domain.summary,
+                        lockVersion: domain.lockVersion,
+                      },
+                    })
+                  }
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                </Button>
+              </div>
+            );
+          }
+          if (row.kind === 'technology') {
+            const { domain, tech } = row;
+            return (
+              <div className="rd-tt-row-actions">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-link-tech-node={tech.nodeCode}
+                  onClick={() => openLinksDrawer(tech)}
+                >
+                  <Link2 size={12} aria-hidden="true" />
+                  <span>关联</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-add-subtech-for={tech.nodeCode}
+                  onClick={() =>
+                    openNodeDrawer({
+                      mode: 'node',
+                      nodeKind: 'subtechnology',
+                      domainCode: domain.nodeCode,
+                      parentCode: tech.nodeCode,
+                    })
+                  }
+                >
+                  <Plus size={12} aria-hidden="true" />
+                  <span>子技术</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-edit-tech-node={tech.nodeCode}
+                  onClick={() =>
+                    openNodeDrawer({
+                      mode: 'node',
+                      nodeKind: 'technology',
+                      domainCode: domain.nodeCode,
+                      existing: {
+                        nodeCode: tech.nodeCode,
+                        displayName: tech.displayName,
+                        statuses: tech.statuses,
+                        trlTechCode: tech.trlTechCode,
+                        ownerRole: tech.ownerRole,
+                        summary: tech.summary,
+                        lockVersion: tech.lockVersion,
+                      },
+                    })
+                  }
+                >
+                  <Pencil size={12} aria-hidden="true" />
+                </Button>
+              </div>
+            );
+          }
+          const { domain, tech, sub } = row;
+          return (
+            <Button
+              size="sm"
+              variant="ghost"
+              data-edit-tech-node={sub.nodeCode}
+              onClick={() =>
+                openNodeDrawer({
+                  mode: 'node',
+                  nodeKind: 'subtechnology',
+                  domainCode: domain.nodeCode,
+                  parentCode: tech.nodeCode,
+                  existing: {
+                    nodeCode: sub.nodeCode,
+                    displayName: sub.displayName,
+                    statuses: sub.statuses,
+                    trlTechCode: null,
+                    ownerRole: sub.ownerRole,
+                    summary: sub.summary,
+                    lockVersion: sub.lockVersion,
+                  },
+                })
+              }
+            >
+              <Pencil size={12} aria-hidden="true" />
+              <span>编辑</span>
+            </Button>
+          );
+        },
+      });
+    }
+
+    return cols;
+  }, [canWrite, onJumpToCbb, onJumpToTrl]);
+
   return (
     <div className="rd-tt-container" data-eng-tech-tree="true">
       {/* Compact SSOT KPI Summary Strip */}
@@ -548,38 +853,28 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
         </div>
       </div>
 
-      {/* Main Tech Tree Sheet Card with >= 16px Toolbar Padding */}
+      {/* Main Tech Tree CollectionView (AG Grid v37 Tree + Native Filters + CSV Export) */}
       <section className="rd-eng-sheet" data-tech-tree-sheet="true">
-        <WorkbenchDataTableToolbar
-          className="rd-tt-toolbar"
-          search={{
-            'aria-label': '搜索技术树',
-            placeholder: '搜索领域、技术、CBB 或平台',
-            value: query,
-            onChange: (e) => setQuery(e.target.value),
-          }}
-          filters={
-            <>
-              <WorkbenchFacetedFilter
-                title="技术领域"
-                options={domainFilterOptions}
-                value={selectedDomains}
-                onChange={setSelectedDomains}
-              />
-              <WorkbenchFacetedFilter
-                title="掌握状态"
-                options={statusFilterOptions}
-                value={selectedStatuses}
-                onChange={setSelectedStatuses}
-              />
-              <WorkbenchFacetedFilter
-                title="联动状态"
-                options={linkageFilterOptions}
-                value={selectedLinkages}
-                onChange={setSelectedLinkages}
-              />
-            </>
-          }
+        <CollectionView<TechTreeGridRow>
+          label="研发技术树层级表"
+          items={techTreeFlatItems}
+          getItemId={(row) => row.id}
+          modes={['tree']}
+          defaultDisplayMode="tree"
+          tableEngine="grid"
+          density="compact"
+          exportable={{ fileName: '研发技术树.csv' }}
+          searchable
+          searchPlaceholder="搜索领域、技术、CBB 或平台"
+          search={query}
+          onSearchChange={setQuery}
+          getSearchText={(row) => row.searchText}
+          filters={techTreeFilters}
+          loading={loading}
+          loadingMessage="正在加载研发技术树…"
+          error={error}
+          onRetry={() => void loadTree(true)}
+          emptyTitle="当前筛选条件下暂无技术树节点"
           actions={
             <div className="rd-tt-toolbar-actions">
               <Button
@@ -630,298 +925,17 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
               )}
             </div>
           }
-          hasActiveFilters={hasActiveFilters}
-          onReset={resetFilters}
+          tree={{
+            'aria-label': '研发技术树层级表',
+            firstColumnLabel: '技术层级节点',
+            nodes: techTreeNodes,
+            columns: techTreeColumns,
+            density: 'compact',
+            stickyFirstColumn: true,
+            showCounts: true,
+            defaultExpandedLevel: Infinity,
+          }}
         />
-
-        {loading ? (
-          <WorkbenchLoading message="正在加载研发技术树…" />
-        ) : error ? (
-          <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadTree(true)} />
-        ) : filteredDomains.length === 0 ? (
-          <WorkbenchEmpty message="当前筛选条件下暂无技术树节点" />
-        ) : (
-          <Table aria-label="研发技术树层级表" className="rd-tt-table">
-            <thead>
-              <tr>
-                <th>技术层级节点</th>
-                <th>掌握状态</th>
-                <th>TRL 1–9 联动</th>
-                <th>CBB 货架与产品联动</th>
-                {canWrite && <th>维护操作</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredDomains.map((domain) => {
-                const domainCollapsed = Boolean(collapsedDomains[domain.nodeCode]);
-                return (
-                  <React.Fragment key={domain.nodeCode}>
-                    <tr className="rd-tt-domain-row" data-tech-domain={domain.nodeCode}>
-                      <td>
-                        <button
-                          type="button"
-                          className="rd-tt-branch-btn"
-                          aria-expanded={!domainCollapsed}
-                          onClick={() =>
-                            setCollapsedDomains((prev) => ({
-                              ...prev,
-                              [domain.nodeCode]: !domainCollapsed,
-                            }))
-                          }
-                        >
-                          {domainCollapsed ? (
-                            <ChevronRight size={15} aria-hidden="true" />
-                          ) : (
-                            <ChevronDown size={15} aria-hidden="true" />
-                          )}
-                          <strong>{domain.displayName}</strong>
-                          <span className="rd-eng-mono">{domain.nodeCode}</span>
-                        </button>
-                      </td>
-                      <td>
-                        <StatusPill tone="neutral">{domain.technologies.length} 项核心技术</StatusPill>
-                      </td>
-                      <td>
-                        <span className="rd-eng-card-sub">{domain.ownerRole}</span>
-                      </td>
-                      <td>
-                        <span className="rd-eng-card-sub">{domain.summary || '—'}</span>
-                      </td>
-                      {canWrite && (
-                        <td>
-                          <div className="rd-tt-row-actions">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              data-add-tech-in-domain={domain.nodeCode}
-                              onClick={() =>
-                                openNodeDrawer({
-                                  mode: 'node',
-                                  nodeKind: 'technology',
-                                  domainCode: domain.nodeCode,
-                                })
-                              }
-                            >
-                              <Plus size={12} aria-hidden="true" />
-                              <span>核心技术</span>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              data-edit-tech-node={domain.nodeCode}
-                              onClick={() =>
-                                openNodeDrawer({
-                                  mode: 'node',
-                                  nodeKind: 'domain',
-                                  domainCode: domain.nodeCode,
-                                  existing: {
-                                    nodeCode: domain.nodeCode,
-                                    displayName: domain.displayName,
-                                    statuses: [],
-                                    trlTechCode: null,
-                                    ownerRole: domain.ownerRole,
-                                    summary: domain.summary,
-                                    lockVersion: domain.lockVersion,
-                                  },
-                                })
-                              }
-                            >
-                              <Pencil size={12} aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-
-                    {!domainCollapsed &&
-                      domain.technologies.map((tech) => {
-                        const techKey = `${domain.nodeCode}/${tech.nodeCode}`;
-                        const techCollapsed = Boolean(collapsedTechs[techKey]);
-                        const hasSubs = tech.subtechnologies.length > 0;
-                        const displayStatuses =
-                          tech.statuses.length > 0 ? tech.statuses : ['待评价'];
-
-                        return (
-                          <React.Fragment key={techKey}>
-                            <tr className="rd-tt-tech-row" data-tech-node={tech.nodeCode}>
-                              <td>
-                                <div className="rd-tt-indent-1">
-                                  {hasSubs ? (
-                                    <button
-                                      type="button"
-                                      className="rd-tt-branch-btn"
-                                      aria-expanded={!techCollapsed}
-                                      onClick={() =>
-                                        setCollapsedTechs((prev) => ({
-                                          ...prev,
-                                          [techKey]: !techCollapsed,
-                                        }))
-                                      }
-                                    >
-                                      {techCollapsed ? (
-                                        <ChevronRight size={14} aria-hidden="true" />
-                                      ) : (
-                                        <ChevronDown size={14} aria-hidden="true" />
-                                      )}
-                                      <span>{tech.displayName}</span>
-                                    </button>
-                                  ) : (
-                                    <span className="rd-tt-leaf-name">{tech.displayName}</span>
-                                  )}
-                                  <div className="rd-tt-submeta">
-                                    <span className="rd-eng-mono">{tech.nodeCode}</span>
-                                    <span>· {tech.ownerRole}</span>
-                                    {hasSubs && <span>· {tech.subtechnologies.length} 项子技术</span>}
-                                  </div>
-                                </div>
-                              </td>
-                              <td>
-                                <div className="rd-tt-badge-wrap">
-                                  {displayStatuses.map((st) => (
-                                    <StatusPill key={st} tone={STATUS_TONE[st] ?? 'neutral'}>
-                                      {st}
-                                    </StatusPill>
-                                  ))}
-                                </div>
-                              </td>
-                              <td>{renderTrlBadge(tech)}</td>
-                              <td>
-                                <div className="rd-tt-linkage-cell">
-                                  {renderCbbBadges(tech)}
-                                  <StatusPill tone="neutral">
-                                    关联产品 {tech.productCount}
-                                  </StatusPill>
-                                </div>
-                              </td>
-                              {canWrite && (
-                                <td>
-                                  <div className="rd-tt-row-actions">
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      data-link-tech-node={tech.nodeCode}
-                                      onClick={() => openLinksDrawer(tech)}
-                                    >
-                                      <Link2 size={12} aria-hidden="true" />
-                                      <span>关联</span>
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      data-add-subtech-for={tech.nodeCode}
-                                      onClick={() =>
-                                        openNodeDrawer({
-                                          mode: 'node',
-                                          nodeKind: 'subtechnology',
-                                          domainCode: domain.nodeCode,
-                                          parentCode: tech.nodeCode,
-                                        })
-                                      }
-                                    >
-                                      <Plus size={12} aria-hidden="true" />
-                                      <span>子技术</span>
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      data-edit-tech-node={tech.nodeCode}
-                                      onClick={() =>
-                                        openNodeDrawer({
-                                          mode: 'node',
-                                          nodeKind: 'technology',
-                                          domainCode: domain.nodeCode,
-                                          existing: {
-                                            nodeCode: tech.nodeCode,
-                                            displayName: tech.displayName,
-                                            statuses: tech.statuses,
-                                            trlTechCode: tech.trlTechCode,
-                                            ownerRole: tech.ownerRole,
-                                            summary: tech.summary,
-                                            lockVersion: tech.lockVersion,
-                                          },
-                                        })
-                                      }
-                                    >
-                                      <Pencil size={12} aria-hidden="true" />
-                                    </Button>
-                                  </div>
-                                </td>
-                              )}
-                            </tr>
-
-                            {hasSubs &&
-                              !techCollapsed &&
-                              tech.subtechnologies.map((sub: TechTreeSubNodeView) => (
-                                <tr
-                                  key={`${techKey}/${sub.nodeCode}`}
-                                  className="rd-tt-sub-row"
-                                  data-tech-subnode={sub.nodeCode}
-                                >
-                                  <td>
-                                    <div className="rd-tt-indent-2">
-                                      <span className="rd-tt-sub-name">{sub.displayName}</span>
-                                      <span className="rd-eng-mono">{sub.nodeCode}</span>
-                                    </div>
-                                  </td>
-                                  <td>
-                                    <div className="rd-tt-badge-wrap">
-                                      {sub.statuses.length > 0 ? (
-                                        sub.statuses.map((st) => (
-                                          <StatusPill key={st} tone={STATUS_TONE[st] ?? 'neutral'}>
-                                            {st}
-                                          </StatusPill>
-                                        ))
-                                      ) : (
-                                        <span className="rd-eng-card-sub">承接上级状态</span>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td>
-                                    <span className="rd-eng-card-sub">—</span>
-                                  </td>
-                                  <td>
-                                    <span className="rd-eng-card-sub">{sub.summary || '—'}</span>
-                                  </td>
-                                  {canWrite && (
-                                    <td>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        data-edit-tech-node={sub.nodeCode}
-                                        onClick={() =>
-                                          openNodeDrawer({
-                                            mode: 'node',
-                                            nodeKind: 'subtechnology',
-                                            domainCode: domain.nodeCode,
-                                            parentCode: tech.nodeCode,
-                                            existing: {
-                                              nodeCode: sub.nodeCode,
-                                              displayName: sub.displayName,
-                                              statuses: sub.statuses,
-                                              trlTechCode: null,
-                                              ownerRole: sub.ownerRole,
-                                              summary: sub.summary,
-                                              lockVersion: sub.lockVersion,
-                                            },
-                                          })
-                                        }
-                                      >
-                                        <Pencil size={12} aria-hidden="true" />
-                                        <span>编辑</span>
-                                      </Button>
-                                    </td>
-                                  )}
-                                </tr>
-                              ))}
-                          </React.Fragment>
-                        );
-                      })}
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </Table>
-        )}
       </section>
 
       {/* 7 Technology Platforms Card Grid */}
@@ -994,406 +1008,243 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
       </section>
 
       {/* Authorized Tech Tree SSOT Maintenance Drawer */}
-      {canWrite && drawer && (
-        <Overlay
-          aria-label="技术树权威数据维护"
-          className="rd-eng-drawer-backdrop"
-          dismissOnBackdrop
-          onRequestClose={() => !drawerBusy && setDrawer(null)}
-        >
-          <div className="rd-eng-drawer" data-tech-tree-drawer={drawer.mode}>
-            <div
-              className="cs-sheet-head"
-              data-sheet-header-variant="ghost-b"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                paddingBottom: 12,
-                borderBottom: '1px solid var(--border, var(--sw-border))',
-              }}
-            >
-              <div
-                className="cs-sheet-head-top"
-                data-sheet-header-row="controls"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                }}
-              >
-                <div
-                  className="cs-sheet-sub"
-                  style={{ fontSize: 12, color: 'var(--muted-foreground, var(--sw-muted-text))' }}
-                >
-                  {drawer.mode === 'node'
-                    ? '技术树节点维护'
-                    : drawer.mode === 'platform'
-                      ? '技术平台维护'
-                      : '技术联动关系维护'}
-                </div>
-                <div
-                  className="cs-sheet-head-controls"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
-                >
-                  <button
-                    type="button"
-                    className="cs-sheet-close-btn"
-                    aria-label="关闭抽屉"
-                    disabled={drawerBusy}
-                    onClick={() => setDrawer(null)}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      padding: 0,
-                      border: 0,
-                      borderRadius: 6,
-                      background: 'transparent',
-                      color: 'var(--muted-foreground, var(--sw-muted-text))',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="15" height="15" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-              <h2
-                className="cs-sheet-title"
-                style={{ margin: 0, width: '100%', fontSize: 16, fontWeight: 600, lineHeight: 1.35 }}
-              >
-                {drawer.mode === 'node'
+      {canWrite && (
+        <DetailDrawer
+          open={Boolean(drawer)}
+          onOpenChange={(next) => {
+            if (!next && !drawerBusy) setDrawer(null);
+          }}
+          recordKey={
+            drawer
+              ? drawer.mode === 'node'
+                ? `tech-node:${drawer.existing?.nodeCode ?? 'new'}`
+                : drawer.mode === 'platform'
+                  ? `tech-platform:${drawer.existing?.platformCode ?? 'new'}`
+                  : `tech-links:${drawer.tech.nodeCode}`
+              : 'tech-tree-drawer:closed'
+          }
+          title={
+            drawer
+              ? drawer.mode === 'node'
+                ? drawer.existing
+                  ? '编辑技术树节点'
+                  : '新增技术树节点'
+                : drawer.mode === 'platform'
                   ? drawer.existing
-                    ? '编辑技术树节点'
-                    : '新增技术树节点'
-                  : drawer.mode === 'platform'
-                    ? drawer.existing
-                      ? '编辑技术平台'
-                      : '新增技术平台'
-                    : `管理技术联动关系（${drawer.tech.displayName}）`}
-              </h2>
-              <p className="rd-eng-card-sub" style={{ margin: 0 }}>
-                写入受并发版本校验与事务审计保护，实时同步至技术成熟度与平台货架。
-              </p>
-            </div>
+                    ? '编辑技术平台'
+                    : '新增技术平台'
+                  : `管理技术联动关系（${drawer.tech.displayName}）`
+              : ''
+          }
+          description="写入受并发版本校验与事务审计保护，实时同步至技术成熟度与平台货架。"
+          size="md"
+        >
+          {drawer && (
+            <div data-tech-tree-drawer={drawer.mode}>
+              {drawerError && (
+                <div className="rd-eng-banner" data-tone="danger" role="alert">
+                  {drawerError}
+                </div>
+              )}
 
-            {drawerError && (
-              <div className="rd-eng-banner" data-tone="danger" role="alert">
-                {drawerError}
-              </div>
-            )}
-
-            {drawer.mode === 'node' && (
-              <form className="rd-tt-form" onSubmit={handleNodeSubmit}>
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">节点层级</span>
-                  <RdSelect
-                    aria-label="技术节点层级"
-                    value={nodeKindInput}
-                    disabled={Boolean(drawer.existing)}
-                    onValueChange={(next) => {
-                      setNodeKindInput(next as TechTreeNodeKind);
-                      setNodeParentInput('');
-                    }}
-                    options={[
-                      { value: 'domain', label: '技术领域（Domain）' },
-                      { value: 'technology', label: '核心技术（Technology）' },
-                      { value: 'subtechnology', label: '子技术（Sub-technology）' },
-                    ]}
-                  />
-                </label>
-
-                {nodeKindInput !== 'domain' && (
+              {drawer.mode === 'node' && (
+                <form className="rd-tt-form" onSubmit={handleNodeSubmit}>
                   <label className="rd-eng-field">
-                    <span className="rd-eng-field-label">所属技术领域 *</span>
+                    <span className="rd-eng-field-label">节点层级</span>
                     <RdSelect
-                      aria-label="所属技术领域"
-                      value={nodeDomainInput}
+                      aria-label="技术节点层级"
+                      value={nodeKindInput}
+                      disabled={Boolean(drawer.existing)}
                       onValueChange={(next) => {
-                        setNodeDomainInput(next);
+                        setNodeKindInput(next as TechTreeNodeKind);
                         setNodeParentInput('');
                       }}
                       options={[
-                        { value: '', label: '请选择技术领域' },
-                        ...domains.map((d) => ({
-                          value: d.nodeCode,
-                          label: `${d.displayName} (${d.nodeCode})`,
-                        })),
+                        { value: 'domain', label: '技术领域（Domain）' },
+                        { value: 'technology', label: '核心技术（Technology）' },
+                        { value: 'subtechnology', label: '子技术（Sub-technology）' },
                       ]}
                     />
                   </label>
-                )}
 
-                {nodeKindInput === 'subtechnology' && (
+                  {nodeKindInput !== 'domain' && (
+                    <label className="rd-eng-field">
+                      <span className="rd-eng-field-label">所属技术领域 *</span>
+                      <RdSelect
+                        aria-label="所属技术领域"
+                        value={nodeDomainInput}
+                        onValueChange={(next) => {
+                          setNodeDomainInput(next);
+                          setNodeParentInput('');
+                        }}
+                        options={[
+                          { value: '', label: '请选择技术领域' },
+                          ...domains.map((d) => ({
+                            value: d.nodeCode,
+                            label: `${d.displayName} (${d.nodeCode})`,
+                          })),
+                        ]}
+                      />
+                    </label>
+                  )}
+
+                  {nodeKindInput === 'subtechnology' && (
+                    <label className="rd-eng-field">
+                      <span className="rd-eng-field-label">所属核心技术 *</span>
+                      <RdSelect
+                        aria-label="所属核心技术"
+                        required
+                        value={nodeParentInput}
+                        onValueChange={setNodeParentInput}
+                        options={[
+                          { value: '', label: parentTechnologies.length ? '请选择核心技术' : '请先在该领域新增核心技术' },
+                          ...parentTechnologies.map((tech) => ({
+                            value: tech.nodeCode,
+                            label: `${tech.displayName} (${tech.nodeCode})`,
+                          })),
+                        ]}
+                      />
+                    </label>
+                  )}
+
                   <label className="rd-eng-field">
-                    <span className="rd-eng-field-label">所属核心技术 *</span>
-                    <RdSelect
-                      aria-label="所属核心技术"
+                    <span className="rd-eng-field-label">节点编码 *</span>
+                    <input
+                      className="rd-tt-input"
+                      aria-label="技术节点编码"
+                      placeholder="例如 T-BEAMFORMING"
+                      value={nodeCodeInput}
+                      onChange={(e) => setNodeCodeInput(e.target.value)}
+                      disabled={Boolean(drawer.existing)}
                       required
-                      value={nodeParentInput}
-                      onValueChange={setNodeParentInput}
-                      options={[
-                        { value: '', label: parentTechnologies.length ? '请选择核心技术' : '请先在该领域新增核心技术' },
-                        ...parentTechnologies.map((tech) => ({
-                          value: tech.nodeCode,
-                          label: `${tech.displayName} (${tech.nodeCode})`,
-                        })),
-                      ]}
                     />
                   </label>
-                )}
 
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">节点编码 *</span>
-                  <input
-                    className="rd-tt-input"
-                    aria-label="技术节点编码"
-                    placeholder="例如 T-BEAMFORMING"
-                    value={nodeCodeInput}
-                    onChange={(e) => setNodeCodeInput(e.target.value)}
-                    disabled={Boolean(drawer.existing)}
-                    required
-                  />
-                </label>
+                  <label className="rd-eng-field">
+                    <span className="rd-eng-field-label">节点名称 *</span>
+                    <input
+                      className="rd-tt-input"
+                      aria-label="技术节点名称"
+                      placeholder="例如 声学波束成形算法"
+                      value={nodeNameInput}
+                      onChange={(e) => setNodeNameInput(e.target.value)}
+                      required
+                    />
+                  </label>
 
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">节点名称 *</span>
-                  <input
-                    className="rd-tt-input"
-                    aria-label="技术节点名称"
-                    placeholder="例如 声学波束成形算法"
-                    value={nodeNameInput}
-                    onChange={(e) => setNodeNameInput(e.target.value)}
-                    required
-                  />
-                </label>
-
-                {nodeKindInput !== 'domain' && (
-                  <div className="rd-eng-field">
-                    <span className="rd-eng-field-label">掌握状态（可多选）</span>
-                    <div className="rd-tt-badge-wrap">
-                      {TECH_TREE_STATUSES.map((st) => {
-                        const active = nodeStatusesInput.includes(st);
-                        return (
-                          <Button
-                            key={st}
-                            type="button"
-                            size="sm"
-                            variant={active ? 'default' : 'outline'}
-                            aria-pressed={active}
-                            onClick={() => toggleStatusChoice(st)}
-                          >
-                            {st}
-                          </Button>
-                        );
-                      })}
+                  {nodeKindInput !== 'domain' && (
+                    <div className="rd-eng-field">
+                      <span className="rd-eng-field-label">掌握状态（可多选）</span>
+                      <div className="rd-tt-badge-wrap">
+                        {TECH_TREE_STATUSES.map((st) => {
+                          const active = nodeStatusesInput.includes(st);
+                          return (
+                            <Button
+                              key={st}
+                              type="button"
+                              size="sm"
+                              variant={active ? 'default' : 'outline'}
+                              aria-pressed={active}
+                              onClick={() => toggleStatusChoice(st)}
+                            >
+                              {st}
+                            </Button>
+                          );
+                        })}
+                      </div>
                     </div>
+                  )}
+
+                  {nodeKindInput === 'technology' && (
+                    <label className="rd-eng-field">
+                      <span className="rd-eng-field-label">关联 TRL 技术编码（可选）</span>
+                      <input
+                        className="rd-tt-input"
+                        aria-label="关联 TRL 技术编码"
+                        placeholder="例如 TRL-TECH-001"
+                        value={nodeTrlCodeInput}
+                        onChange={(e) => setNodeTrlCodeInput(e.target.value)}
+                      />
+                    </label>
+                  )}
+
+                  <label className="rd-eng-field">
+                    <span className="rd-eng-field-label">负责角色</span>
+                    <input
+                      className="rd-tt-input"
+                      aria-label="技术负责角色"
+                      value={nodeOwnerInput}
+                      onChange={(e) => setNodeOwnerInput(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="rd-eng-field">
+                    <span className="rd-eng-field-label">技术说明</span>
+                    <textarea
+                      className="rd-tt-textarea"
+                      aria-label="技术说明"
+                      value={nodeSummaryInput}
+                      onChange={(e) => setNodeSummaryInput(e.target.value)}
+                    />
+                  </label>
+
+                  <div className="rd-tt-form-actions">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={drawerBusy}
+                      onClick={() => setDrawer(null)}
+                    >
+                      取消
+                    </Button>
+                    <Button type="submit" disabled={drawerBusy} data-submit-tech-node="true">
+                      {drawerBusy ? '保存中…' : '保存节点'}
+                    </Button>
                   </div>
-                )}
+                </form>
+              )}
 
-                {nodeKindInput === 'technology' && (
+              {drawer.mode === 'platform' && (
+                <form className="rd-tt-form" onSubmit={handlePlatformSubmit}>
                   <label className="rd-eng-field">
-                    <span className="rd-eng-field-label">关联 TRL 技术编码（可选）</span>
+                    <span className="rd-eng-field-label">平台编码 *</span>
                     <input
                       className="rd-tt-input"
-                      aria-label="关联 TRL 技术编码"
-                      placeholder="例如 TRL-TECH-001"
-                      value={nodeTrlCodeInput}
-                      onChange={(e) => setNodeTrlCodeInput(e.target.value)}
-                    />
-                  </label>
-                )}
-
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">负责角色</span>
-                  <input
-                    className="rd-tt-input"
-                    aria-label="技术负责角色"
-                    value={nodeOwnerInput}
-                    onChange={(e) => setNodeOwnerInput(e.target.value)}
-                  />
-                </label>
-
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">技术说明</span>
-                  <textarea
-                    className="rd-tt-textarea"
-                    aria-label="技术说明"
-                    value={nodeSummaryInput}
-                    onChange={(e) => setNodeSummaryInput(e.target.value)}
-                  />
-                </label>
-
-                <div className="rd-tt-form-actions">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={drawerBusy}
-                    onClick={() => setDrawer(null)}
-                  >
-                    取消
-                  </Button>
-                  <Button type="submit" disabled={drawerBusy} data-submit-tech-node="true">
-                    {drawerBusy ? '保存中…' : '保存节点'}
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {drawer.mode === 'platform' && (
-              <form className="rd-tt-form" onSubmit={handlePlatformSubmit}>
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">平台编码 *</span>
-                  <input
-                    className="rd-tt-input"
-                    aria-label="技术平台编码"
-                    placeholder="例如 PLAT-ACOUSTIC-DSP"
-                    value={platCodeInput}
-                    onChange={(e) => setPlatCodeInput(e.target.value)}
-                    disabled={Boolean(drawer.existing)}
-                    required
-                  />
-                </label>
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">平台名称 *</span>
-                  <input
-                    className="rd-tt-input"
-                    aria-label="技术平台名称"
-                    placeholder="例如 高速声学阵列信号处理平台"
-                    value={platNameInput}
-                    onChange={(e) => setPlatNameInput(e.target.value)}
-                    required
-                  />
-                </label>
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">技术覆盖范围</span>
-                  <textarea
-                    className="rd-tt-textarea"
-                    aria-label="技术平台范围"
-                    value={platScopeInput}
-                    onChange={(e) => setPlatScopeInput(e.target.value)}
-                  />
-                </label>
-                <label className="rd-eng-field">
-                  <span className="rd-eng-field-label">负责角色</span>
-                  <input
-                    className="rd-tt-input"
-                    aria-label="平台负责角色"
-                    value={platOwnerInput}
-                    onChange={(e) => setPlatOwnerInput(e.target.value)}
-                  />
-                </label>
-                <div className="rd-tt-form-actions">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={drawerBusy}
-                    onClick={() => setDrawer(null)}
-                  >
-                    取消
-                  </Button>
-                  <Button type="submit" disabled={drawerBusy} data-submit-tech-platform="true">
-                    {drawerBusy ? '保存中…' : '保存平台'}
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {drawer.mode === 'links' && (
-              <div className="rd-tt-form">
-                <div className="rd-eng-field">
-                  <span className="rd-eng-field-label">已绑定 CBB 料号</span>
-                  {drawer.tech.cbbLinks.length === 0 ? (
-                    <span className="rd-eng-card-sub">暂无绑定 CBB</span>
-                  ) : (
-                    <div className="rd-tt-badge-wrap">
-                      {drawer.tech.cbbLinks.map((cbb) => (
-                        <Button
-                          key={cbb.sapCode}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={drawerBusy}
-                          onClick={() =>
-                            void handleRemoveLink('tech_cbb', drawer.tech.nodeCode, cbb.sapCode)
-                          }
-                        >
-                          <span>{cbb.sapCode}</span>
-                          <Trash2 size={12} aria-hidden="true" />
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="rd-eng-field">
-                  <span className="rd-eng-field-label">已关联产品编码</span>
-                  {drawer.tech.linkedProducts.length === 0 ? (
-                    <span className="rd-eng-card-sub">暂无关联产品</span>
-                  ) : (
-                    <div className="rd-tt-badge-wrap">
-                      {drawer.tech.linkedProducts.map((pc) => (
-                        <Button
-                          key={pc}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={drawerBusy}
-                          onClick={() =>
-                            void handleRemoveLink('tech_product', drawer.tech.nodeCode, pc)
-                          }
-                        >
-                          <span>{pc}</span>
-                          <Trash2 size={12} aria-hidden="true" />
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <form className="rd-tt-form" onSubmit={handleAddLink}>
-                  <label className="rd-eng-field">
-                    <span className="rd-eng-field-label">新增关联类型</span>
-                    <RdSelect
-                      aria-label="关联类型"
-                      value={linkTypeInput}
-                      onValueChange={(next) => setLinkTypeInput(next as TechTreeLinkType)}
-                      options={[
-                        { value: 'tech_cbb', label: '绑定 CBB 货架料号（tech_cbb）' },
-                        { value: 'tech_product', label: '关联产品主档编码（tech_product）' },
-                        { value: 'platform_tech', label: '归属技术平台编码（platform_tech）' },
-                      ]}
-                    />
-                  </label>
-                  <label className="rd-eng-field">
-                    <span className="rd-eng-field-label">目标编码 *</span>
-                    <input
-                      className="rd-tt-input"
-                      aria-label="关联目标编码"
-                      placeholder={
-                        linkTypeInput === 'tech_cbb'
-                          ? '例如 20010088'
-                          : linkTypeInput === 'tech_product'
-                            ? '例如 PRD-IM-01'
-                            : '例如 PLAT-01'
-                      }
-                      value={linkTargetInput}
-                      onChange={(e) => setLinkTargetInput(e.target.value)}
+                      aria-label="技术平台编码"
+                      placeholder="例如 PLAT-ACOUSTIC-DSP"
+                      value={platCodeInput}
+                      onChange={(e) => setPlatCodeInput(e.target.value)}
+                      disabled={Boolean(drawer.existing)}
                       required
                     />
                   </label>
                   <label className="rd-eng-field">
-                    <span className="rd-eng-field-label">备注（可选）</span>
+                    <span className="rd-eng-field-label">平台名称 *</span>
                     <input
                       className="rd-tt-input"
-                      aria-label="关联备注"
-                      value={linkNoteInput}
-                      onChange={(e) => setLinkNoteInput(e.target.value)}
+                      aria-label="技术平台名称"
+                      placeholder="例如 高速声学阵列信号处理平台"
+                      value={platNameInput}
+                      onChange={(e) => setPlatNameInput(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="rd-eng-field">
+                    <span className="rd-eng-field-label">技术覆盖范围</span>
+                    <textarea
+                      className="rd-tt-textarea"
+                      aria-label="技术平台范围"
+                      value={platScopeInput}
+                      onChange={(e) => setPlatScopeInput(e.target.value)}
+                    />
+                  </label>
+                  <label className="rd-eng-field">
+                    <span className="rd-eng-field-label">负责角色</span>
+                    <input
+                      className="rd-tt-input"
+                      aria-label="平台负责角色"
+                      value={platOwnerInput}
+                      onChange={(e) => setPlatOwnerInput(e.target.value)}
                     />
                   </label>
                   <div className="rd-tt-form-actions">
@@ -1403,17 +1254,126 @@ export const EngTechTreeTab: React.FC<EngTechTreeTabProps> = ({
                       disabled={drawerBusy}
                       onClick={() => setDrawer(null)}
                     >
-                      关闭
+                      取消
                     </Button>
-                    <Button type="submit" disabled={drawerBusy} data-submit-tech-link="true">
-                      {drawerBusy ? '提交中…' : '添加关联'}
+                    <Button type="submit" disabled={drawerBusy} data-submit-tech-platform="true">
+                      {drawerBusy ? '保存中…' : '保存平台'}
                     </Button>
                   </div>
                 </form>
-              </div>
-            )}
-          </div>
-        </Overlay>
+              )}
+
+              {drawer.mode === 'links' && (
+                <div className="rd-tt-form">
+                  <div className="rd-eng-field">
+                    <span className="rd-eng-field-label">已绑定 CBB 料号</span>
+                    {drawer.tech.cbbLinks.length === 0 ? (
+                      <span className="rd-eng-card-sub">暂无绑定 CBB</span>
+                    ) : (
+                      <div className="rd-tt-badge-wrap">
+                        {drawer.tech.cbbLinks.map((cbb) => (
+                          <Button
+                            key={cbb.sapCode}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={drawerBusy}
+                            onClick={() =>
+                              void handleRemoveLink('tech_cbb', drawer.tech.nodeCode, cbb.sapCode)
+                            }
+                          >
+                            <span>{cbb.sapCode}</span>
+                            <Trash2 size={12} aria-hidden="true" />
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rd-eng-field">
+                    <span className="rd-eng-field-label">已关联产品编码</span>
+                    {drawer.tech.linkedProducts.length === 0 ? (
+                      <span className="rd-eng-card-sub">暂无关联产品</span>
+                    ) : (
+                      <div className="rd-tt-badge-wrap">
+                        {drawer.tech.linkedProducts.map((pc) => (
+                          <Button
+                            key={pc}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={drawerBusy}
+                            onClick={() =>
+                              void handleRemoveLink('tech_product', drawer.tech.nodeCode, pc)
+                            }
+                          >
+                            <span>{pc}</span>
+                            <Trash2 size={12} aria-hidden="true" />
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <form className="rd-tt-form" onSubmit={handleAddLink}>
+                    <label className="rd-eng-field">
+                      <span className="rd-eng-field-label">新增关联类型</span>
+                      <RdSelect
+                        aria-label="关联类型"
+                        value={linkTypeInput}
+                        onValueChange={(next) => setLinkTypeInput(next as TechTreeLinkType)}
+                        options={[
+                          { value: 'tech_cbb', label: '绑定 CBB 货架料号（tech_cbb）' },
+                          { value: 'tech_product', label: '关联产品主档编码（tech_product）' },
+                          { value: 'platform_tech', label: '归属技术平台编码（platform_tech）' },
+                        ]}
+                      />
+                    </label>
+                    <label className="rd-eng-field">
+                      <span className="rd-eng-field-label">目标编码 *</span>
+                      <input
+                        className="rd-tt-input"
+                        aria-label="关联目标编码"
+                        placeholder={
+                          linkTypeInput === 'tech_cbb'
+                            ? '例如 20010088'
+                            : linkTypeInput === 'tech_product'
+                              ? '例如 PRD-IM-01'
+                              : '例如 PLAT-01'
+                        }
+                        value={linkTargetInput}
+                        onChange={(e) => setLinkTargetInput(e.target.value)}
+                        required
+                      />
+                    </label>
+                    <label className="rd-eng-field">
+                      <span className="rd-eng-field-label">备注（可选）</span>
+                      <input
+                        className="rd-tt-input"
+                        aria-label="关联备注"
+                        value={linkNoteInput}
+                        onChange={(e) => setLinkNoteInput(e.target.value)}
+                      />
+                    </label>
+                    <div className="rd-tt-form-actions">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={drawerBusy}
+                        onClick={() => setDrawer(null)}
+                      >
+                        关闭
+                      </Button>
+                      <Button type="submit" disabled={drawerBusy} data-submit-tech-link="true">
+                        {drawerBusy ? '提交中…' : '添加关联'}
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+        </DetailDrawer>
       )}
     </div>
   );
