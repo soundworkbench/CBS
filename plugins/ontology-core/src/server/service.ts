@@ -551,6 +551,7 @@ export class OntologyService {
   }
 
   async issue(actor: Actor, input: unknown) {
+    requireRole(actor, ...READ_ROLES);
     const { operation, payload, ownerOverride } = parse(issueInput, input);
     const command = this.command(operation, actor, payload);
     const binding = bindConfirmation(actor, operation, command.target, payload, ownerOverride);
@@ -566,6 +567,7 @@ export class OntologyService {
   }
 
   async execute(operation: Mutation, actor: Actor, input: unknown) {
+    requireRole(actor, ...READ_ROLES);
     const { payload, confirmation, ownerOverride } = parse(executeInput, input);
     const command = this.command(operation, actor, payload);
     const binding = bindConfirmation(actor, operation, command.target, payload, ownerOverride);

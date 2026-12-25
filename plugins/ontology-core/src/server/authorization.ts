@@ -1,12 +1,7 @@
 import { resolveGrantedRoles } from '../../../workbench-shell/src/server/roles';
+import { DESIGN_SYSTEM_VIEWER, ROLE } from '../roles';
 
-export const ROLE = {
-  admin: 'root',
-  steward: 'ontology_steward',
-  reviewer: 'ontology_reviewer',
-  reader: 'ontology_reader',
-  integration: 'ontology_integration',
-} as const;
+export { READ_ROLES, ROLE } from '../roles';
 
 export interface Actor {
   id: string;
@@ -21,14 +16,13 @@ export class ActionError extends Error {
 
 export function requireRole(actor: Actor, ...roles: string[]) {
   if (!actor.id) throw new ActionError(401, 'Sign in to continue');
-  if (!roles.some((role) => actor.roles.includes(role))) {
+  if (actor.roles.includes(DESIGN_SYSTEM_VIEWER) || !roles.some((role) => actor.roles.includes(role))) {
     throw new ActionError(403, 'Your active role cannot perform this action');
   }
 }
 
-export const READ_ROLES = Object.values(ROLE);
-
 export function visibleTo(actor: Actor, row: { visibility_roles_json: unknown }) {
+  if (actor.roles.includes(DESIGN_SYSTEM_VIEWER)) return false;
   const roles = row.visibility_roles_json;
   return actor.roles.includes(ROLE.admin) || (Array.isArray(roles) &&
     (roles.length === 0 || roles.some(role => typeof role === 'string' && actor.roles.includes(role))));

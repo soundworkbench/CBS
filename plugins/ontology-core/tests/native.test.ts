@@ -273,6 +273,23 @@ it('loads the built server in CJS and registers the custom resource and native p
   find.mockResolvedValueOnce([]);
   await expect(session(request({ currentRole: 'root' }), next)).rejects.toThrow('403');
 
+  const designRole = 'design_system_viewer';
+  find.mockResolvedValue([{ roleName: designRole }, { roleName: 'root' }]);
+  const actions = define.mock.calls[0]![0].actions;
+  expect(Object.keys(actions)).toEqual(expect.arrayContaining([
+    'session', 'getRdEvidence', 'listConflicts', 'listCrosswalk', 'listEntities', 'getEntity360',
+    'listRelations', 'listSyncRuns', 'listAudit', 'previewReconciliation', 'proposeDraft', 'submitFeedback',
+  ]));
+  const deniedNext = vi.fn();
+  for (const name of Object.keys(actions)) {
+    const ctx = request({ currentRole: designRole }, designRole);
+    await expect(actions[name](ctx, deniedNext), name).rejects.toThrow(/^403$/);
+    expect(ctx.body).toBeUndefined();
+  }
+  expect(deniedNext).not.toHaveBeenCalled();
+  await expect(session(request({ currentRole: '__union__', currentRoles: [designRole, 'root'] }), next))
+    .rejects.toThrow(/^403$/);
+
   const { mcp } = define.mock.calls[0]![0].actions;
   const initialize = { jsonrpc: '2.0', method: 'initialize', id: 1 };
   const rpc = (body: unknown) => ({

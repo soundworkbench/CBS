@@ -5,9 +5,108 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { workbenchRegistry } from '../../workbench-shell/src/shared/browser-registry';
 import { OntologyRoute } from '../src/client/OntologyRoute';
+import { browserRegistration } from '../src/client/adapters';
 import { usingHost, type WorkbenchApi } from '../src/client/host-api';
 
 afterEach(cleanup);
+
+const designRole = 'design_system_viewer';
+
+it('waits for shell identity before mounting any business hooks on a cold deep link', async () => {
+  const call = vi.fn();
+  const scope = { viewerKey: 'fixture-design', signal: new AbortController().signal, isCurrent: () => true,
+    permissions: ['/platform/design-system'] };
+  let viewer: typeof scope | null = null;
+  const listeners = new Set<() => void>();
+  Object.defineProperty(workbenchRegistry, 'viewerV1', { configurable: true, value: {
+    getSnapshot: () => viewer,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  } });
+  try {
+    render(<MemoryRouter initialEntries={['/platform/entities']}><OntologyRoute api={{ call }} locale="en" /></MemoryRouter>);
+    const entry = workbenchRegistry.getSnapshot().find(item => item.id === 'platform')!;
+    expect(await entry.pendingCountAdapter!()).toEqual({ count: 0, items: [] });
+    act(() => {
+      viewer = scope;
+      for (const listener of listeners) listener();
+    });
+    expect(screen.getByRole('button', { name: 'Try button' })).toBeTruthy();
+    expect(call).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    Reflect.deleteProperty(workbenchRegistry, 'viewerV1');
+  }
+});
+
+it.each(['/platform/design-system', '/platform/components/?view=all'])(
+  'renders interactive local examples without any ontology requests at %s', async path => {
+    const viewer = {
+      viewerKey: 'fixture-design', roles: [designRole], signal: new AbortController().signal, isCurrent: () => true,
+      permissions: ['/platform', '/platform/conflicts', '/platform/design-system'],
+      bootstrap: { domains: [], pending: { items: [] } },
+    };
+    const call = vi.fn();
+    const peek = vi.fn();
+    Object.defineProperty(workbenchRegistry, 'viewerV1', { configurable: true, value: {
+      getSnapshot: () => viewer, subscribe: () => () => {},
+    } });
+    try {
+      render(<MemoryRouter initialEntries={[path]}><OntologyRoute api={{ call, peek }} locale="zh-CN" /></MemoryRouter>);
+      expect(screen.getByRole('heading', { name: '设计系统' })).toBeTruthy();
+      expect(screen.getByRole('table', { name: '组件目录' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '点击示例' }));
+      expect(screen.getByText('已点击 1 次')).toBeTruthy();
+      fireEvent.click(screen.getByRole('tab', { name: '空数据' }));
+      expect(screen.getByText('没有匹配的组件')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText('实体目录')).toBeNull();
+      const entry = workbenchRegistry.getSnapshot().find(item => item.id === 'platform')!;
+      expect(await entry.pendingCountAdapter!()).toEqual({ count: 0, items: [] });
+      expect(await entry.searchAdapter!('sample')).toEqual([]);
+      for (const granted of viewer.permissions) await entry.prefetch!(granted);
+      expect(call).not.toHaveBeenCalled();
+      expect(peek).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      Reflect.deleteProperty(workbenchRegistry, 'viewerV1');
+    }
+  },
+);
+
+it('exposes only the gallery menu and suppresses shell callbacks with a design-only actor', async () => {
+  const call = vi.fn();
+  const registration = browserRegistration({ call }, 'en');
+  const actor = { roles: [designRole] };
+  expect(registration.requiredRoles).toContain(designRole);
+  const entries = [...registration.menus, ...(registration.settings ?? [])];
+  expect(entries.filter(item => !item.requiredRoles?.length || item.requiredRoles.includes(designRole))
+    .map(item => item.path)).toEqual(['/platform/design-system']);
+  expect(await registration.searchAdapter!('sample', undefined, actor)).toEqual([]);
+  expect(await registration.pendingCountAdapter!(actor)).toEqual({ count: 0, items: [] });
+  expect(call).not.toHaveBeenCalled();
+});
+
+it.each(['/platform', '/platform/entities', '/platform/entities/550e8400-e29b-41d4-a716-446655440101',
+  '/platform/conflicts', '/platform/crosswalk', '/platform/drafts', '/platform/knowledge', '/platform/metrics',
+  '/platform/audit', '/ontology-workbench/conflicts'])('redirects a design viewer before mounting %s', path => {
+  const viewer = { viewerKey: 'fixture-design', signal: new AbortController().signal, isCurrent: () => true,
+    bootstrap: { roles: [designRole] } };
+  const call = vi.fn();
+  function Page() {
+    const location = useLocation();
+    return <>
+      <span data-testid="path">{location.pathname + location.search}</span>
+      <OntologyRoute api={{ call, viewer: () => viewer }} locale="en" />
+    </>;
+  }
+  render(<MemoryRouter initialEntries={[path + '?urn=urn:test:one']}><Page /></MemoryRouter>);
+  expect(screen.getByTestId('path').textContent).toBe('/platform/design-system');
+  expect(screen.getByRole('button', { name: 'Try button' })).toBeTruthy();
+  expect(call).not.toHaveBeenCalled();
+});
 
 it.each([
   '/platform/design-system',

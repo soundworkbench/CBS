@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
 import type { AuditEntry } from '../src/contracts';
-import { ROLE } from '../src/server/authorization';
+import { READ_ROLES, ROLE } from '../src/server/authorization';
 import { TABLE } from '../src/server/collections';
 import { verifyAudit } from '../src/server/integrity';
 import { KnowledgeService } from '../src/server/knowledge';
@@ -73,13 +73,46 @@ it('exposes exactly seven platform tools only to ontology roles and gates the le
     expect(tools.every(tool => tool.domainId === 'platform')).toBe(true);
     expect(Object.fromEntries(tools.map(tool => [tool.name, tool.tier]))).toEqual(tiers);
   }
-  for (const roles of [[], ['member'], ['finance_reader']]) {
+  for (const roles of [[], ['member'], ['finance_reader'], ['design_system_viewer'], ['design_system_viewer', ROLE.admin]]) {
     const actor = { ...gatewayReader, roles };
     expect(gateway.listToolsForActor(actor)).toEqual([]);
     for (const name of [...Object.keys(tiers), 'preview_draft_impact']) {
       expect(gateway.resolveTool(name, actor).status).toBe('denied');
     }
   }
+});
+
+it('denies design viewers before ontology reads, draft submission or feedback can reach storage', async () => {
+  const { store, service, knowledge, metrics, rpc } = setup();
+  const actor = { id: 'fixture-design', roles: ['design_system_viewer'] };
+  expect(READ_ROLES).not.toContain('design_system_viewer');
+  const accesses = [vi.spyOn(store, 'one'), vi.spyOn(store, 'list'), vi.spyOn(store, 'count'), vi.spyOn(store, 'write')];
+  const actions = {
+    listEntities: () => service.listEntities(actor, {}),
+    getEntity360: () => service.getEntity360(actor, { entity_id: SELECTED_ID }),
+    listRelations: () => service.listRelations(actor, { entity_id: SELECTED_ID }),
+    listSyncRuns: () => service.listSyncRuns(actor, {}),
+    listConflicts: () => service.listConflicts(actor, {}),
+    listCrosswalk: () => service.listCrosswalk(actor, {}),
+    listAudit: () => service.listAudit(actor, {}),
+    listLockedNodes: () => service.listLockedNodes(actor, {}),
+    issueConfirmation: () => service.issue(actor, {}),
+    applyConflictAction: () => service.execute('applyConflictAction', actor, {}),
+    listDomains: () => knowledge.listDomains(actor, {}),
+    listDrafts: () => knowledge.listDrafts(actor, {}),
+    previewDraftImpact: () => knowledge.previewDraftImpact(actor, { draft_id: SELECTED_ID }),
+    searchKnowledge: () => knowledge.searchKnowledge(actor, { query: 'catalog' }),
+    listKnowledgeHealth: () => knowledge.listKnowledgeHealth(actor, {}),
+    listMetrics: () => metrics.listMetrics(actor, {}),
+    queryMetric: () => metrics.queryMetric(actor, { metric_code: metric.metric_code }),
+    proposeDraft: () => knowledge.proposeDraft(actor, draft),
+    submitFeedback: () => knowledge.submitFeedback(actor, citation),
+    mcp: () => rpc(actor, { jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  };
+  for (const [name, run] of Object.entries(actions)) {
+    await expect(Promise.resolve().then<unknown>(run), name).rejects.toMatchObject({ status: 403 });
+  }
+  for (const access of accesses) expect(access).not.toHaveBeenCalled();
 });
 
 it('executes reads and controlled writes with the gateway identity and resolves both preview names', async () => {

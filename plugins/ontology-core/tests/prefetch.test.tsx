@@ -64,8 +64,23 @@ function setup(initial = identity('first')) {
     for (const listener of listeners) listener();
   };
   const lists = () => request.mock.calls.filter(([config]) => config.url.includes(':list'));
-  return { entry, api, lists, switchViewer };
+  return { entry, api, lists, switchViewer, request };
 }
+
+it('retires the directory when the same user switches to the design role', async () => {
+  const { entry, api, switchViewer, request } = setup();
+  render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="en" /></MemoryRouter>);
+  await screen.findByText('first model');
+  request.mockClear();
+  const design = { ...identity('first'), roles: ['design_system_viewer'] };
+  act(() => switchViewer(design));
+  expect(screen.queryByText('first model')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Try button' })).toBeTruthy();
+  expect(api.peek?.('listEntities', JSON.stringify(directoryQuery))).toBeUndefined();
+  await entry().prefetch!('/platform');
+  await expect(api.call('listEntities', directoryQuery)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(request).not.toHaveBeenCalled();
+});
 
 it('warms all three pages once and renders the directory, statistics, queue and mappings synchronously', async () => {
   const { entry, api, lists, switchViewer } = setup();
