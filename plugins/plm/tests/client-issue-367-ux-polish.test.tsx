@@ -305,8 +305,8 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
 
     await waitFor(() => {
       expect(container.querySelector('[data-tasks-auto-fallback-hint="true"]')).toBeTruthy();
-    });
-    expect(container.textContent).toContain('他人任务');
+      expect(container.textContent).toContain('他人任务');
+    }, { timeout: 5000 });
 
     // Manual switch to 我的任务 persists in localStorage and shows empty state + 查看全部任务 CTA
     fireEvent.click(screen.getByRole('button', { name: '我的任务' }));
@@ -315,7 +315,9 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
 
     fireEvent.click(container.querySelector('[data-action="view-all-tasks"]') as HTMLElement);
     expect(window.localStorage.getItem(TASKS_SCOPE_STORAGE_KEY)).toBe('all');
-    expect(container.textContent).toContain('他人任务');
+    await waitFor(() => {
+      expect(container.textContent).toContain('他人任务');
+    }, { timeout: 5000 });
   });
 
   it('4. Ledger cards use WorkbenchDataCard and formatDiffValue avoids raw JSON strings', () => {

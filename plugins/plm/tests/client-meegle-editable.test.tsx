@@ -374,12 +374,16 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
       </div>,
     );
 
-    expect(screen.getByRole('cell', { name: '硬件甲' })).toBeTruthy();
+    expect(await screen.findByRole('gridcell', { name: '硬件甲' }, { timeout: 5000 })).toBeTruthy();
     expect(screen.queryByText('硬件工程师')).toBeNull();
-    const editBtn = container.querySelector<HTMLButtonElement>('[data-edit-task="TSK-MG04-901"]');
-    const addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-MG04-901"]');
-    expect(editBtn).toBeTruthy();
-    expect(addSubBtn).toBeTruthy();
+    let editBtn: HTMLButtonElement | null = null;
+    let addSubBtn: HTMLButtonElement | null = null;
+    await waitFor(() => {
+      editBtn = container.querySelector<HTMLButtonElement>('[data-edit-task="TSK-MG04-901"]');
+      addSubBtn = container.querySelector<HTMLButtonElement>('[data-add-subtask="TSK-MG04-901"]');
+      expect(editBtn).toBeTruthy();
+      expect(addSubBtn).toBeTruthy();
+    }, { timeout: 5000 });
 
     fireEvent.click(editBtn!);
     expect(await screen.findByText(/本地修改将在飞书增量同步时自动保留/)).toBeTruthy();
@@ -420,6 +424,7 @@ describe('Client UI: Editable Feishu-Synced Projects & Tasks', () => {
         />
       </div>,
     );
+    expect(await screen.findByRole('gridcell', { name: '硬件甲' }, { timeout: 5000 })).toBeTruthy();
     expect(roView.container.querySelector('[data-edit-task="TSK-MG04-901"]')).toBeNull();
     expect(roView.container.querySelector('[data-add-subtask="TSK-MG04-901"]')).toBeNull();
   });

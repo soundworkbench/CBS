@@ -301,6 +301,9 @@ describe('Work item collaboration frontend wiring (Batch 2)', () => {
       <TasksWbsView projectId="PRJ-01" initialData={baseTaskData} onUpdateTask={updateTask} />,
     );
 
+    await waitFor(() => {
+      expect(container.querySelector('[data-edit-task="TSK-2026-071"]')).toBeTruthy();
+    }, { timeout: 5000 });
     fireEvent.click(container.querySelector('[data-edit-task="TSK-2026-071"]')!);
     expect(await screen.findByText('流转与变更历史')).toBeTruthy();
     expect(await screen.findByText('第二轮热仿真通过，温升下降 6 度')).toBeTruthy();

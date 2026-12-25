@@ -285,9 +285,12 @@ describe('任务/风险/问题双向关联与派生前端接线', () => {
 
     render(<TasksWbsView initialData={makeTaskData([overdueTask])} />);
 
-    expect(screen.getByText('超期 5 天')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText('超期 5 天')).toBeTruthy();
+      expect(document.querySelector('[data-task-row="TSK-101"]')).toBeTruthy();
+    }, { timeout: 5000 });
 
-    fireEvent.click(document.querySelector('[data-task-title-link="TSK-101"]')!);
+    fireEvent.click(document.querySelector('[data-task-row="TSK-101"]')!);
     const reminder = await screen.findByText(
       '该任务已超期 5 天，系统不会自动建单，请由负责人判断是否需要派生问题或风险',
     );
@@ -368,7 +371,10 @@ describe('任务/风险/问题双向关联与派生前端接线', () => {
 
     render(<TasksWbsView initialData={makeTaskData([task])} onUpdateTask={updateTask} />);
 
-    fireEvent.click(document.querySelector('[data-task-title-link="TSK-101"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-task-row="TSK-101"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    fireEvent.click(document.querySelector('[data-task-row="TSK-101"]')!);
     await screen.findByText('关联单据（双向追踪）');
 
     await chooseOption(screen.getByRole('combobox', { name: '编辑任务状态' }), 'done');
