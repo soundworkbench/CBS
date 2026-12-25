@@ -244,3 +244,14 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(recordsCss).toMatch(/\.sw-rc-status-menu\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md\);/s)
   expect(recordsCss).toMatch(/\.sw-rc-copy > span:not\(:empty\)\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-sm\);/s)
 })
+
+it('includes .sw-workbench-root in every standalone root selector of controls.css and interaction.css', () => {
+  for (const name of ['controls.css', 'interaction.css']) {
+    const css = styles.find(style => style.file === name)!.css
+    const rootSelectors = Array.from(css.matchAll(/:where\([^)]*\.sw-shell-root[^)]*\)/g), match => match[0])
+    expect(rootSelectors.length, name).toBeGreaterThan(0)
+    for (const selector of rootSelectors) {
+      expect(selector, `${name}: ${selector}`).toContain('.sw-workbench-root')
+    }
+  }
+})

@@ -126,6 +126,48 @@ describe('WorkbenchDataGrid CBS theme and tree helpers', () => {
     expect(container.querySelector('[data-slot="grid-tree-spacer"]')).toBeNull()
   })
 
+  it('catches AG Grid lazy-load rejection in ErrorBoundary and recovers after clicking retry', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const withParams = vi.fn((params: object) => params)
+    const community = { AllCommunityModule: {}, themeQuartz: { withParams } }
+    const gridSpy = vi.fn(() => <span data-testid="grid-recovered">表格已恢复</span>)
+    let shouldFail = true
+    const load = vi.fn(
+      ([id]: string[], loaded: (provider: object) => void, fail?: (err: unknown) => void) => {
+        if (shouldFail) {
+          fail?.(new Error('chunk load failed'))
+          return
+        }
+        loaded(id === 'ag-grid-react' ? { AgGridReact: gridSpy } : community)
+      },
+    )
+    vi.stubGlobal('requirejs', load)
+    vi.resetModules()
+    const { WorkbenchDataGrid: FreshWorkbenchDataGrid } = await import('../src/grid')
+
+    try {
+      render(
+        <FreshWorkbenchDataGrid<{ id: string }>
+          label="BOM树表"
+          rowData={[{ id: 'r1' }]}
+        />,
+      )
+
+      const alert = await screen.findByRole('alert')
+      expect(alert.getAttribute('data-slot')).toBe('data-grid-error')
+      expect(alert.textContent).toContain('加载失败')
+
+      const retryBtn = screen.getByRole('button', { name: '重试' })
+      shouldFail = false
+      fireEvent.click(retryBtn)
+
+      expect(await screen.findByTestId('grid-recovered')).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
   it('exposes grid tree engine and helpers through sharedRuntime', () => {
     const gridRuntime = sharedRuntime['@soundworkbench/workbench-kit/grid']
     const rootRuntime = sharedRuntime['@soundworkbench/workbench-kit']

@@ -1115,6 +1115,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             selectable={!!bulkActions}
             selectedIds={context.selectedIds}
             onSelectedIdsChange={context.onSelectedIdsChange}
+            floatingFilter={floatingFilter}
+            onFloatingFilterChange={setFloatingFilter}
+            exportable={exportable}
+            exportRef={gridExportRef}
             quickFilterText={manual || getSearchText ? undefined : search}
           />
         </React.Suspense>
@@ -1206,8 +1210,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     : `共 ${total} 条`
   const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
   const isGridListMode = resolvedTableEngine === 'grid' && mode === 'list' && !renderers?.list
-  const hasFilterableGridColumns = isGridListMode && columnOptions.some(column => Boolean(column.filter))
-  const canExportGrid = isGridListMode && Boolean(exportable)
+  const isGridTreeMode = resolvedTableEngine === 'grid' && mode === 'tree' && Boolean(tree) && !renderers?.tree
+  const hasFilterableGridColumns = (isGridListMode && columnOptions.some(column => Boolean(column.filter)))
+    || isGridTreeMode
+  const canExportGrid = (isGridListMode || isGridTreeMode) && Boolean(exportable)
   const exportLabel = typeof exportable === 'object' && exportable?.label ? exportable.label : '导出'
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>

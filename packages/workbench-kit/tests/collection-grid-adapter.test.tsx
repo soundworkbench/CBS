@@ -1544,4 +1544,138 @@ describe('AG Grid Community v37 native capabilities & resolveTableEngine', () =>
     expect(source).toContain('summaryRow=')
     expect(source).toContain('onCellValueChanged=')
   })
+
+  it('supports exportable, floatingFilter toggle in Display menu, columnPresets, and quickFilters in grid tree mode', async () => {
+    const { api } = installAgGridMock()
+    const user = userEvent.setup()
+    const onPresetChange = vi.fn()
+    const onQuickFilterChange = vi.fn()
+
+    const { container } = render(
+      <CollectionView<Item>
+        label="工程 BOM"
+        items={[...sampleItems, ...sampleTreeNodes.map(n => n.data)]}
+        getItemId={item => item.id}
+        modes={['tree']}
+        tableEngine="grid"
+        exportable={{ fileName: 'bom.csv' }}
+        bulkActions={(_selected, clear) => (
+          <button type="button" onClick={clear}>批量处理</button>
+        )}
+        tree={{
+          nodes: sampleTreeNodes,
+          columns: sampleTreeColumns,
+          firstColumnLabel: '节点名称',
+          columnPresets: [
+            { id: 'all', label: '全量列', columnKeys: ['status', 'budget', 'due'] },
+            { id: 'cost', label: '成本视图', columnKeys: ['budget'] },
+          ],
+          onPresetChange,
+          quickFilters: [
+            {
+              id: 'high-budget',
+              label: '高预算',
+              tone: 'warning',
+              match: node => !node.data.isGroup && node.data.budget >= 30,
+            },
+            {
+              id: 'pending',
+              label: '待评审',
+              tone: 'info',
+              match: node => !node.data.isGroup && node.data.status === '待评审',
+            },
+          ],
+          onQuickFilterChange,
+        }}
+      />,
+    )
+
+    expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
+
+    // 1. Export button renders next to Display in tree mode and calls exportDataAsCsv
+    const controls = container.querySelector('.sw-cv-controls') as HTMLElement
+    const displayBtn = within(controls).getByRole('button', { name: '显示' })
+    const exportBtn = within(controls).getByRole('button', { name: '导出' })
+    expect(exportBtn.getAttribute('data-slot')).toBe('grid-export-csv')
+
+    fireEvent.click(exportBtn)
+    expect(mockExportDataAsCsv).toHaveBeenCalledWith({
+      fileName: 'bom.csv',
+      columnKeys: ['__tree__', 'status', 'budget', 'due'],
+    })
+
+    // 2. Display menu includes「显示列筛选行」and toggles floatingFilter on tree grid
+    expect(lastGridProps?.defaultColDef?.floatingFilter).toBe(false)
+    await user.click(displayBtn)
+    const floatingToggle = screen.getByRole('menuitemcheckbox', { name: '显示列筛选行' })
+    expect(floatingToggle.getAttribute('aria-checked')).toBe('false')
+    await user.click(floatingToggle)
+    expect(floatingToggle.getAttribute('aria-checked')).toBe('true')
+    expect(lastGridProps?.defaultColDef?.floatingFilter).toBe(true)
+    expect(lastGridProps?.columnDefs?.find((c: any) => c.colId === '__tree__')?.floatingFilter).toBe(true)
+    expect(lastGridProps?.columnDefs?.find((c: any) => c.colId === 'budget')?.filter).toBe('agNumberColumnFilter')
+    await user.keyboard('{Escape}')
+
+    // Column filter pills appear on filter change and clear cleanly
+    mockFilterModel = { __tree__: { filterType: 'text', type: 'contains', filter: '激光' } }
+    lastGridProps?.onFilterChanged?.({ api })
+    expect(await screen.findByText(/包含 激光/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '清除节点名称筛选' }))
+    expect(mockSetFilterModel).toHaveBeenLastCalledWith(null)
+    expect(container.querySelector('[data-slot="collection-grid-bar"]')).toBeNull()
+
+    // 3. columnPresets renders in tree toolbar and switches active columns
+    const presetsGroup = container.querySelector('[data-slot="tree-column-presets"]') as HTMLElement
+    expect(presetsGroup).toBeTruthy()
+    const costPresetBtn = within(presetsGroup).getByRole('button', { name: '成本视图' })
+    fireEvent.click(costPresetBtn)
+    expect(onPresetChange).toHaveBeenCalledWith('cost')
+    expect(costPresetBtn.getAttribute('aria-pressed')).toBe('true')
+    expect((lastGridProps?.columnDefs ?? []).map((c: any) => c.colId)).toEqual(['__tree__', 'budget'])
+
+    // Export respects active preset columns
+    fireEvent.click(exportBtn)
+    expect(mockExportDataAsCsv).toHaveBeenLastCalledWith({
+      fileName: 'bom.csv',
+      columnKeys: ['__tree__', 'budget'],
+    })
+
+    // 4. quickFilters renders chips with counts, filters tree preserving ancestors, and toggles off
+    const qfGroup = container.querySelector('[data-slot="tree-quick-filters"]') as HTMLElement
+    expect(qfGroup).toBeTruthy()
+    const highBudgetChip = within(qfGroup).getByRole('button', { name: /高预算/ })
+    expect(highBudgetChip.textContent).toContain('1')
+    expect(highBudgetChip.getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(highBudgetChip)
+    expect(onQuickFilterChange).toHaveBeenCalledWith('high-budget')
+    expect(highBudgetChip.getAttribute('aria-pressed')).toBe('true')
+    // Preserves ancestor TEAM-OPTICS + matched leaf RD-101, excludes TEAM-SENSOR / RD-102 / TEAM-EMPTY
+    expect((lastGridProps?.rowData ?? []).map((row: any) => row.id)).toEqual(['TEAM-OPTICS', 'RD-101'])
+
+    // Second click clears quickFilter and restores all rows
+    fireEvent.click(highBudgetChip)
+    expect(onQuickFilterChange).toHaveBeenLastCalledWith(null)
+    expect(highBudgetChip.getAttribute('aria-pressed')).toBe('false')
+    expect((lastGridProps?.rowData ?? []).map((row: any) => row.id)).toContain('TEAM-SENSOR')
+  })
+
+  it('omits columnPresets and quickFilters containers when not provided in CollectionGridTree', async () => {
+    installAgGridMock()
+    const { container } = render(
+      <CollectionGridTree<Item>
+        label="需求树"
+        tree={{ nodes: sampleTreeNodes, columns: sampleTreeColumns }}
+        nodes={sampleTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen={false}
+        onSelect={() => {}}
+      />,
+    )
+
+    expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
+    expect(container.querySelector('[data-slot="tree-column-presets"]')).toBeNull()
+    expect(container.querySelector('[data-slot="tree-quick-filters"]')).toBeNull()
+  })
 })
