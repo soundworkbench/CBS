@@ -50,6 +50,7 @@ const PreResearchWorkspace = deferPanel(() => import('./PlanningDomainContainer'
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
 const ProjectsWeeklyView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsWeeklyView));
+const RdDashboardPage = deferPanel(() => import('./ProjectsView').then(m => m.RdDashboardPage));
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
 
 export const mainPanels = {
@@ -74,6 +75,7 @@ export const mainPanels = {
   flow: ProjectsView,
   waist: PlanningDomainContainer,
   ptree: ProductTreeView,
+  'rd-dashboard': RdDashboardPage,
   projects: ProjectsView,
   weekly: ProjectsWeeklyView,
   ttree: TechTreeView,
@@ -441,6 +443,10 @@ function renderPanel(props: WorkbenchMainContentProps) {
       <Skeleton /><Skeleton /><Skeleton />
     </section>
   );
+
+  if (nav === 'rd-dashboard') {
+    return <RdDashboardPage onOpenProject={props.onOpenProject} />;
+  }
 
   if (nav === 'weekly') {
     if (!snapshot) return loading;

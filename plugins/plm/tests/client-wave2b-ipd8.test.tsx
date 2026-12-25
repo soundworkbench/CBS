@@ -63,7 +63,7 @@ afterEach(() => {
 describe('Product Workbench navigation, governance and IPD modules', () => {
   it('resolves all 23 sidebar prefetch paths to their shell destinations', () => {
     const items = NAV_GROUPS.flatMap(group => group.items);
-    expect(items).toHaveLength(23);
+    expect(items).toHaveLength(24);
     expect(items.map(resolveNavItemPath)).toEqual(
       RD_SHELL_DOMAIN.menus.flatMap(group => group.children.map(child => child.path)),
     );
@@ -109,6 +109,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       ['plan-business-case', '商业论证', '/plm/plan/business-case'],
     ]);
     expect(devMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
+      ['rd-dashboard', '研发看板', '/plm/ipd/rd-dashboard'],
       ['projects', '项目清单', '/plm/ipd/projects'],
       ['weekly', '项目周会', '/plm/ipd/weekly'],
       ['tasks', '研发任务', '/plm/ipd/tasks'],
@@ -685,7 +686,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       Array.from(viewsBar.querySelectorAll<HTMLButtonElement>('.sw-rc-view-strip button')).map((b) =>
         b.textContent?.trim(),
       ),
-    ).toEqual(['全部', '软研缺陷', '研发问题', '客户投诉']);
+    ).toEqual(['全部', '软研缺陷', '研发问题', '客户投诉', '看板']);
     // Risk row is excluded
     await vi.waitFor(() => {
       expect(container.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();

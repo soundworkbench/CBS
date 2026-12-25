@@ -413,7 +413,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
     const mainButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('nav#sideNav .rd-nav-sublist button.ops-nav-btn'),
     );
-    expect(mainButtons).toHaveLength(23);
+    expect(mainButtons).toHaveLength(24);
     expect(container.querySelector('[data-nav-id="flow"]')).toBeNull();
     expect(container.querySelector('[data-nav-id="insights:intel"]')).toBeNull();
     expect(mainButtons.map((b) => b.dataset.navId)).toEqual([
@@ -424,6 +424,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'plan-portfolio',
       'plan-roadmap',
       'plan-business-case',
+      'rd-dashboard',
       'projects',
       'weekly',
       'tasks',
@@ -451,6 +452,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '投资组合',
       '产品路标',
       '商业论证',
+      '研发看板',
       '项目清单',
       '项目周会',
       '研发任务',
@@ -489,6 +491,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'plan-portfolio',
       'plan-roadmap',
       'plan-business-case',
+      'rd-dashboard',
       'projects',
       'tasks',
       'risks',
@@ -531,6 +534,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       'plan-portfolio',
       'plan-roadmap',
       'plan-business-case',
+      'rd-dashboard',
       'projects',
       'tasks',
       'risks',
@@ -2631,7 +2635,9 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
     expect(projectsBtn).toBeTruthy();
     expect(projectsBtn?.textContent).toContain('项目');
     const devGroupLabel = container.querySelector('[data-nav-group="dev"]');
-    expect(devGroupLabel?.nextElementSibling?.querySelector('button')).toBe(projectsBtn);
+    const devButtons = devGroupLabel?.nextElementSibling?.querySelectorAll('button');
+    expect(devButtons?.[0]?.getAttribute('data-nav')).toBe('rd-dashboard');
+    expect(devButtons?.[1]).toBe(projectsBtn);
     act(() => {
       projectsBtn!.click();
     });
@@ -2855,7 +2861,7 @@ describe('7. v2.2.63 CbbShelfView & InsightsView interactive behavior', () => {
         />,
       );
     });
-    await expectTabLabels('[data-slot="saved-views-bar"] .sw-rc-view-strip button', ['全部', '软研缺陷', '研发问题', '客户投诉'], 'span[title]');
+    await expectTabLabels('[data-slot="saved-views-bar"] .sw-rc-view-strip button', ['全部', '软研缺陷', '研发问题', '客户投诉', '看板'], 'span[title]');
   });
 });
 

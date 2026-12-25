@@ -1,26 +1,22 @@
 import { useLedger, useDictionary, useEnabledDefault } from '../admin-config/runtime';
-import { assigneeFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import { assigneeFields, type Person } from './ResponsiblePersonPicker';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { GroupBySelect, LIST_GROUP_OPTIONS, useCollapsedGroups, type ListGroupBy } from '../ui/listGrouping';
-import { RdSelect } from '../ui/RdSelect';
 import { useTaskList, computeSummary, buildClientTree } from './useTaskList';
 import { CollectionView, type CollectionFilterValues, type CollectionSavedView, type CollectionViewPreset } from '@soundworkbench/workbench-kit';
 import { Button, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
 import { headings } from '../../shared/adminConfig';
 import { errorText } from '../api/feedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Loader2, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
-  IPD_TASK_PRIORITIES, IPD_TASK_PRIORITY_LABELS, IPD_TASK_SORT_OPTIONS,
-  IPD_TASK_STATUSES, IPD_TASK_STATUS_LABELS,
+  IPD_TASK_SORT_OPTIONS,
   type IpdDeriveResult, type IpdTaskCreateInput, type IpdTaskListFilter, type IpdTaskListResponse,
   type IpdTaskPriority, type IpdTaskRecord, type IpdTaskType, type IpdTaskUpdateInput,
-  type IpdWorkItemLink, type IpdWorkItemLinksResponse,
+  type IpdWorkItemLink, type IpdWorkItemLinksResponse, type RdDashboardModule, type RdDashboardResponse,
 } from '../../shared/ipd-ops/index';
-import { MAX_BULK_EDIT_IDS, type BulkEditPatch } from '../../shared/power-ux/index';
-import { bulkEditWorkItemsApi } from '../power-ux/powerUxApi';
 import { createIpdTaskApi, deleteIpdTaskApi, fetchIpdTasks, fetchWorkItemCloseCheck, updateIpdTaskApi } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import { CONTAINER_STYLE } from './sharedStyles';
@@ -29,6 +25,7 @@ import { TaskEditDrawerBody } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
 import { buildProjectScheduleModel, TasksScheduleSection, type ProjectScheduleModel, type ProjectSchedulePhaseGroup, type ProjectScheduleTaskBar } from './TasksScheduleSection';
 import { buildTaskCollectionColumns, buildTaskCollectionFilters, buildTaskHierarchyNodes, buildTaskTreeColumns, collectTaskTreeExpandableIds, groupTasksForList, TasksGroupedList } from './taskGridColumns';
+import { TasksWbsBulkActionsBar, TasksWbsOverviewSection } from './TasksWbsOverviewSection';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
 import { extractUnclosedLinksError, isWorkItemClosed } from './workItemLinkHelpers';
 
@@ -57,23 +54,9 @@ export interface TasksWbsViewProps {
   onFetchTasks?: (filter: IpdTaskListFilter) => Promise<IpdTaskListResponse>;
   onCreateTask?: (input: IpdTaskCreateInput) => Promise<IpdTaskRecord>;
   onUpdateTask?: (id: number, input: IpdTaskUpdateInput) => Promise<IpdTaskRecord>;
+  onFetchDashboard?: (params: { module: RdDashboardModule; productLine?: string }) => Promise<RdDashboardResponse>;
   onNavigatePath?: (path: string) => void;
 }
-
-const BULK_CONTROL_STYLE: React.CSSProperties = {
-  height: 30, padding: '0 8px', border: '1px solid var(--border)', borderRadius: 6,
-  background: 'var(--card)', color: 'var(--foreground)', fontSize: 12, outline: 'none',
-};
-const BULK_BADGE_BASE: React.CSSProperties = { fontSize: 11, padding: '2px 8px', borderRadius: 6, whiteSpace: 'nowrap' };
-const BULK_DANGER_BADGE: React.CSSProperties = {
-  ...BULK_BADGE_BASE, background: 'color-mix(in srgb, var(--destructive) 12%, var(--card))', color: 'var(--destructive)',
-};
-const BULK_INFO_BADGE: React.CSSProperties = { ...BULK_BADGE_BASE, background: 'var(--card)', color: 'var(--foreground)' };
-const BULK_SUBMIT_BASE: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: 5, height: 30, padding: '0 12px',
-  border: '1px solid var(--primary)', borderRadius: 6, background: 'var(--primary)',
-  color: 'var(--primary-foreground)', fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap',
-};
 
 export function TasksWbsView({
   readOnly = false,
@@ -88,6 +71,7 @@ export function TasksWbsView({
   onFetchTasks = fetchIpdTasks,
   onCreateTask = createIpdTaskApi,
   onUpdateTask = updateIpdTaskApi,
+  onFetchDashboard,
   onNavigatePath,
 }: TasksWbsViewProps) {
   useIpdWave2bStyles();
@@ -105,6 +89,7 @@ export function TasksWbsView({
   });
 
   const [viewMode, setViewMode] = useState<'tree' | 'gantt'>(() => (initialViewMode === 'list' ? 'tree' : 'gantt'));
+  const [boardActive, setBoardActive] = useState(false);
   const [density, setDensity] = useState<'comfortable' | 'compact'>('compact');
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
@@ -113,12 +98,6 @@ export function TasksWbsView({
   const [drawerConflict, setDrawerConflict] = useState(false);
   const [drawerDirty, setDrawerDirty] = useState(false);
 
-  // Bulk edit controls state (kept in-place inside TasksWbsView)
-  const [bulkStatus, setBulkStatus] = useState('');
-  const [bulkPriority, setBulkPriority] = useState('');
-  const [bulkAssignee, setBulkAssignee] = useState<Person>({ name: '' });
-  const [bulkDueDate, setBulkDueDate] = useState('');
-  const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [bulkFeedback, setBulkFeedback] = useState<{ tone: 'info' | 'danger'; text: string } | null>(null);
 
   // Keep CollectionView's SavedViewsBar active preset in sync when scopeTab changes
@@ -354,46 +333,10 @@ export function TasksWbsView({
     setEditingTask(null);
   };
 
-  const handleApplyBulkEdit = useCallback(async (items: IpdTaskRecord[], clear: () => void) => {
-    const ids = Array.from(new Set(items.map((t) => t.id)));
-    const hasPatch = Boolean(bulkStatus || bulkPriority || bulkAssignee.name || bulkDueDate);
-    if (!hasPatch || ids.length === 0 || ids.length > MAX_BULK_EDIT_IDS || bulkSubmitting) return;
-
-    const patch: BulkEditPatch = {};
-    if (bulkAssignee.userId) patch.assigneeUserId = bulkAssignee.userId;
-    if (bulkAssignee.departmentName) patch.departmentName = bulkAssignee.departmentName;
-    if (bulkStatus) patch.status = bulkStatus as any;
-    if (bulkPriority) patch.priority = bulkPriority as any;
-    if (bulkAssignee.name) patch.assigneeName = bulkAssignee.name;
-    if (bulkDueDate) patch.dueDate = bulkDueDate;
-
-    setBulkSubmitting(true);
-    setBulkFeedback(null);
-    try {
-      const result = await bulkEditWorkItemsApi({ entityType: 'tasks', ids, patch });
-      const summaryText = `已更新 ${result.updatedIds.length} 项${
-        result.skipped.length > 0 ? `，跳过 ${result.skipped.length} 项` : ''
-      }${result.failed.length > 0 ? `，失败 ${result.failed.length} 项` : ''}`;
-      setBulkFeedback({ tone: result.failed.length > 0 ? 'danger' : 'info', text: summaryText });
-      setBulkStatus('');
-      setBulkPriority('');
-      setBulkAssignee({ name: '' });
-      setBulkDueDate('');
-      clear();
-      if (!initialData) {
-        pages.tasks.invalidate(viewer);
-        void loadTasks();
-      }
-    } catch (err: any) {
-      setBulkFeedback({ tone: 'danger', text: errorText(err, '批量修改失败，请重试') });
-    } finally {
-      setBulkSubmitting(false);
-    }
-  }, [bulkAssignee, bulkDueDate, bulkPriority, bulkStatus, bulkSubmitting, initialData, loadTasks, viewer]);
-
   const collectionViews = useMemo<CollectionViewPreset<IpdTaskRecord>[]>(() => [
     { id: 'all', label: '全部任务' },
     { id: 'mine', label: '我的任务' },
+    { id: 'board', label: '看板' },
   ], []);
 
   const collectionFilters = useMemo(
@@ -546,6 +489,23 @@ export function TasksWbsView({
         />
       ) : null}
 
+      {boardActive ? (
+        <TasksWbsOverviewSection
+          density={density}
+          collectionViews={collectionViews}
+          onFetchDashboard={onFetchDashboard}
+          onSwitchView={(viewId) => {
+            if (viewId === 'board') return;
+            setBoardActive(false);
+            const nextScope = viewId === 'mine' ? 'mine' : 'all';
+            if (nextScope !== scopeTab) {
+              fromViewBarRef.current = true;
+              handleScopeTabChange(nextScope);
+            }
+            setViewSyncKey((k) => k + 1);
+          }}
+        />
+      ) : (
       <CollectionView<IpdTaskRecord>
         key={viewSyncKey}
         label="任务"
@@ -561,6 +521,11 @@ export function TasksWbsView({
         savedViews={savedViews}
         onSavedViewsChange={setSavedViews}
         onViewChange={(view) => {
+          if (view.id === 'board') {
+            setBoardActive(true);
+            return;
+          }
+          setBoardActive(false);
           const nextScope = view.value.scope === 'mine' ? 'mine' : 'all';
           if (nextScope !== scopeTab) {
             fromViewBarRef.current = true;
@@ -610,56 +575,16 @@ export function TasksWbsView({
         onSelectedIdsChange={readOnly ? undefined : handleSelectedIdsChange}
         bulkActions={
           !readOnly
-            ? (selectedTasks, clear) => {
-                const uniqueCount = new Set(selectedTasks.map((t) => t.id)).size;
-                const exceedsLimit = uniqueCount > MAX_BULK_EDIT_IDS;
-                const hasPatch = Boolean(bulkStatus || bulkPriority || bulkAssignee.name || bulkDueDate);
-                const disabled = !hasPatch || exceedsLimit || bulkSubmitting;
-                return (
-                  <>
-                    <RdSelect
-                      aria-label="批量修改状态"
-                      data-testid="bulk-select-status"
-                      value={bulkStatus}
-                      onValueChange={setBulkStatus}
-                      style={BULK_CONTROL_STYLE}
-                      options={[{ value: '', label: '改状态…' }, ...IPD_TASK_STATUSES.map((s) => ({ value: s, label: IPD_TASK_STATUS_LABELS[s] }))]}
-                    />
-                    <RdSelect
-                      aria-label="批量修改优先级"
-                      data-testid="bulk-select-level"
-                      value={bulkPriority}
-                      onValueChange={setBulkPriority}
-                      style={BULK_CONTROL_STYLE}
-                      options={[{ value: '', label: '改优先级…' }, ...IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] }))]}
-                    />
-                    <div style={{ width: 156 }}>
-                      <ResponsiblePersonPicker above label="批量修改责任人" testId="bulk-input-assignee" placeholder="改责任人…" value={bulkAssignee} onChange={setBulkAssignee} disabled={bulkSubmitting} />
-                    </div>
-                    <input type="date" aria-label="批量修改计划截止日" data-testid="bulk-input-due-date" value={bulkDueDate} onChange={(e) => setBulkDueDate(e.target.value)} style={BULK_CONTROL_STYLE} />
-                    <button
-                      type="button"
-                      data-testid="bulk-submit-btn"
-                      disabled={disabled}
-                      onClick={() => void handleApplyBulkEdit(selectedTasks, clear)}
-                      style={{ ...BULK_SUBMIT_BASE, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}
-                    >
-                      {bulkSubmitting ? <Loader2 size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
-                      <span>应用修改</span>
-                    </button>
-                    {exceedsLimit ? (
-                      <span data-testid="bulk-limit-warning" style={BULK_DANGER_BADGE}>
-                        单次批量修改上限为 {MAX_BULK_EDIT_IDS} 项，请缩小勾选范围后再提交
-                      </span>
-                    ) : null}
-                    {bulkFeedback ? (
-                      <span data-testid="bulk-feedback" style={bulkFeedback.tone === 'danger' ? BULK_DANGER_BADGE : BULK_INFO_BADGE}>
-                        {bulkFeedback.text}
-                      </span>
-                    ) : null}
-                  </>
-                );
-              }
+            ? (selectedTasks, clear) => (
+                <TasksWbsBulkActionsBar
+                  selectedTasks={selectedTasks}
+                  clear={clear}
+                  hasInitialData={Boolean(initialData)}
+                  onReloadTasks={loadTasks}
+                  bulkFeedback={bulkFeedback}
+                  onBulkFeedback={setBulkFeedback}
+                />
+              )
             : undefined
         }
         actions={
@@ -769,6 +694,7 @@ export function TasksWbsView({
           ) : undefined
         }
       />
+      )}
 
       {pendingClose ? (
         <UnclosedLinksConfirmDialog

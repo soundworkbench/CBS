@@ -44,6 +44,8 @@ import {
   type IpdIssueUpdateInput,
   type IpdWorkItemLink,
   type IpdWorkItemLinksResponse,
+  type RdDashboardModule,
+  type RdDashboardResponse,
   type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
@@ -71,6 +73,7 @@ import {
   sortIssueItems,
 } from './issueGridColumns';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
+import { UnifiedIssuesOverviewSection } from './UnifiedIssuesOverviewSection';
 import { extractUnclosedLinksError } from './workItemLinkHelpers';
 
 
@@ -94,6 +97,7 @@ export interface UnifiedIssuesViewProps {
     id: number,
     input: IpdIssueEscalateEcrInput,
   ) => Promise<IpdIssueEscalateEcrResponse>;
+  onFetchDashboard?: (params: { module: RdDashboardModule; productLine?: string }) => Promise<RdDashboardResponse>;
   onNavigatePath?: (path: string) => void;
 }
 
@@ -111,10 +115,12 @@ export function UnifiedIssuesView({
   onCreateIssue = createIpdIssueApi,
   onUpdateIssue = updateIpdIssueApi,
   onEscalateToEcr = escalateIpdIssueToEcrApi,
+  onFetchDashboard,
   onNavigatePath,
 }: UnifiedIssuesViewProps) {
   useIpdWave2bStyles();
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
+  const [boardActive, setBoardActive] = useState(false);
   const [viewSyncKey, setViewSyncKey] = useState(0);
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const [sort, setSort] = useState<CollectionSort | null>(null);
@@ -416,6 +422,7 @@ export function UnifiedIssuesView({
     ], 'customer_complaint')
       .filter((o) => o.value !== 'risk')
       .map((o) => ({ id: o.value as IssuesHubSubTab, label: o.label })),
+    { id: 'board', label: '看板' },
   ], [sources]);
 
   const collectionFilters = useMemo(
@@ -577,6 +584,17 @@ export function UnifiedIssuesView({
         />
       )}
 
+      {boardActive ? (
+        <UnifiedIssuesOverviewSection
+          issueViews={issueViews}
+          onFetchDashboard={onFetchDashboard}
+          onSwitchView={(viewId) => {
+            if (viewId === 'board') return;
+            setBoardActive(false);
+            selectSourceTab(viewId as IssuesHubSubTab);
+          }}
+        />
+      ) : (
       <CollectionView<IpdIssueRecord>
         key={viewSyncKey}
         label="问题"
@@ -597,6 +615,11 @@ export function UnifiedIssuesView({
         defaultViewId={sourceTab}
         savedViews={[]}
         onViewChange={(view) => {
+          if (view.id === 'board') {
+            setBoardActive(true);
+            return;
+          }
+          setBoardActive(false);
           const nextTab = (view.value.scope ?? view.id) as IssuesHubSubTab;
           if (nextTab !== sourceTab) {
             selectSourceTab(nextTab, true);
@@ -649,6 +672,7 @@ export function UnifiedIssuesView({
           />
         }
       />
+      )}
 
       {rules && showRule && !readOnly && <ComplaintRuleDrawer onClose={() => setRules(false)} />}
       {complaint && <ComplaintDrawer key={complaint} id={complaint} projectId={projectId} projects={availableProjects}

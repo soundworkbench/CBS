@@ -48,6 +48,8 @@ import type {
   IpdTimesheetUpdateInput,
   IpdUnclosedLinksResult,
   IpdWorkItemLinksResponse,
+  RdDashboardModule,
+  RdDashboardResponse,
 } from '../../shared/ipd-ops/index';
 
 export class IpdOpsApiError extends Error {
@@ -534,4 +536,18 @@ export function complaintRequest<T>(
   data: unknown = {},
 ) {
   return requestIpdOps<T>({ action, method: 'POST', data });
+}
+
+export function fetchRdDashboard(params?: {
+  module?: RdDashboardModule;
+  productLine?: string;
+}): Promise<RdDashboardResponse> {
+  return requestIpdOps<RdDashboardResponse>({
+    action: 'ipdRdDashboard',
+    method: 'GET',
+    params: {
+      ...(params?.module ? { module: params.module } : {}),
+      ...(params?.productLine ? { productLine: params.productLine } : {}),
+    },
+  });
 }

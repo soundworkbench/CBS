@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CollectionView,
   PropertyGrid,
+  SavedViewsBar,
   StageStepper,
   type CollectionColumnOption,
   type CollectionFilterDef,
   type CollectionFilterValues,
   type CollectionViewPreset,
+  type SavedView,
   type StageStep,
 } from '@soundworkbench/workbench-kit';
 import { Alert, Button, DetailDrawer, StatusPill, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
@@ -32,6 +34,8 @@ import {
   type IpdReviewGateStatus,
   type IpdReviewVetoStatus,
   type IpdSixChineseStage,
+  type RdDashboardModule,
+  type RdDashboardResponse,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { getCached, swrFetch, useSwrScopeKey } from '../api/routeCache';
@@ -41,6 +45,9 @@ import { useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
 
 const FormalReviewSignoffPanel = deferPanel(() => import('../ipd/index').then((m) => m.FormalReviewSignoffPanel));
+const RdSubmoduleOverviewBoard = deferPanel(() =>
+  import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
+);
 
 const REVIEW_GATE_STATUS_LABELS: Record<IpdReviewGateStatus, string> = {
   not_started: '未开始', in_progress: '进行中', pre_review: '预审中', done: '已完成', blocked: '已阻塞',
@@ -135,6 +142,7 @@ export interface ReviewsViewProps {
   onFetchCriteria?: (filter: IpdReviewCriteriaListFilter) => Promise<IpdReviewCriteriaListResponse>;
   onFetchFormalReview?: (params: GetFormalReviewParams) => Promise<FormalReviewDetailResponse>;
   onSubmitFormalReview?: (input: SubmitFormalReviewInput) => Promise<SubmitFormalReviewResult>;
+  onFetchDashboard?: (params: { module: RdDashboardModule; productLine?: string }) => Promise<RdDashboardResponse>;
   onOpenProjectReview?: (projectId: string, nodeKey?: string) => void;
 }
 
@@ -148,6 +156,7 @@ export function ReviewsView({
   onFetchCriteria = fetchIpdReviewCriteria,
   onFetchFormalReview = fetchIpdFormalReview,
   onSubmitFormalReview = submitIpdFormalReview,
+  onFetchDashboard,
   onOpenProjectReview,
 }: ReviewsViewProps) {
   useIpdWave2bStyles();
@@ -159,7 +168,7 @@ export function ReviewsView({
   const cachedCriteria = !initialCriteria && useDefaultCriteria
     ? getCached<IpdReviewCriteriaListResponse>(swrScopeKey, 'ipd:review-criteria') : undefined;
 
-  const [tab, setTab] = useState<'flows' | 'criteria'>('flows');
+  const [tab, setTab] = useState<'flows' | 'criteria' | 'board'>('flows');
   const [flowPreset, setFlowPreset] = useState<'flows' | 'blocked'>('flows');
   const [flows, setFlows] = useState<IpdReviewFlowsListResponse | null>(initialFlows ?? cachedFlows ?? null);
   const [criteria, setCriteria] = useState<IpdReviewCriteriaListResponse | null>(initialCriteria ?? cachedCriteria ?? null);
@@ -350,9 +359,23 @@ export function ReviewsView({
     { id: 'flows', label: '评审流程', count: allFlows.length },
     { id: 'blocked', label: '阻断待处理', count: blockedFlowsCount },
     { id: 'criteria', label: '评审要素', count: criteria ? criteriaRows.length : undefined },
+    { id: 'board', label: '看板' },
   ], [allFlows.length, blockedFlowsCount, criteria, criteriaRows.length]);
+  const boardPresets = useMemo<readonly [SavedView<Record<string, never>>, ...SavedView<Record<string, never>>[]]>(
+    () => sharedViews.map((v) => ({ id: v.id, label: v.label, count: v.count, value: {} })) as [
+      SavedView<Record<string, never>>,
+      ...SavedView<Record<string, never>>[],
+    ],
+    [sharedViews],
+  );
 
   const handleViewChange = useCallback((view: { id: string }) => {
+    if (view.id === 'board') {
+      setTab('board');
+      setActiveFlowId(null);
+      setActiveCriteriaId(null);
+      return;
+    }
     if (view.id === 'criteria') {
       setTab('criteria');
       setActiveFlowId(null);
@@ -576,7 +599,22 @@ export function ReviewsView({
         </DetailDrawer>
       )}
 
-      {tab === 'flows' ? (
+      {tab === 'board' ? (
+        <div className="sw-cv">
+          <div className="sw-cv-main">
+            <SavedViewsBar<Record<string, never>>
+              label="评审流程视图"
+              density="compact"
+              presets={boardPresets}
+              activeId="board"
+              currentValue={{}}
+              readOnly
+              onChange={handleViewChange}
+            />
+            <RdSubmoduleOverviewBoard module="reviews" onFetchDashboard={onFetchDashboard} />
+          </div>
+        </div>
+      ) : tab === 'flows' ? (
         <CollectionView<IpdReviewFlowRecord>
           key="reviews-flows"
           label="评审流程"

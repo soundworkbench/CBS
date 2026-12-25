@@ -260,6 +260,7 @@ export function projectWorkbenchCases() {
       '评审流程',
       '阻断待处理',
       '评审要素',
+      '看板',
     ]);
     const stepper = container.querySelector('[data-slot="stage-stepper"]');
     expect(stepper).toBeTruthy();

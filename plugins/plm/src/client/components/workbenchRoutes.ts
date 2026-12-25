@@ -32,6 +32,7 @@ export const VALID_NAVS: readonly NavKey[] = [
   'eng-reuse',
   'workbox',
   'insights',
+  'rd-dashboard',
   'projects',
   'weekly',
   'flow',
@@ -131,7 +132,7 @@ export function buildNavHash(nextNav: NavKey, plmTab: PlmTabKey = 'bom'): string
 
 const SIMPLE_HASH_NAVS = new Set<string>([
   'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio', 'plan-pre-research',
-  'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'projects', 'weekly',
+  'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'rd-dashboard', 'projects', 'weekly',
   'tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule',
   'reviews', 'waist', 'ptree', 'ttree', 'cbb', 'overview',
 ]);
@@ -546,6 +547,9 @@ export function readInitialRoute(
           const project = params.get('project');
           return project ? { nav: 'projects', projTab: 'list', flowMode: 'l2', queryParams: { project } }
             : parseHashRoute('#projects')!;
+        }
+        if (group === 'ipd' && tab === 'dashboard') {
+          return { nav: 'rd-dashboard', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
         }
         if (group === 'ipd' && Object.hasOwn(RD_MENU_LABELS[group], tab)) {
           const parsed = parseHashRoute(`#${tab}`)!;
