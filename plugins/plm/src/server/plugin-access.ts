@@ -32,6 +32,7 @@ import { GIT_VAULT_ACTION_NAMES } from './git-vault/actions';
 import { GIT_VAULT_COLLECTION_NAMES } from './git-vault/collections';
 import { QMS_PRIVATE_TABLES } from './qms-bridge/schema';
 import { QMS_BRIDGE_ACTION_NAMES, QMS_BRIDGE_READ_ROLES } from './qms-bridge';
+import { SAP_RECTIFICATION_ACTION_NAMES } from '../shared/plm/sap-rectification';
 import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 
 export const WORKBENCH_RESOURCE = 'plmWorkbench';
@@ -74,6 +75,7 @@ export const LOGGED_IN_ACTIONS = [
   ...PART_GOVERNANCE_ACTIONS,
   ...BATCH_SPEC_ACTIONS,
   ...OPTIMIZATION_ACTIONS,
+  ...SAP_RECTIFICATION_ACTION_NAMES,
   'plmCadLock', 'plmSapSync',
   // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions
   'plmPartSimilar', 'plmPartRequests', 'plmPartRequestCreate', 'plmPartRequestReview',

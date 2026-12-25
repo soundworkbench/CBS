@@ -119,6 +119,19 @@ export {
   SapPlmSyncBatchInputSchema,
 } from './sap-plm-service';
 export {
+  ensureSapRectificationSchema,
+  SAP_RECTIFICATION_DDL_STATEMENTS,
+  SAP_RECTIFICATION_INDEX_NAMES,
+} from './plm/sap-rectification-schema';
+export {
+  scanSapRectifications,
+  listSapRectifications,
+  scheduleSapRectificationScan,
+  nextWeeklyScanDelay,
+  isWeeklyScanAutoEnabled,
+  resetSapRectificationStateForTests,
+} from './plm/sap-rectification-service';
+export {
   listVaultFiles,
   getVaultFileHistory,
   uploadVaultFile,
