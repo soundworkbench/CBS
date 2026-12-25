@@ -292,7 +292,7 @@ describe('CreateProjectWizard (Track A .strict() DTO, Server Template Resync, No
     const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="date"]'));
     expect(inputs.map(input => input.closest('label')?.textContent)).toEqual([
       '任务书评审（立项）', '市场评审（概念）', '研发评审（计划）',
-      'EVT验证评审（开发）', 'DVT交付评审（验证）', '（发布评审）-发布',
+      'EVT验证评审（开发）', 'DVT交付评审（验证）', '发布评审（发布）',
     ]);
     expect(inputs.every(input => !input.required && !input.value)).toBe(true);
     const dates = {
