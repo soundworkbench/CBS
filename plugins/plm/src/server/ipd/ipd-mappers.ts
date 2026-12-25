@@ -1,3 +1,4 @@
+import { currentTemplateName } from '../../shared/ipd/customerFlowTemplate';
 import { resolvePlanLevel } from '../../shared/ipd/planCompletionRate';
 import { criterionPrompt } from './node-criteria';
 import { isReleaseReview } from './release-bom';
@@ -66,7 +67,7 @@ export function normalizeProjectCategory(
 
 export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
   const localEditedFields = Array.from(parseLocalEditedFields(row.local_edited_fields)).sort();
-  const raw = parseJsonObject<{ project?: { category?: unknown; fin?: unknown } }>(row.raw_json);
+  const raw = parseJsonObject<{ project?: { category?: unknown; fin?: unknown; tpl?: unknown } }>(row.raw_json);
   return {
     id: row.id as number | string | undefined,
     weekly: weeklyFromRow(row),
@@ -74,7 +75,7 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
     name: String(row.name ?? ''),
     lineName: String(row.line_name ?? ''),
     templateKey: String(row.template_key ?? ''),
-    templateName: String(row.template_name ?? ''),
+    templateName: currentTemplateName(String(row.template_name ?? raw?.project?.tpl ?? '')),
     source: row.source === 'native' ? 'native' : 'meegle',
     grade: row.grade === 'S' || row.grade === 'B' ? row.grade : 'A',
     planningProductCode:

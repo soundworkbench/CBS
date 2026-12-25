@@ -1,3 +1,4 @@
+import { currentTemplateName as canonicalName } from '../../shared/ipd/customerFlowTemplate';
 import { plmRoles } from '../rbac-policy';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -18,7 +19,7 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { recomputeSummaryParentProgress } from './ipd-engine-service';
-import { templateDeliverables } from './node-deliverables';
+import { templateOutputs } from './node-deliverables';
 import { templateNodeRow } from './ipd-template-node';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 
@@ -186,8 +187,8 @@ export async function rematchLegacyProjectsToTemplate(
 
       // Guard 2: Optional requireTemplateName check to prevent accidentally rematching wrong legacy flow
       if (input.requireTemplateName) {
-        const currentTemplateName = String(project.template_name ?? prevRawJson.tpl ?? '').trim();
-        if (currentTemplateName !== input.requireTemplateName) {
+        const currentTemplateName = String(project.template_name ?? parseJsonObject(prevRawJson.project)?.tpl ?? prevRawJson.tpl ?? '').trim();
+        if (canonicalName(currentTemplateName) !== canonicalName(input.requireTemplateName)) {
           throw new IpdServiceError(
             'PROJECT_TEMPLATE_NAME_MISMATCH',
             409,
@@ -269,7 +270,7 @@ export async function rematchLegacyProjectsToTemplate(
       const newNodePayloads = sortedTemplateNodes.map((n) => {
         const status = deriveRematchedNodeStatus(n, mapping, tracker);
         return templateNodeRow(projectId, n, status, nowIso, {
-          snapshotId: legacySnapshotId, deliverables: templateDeliverables(template, n),
+          snapshotId: legacySnapshotId, ...templateOutputs(template, n),
         });
       });
 
@@ -622,7 +623,7 @@ async function rollbackSingleProjectTemplateRematch(
       const cachedProject = parseJsonObject(rawJson.project);
       const cachedRoadmap = parseJsonObject(rawJson.roadmap);
       const st = rollbackMeta.previousStage || '立项';
-      if (cachedProject) nextRawJson.project = { ...cachedProject, st, tpl: rollbackMeta.previousTemplateName };
+      if (cachedProject) nextRawJson.project = { ...cachedProject, st, tpl: canonicalName(rollbackMeta.previousTemplateName) };
       if (cachedRoadmap) nextRawJson.roadmap = { ...cachedRoadmap, st };
     }
     for (const key of ['templateVersion', 'phases', 'lanes', 'workflowMeta'] as const) {
@@ -638,7 +639,7 @@ async function rollbackSingleProjectTemplateRematch(
     const [updated] = await projCol.model.update(
       {
         template_key: rollbackMeta.previousTemplateKey || null,
-        template_name: rollbackMeta.previousTemplateName || null,
+        template_name: canonicalName(rollbackMeta.previousTemplateName) || null,
         stage: rollbackMeta.previousStage || '立项',
         lock_version: Number(project.lock_version ?? 1) + 1,
         rematch_rollback_json: null,

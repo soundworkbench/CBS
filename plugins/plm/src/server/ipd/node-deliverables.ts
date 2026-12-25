@@ -1,3 +1,4 @@
+import { currentTemplateName } from '../../shared/ipd/customerFlowTemplate';
 import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
 import { isLocalFlowTemplate } from '../../shared/projectStages';
@@ -34,7 +35,7 @@ export function projectTemplateKey(project: Row) {
   const raw = parseJsonObject(project.raw_json);
   const base = parseJsonObject(raw?.project);
   return String(raw?.templateKey ?? base?.templateKey ?? '').trim() ||
-    BUILTIN_IPD_TEMPLATES.find(t => t.name === (project.template_name || base?.tpl))?.templateKey;
+    BUILTIN_IPD_TEMPLATES.find(t => t.name === currentTemplateName(String(project.template_name || base?.tpl)))?.templateKey;
 }
 
 // Former decision titles share the slot of the current one, so pending rounds still archive in place.
@@ -101,6 +102,13 @@ export function templateDeliverables(template: IpdTemplate, node: IpdTemplateNod
   return standard.length ? standard : requiredNames(template, node);
 }
 
+export function templateOutputs(template: IpdTemplate, node: IpdTemplateNode) {
+  const deliverables = templateDeliverables(template, node);
+  const optional = template.deliverables.filter(d => !d.isRequired && d.description?.startsWith(node.code + ' '));
+  const optionalDeliverables = deliverables.filter(name => optional.some(spec => spec.name === name));
+  return { deliverables, optionalDeliverables };
+}
+
 // The node owns the list. The catalog only supplies metadata, even when
 // several activities and reviews in one stage share the same output name.
 export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
@@ -108,7 +116,7 @@ export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
   const node = template?.nodes.find(n => n.nodeKey === row.node_key);
   const outputs = Array.isArray(raw?.deliverables) ? names(raw.deliverables)
     : template && node ? templateDeliverables(template, node) : [];
-  const stage = raw?.preReviewStage ?? node?.preReviewStage;
+  const stage = raw?.preReviewStage ?? node?.preReviewStage ?? node?.phaseLabel;
   const catalog = template?.deliverables.filter(spec => spec.stage === stage) ?? [];
   const code = String(row.code || node?.code || '');
   return outputs.flatMap((name, i) => {
@@ -158,7 +166,8 @@ export function resolveNodeDeliverables(
       addDocument(item.n.trim(), item.r === 1, typeof file === 'string' ? file : '');
     }
   }
-  for (const name of expected) addDocument(name, true);
+  const optional = new Set(names(raw?.optionalDeliverables));
+  for (const name of expected) addDocument(name, !optional.has(name));
   const deliverables = [...byName.values()];
   return { deliverables, ...(deliverables.length ? deliverableProgress(deliverables) : {}) };
 }

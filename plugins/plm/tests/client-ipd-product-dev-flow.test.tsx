@@ -145,7 +145,7 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     expect(legacyTplBtn?.textContent).toContain('7阶段');
     expect(document.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('144 / 144');
     const customer = document.querySelector<HTMLButtonElement>(`[data-testid="wizard-template-${CUSTOMER_FLOW_TEMPLATE_KEY}"]`)!;
-    expect(customer.textContent).toContain('客户定制流程');
+    expect(customer.textContent).toContain('应用开发流程');
     await act(async () => customer.click());
     expect(customer.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector('[data-testid="wizard-enabled-count"]')?.textContent).toContain('8 / 8');

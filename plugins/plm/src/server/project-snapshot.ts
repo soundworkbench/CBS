@@ -1,3 +1,4 @@
+import { currentTemplateName } from '../shared/ipd/customerFlowTemplate';
 import { needsPlanNodes, projectPlans } from './ipd/stage-baseline-service';
 import { resolvePlanLevel } from '../shared/ipd/planCompletionRate';
 import { nodeAttributes, unarchivedNodes } from './workflow-node-query';
@@ -213,7 +214,7 @@ function projectRowToRecord(
         : {}),
       id: workItemId,
       n: String(rawRow.name ?? base?.n ?? workItemId),
-      tpl: String(rawRow.template_name ?? base?.tpl ?? '产品开发流程'),
+      tpl: currentTemplateName(String(rawRow.template_name ?? base?.tpl ?? '产品开发流程')),
       st: String(rawRow.stage ?? base?.st ?? '开发'),
       fin:
         rawRow.status === 'done' || rawRow.status === 'archived'
@@ -408,7 +409,7 @@ export async function buildSnapshotFromDb(
           ], [
             's', 'k', 'n', 'pk', 'st', 'bd', 'g', 't', 'rl', 'ow', 'es', 'ef', 'as', 'af', 'du', 'dl',
             'sp', 'rc', 'rf', 'dv', 'pr', 'nx', 'parentNodeKey', 'isSummary', 'planLevel', 'wbsLevel',
-            'reviewType', 'wbsLinked', 'deliverables', 'predecessors', 'successors', 'archivedOriginalNodeKey',
+            'reviewType', 'wbsLinked', 'deliverables', 'optionalDeliverables', 'predecessors', 'successors', 'archivedOriginalNodeKey',
           ]),
         }),
     view === 'full' ? reviewApprovals(db) : undefined,

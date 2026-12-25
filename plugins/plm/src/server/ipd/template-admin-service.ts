@@ -1,7 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  IpdAutoCheckRuleSchema, IpdDeliverableArtifactKindSchema, IpdNodeTypeSchema, IpdPhaseKeySchema,
+  IpdAutoCheckRuleSchema, IpdDeliverableArtifactKindSchema, IpdDeliverableStageSchema, IpdNodeTypeSchema, IpdPhaseKeySchema,
   IpdPreReviewCheckModeSchema, IpdPreReviewStageSchema, IpdProjectGradeSchema, IpdSwimlaneKeySchema,
   type IpdTemplate,
 } from '../../shared/ipd/types';
@@ -31,7 +31,7 @@ const node = z.object({
 }).strict();
 const deliverable = z.object({
   deliveryTiming: z.enum(['pre_review_required', 'post_review_auto_archive']).optional(),
-  key, stage: IpdPreReviewStageSchema, sortOrder: order, name: label, isRequired: z.boolean(),
+  key, stage: IpdDeliverableStageSchema, sortOrder: order, name: label, isRequired: z.boolean(),
   description: text.nullish(), suggestedArtifactKind: IpdDeliverableArtifactKindSchema, autoRule: IpdAutoCheckRuleSchema.optional(),
 }).strict();
 const criterion = z.object({

@@ -1,7 +1,8 @@
+import { PROJECT_MILESTONES } from '../../shared/ipd/projectMilestones';
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { projectScope } from '../project-scope';
 import { recomputeSummaryParentProgress } from './workflow-node-service';
-import { templateDeliverables } from './node-deliverables';
+import { templateOutputs } from './node-deliverables';
 import { indexTemplateCriteria } from './node-criteria';
 import { templateNodeRow } from './ipd-template-node';
 import { randomUUID } from 'node:crypto';
@@ -15,7 +16,7 @@ import {
   requireCollection, runInTransaction, toPlainRow,
 } from './ipd-error';
 import { mapAuditRow, mapProjectRow, mapWorkflowNodeRow } from './ipd-mappers';
-import { loadIpdTemplate, tailorTemplateNodesForGrade } from './pmo-prereview-seed';
+import { DEFAULT_IPD_TEMPLATE_KEY, loadIpdTemplate, tailorTemplateNodesForGrade } from './pmo-prereview-seed';
 
 export interface CreateNativeProjectResult {
   project: IpdProjectRecord;
@@ -105,10 +106,28 @@ export async function createNativeProject(
       input.tailoredOutNodeKeys ?? [],
     );
 
-    const outputs = tailoredNodes.map(n => templateDeliverables(template, n));
+    const outputs = tailoredNodes.map(n => templateOutputs(template, n));
     const milestoneEnds = new Map(Object.entries(input.milestonePlannedEnds ?? {}));
+    const active = tailoredNodes.filter(n => !n.isTailoredOut && !n.isSummary);
+    const byKey = new Map(active.map(node => [node.nodeKey, node]));
+    const lastPhase = template.phases.at(-1)?.key;
+    let releaseDate: string | undefined;
+    for (const key of milestoneEnds.keys()) {
+      const node = byKey.get(key);
+      // The legacy seven-phase wizard can submit the standard six dates even though its gate IDs differ.
+      if (!node && template.templateKey === DEFAULT_IPD_TEMPLATE_KEY && Object.hasOwn(PROJECT_MILESTONES, key)) {
+        milestoneEnds.delete(key);
+        continue;
+      }
+      if (!node || (node.nodeType !== 'gate' && active.some(n => n.phaseKey === node.phaseKey && n.order > node.order))) {
+        throw new IpdServiceError('INVALID_INPUT', 400, '里程碑须为当前模板的有效评审或阶段末节点');
+      }
+    }
+    for (const node of active) {
+      if (node.phaseKey === lastPhase && milestoneEnds.has(node.nodeKey)) releaseDate = milestoneEnds.get(node.nodeKey);
+    }
     const activeDeliverablesTotal = tailoredNodes.reduce(
-      (sum, n, i) => sum + (n.isTailoredOut ? 0 : outputs[i].length), 0,
+      (sum, n, i) => sum + (n.isTailoredOut ? 0 : outputs[i].deliverables.length - outputs[i].optionalDeliverables.length), 0,
     );
 
     const nowDate = new Date();
@@ -133,7 +152,7 @@ export async function createNativeProject(
           project_category: projectCategory,
           is_key_project: isKeyProject,
           is_test: false,
-          planned_release_date: input.plannedReleaseDate ?? milestoneEnds.get('node_6_15') ?? null,
+          planned_release_date: input.plannedReleaseDate ?? releaseDate ?? null,
           overdue_days: 0,
           missing_deliverables_count: activeDeliverablesTotal,
           data_source: 'native',
@@ -166,11 +185,11 @@ export async function createNativeProject(
 
     let startedFirst = false;
     const nodePayloads = tailoredNodes.map((n, i) => {
-      const isInitialActive = !n.isTailoredOut && !startedFirst;
+      const isInitialActive = !n.isTailoredOut && !n.isSummary && !startedFirst;
       if (isInitialActive) startedFirst = true;
       return templateNodeRow(workItemId, n, isInitialActive ? 'in_progress' : 'not_started',
         nowDate.toISOString().slice(0, 10), {
-          tailoredOut: n.isTailoredOut, deliverables: outputs[i], plannedEnd: milestoneEnds.get(n.nodeKey),
+          tailoredOut: n.isTailoredOut, ...outputs[i], plannedEnd: milestoneEnds.get(n.nodeKey),
         });
     });
 

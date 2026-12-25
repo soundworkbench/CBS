@@ -5,7 +5,7 @@ export function templateNodeRow(
   n: IpdTemplateNode,
   status: IpdNodeStatus,
   nowIso: string,
-  options: { tailoredOut?: boolean; deliverables: string[]; snapshotId?: string; plannedEnd?: string },
+  options: { tailoredOut?: boolean; deliverables: string[]; optionalDeliverables: string[]; snapshotId?: string; plannedEnd?: string },
 ) {
   return {
     project_work_item_id: projectId,
@@ -27,7 +27,7 @@ export function templateNodeRow(
     actual_end: status === 'done' ? nowIso : null,
     delay_days: 0,
     progress_done: 0,
-    progress_total: options.deliverables.length,
+    progress_total: options.deliverables.length - options.optionalDeliverables.length,
     lock_version: 1,
     parent_node_key: n.parentNodeKey ?? null,
     is_summary: Boolean(n.isSummary),
@@ -51,6 +51,7 @@ export function templateNodeRow(
       reviewType: n.reviewType ?? null,
       durationDays: n.durationDays ?? null,
       deliverables: options.deliverables,
+      ...(options.optionalDeliverables.length > 0 && { optionalDeliverables: options.optionalDeliverables }),
       ...(n.deliverableFormats && { deliverableFormats: n.deliverableFormats }),
       ...(options.snapshotId && { rematchedFromSnapshotId: options.snapshotId }),
     },

@@ -1,20 +1,22 @@
 import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
 import type { Database } from '@nocobase/database';
 import {
-  CUSTOMER_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE_KEY,
+  CUSTOMER_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_NAME,
+  TREND_DEV_FLOW_TEMPLATE_KEY, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
+  PRE_RESEARCH_FLOW_TEMPLATE, PRE_RESEARCH_FLOW_TEMPLATE_KEY,
   SOFTWARE_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE_KEY, CBB_FLOW_TEMPLATE, CBB_FLOW_TEMPLATE_KEY,
   PRODUCT_DEV_FLOW_DELIVERABLES,
   PRODUCT_DEV_FLOW_NODES,
   PRODUCT_DEV_FLOW_PHASES,
   PRODUCT_DEV_FLOW_TEMPLATE_KEY,
   PRODUCT_DEV_FLOW_TEMPLATE_NAME,
-  PRODUCT_DEV_FLOW_TEMPLATE_VERSION,
+  PRODUCT_DEV_FLOW_TEMPLATE_VERSION, currentTemplateName, LEGACY_CUSTOMER_FLOW_NAME,
   type IpdProjectGrade,
   type IpdTemplate,
   type IpdTemplateNode,
 } from '../../shared/ipd/index';
 import { isPostgresDb } from '../sap-plm-service';
-import { requireCollection, toPlainRow } from './ipd-error';
+import { requireCollection, runInTransaction, toPlainRow } from './ipd-error';
 import {
   PMO_ACTIVE_PREREVIEW_GATES,
   PMO_DEV_GUARDRAILS,
@@ -38,7 +40,9 @@ export {
   PRODUCT_DEV_FLOW_TEMPLATE_NAME,
   PRODUCT_DEV_FLOW_PHASES,
   PRODUCT_DEV_FLOW_NODES,
-  CUSTOMER_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE_KEY,
+  CUSTOMER_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_NAME,
+  TREND_DEV_FLOW_TEMPLATE_KEY, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY,
+  PRE_RESEARCH_FLOW_TEMPLATE, PRE_RESEARCH_FLOW_TEMPLATE_KEY,
   SOFTWARE_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE_KEY, CBB_FLOW_TEMPLATE, CBB_FLOW_TEMPLATE_KEY,
   PRODUCT_DEV_FLOW_DELIVERABLES,
 };
@@ -51,7 +55,9 @@ export const defaultInitiators = {
 
 // Apply defaults to old seed rows without overwriting a manager's explicit timing.
 export function reviewDefaults(template: IpdTemplate): IpdTemplate {
-  const decisions = new Set(template.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY
+  const productFlow = [PRODUCT_DEV_FLOW_TEMPLATE_KEY, TREND_DEV_FLOW_TEMPLATE_KEY,
+    PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY].includes(template.templateKey);
+  const decisions = new Set(productFlow
     ? template.nodes.filter(n => n.nodeType === 'gate').flatMap(n =>
       (n.deliverables ?? []).filter(name => /评审(?:决议|(?:通过)?结论)$/.test(name)))
     : []);
@@ -80,6 +86,32 @@ export const PRODUCT_DEV_FLOW_TEMPLATE: IpdTemplate = reviewDefaults({
   guardrails: [...PMO_DEV_GUARDRAILS],
 });
 
+function productVariant(templateKey: string, name: string, firstPhase: 'concept' | 'plan'): IpdTemplate {
+  const source = PRODUCT_DEV_FLOW_TEMPLATE;
+  const phases = source.phases.slice(source.phases.findIndex(p => p.key === firstPhase))
+    .map((phase, i) => ({ ...phase, order: i + 1 }));
+  const nodes = source.nodes.filter(n => phases.some(p => p.key === n.phaseKey));
+  const keys = new Set(nodes.map(n => n.nodeKey));
+  const retained = (key: string) => keys.has(key);
+  const omitted = new Set(firstPhase === 'plan' ? ['立项', '需求'] : ['立项']);
+  return reviewDefaults({
+    ...source, templateKey, name, phases,
+    nodes: nodes.map((node, i) => ({
+      ...node, order: i + 1,
+      predecessors: node.predecessors.filter(retained), successors: node.successors.filter(retained),
+    })),
+    deliverables: source.deliverables.filter(d => !omitted.has(d.stage)),
+    criteria: source.criteria.filter(c => !omitted.has(c.stage)).map(c =>
+      c.crossStageRef && omitted.has(c.crossStageRef.split(':')[0]) ? { ...c, crossStageRef: undefined } : c),
+    guardrails: source.guardrails.filter(g => g.applicableStages.some(stage => !omitted.has(stage))),
+  });
+}
+
+export const TREND_DEV_FLOW_TEMPLATE = productVariant(TREND_DEV_FLOW_TEMPLATE_KEY, '趋势开发流程', 'concept');
+export const PRODUCT_IMPROVEMENT_FLOW_TEMPLATE = productVariant(
+  PRODUCT_IMPROVEMENT_FLOW_TEMPLATE_KEY, '产品改进流程', 'plan',
+);
+
 export const DEFAULT_IPD_PDP_TEMPLATE: IpdTemplate = {
   templateKey: DEFAULT_IPD_TEMPLATE_KEY,
   name: '标准研发流程（旧7阶段）',
@@ -100,6 +132,9 @@ export const BUILTIN_IPD_TEMPLATES: readonly IpdTemplate[] = [
   CUSTOMER_FLOW_TEMPLATE,
   SOFTWARE_FLOW_TEMPLATE,
   CBB_FLOW_TEMPLATE,
+  TREND_DEV_FLOW_TEMPLATE,
+  PRODUCT_IMPROVEMENT_FLOW_TEMPLATE,
+  PRE_RESEARCH_FLOW_TEMPLATE,
 ];
 
 export interface TailoredTemplateNode extends IpdTemplateNode {
@@ -244,6 +279,17 @@ export async function seedIpdTemplatesAndPreReview(
     insertedTemplates += 1;
   }
 
+  if (templateKeys.includes(CUSTOMER_FLOW_TEMPLATE_KEY)) {
+    await runInTransaction(db, async transaction => {
+      await tplCol.model.update({ name: CUSTOMER_FLOW_TEMPLATE_NAME }, {
+        where: { template_key: CUSTOMER_FLOW_TEMPLATE_KEY, name: LEGACY_CUSTOMER_FLOW_NAME }, transaction,
+      });
+      await db.getCollection('rd_projects')?.model.update({ template_name: CUSTOMER_FLOW_TEMPLATE_NAME }, {
+        where: { template_name: LEGACY_CUSTOMER_FLOW_NAME }, transaction,
+      });
+    });
+  }
+
   return {
     insertedTemplates,
     skippedTemplates,
@@ -275,7 +321,8 @@ function isLegacySixStageSeed(phases: unknown): boolean {
 }
 
 export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEFAULT_IPD_TEMPLATE_KEY): IpdTemplate {
-  const templateKey = String(plain.template_key ?? fallbackKey);
+  const templateKey = String(plain.template_key ??
+    (currentTemplateName(String(plain.name)) === CUSTOMER_FLOW_TEMPLATE_NAME ? CUSTOMER_FLOW_TEMPLATE_KEY : fallbackKey));
   const defaults = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? DEFAULT_IPD_PDP_TEMPLATE;
   // Seed rows store a bare list. Managed rows also carry the threshold and edit revision.
   const rules = plain.guardrails_json as IpdTemplate['guardrails'] | Pick<IpdTemplate,
@@ -292,7 +339,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
   return reviewDefaults(upgradeReviewTemplate({
     templateKey,
     reviewInitiatorPolicy: managed?.reviewInitiatorPolicy,
-    name: String(plain.name ?? defaults.name),
+    name: currentTemplateName(String(plain.name ?? defaults.name)),
     category: plain.category === 'TDP' ? 'TDP' : 'PDP',
     version: String(plain.version ?? defaults.version),
     isActive: plain.is_active !== false,

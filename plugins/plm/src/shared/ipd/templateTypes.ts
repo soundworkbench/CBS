@@ -1,5 +1,5 @@
 import type {
-  IpdAutoCheckRule, IpdDeliverableArtifactKind, IpdNodeType, IpdPhaseKey,
+  IpdAutoCheckRule, IpdDeliverableArtifactKind, IpdDeliverableStage, IpdNodeType, IpdPhaseKey,
   IpdPreReviewCriterionTemplate, IpdPreReviewStage, IpdProjectGrade, IpdSwimlaneKey,
 } from './types';
 
@@ -28,7 +28,7 @@ export interface IpdTemplateDeliverableSpec {
   allowedExtensions?: string[];
   deliveryTiming?: DeliveryTiming;
   key: string;
-  stage: IpdPreReviewStage;
+  stage: IpdDeliverableStage;
   sortOrder: number;
   name: string;
   isRequired: boolean;
