@@ -177,12 +177,16 @@ function countClientPatterns(file, text) {
   return counts;
 }
 
+export function isUiDriftFile(file) {
+  return CLIENT_FILE_RE.test(file) && !IGNORED_TEST_RE.test(file);
+}
+
 /**
  * Inspects a single client source file for UI drift anti-patterns.
  * Returns an array of structured violation objects: { rule, file, message }.
  */
 export function checkUiDriftFile(file, text, baseline = uiDriftBaseline) {
-  if (!CLIENT_FILE_RE.test(file) || IGNORED_TEST_RE.test(file)) return [];
+  if (!isUiDriftFile(file)) return [];
   const violations = [];
   const cleaned = stripComments(text);
 
@@ -265,7 +269,7 @@ export function checkUiDriftRepo(repoRoot = root, baseline = uiDriftBaseline) {
 
   const violations = [];
   for (const file of files) {
-    if (!CLIENT_FILE_RE.test(file) || IGNORED_TEST_RE.test(file)) continue;
+    if (!isUiDriftFile(file)) continue;
     const abs = resolve(repoRoot, file);
     if (!existsSync(abs)) continue;
     const text = readFileSync(abs, 'utf8');

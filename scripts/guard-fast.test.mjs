@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, staleBaselineErrors, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, scanGuardSources, staleBaselineErrors, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
 import { cbsBaseline, cbsFindings, checkCbsGovernance } from './cbs-governance.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { limits } from './plugin-archive.mjs';
@@ -8,6 +11,89 @@ import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
 const file = 'plugins/plm/src/Page.tsx';
 const crmSchema = 'plugins/crm/src/server/collections.ts';
+
+function cacheFixture(t) {
+  const repoRoot = mkdtempSync(join(tmpdir(), 'guard-cache-'));
+  t.after(() => rmSync(repoRoot, { recursive: true, force: true }));
+  const path = join(repoRoot, 'cache.json');
+  function write(name, text) {
+    const target = join(repoRoot, name);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, text);
+  }
+  write('scripts/guard-fast.mjs', '// guard');
+  write('scripts/cbs-governance.mjs', '// rule');
+  write('scripts/ui-guard-baseline.json', '{}');
+  const scan = (files, options) => scanGuardSources(files, { repoRoot, path, ci: '', args: [], ...options });
+  return { write, scan, path, repoRoot };
+}
+
+test('cached results preserve every source and UI finding, order, path and content', t => {
+  const { write, scan, path, repoRoot } = cacheFixture(t);
+  const panel = 'plugins/crm/src/client/Sample.tsx';
+  const text = 'export const fixture = <select style={{color:"#abc"}} />;';
+  write(panel, text);
+  write(crmSchema, "defineCollection({ name: 'crm_allowlist' })");
+  const files = ['? ' + panel, 'H ' + crmSchema];
+  const cold = scan(files, { args: ['--no-cache'] });
+  assert.deepEqual(cold.errors.slice(0, 2), [panel + ': hex-color', panel + ': native-select']);
+  assert.match(cold.errors.at(-1), /wheel-reinvention\/table/);
+  assert.match(cold.drift[0], /ui-drift\/bare-select/);
+  assert.deepEqual(scan(files), cold);
+  assert.deepEqual(scan(files), { ...cold, hits: 2 });
+  assert.ok(!readFileSync(path, 'utf8').includes('export const fixture'));
+  for (const options of [{ ci: 'true' }, { args: ['--no-cache'] }]) {
+    // An attempt to read or write this directory as a cache file would throw.
+    assert.deepEqual(scan(files, { ...options, path: repoRoot }), cold);
+    assert.deepEqual(scan(files, options), cold);
+  }
+  write('example.txt', text);
+  write(panel, 'export const fixture = <Select />;');
+  files.push('H example.txt');
+  const changed = scan(files);
+  assert.deepEqual(changed, { errors: cold.errors.slice(-1), drift: [], hits: 1 });
+  assert.deepEqual(scan(files), { ...changed, hits: 3 });
+  assert.deepEqual(scan(files, { ci: 'true' }), { ...changed, hits: 0 });
+});
+
+test('changing a script, baseline or chart token declaration invalidates all entries', t => {
+  const { write, scan, path } = cacheFixture(t);
+  const files = ['H first.txt', '? second.txt'];
+  write('first.txt', 'first');
+  write('second.txt', 'second');
+  assert.equal(scan(files).hits, 0);
+  for (const input of ['scripts/guard-fast.mjs', 'scripts/cbs-governance.mjs', 'scripts/ui-guard-baseline.json',
+    'scripts/ui-drift-baseline.json', 'packages/workbench-kit/src/theme.css']) {
+    assert.equal(scan(files).hits, 2);
+    write(input, '{ "changed": true }');
+    assert.equal(scan(files).hits, 0, input);
+  }
+  const data = JSON.parse(readFileSync(path, 'utf8'));
+  data.entries['first.txt'].rules.push('unexpected');
+  writeFileSync(path, JSON.stringify(data));
+  assert.deepEqual(scan(files), { errors: [], drift: [], hits: 0 });
+});
+
+test('only unreadable untracked dot files tolerate access denial, even on a warm cache', t => {
+  const { write, scan } = cacheFixture(t);
+  const files = ['? .bash_profile', 'H ' + file];
+  write('.bash_profile', 'placeholder');
+  write(file, '<select />');
+  const cold = scan(files);
+  assert.deepEqual(cold.errors, [file + ': native-select']);
+  const denied = Object.assign(new Error('denied'), { code: 'EACCES' });
+  const read = path => {
+    if (path.endsWith('.bash_profile') || path.endsWith('ordinary.txt')) throw denied;
+    return readFileSync(path);
+  };
+  assert.deepEqual(scan(files, { read }), { ...cold, hits: 1 });
+  assert.deepEqual(scan(files, { read, ci: 'true' }), cold);
+  for (const tagged of ['H .bash_profile', '? ordinary.txt', 'H ordinary.txt']) {
+    assert.throws(() => scan([tagged], { read }), denied);
+  }
+  const failure = Object.assign(new Error('read failure'), { code: 'EIO' });
+  assert.throws(() => scan(files, { read: () => { throw failure; } }), failure);
+});
 
 test('current repository passes the guard with at most eight legacy tables and one Select stylesheet', () => {
   const tables = Object.values(wheelBaseline.tables).flatMap(entries => Object.keys(entries));
