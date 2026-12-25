@@ -423,6 +423,18 @@ export function resolveDomainBlueprintMeta({ id, systemBlueprint }: WorkbenchDom
   return { route: systemBlueprint.route ?? '/blueprint/' + encodeURIComponent(id), label: systemBlueprint.label ?? '系统蓝图' };
 }
 
+export function studioOrigin(value: unknown, allowLoopbackHttp: boolean): string | null {
+  if (typeof value !== 'string' || !/^https?:\/\/[^\s/?#@\\%]+\/*$/i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' ||
+      (allowLoopbackHttp && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/*$/i.test(value))) return url.origin;
+  } catch {
+    // Invalid hosts and ports disable the optional integration.
+  }
+  return null;
+}
+
 export function parseBootstrapPayload(value: unknown): ShellBootstrap {
   if (!isPlainObject(value)) fail('Expected object');
   const viewerKey = parseTrimmedString(value.viewerKey, 1, Infinity);
@@ -442,6 +454,11 @@ export function parseBootstrapPayload(value: unknown): ShellBootstrap {
     : defaultLandingPath === '/';
   if (!validLanding) fail('Invalid defaultLandingPath');
   const out: ShellBootstrap = { viewerKey, domains, defaultLandingPath, preferences, pending };
+  if (value.designStudio !== undefined) {
+    const studio = value.designStudio;
+    const origin = isPlainObject(studio) && studio.enabled === true ? studioOrigin(studio.origin, true) : null;
+    out.designStudio = { enabled: origin !== null, origin };
+  }
   if (roles !== undefined) out.roles = roles;
   if (roleLandingPath !== undefined) out.roleLandingPath = roleLandingPath;
   return out;

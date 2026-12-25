@@ -271,6 +271,7 @@ export interface ShellPreferences {
 export interface ShellBootstrap {
   viewerKey?: string;
   roles?: string[];
+  designStudio?: { enabled: boolean; origin: string | null };
   domains: WorkbenchDomain[];
   defaultLandingPath: string;
   roleLandingPath?: string;

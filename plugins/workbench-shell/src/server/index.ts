@@ -13,6 +13,7 @@ export { LocalAttachmentStorage, ThumbnailCachePipeline, MCP_DOMAIN_COVERAGE_MAN
 import { EXCEPTIONS } from './admin-drift';
 import { GOVERNANCE, registerAdminCenter, syncGovernance } from './admin-center';
 import { registerMcp } from './plugin';
+import { internalStudioActions, registerDesignStudio } from './design-studio';
 import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './mcp-keys';
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
@@ -344,6 +345,8 @@ export class WorkbenchShellPlugin extends Plugin {
       return next();
     };
     const pendingFor = createPendingReader(this.db, registry);
+    const db = this.db as unknown as McpDatabase;
+    const studio = registerDesignStudio(this.app, db);
     const actions = {
       bootstrap: action('GET', async (ctx, id, roles, domains): Promise<ShellBootstrap> => {
         const [resolvedDomains, row, pending] = await Promise.all([
@@ -355,7 +358,7 @@ export class WorkbenchShellPlugin extends Plugin {
         const blueprintIds = isDesignSystemViewer(roles) ? undefined
           : new Set(serverBlueprintRegistry(this.app).listSummaries().map(({ id: bpId }) => bpId));
         return {
-          viewerKey: id, roles,
+          viewerKey: id, roles, designStudio: studio.bootstrap,
           domains: resolvedDomains.map(domain => toPublicDomain(domain, blueprintIds)),
           defaultLandingPath: landingPath(resolvedDomains, roles, prefs),
           roleLandingPath: landingPath(resolvedDomains, roles, { ...prefs, defaultHome: null }),
@@ -422,18 +425,17 @@ export class WorkbenchShellPlugin extends Plugin {
       if (ctx.action?.resourceName?.split('.').some(name => privateMcpCollections.has(name))) {
         ctx.throw(403, 'Use the scoped MCP actions');
       }
-      if (ctx.action?.resourceName === RESOURCE && !['runtimeConfig', 'mcp'].includes(ctx.action.actionName ?? '')) {
+      if (ctx.action?.resourceName === RESOURCE && !['runtimeConfig', 'mcp', ...internalStudioActions].includes(ctx.action.actionName ?? '')) {
         authenticatedUserId(ctx);
         await recoverStaleRoleHeader(ctx, readGrants);
       }
       return next();
     }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
     const loggedInActions = Object.keys(actions).filter((name) => name !== 'runtimeConfig');
-    const db = this.db as unknown as McpDatabase;
     const allActions: Record<string, Handler> = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
       ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db),
       ...registerBlueprints(this.app, db, (roles, ids) => visibleBlueprintIds(registry.getSnapshot(), roles, ids)),
-      ...registerFeedback(this.app, db), ...registerPlatformConfigs(this.app, db) };
+      ...registerFeedback(this.app, db), ...registerPlatformConfigs(this.app, db), ...studio.actions };
     // Restrict the dedicated key even on actions that don't require a session identity.
     for (const [name, handler] of Object.entries(allActions)) {
       if (name === 'notificationsDispatchDue') continue;
