@@ -314,6 +314,8 @@ describe('Project soft-delete & recycle bin UI (Item #1359 Batch 2)', () => {
 
     await screen.findByText('已删飞书项目');
     expect(screen.getByText('已删本地项目')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: '产品线' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: '阶段' })).toBeTruthy();
     expect(screen.getByText('回收站中的项目将永久保留，不提供物理彻底删除，可随时一键恢复。')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /彻底删除|永久删除/ })).toBeNull();
 

@@ -164,7 +164,8 @@ export function ProjectRecycleBinDrawer({
                 <TableRow>
                   <TableHead scope="col">项目名称</TableHead>
                   <TableHead scope="col">来源</TableHead>
-                  <TableHead scope="col">产品线 / 阶段</TableHead>
+                  <TableHead scope="col">产品线</TableHead>
+                  <TableHead scope="col">阶段</TableHead>
                   <TableHead scope="col">删除人</TableHead>
                   <TableHead scope="col">删除时间</TableHead>
                   <TableHead scope="col" align="right">操作</TableHead>
@@ -186,7 +187,12 @@ export function ProjectRecycleBinDrawer({
                       </TableCell>
                       <TableCell>
                         <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
-                          {[item.line_name || '未分线', item.stage || '—'].join(' · ')}
+                          {item.line_name || '未分线'}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
+                          {item.stage || '—'}
                         </span>
                       </TableCell>
                       <TableCell>
@@ -216,7 +222,7 @@ export function ProjectRecycleBinDrawer({
                   );
                 }) : (
                   <TableRow>
-                    <TableCell colSpan={6} className="sw-table-empty">
+                    <TableCell colSpan={7} className="sw-table-empty">
                       <EmptyState title="回收站为空" />
                     </TableCell>
                   </TableRow>
