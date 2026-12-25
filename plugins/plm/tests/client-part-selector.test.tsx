@@ -175,7 +175,9 @@ describe('dual-source panel', () => {
     fireEvent.click(within(dialog).getByRole('switch', { name: '仅看差异项' }));
     expect(within(dialog).queryByRole('rowheader', { name: '标称容值' })).toBeNull();
     expect(within(dialog).getByRole('rowheader', { name: '封装' }).closest('tr')?.dataset.different).toBe('true');
-    fireEvent.click(dialog);
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]');
+    expect(overlay).toBeTruthy();
+    fireEvent.click(overlay!);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(confirmDiscard).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(compare);
@@ -200,7 +202,8 @@ describe('part detail and external import', () => {
     render(<PartDetailPage api={api} sapCode={part.sapCode} />);
     const specs = within(await screen.findByRole('tabpanel'));
     for (const { label, value } of extra) {
-      expect(specs.getByText(label).nextElementSibling?.textContent).toBe(value);
+      const labelCell = specs.getByText(label).closest('[role="gridcell"]') ?? specs.getByText(label);
+      expect(labelCell.nextElementSibling?.textContent).toBe(value);
       expect(specs.queryByRole('checkbox', { name: label })).toBeNull();
     }
     fireEvent.click(specs.getByRole('checkbox', { name: '封装形式' }));

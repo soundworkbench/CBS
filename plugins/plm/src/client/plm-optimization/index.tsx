@@ -2,6 +2,12 @@ import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   CollectionView,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   type CollectionColumnOption,
   type CollectionFilterDef,
   type CollectionFilterValues,
@@ -13,7 +19,6 @@ import { BOM_SUBSTITUTE_WRITE_ROLES } from '../../shared/bom-substitute';
 import { useWorkbenchCapabilities, useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { requestAction } from '../api/workbenchApi';
-import { Overlay } from '../ui/Overlay';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useViewer } from '../viewer';
 
@@ -107,49 +112,44 @@ function GovernanceDrawer({ row, client, financial, close, saved }: {
       setBusy(false);
     }
   }
-  return <Overlay drawer aria-label={title} onRequestClose={close} canClose={() => !busy}
-    style={{position:'fixed',inset:0,display:'flex',justifyContent:'flex-end',background:'var(--sw-scrim, rgb(0 0 0 / 35%))'}}>
-    <section style={{width:'min(580px,100%)',display:'flex',flexDirection:'column',overflow:'hidden',background:'var(--sw-surface)',color:'var(--sw-text)'}}>
-      <header
-        className="cs-sheet-head"
-        data-sheet-header-variant="ghost-b"
-        style={{display:'flex',flexDirection:'column',gap:6,padding:'14px 20px',borderBottom:'1px solid var(--border, var(--sw-border))'}}
+  return <Dialog open onOpenChange={(next) => { if (!next && !busy) close(); }}>
+    <DialogContent
+      aria-label={title}
+      showCloseButton={false}
+      style={{ maxWidth: 'min(580px, 94vw)', width: '94vw', maxHeight: '86vh', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}
+    >
+      <DialogHeader
+        style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '14px 20px', borderBottom: '1px solid var(--border, var(--sw-border))' }}
       >
-        <div
-          className="cs-sheet-head-top"
-          data-sheet-header-row="controls"
-          style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}
-        >
-          <div className="cs-sheet-sub" title={drawerSubtitle} style={{fontSize:12,color:'var(--muted-foreground, var(--sw-muted-text))'}}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <DialogDescription style={{ margin: 0, fontSize: 12, color: 'var(--muted-foreground, var(--sw-muted-text))' }}>
             {drawerSubtitle}
-          </div>
-          <div className="cs-sheet-head-controls" style={{display:'inline-flex',alignItems:'center',gap:6,flexShrink:0}}>
-            <button
-              type="button"
-              className="cs-sheet-close-btn"
-              aria-label="关闭"
-              disabled={busy}
-              onClick={close}
-              style={{width:28,height:28,padding:0,border:0,borderRadius:6,background:'transparent',color:'var(--muted-foreground, var(--sw-muted-text))',display:'inline-flex',alignItems:'center',justifyContent:'center',cursor:'pointer'}}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="15" height="15" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-          </div>
+          </DialogDescription>
+          <button
+            type="button"
+            className="cs-sheet-close-btn"
+            aria-label="关闭"
+            disabled={busy}
+            onClick={close}
+            style={{ width: 28, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: 'var(--muted-foreground, var(--sw-muted-text))', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="15" height="15" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
         </div>
-        <h2 className="cs-sheet-title" style={{margin:0,width:'100%',fontSize:16,fontWeight:600,lineHeight:1.35}}>
+        <DialogTitle style={{ margin: 0, width: '100%', fontSize: 16, fontWeight: 600, lineHeight: 1.35 }}>
           {drawerHeading}
-        </h2>
-      </header>
-      <div style={{flex:1,overflow:'auto',padding:'16px 20px'}}>
+        </DialogTitle>
+      </DialogHeader>
+      <div style={{ flex: 1, overflow: 'auto', padding: '16px 20px' }}>
       {stock ? <>
         <p>{row.sap_code} · {row.name} · 可用 {row.unrestricted_qty}</p>
         <p>选择同规格在用 BOM 行，按 1∶1 建立局部替代关系。SAP 原始清单与库存保持不变。</p>
         {targets.loading && <p role="status">正在核对 BOM…</p>}
         {targets.error && <p role="alert">{targets.error}</p>}
         {targets.data?.items.length === 0 && <p>暂无可替代的在用 BOM 行。</p>}
-        {targets.data?.items.map(t => <label key={t.bom_row_id} style={{display:'block',paddingBlock:12}}>
+        {targets.data?.items.map(t => <label key={t.bom_row_id} style={{ display: 'block', paddingBlock: 12 }}>
           <input type="radio" name="target" disabled={busy} checked={selection===t.bom_row_id}
             onChange={() => select(t.bom_row_id)} /> {t.parent} / 行 {t.bom_row_id} · {t.component} {t.name}
           <div>工厂 {t.plant || '—'} · 用量 {t.qty}</div>
@@ -160,19 +160,21 @@ function GovernanceDrawer({ row, client, financial, close, saved }: {
       </> : <>
         <p>{row.category} · {row.spec}</p>
         <p>选中一项作为优选，其余标记为慎用。</p>
-        {row.members.map(m => <label key={m.sap_code} style={{display:'block',paddingBlock:12}}>
+        {row.members.map(m => <label key={m.sap_code} style={{ display: 'block', paddingBlock: 12 }}>
           <input type="radio" name="preferred" checked={selection===m.sap_code} onChange={() => select(m.sap_code)}
             disabled={busy || ['NRND','Obsolete','LastTimeBuy'].includes(m.lifecycle)} />
           {' '}{m.sap_code} · {m.name} · {formatLifecycle(m.lifecycle)}{m.decision ? ` · ${formatDecision(m.decision)}` : ''}
         </label>)}
       </>}
       {error && <p role="alert">{error}</p>}
-      {edit && <Button disabled={busy || !selection || (stock && !target)} onClick={submit}>
-        {busy ? '正在保存…' : stock ? '确认替代' : '确认优选'}
-      </Button>}
       </div>
-    </section>
-  </Overlay>;
+      {edit && <DialogFooter style={{ padding: '12px 20px', borderTop: '1px solid var(--border, var(--sw-border))' }}>
+        <Button disabled={busy || !selection || (stock && !target)} onClick={submit}>
+          {busy ? '正在保存…' : stock ? '确认替代' : '确认优选'}
+        </Button>
+      </DialogFooter>}
+    </DialogContent>
+  </Dialog>;
 }
 
 function Panel({ mode, client, canView }: Props & { canView: boolean }) {

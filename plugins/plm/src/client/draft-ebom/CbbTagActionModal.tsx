@@ -1,8 +1,16 @@
 import { errorText } from '../api/feedback';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@soundworkbench/workbench-kit';
 import { Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import { Overlay } from '../ui/Overlay';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Check, Download, Tag, X } from 'lucide-react';
 import {
   CBB_REUSE_GRADES,
@@ -15,8 +23,6 @@ import { useDraftEbomApi, type DraftEbomApiClient } from './draftEbomApi';
 import {
   DRAFT_EBOM_TOKENS,
   INPUT_STYLE,
-  MODAL_BOX_STYLE,
-  MODAL_OVERLAY_STYLE,
   NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
   SECONDARY_BTN_STYLE,
@@ -99,6 +105,10 @@ export function CbbTagActionModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [exportedPayload, setExportedPayload] = useState<CbbPlanningExportPayload | null>(null);
+
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -227,17 +237,30 @@ export function CbbTagActionModal({
   };
 
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(busy || exporting)} protectChanges
-      aria-label="CBB 物料认领与复用打标"
-      data-cbb-tag-modal="true"
-      style={MODAL_OVERLAY_STYLE}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !(busy || exporting)) onClose();
+      }}
     >
-      <div style={{ ...MODAL_BOX_STYLE, maxWidth: 680 }}>
-        {/* Header */}
-        <div
+      <DialogContent
+        aria-label="CBB 物料认领与复用打标"
+        showCloseButton={false}
+        data-cbb-tag-modal="true"
+        style={{
+          maxWidth: 'min(680px, 96vw)',
+          width: '96vw',
+          maxHeight: '88vh',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: 0,
+          overflow: 'hidden',
+        }}
+      >
+        <DialogHeader
           style={{
             display: 'flex',
+            flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '14px 18px',
@@ -247,29 +270,30 @@ export function CbbTagActionModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Tag size={16} color={DRAFT_EBOM_TOKENS.brand} />
             <div>
-              <div style={{ fontSize: 15, fontWeight: 600, color: DRAFT_EBOM_TOKENS.textPrimary }}>
+              <DialogTitle style={{ fontSize: 15, fontWeight: 600, color: DRAFT_EBOM_TOKENS.textPrimary, margin: 0 }}>
                 一键认领并回标 CBB 复用等级
-              </div>
-              <div style={{ fontSize: 12, color: DRAFT_EBOM_TOKENS.textSecondary }}>
+              </DialogTitle>
+              <DialogDescription style={{ fontSize: 12, color: DRAFT_EBOM_TOKENS.textSecondary, margin: 0 }}>
                 回写至物料主数据 reuse_grade 并记录认证审计日志，可导出标准清单反哺规划中心
-              </div>
+              </DialogDescription>
             </div>
           </div>
           <button
             type="button"
             aria-label="关闭 CBB 打标弹窗"
+            disabled={busy || exporting}
             onClick={onClose}
             style={{
               border: 'none',
               background: 'transparent',
               color: DRAFT_EBOM_TOKENS.textSecondary,
-              cursor: 'pointer',
+              cursor: busy || exporting ? 'not-allowed' : 'pointer',
               padding: 4,
             }}
           >
             <X size={16} />
           </button>
-        </div>
+        </DialogHeader>
 
         {/* Form Body */}
         <form
@@ -456,8 +480,7 @@ export function CbbTagActionModal({
             </div>
           ) : null}
 
-          {/* Footer Actions */}
-          <div
+          <DialogFooter
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -492,9 +515,9 @@ export function CbbTagActionModal({
                 {busy ? '回标中...' : selectedCodes.size > 1 ? `批量认领并回标 (${selectedCodes.size})` : '一键认领并回标'}
               </button>
             </div>
-          </div>
+          </DialogFooter>
         </form>
-      </div>
-    </Overlay>
+      </DialogContent>
+    </Dialog>
   );
 }

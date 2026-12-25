@@ -1,8 +1,16 @@
 import { errorText } from '../api/feedback';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@soundworkbench/workbench-kit';
 import { Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import { Overlay } from '../ui/Overlay';
-import React, { useMemo, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { FileSpreadsheet, Upload, X } from 'lucide-react';
 import type {
   DraftBomCsvImportInput,
@@ -10,8 +18,6 @@ import type {
 } from '../../shared/draft-ebom/index';
 import {
   DRAFT_EBOM_TOKENS,
-  MODAL_BOX_STYLE,
-  MODAL_OVERLAY_STYLE,
   NEUTRAL_BORDER,
   PRIMARY_BTN_STYLE,
   SECONDARY_BTN_STYLE,
@@ -55,6 +61,10 @@ export function DraftEbomCsvModal({
   const [preview, setPreview] = useState<DraftBomCsvImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
 
   type CsvPreviewRow = DraftBomCsvImportResult['rows'][number];
   const previewColumns = useMemo<readonly WorkbenchColumn<CsvPreviewRow>[]>(() => [
@@ -190,16 +200,30 @@ export function DraftEbomCsvModal({
   };
 
   return (
-    <Overlay
-      onRequestClose={onClose} canClose={() => !(busy)} protectChanges
-      aria-label="导入 CAD/ECAD CSV 落库"
-      data-draft-ebom-modal="csv-import"
-      style={MODAL_OVERLAY_STYLE}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
     >
-      <div style={MODAL_BOX_STYLE}>
-        <div
+      <DialogContent
+        aria-label="导入 CAD/ECAD CSV 落库"
+        showCloseButton={false}
+        data-draft-ebom-modal="csv-import"
+        style={{
+          maxWidth: 'min(760px, 96vw)',
+          width: '96vw',
+          maxHeight: '88vh',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: 0,
+          overflow: 'hidden',
+        }}
+      >
+        <DialogHeader
           style={{
             display: 'flex',
+            flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '14px 18px',
@@ -209,29 +233,30 @@ export function DraftEbomCsvModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileSpreadsheet size={16} color={DRAFT_EBOM_TOKENS.brand} />
             <div>
-              <div style={{ fontSize: 15, fontWeight: 600, color: DRAFT_EBOM_TOKENS.textPrimary }}>
+              <DialogTitle style={{ fontSize: 15, fontWeight: 600, color: DRAFT_EBOM_TOKENS.textPrimary, margin: 0 }}>
                 导入 CAD/ECAD CSV 落库
-              </div>
-              <div style={{ fontSize: 12, color: DRAFT_EBOM_TOKENS.textSecondary }}>
+              </DialogTitle>
+              <DialogDescription style={{ fontSize: 12, color: DRAFT_EBOM_TOKENS.textSecondary, margin: 0 }}>
                 目标草稿 BOM：{draftCode}（仅写入草稿表，绝不修改 SAP 正式 BOM）
-              </div>
+              </DialogDescription>
             </div>
           </div>
           <button
             type="button"
             aria-label="关闭导入弹窗"
+            disabled={busy}
             onClick={onClose}
             style={{
               border: 'none',
               background: 'transparent',
               color: DRAFT_EBOM_TOKENS.textSecondary,
-              cursor: 'pointer',
+              cursor: busy ? 'not-allowed' : 'pointer',
               padding: 4,
             }}
           >
             <X size={16} />
           </button>
-        </div>
+        </DialogHeader>
 
         <div style={{ padding: 18, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
@@ -387,7 +412,7 @@ export function DraftEbomCsvModal({
           ) : null}
         </div>
 
-        <div
+        <DialogFooter
           style={{
             display: 'flex',
             justifyContent: 'flex-end',
@@ -418,8 +443,8 @@ export function DraftEbomCsvModal({
           >
             {busy ? '落库中...' : '确认落库'}
           </button>
-        </div>
-      </div>
-    </Overlay>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
