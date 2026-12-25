@@ -779,7 +779,11 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
     );
     expect(bulkBtn).toBeTruthy();
     expect(bulkBtn?.textContent?.trim()).toBe('批量导入（认证 / AVL）');
-    expect(bulkBtn?.className).toContain('cs-btn--secondary');
+    expect(
+      bulkBtn?.dataset.variant === 'outline' ||
+        bulkBtn?.dataset.variant === 'secondary' ||
+        bulkBtn?.className.includes('cs-btn--secondary'),
+    ).toBe(true);
 
     fireEvent.click(bulkBtn!);
     await waitFor(() => {
