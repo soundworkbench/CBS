@@ -1,8 +1,15 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
-import { RdSelect } from '../ui/RdSelect';
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
+import {
+  Button,
+  CollectionView,
+  StatusPill,
+  Textarea,
+  type CollectionColumnOption,
+  type StatusPillProps,
+} from '@soundworkbench/workbench-kit';
 import { CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import { RdSelect } from '../ui/RdSelect';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import {
   DISPOSITION_STATUS_LABELS,
   FIELD_ACTION_LABELS,
@@ -25,16 +32,9 @@ import {
   CARD_STYLE,
   ECN_IMPACT_TOKENS,
   INPUT_STYLE,
-  makePillStyle,
   MONO_CODE_STYLE,
-  NEUTRAL_BORDER,
-  PRIMARY_BTN_STYLE,
-  SECONDARY_BTN_STYLE,
   SELECT_STYLE,
-  SMALL_BTN_STYLE,
-  TD_STYLE,
   TEXTAREA_STYLE,
-  TH_STYLE,
 } from './styles';
 
 export interface DispositionDraftForm {
@@ -65,11 +65,13 @@ export interface DispositionTableSectionProps {
   onDeleteDisposition: (record: EcnDispositionRecord) => Promise<void>;
 }
 
-function getStatusTone(status: DispositionStatus) {
-  if (status === 'executed') return 'success' as const;
-  if (status === 'confirmed') return 'info' as const;
-  return 'neutral' as const;
+function getStatusTone(status: DispositionStatus): StatusPillProps['tone'] {
+  if (status === 'executed') return 'ok';
+  if (status === 'confirmed') return 'info';
+  return 'quiet';
 }
+
+const getDispositionId = (rec: EcnDispositionRecord) => String(rec.id);
 
 export const DispositionTableSection: React.FC<DispositionTableSectionProps> = ({
   items,
@@ -84,6 +86,10 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
   onTransitionStatus,
   onDeleteDisposition,
 }) => {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const [formOpen, setFormOpen] = useState(true);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -103,45 +109,147 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
     });
   };
 
+  const columns = useMemo<readonly CollectionColumnOption<EcnDispositionRecord>[]>(
+    () => [
+      {
+        key: 'ecn_no',
+        label: 'ECN 与对象',
+        primary: true,
+        locked: true,
+        pinned: 'left',
+        width: 240,
+        minWidth: 200,
+        maxWidth: 340,
+        filter: true,
+        filterValueGetter: (rec) =>
+          `${rec.ecn_no} ${rec.affected_part_sap_code} ${rec.affected_parent_sap_code} ${rec.resulting_part_sap_code ?? ''}`,
+        render: (rec) => (
+          <div data-testid={`disp-row-${rec.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{rec.ecn_no}</div>
+            <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
+              {rec.affected_part_sap_code}
+              {rec.resulting_part_sap_code ? ` → ${rec.resulting_part_sap_code}` : ''} · 整机{' '}
+              {rec.affected_parent_sap_code}
+            </div>
+            {rec.notes && (
+              <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                {rec.notes}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'wip_action',
+        label: '在制 (WIP)',
+        width: 112,
+        minWidth: 96,
+        maxWidth: 152,
+        filter: true,
+        filterValueGetter: (rec) => WIP_ACTION_LABELS[rec.wip_action],
+        render: (rec) => <span className="rd-col-nowrap">{WIP_ACTION_LABELS[rec.wip_action]}</span>,
+      },
+      {
+        key: 'stock_action',
+        label: '库存 (Stock)',
+        width: 112,
+        minWidth: 96,
+        maxWidth: 152,
+        filter: true,
+        filterValueGetter: (rec) => STOCK_ACTION_LABELS[rec.stock_action],
+        render: (rec) => <span className="rd-col-nowrap">{STOCK_ACTION_LABELS[rec.stock_action]}</span>,
+      },
+      {
+        key: 'on_order_action',
+        label: '在途 (On-Order)',
+        width: 124,
+        minWidth: 104,
+        maxWidth: 164,
+        filter: true,
+        filterValueGetter: (rec) => ON_ORDER_ACTION_LABELS[rec.on_order_action],
+        render: (rec) => (
+          <span className="rd-col-nowrap">{ON_ORDER_ACTION_LABELS[rec.on_order_action]}</span>
+        ),
+      },
+      {
+        key: 'field_action',
+        label: '现场 (Field)',
+        width: 124,
+        minWidth: 104,
+        maxWidth: 164,
+        filter: true,
+        filterValueGetter: (rec) => FIELD_ACTION_LABELS[rec.field_action],
+        render: (rec) => <span className="rd-col-nowrap">{FIELD_ACTION_LABELS[rec.field_action]}</span>,
+      },
+      {
+        key: 'status',
+        label: '状态与版本',
+        width: 136,
+        minWidth: 116,
+        maxWidth: 180,
+        filter: true,
+        filterValueGetter: (rec) =>
+          `${DISPOSITION_STATUS_LABELS[rec.status]} v${rec.lock_version} ${rec.updated_by_name}`,
+        render: (rec) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+            <StatusPill tone={getStatusTone(rec.status)}>
+              {DISPOSITION_STATUS_LABELS[rec.status]}
+            </StatusPill>
+            <span style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
+              v{rec.lock_version} · {rec.updated_by_name}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        width: 156,
+        minWidth: 132,
+        maxWidth: 200,
+        render: (rec) => (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {rec.status === 'draft' && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void onTransitionStatus(rec, 'confirmed')}
+                >
+                  <CheckCircle2 size={12} />
+                  确认
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void onDeleteDisposition(rec)}
+                >
+                  <Trash2 size={12} />
+                  删除
+                </Button>
+              </>
+            )}
+            {rec.status === 'confirmed' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void onTransitionStatus(rec, 'executed')}
+              >
+                标记已执行
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [onDeleteDisposition, onTransitionStatus],
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="ecn-disposition-section">
-      {/* Toolbar */}
-      <div
-        style={{
-          ...CARD_STYLE,
-          padding: 12,
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <input
-            aria-label="按 ECN 单号筛选"
-            data-testid="disposition-filter-ecn"
-            placeholder="按 ECN 编号筛选（如 ECN-2026-0102）"
-            value={filterEcnNo}
-            onChange={(e) => onFilterEcnNoChange(e.target.value)}
-            style={{ ...INPUT_STYLE, width: 240 }}
-          />
-          <button type="button" onClick={onRefresh} style={SECONDARY_BTN_STYLE} disabled={loading}>
-            {loading ? '刷新中...' : '刷新台账'}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          data-testid="disposition-toggle-form-btn"
-          onClick={() => setFormOpen((prev) => !prev)}
-          style={PRIMARY_BTN_STYLE}
-        >
-          <Plus size={14} />
-          {formOpen ? '收起处置表单' : '新增/编辑库存处置'}
-        </button>
-      </div>
-
       {/* 4-Quadrant Form */}
       {formOpen && (
         <form
@@ -151,12 +259,15 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>
-              {draftForm.id ? `编辑四象限处置 #${draftForm.id} (v${draftForm.expected_lock_version ?? 1})` : '登记 ECN 四象限库存处置'}
+              {draftForm.id
+                ? `编辑四象限处置 #${draftForm.id} (v${draftForm.expected_lock_version ?? 1})`
+                : '登记 ECN 四象限库存处置'}
             </span>
             {draftForm.id && (
-              <button
+              <Button
                 type="button"
-                style={SMALL_BTN_STYLE}
+                variant="outline"
+                size="sm"
                 onClick={() =>
                   onDraftFormChange({
                     ...draftForm,
@@ -166,7 +277,7 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
                 }
               >
                 切换为新建
-              </button>
+              </Button>
             )}
           </div>
 
@@ -228,7 +339,9 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
               <RdSelect
                 data-testid="disp-select-wip"
                 value={draftForm.wip_action}
-                onValueChange={(nextValue) => onDraftFormChange({ ...draftForm, wip_action: nextValue as WipAction })}
+                onValueChange={(nextValue) =>
+                  onDraftFormChange({ ...draftForm, wip_action: nextValue as WipAction })
+                }
                 style={SELECT_STYLE}
                 options={WIP_ACTIONS.map((a) => ({ value: a, label: WIP_ACTION_LABELS[a] }))}
               />
@@ -238,7 +351,9 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
               <RdSelect
                 data-testid="disp-select-stock"
                 value={draftForm.stock_action}
-                onValueChange={(nextValue) => onDraftFormChange({ ...draftForm, stock_action: nextValue as StockAction })}
+                onValueChange={(nextValue) =>
+                  onDraftFormChange({ ...draftForm, stock_action: nextValue as StockAction })
+                }
                 style={SELECT_STYLE}
                 options={STOCK_ACTIONS.map((a) => ({ value: a, label: STOCK_ACTION_LABELS[a] }))}
               />
@@ -248,12 +363,17 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
               <RdSelect
                 data-testid="disp-select-on-order"
                 value={draftForm.on_order_action}
-                onValueChange={(nextValue) => onDraftFormChange({
+                onValueChange={(nextValue) =>
+                  onDraftFormChange({
                     ...draftForm,
                     on_order_action: nextValue as OnOrderAction,
-                  })}
+                  })
+                }
                 style={SELECT_STYLE}
-                options={ON_ORDER_ACTIONS.map((a) => ({ value: a, label: ON_ORDER_ACTION_LABELS[a] }))}
+                options={ON_ORDER_ACTIONS.map((a) => ({
+                  value: a,
+                  label: ON_ORDER_ACTION_LABELS[a],
+                }))}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
@@ -261,7 +381,9 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
               <RdSelect
                 data-testid="disp-select-field"
                 value={draftForm.field_action}
-                onValueChange={(nextValue) => onDraftFormChange({ ...draftForm, field_action: nextValue as FieldAction })}
+                onValueChange={(nextValue) =>
+                  onDraftFormChange({ ...draftForm, field_action: nextValue as FieldAction })
+                }
                 style={SELECT_STYLE}
                 options={FIELD_ACTIONS.map((a) => ({ value: a, label: FIELD_ACTION_LABELS[a] }))}
               />
@@ -281,111 +403,68 @@ export const DispositionTableSection: React.FC<DispositionTableSectionProps> = (
           </label>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button
+            <Button
               type="submit"
+              size="sm"
               data-testid="disp-submit-btn"
               disabled={submitting}
-              style={{ ...PRIMARY_BTN_STYLE, opacity: submitting ? 0.6 : 1 }}
             >
               {submitting ? '保存中...' : draftForm.id ? '保存修改' : '保存四象限处置'}
-            </button>
+            </Button>
           </div>
         </form>
       )}
 
       {/* Dispositions Table */}
-      <div style={{ ...CARD_STYLE, overflow: 'hidden' }}>
-        <div style={{ padding: '10px 14px', borderBottom: NEUTRAL_BORDER, fontSize: 13, fontWeight: 600 }}>
-          ECN 四象限库存处置台账（{items.length}）
-        </div>
-        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={TH_STYLE}>ECN / 对象</th>
-              <th style={TH_STYLE}>在制 (WIP)</th>
-              <th style={TH_STYLE}>库存 (Stock)</th>
-              <th style={TH_STYLE}>在途 (On-Order)</th>
-              <th style={TH_STYLE}>现场 (Field)</th>
-              <th style={TH_STYLE}>状态 / 版本</th>
-              <th style={TH_STYLE}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
-                  暂无四象限库存处置记录。
-                </td>
-              </tr>
-            ) : (
-              items.map((rec) => (
-                <tr key={rec.id} data-testid={`disp-row-${rec.id}`}>
-                  <td style={TD_STYLE}>
-                    <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{rec.ecn_no}</div>
-                    <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                      {rec.affected_part_sap_code}
-                      {rec.resulting_part_sap_code ? ` → ${rec.resulting_part_sap_code}` : ''} · 整机{' '}
-                      {rec.affected_parent_sap_code}
-                    </div>
-                    {rec.notes && (
-                      <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 2 }}>
-                        {rec.notes}
-                      </div>
-                    )}
-                  </td>
-                  <td style={TD_STYLE}>{WIP_ACTION_LABELS[rec.wip_action]}</td>
-                  <td style={TD_STYLE}>{STOCK_ACTION_LABELS[rec.stock_action]}</td>
-                  <td style={TD_STYLE}>{ON_ORDER_ACTION_LABELS[rec.on_order_action]}</td>
-                  <td style={TD_STYLE}>{FIELD_ACTION_LABELS[rec.field_action]}</td>
-                  <td style={TD_STYLE}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                      <span style={makePillStyle(getStatusTone(rec.status))}>
-                        {DISPOSITION_STATUS_LABELS[rec.status]}
-                      </span>
-                      <span style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                        v{rec.lock_version} · {rec.updated_by_name}
-                      </span>
-                    </div>
-                  </td>
-                  <td style={TD_STYLE}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {rec.status === 'draft' && (
-                        <>
-                          <button
-                            type="button"
-                            style={SMALL_BTN_STYLE}
-                            onClick={() => onTransitionStatus(rec, 'confirmed')}
-                          >
-                            <CheckCircle2 size={12} />
-                            确认
-                          </button>
-                          <button
-                            type="button"
-                            style={SMALL_BTN_STYLE}
-                            onClick={() => onDeleteDisposition(rec)}
-                          >
-                            <Trash2 size={12} />
-                            删除
-                          </button>
-                        </>
-                      )}
-                      {rec.status === 'confirmed' && (
-                        <button
-                          type="button"
-                          style={SMALL_BTN_STYLE}
-                          onClick={() => onTransitionStatus(rec, 'executed')}
-                        >
-                          标记已执行
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </Table>
-      </div>
+      <CollectionView<EcnDispositionRecord>
+        label="ECN 四象限库存处置台账"
+        items={items}
+        getItemId={getDispositionId}
+        columns={columns}
+        tableEngine="grid"
+        density="compact"
+        exportable={{ fileName: 'ecn-dispositions' }}
+        loading={loading && items.length === 0}
+        loadingMessage="正在加载库存处置台账…"
+        emptyTitle="暂无四象限库存处置记录。"
+        contextBar={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>
+              ECN 四象限库存处置台账（{items.length}）
+            </span>
+            <input
+              aria-label="按 ECN 单号筛选"
+              data-testid="disposition-filter-ecn"
+              placeholder="按 ECN 编号筛选（如 ECN-2026-0102）"
+              value={filterEcnNo}
+              onChange={(e) => onFilterEcnNoChange(e.target.value)}
+              style={{ ...INPUT_STYLE, width: 220 }}
+            />
+          </div>
+        }
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRefresh}
+              disabled={loading}
+            >
+              {loading ? '刷新中...' : '刷新台账'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="disposition-toggle-form-btn"
+              onClick={() => setFormOpen((prev) => !prev)}
+            >
+              <Plus size={14} />
+              {formOpen ? '收起处置表单' : '新增/编辑库存处置'}
+            </Button>
+          </div>
+        }
+      />
     </div>
   );
 };

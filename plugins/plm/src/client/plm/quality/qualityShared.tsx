@@ -1,4 +1,4 @@
-import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { Button, StatusPill } from '@soundworkbench/workbench-kit';
 import { PLM_CERT_TYPES, safeReportLink } from '../../../shared/plm/certReports.js';
 export { certMatchesQuery } from '../../../shared/plm/certReports.js';
 import React from 'react';
@@ -41,47 +41,22 @@ export const TEST_RESULT_LABELS: Record<PlmRequirementTestResult, string> = {
 
 export function renderSeverityBadge(sev: PlmQualitySeverity) {
   if (sev === 'S0致命') {
-    return (
-      <span className="cs-badge cs-badge--danger">
-        <i className="cs-dot" />
-        S0 致命
-      </span>
-    );
+    return <StatusPill tone="danger">S0 致命</StatusPill>;
   }
   if (sev === 'S1严重') {
-    return (
-      <span className="cs-badge cs-badge--warning">
-        <i className="cs-dot" />
-        S1 严重
-      </span>
-    );
+    return <StatusPill tone="warn">S1 严重</StatusPill>;
   }
-  return <span className="cs-badge">S2 一般</span>;
+  return <StatusPill tone="quiet">S2 一般</StatusPill>;
 }
 
 export function renderQualityStatusBadge(st: PlmQualityStatus) {
   if (st === 'closed') {
-    return (
-      <span className="cs-badge cs-badge--success">
-        <i className="cs-dot" />
-        已闭环
-      </span>
-    );
+    return <StatusPill tone="ok">已闭环</StatusPill>;
   }
   if (st === 'verifying') {
-    return (
-      <span className="cs-badge cs-badge--info">
-        <i className="cs-dot" />
-        验证回归中
-      </span>
-    );
+    return <StatusPill tone="info">验证回归中</StatusPill>;
   }
-  return (
-    <span className="cs-badge cs-badge--warning">
-      <i className="cs-dot" />
-      {QUALITY_STATUS_LABELS[st] ?? st}
-    </span>
-  );
+  return <StatusPill tone="warn">{QUALITY_STATUS_LABELS[st] ?? st}</StatusPill>;
 }
 
 export function renderCertExpiryBadge(cert: PlmComplianceCert) {
@@ -197,9 +172,10 @@ export function QualityBulkImportButton({
       style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
       title={reason}
     >
-      <button
+      <Button
         type="button"
-        className="cs-btn cs-btn--secondary"
+        variant="outline"
+        size="sm"
         data-plm-quality-bulk-import-btn="true"
         disabled={!canImport}
         title={reason}
@@ -207,7 +183,7 @@ export function QualityBulkImportButton({
         onClick={canImport ? onOpen : undefined}
       >
         批量导入（认证 / AVL）
-      </button>
+      </Button>
       {!canImport && (
         <small
           id={hintId}

@@ -1,8 +1,15 @@
-import { EX_GUARD_TYPE_LABELS, type ExGuardType } from '../../shared/bom-substitute/index';
-import { Table } from '@soundworkbench/workbench-kit/patterns';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import React from 'react';
+import React, { useLayoutEffect, useMemo } from 'react';
+import {
+  Button,
+  Checkbox,
+  CollectionView,
+  StatusPill,
+  type CollectionColumnOption,
+  type StatusPillProps,
+} from '@soundworkbench/workbench-kit';
 import { Eye, Play, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { EX_GUARD_TYPE_LABELS, type ExGuardType } from '../../shared/bom-substitute/index';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import {
   MASS_REPLACE_STATUS_LABELS,
   type MassReplaceExecuteResponse,
@@ -13,14 +20,8 @@ import {
   CARD_STYLE,
   ECN_IMPACT_TOKENS,
   INPUT_STYLE,
-  makePillStyle,
   MONO_CODE_STYLE,
-  NEUTRAL_BORDER,
-  PRIMARY_BTN_STYLE,
-  SECONDARY_BTN_STYLE,
   SUB_CARD_STYLE,
-  TD_STYLE,
-  TH_STYLE,
 } from './styles';
 
 export interface MassReplaceFormState {
@@ -45,8 +46,11 @@ export interface MassReplaceSectionProps {
 }
 
 function displayRoles(text: string) {
-  return text.replace(/\brd_builder\b/g, '系统管理员').replace(/\badmin\b/g, '平台管理员')
-    .replace(/\bplm_admin\b/g, 'PLM 管理员').replace(/\bdoc_control\b/g, '文控管理员');
+  return text
+    .replace(/\brd_builder\b/g, '系统管理员')
+    .replace(/\badmin\b/g, '平台管理员')
+    .replace(/\bplm_admin\b/g, 'PLM 管理员')
+    .replace(/\bdoc_control\b/g, '文控管理员');
 }
 
 function guardLabel(type: string) {
@@ -56,14 +60,19 @@ function guardLabel(type: string) {
 
 function blockReason(item: MassReplacePreviewResponse['ex_blocked_parents'][number]) {
   if (item.guard_source === 'path_truncated') return '物料清单不完整，无法排除防爆风险，已停止替换。';
-  return item.reason.replace(' planning_model_code', '').replace(' rd_plm_parts', '').replace('FERT 整机成品', '整机成品');
+  return item.reason
+    .replace(' planning_model_code', '')
+    .replace(' rd_plm_parts', '')
+    .replace('FERT 整机成品', '整机成品');
 }
 
-function getJobStatusTone(status: MassReplaceJobRecord['status']) {
-  if (status === 'executed') return 'success' as const;
-  if (status === 'partial_blocked') return 'amber' as const;
-  return 'neutral' as const;
+function getJobStatusTone(status: MassReplaceJobRecord['status']): StatusPillProps['tone'] {
+  if (status === 'executed') return 'ok';
+  if (status === 'partial_blocked') return 'warn';
+  return 'quiet';
 }
+
+const getMassJobId = (job: MassReplaceJobRecord) => String(job.id);
 
 export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
   form,
@@ -76,7 +85,105 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
   onRunPreview,
   onRunExecute,
 }) => {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const canRun = Boolean(form.old_sap_code.trim() && form.new_sap_code.trim());
+
+  const jobColumns = useMemo<readonly CollectionColumnOption<MassReplaceJobRecord>[]>(
+    () => [
+      {
+        key: 'job_code',
+        label: '作业号与变更单',
+        primary: true,
+        locked: true,
+        pinned: 'left',
+        width: 196,
+        minWidth: 164,
+        maxWidth: 260,
+        filter: true,
+        filterValueGetter: (job) => `${job.job_code} ${job.ecn_no ?? ''}`,
+        render: (job) => (
+          <div data-testid={`mass-job-row-${job.job_code}`} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{job.job_code}</div>
+            {job.ecn_no && (
+              <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
+                {job.ecn_no}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'path',
+        label: '替料路径',
+        minWidth: 184,
+        filter: true,
+        filterValueGetter: (job) => `${job.old_sap_code} -> ${job.new_sap_code}`,
+        render: (job) => (
+          <span style={MONO_CODE_STYLE} className="rd-col-nowrap">
+            {job.old_sap_code} → {job.new_sap_code}
+          </span>
+        ),
+      },
+      {
+        key: 'target_parents',
+        label: '目标整机',
+        align: 'right',
+        width: 96,
+        minWidth: 84,
+        maxWidth: 124,
+        filter: 'number',
+        filterValueGetter: (job) => job.target_parents_json.length,
+        render: (job) => (
+          <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {job.target_parents_json.length} 款
+          </span>
+        ),
+      },
+      {
+        key: 'counts',
+        label: '已执行与防爆拦截',
+        width: 152,
+        minWidth: 128,
+        maxWidth: 200,
+        filter: true,
+        filterValueGetter: (job) =>
+          `放行 ${job.applied_parents_json.length} / 拦截 ${job.ex_blocked_parents_json.length}`,
+        render: (job) => (
+          <span className="rd-col-nowrap">
+            放行 {job.applied_parents_json.length} / 拦截 {job.ex_blocked_parents_json.length}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        label: '状态',
+        width: 128,
+        minWidth: 104,
+        maxWidth: 164,
+        filter: true,
+        filterValueGetter: (job) => MASS_REPLACE_STATUS_LABELS[job.status],
+        render: (job) => (
+          <StatusPill tone={getJobStatusTone(job.status)}>
+            {MASS_REPLACE_STATUS_LABELS[job.status]}
+          </StatusPill>
+        ),
+      },
+      {
+        key: 'actor_name',
+        label: '操作角色',
+        width: 128,
+        minWidth: 100,
+        maxWidth: 180,
+        filter: true,
+        filterValueGetter: (job) => displayRoles(job.actor_name),
+        render: (job) => <span className="rd-col-nowrap">{displayRoles(job.actor_name)}</span>,
+      },
+    ],
+    [],
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="ecn-mass-replace-section">
@@ -168,26 +275,27 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
           </div>
 
           <div style={{ display: 'flex', gap: 8 }}>
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               data-testid="mass-preview-btn"
               disabled={!canRun || previewLoading}
               onClick={() => void onRunPreview()}
-              style={{ ...SECONDARY_BTN_STYLE, opacity: !canRun || previewLoading ? 0.6 : 1 }}
             >
               <Eye size={14} />
               {previewLoading ? '预演计算中...' : '预演替料范围'}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="sm"
               data-testid="mass-execute-btn"
               disabled={!canRun || executeLoading}
               onClick={() => void onRunExecute()}
-              style={{ ...PRIMARY_BTN_STYLE, opacity: !canRun || executeLoading ? 0.6 : 1 }}
             >
               <Play size={14} />
               {executeLoading ? '正在替料...' : '执行跨整机批量替料'}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -203,7 +311,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
               <span style={{ fontSize: 13, fontWeight: 600 }}>
                 可替料整机（{preview.eligible_parents.length}）
               </span>
-              <span style={makePillStyle('success')}>SAP 正式物料清单只读</span>
+              <StatusPill tone="ok">SAP 正式物料清单只读</StatusPill>
             </div>
             {preview.eligible_parents.length === 0 ? (
               <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
@@ -215,9 +323,9 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
                   <div key={p.parent_sap_code} style={SUB_CARD_STYLE} data-testid={`mass-eligible-${p.parent_sap_code}`}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                       <span style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{p.parent_sap_code}</span>
-                      <span style={makePillStyle('info')}>
+                      <StatusPill tone="info">
                         草稿行 {p.draft_rows_matched} · 局部替代 {p.existing_local_sub_count}
-                      </span>
+                      </StatusPill>
                     </div>
                     {p.parent_name && (
                       <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 3 }}>
@@ -238,7 +346,7 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
                 禁止替料的整机（{preview.ex_blocked_parents.length}）
               </span>
               {preview.ex_blocked_parents.length > 0 && (
-                <span style={makePillStyle('danger')}>绝不误改</span>
+                <StatusPill tone="danger">绝不误改</StatusPill>
               )}
             </div>
             {preview.ex_blocked_parents.length === 0 ? (
@@ -251,9 +359,9 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
                   <div key={b.parent_sap_code} style={SUB_CARD_STYLE} data-testid={`mass-blocked-${b.parent_sap_code}`}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                       <span style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{b.parent_sap_code}</span>
-                      <span style={makePillStyle('danger')}>
+                      <StatusPill tone="danger">
                         {b.cert_no ? `防爆证书 ${b.cert_no}` : guardLabel(b.guard_type)}
-                      </span>
+                      </StatusPill>
                     </div>
                     <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.dangerRed, marginTop: 4 }}>
                       {blockReason(b)}
@@ -292,65 +400,26 @@ export const MassReplaceSection: React.FC<MassReplaceSectionProps> = ({
             {lastExecution.total_local_substitutes_written} 条），防爆强制拦截{' '}
             {lastExecution.ex_blocked_parents.length} 款整机，SAP 正式物料清单未改动。
           </span>
-          <span style={makePillStyle(getJobStatusTone(lastExecution.status))}>
+          <StatusPill tone={getJobStatusTone(lastExecution.status)}>
             {MASS_REPLACE_STATUS_LABELS[lastExecution.status]}
-          </span>
+          </StatusPill>
         </div>
       )}
 
       {/* Audit Job History */}
-      <div style={{ ...CARD_STYLE, overflow: 'hidden' }}>
-        <div style={{ padding: '10px 14px', borderBottom: NEUTRAL_BORDER, fontSize: 13, fontWeight: 600 }}>
-          批量替料记录（{jobs.length}）
-        </div>
-        <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr>
-              <th style={TH_STYLE}>作业号 / ECN</th>
-              <th style={TH_STYLE}>替料路径</th>
-              <th style={TH_STYLE}>目标整机</th>
-              <th style={TH_STYLE}>已执行 / 防爆拦截</th>
-              <th style={TH_STYLE}>状态</th>
-              <th style={TH_STYLE}>操作角色</th>
-            </tr>
-          </thead>
-          <tbody>
-            {jobs.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
-                  暂无批量替料作业记录。
-                </td>
-              </tr>
-            ) : (
-              jobs.map((job) => (
-                <tr key={job.id} data-testid={`mass-job-row-${job.job_code}`}>
-                  <td style={TD_STYLE}>
-                    <div style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{job.job_code}</div>
-                    {job.ecn_no && (
-                      <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                        {job.ecn_no}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ ...TD_STYLE, ...MONO_CODE_STYLE }}>
-                    {job.old_sap_code} → {job.new_sap_code}
-                  </td>
-                  <td style={TD_STYLE}>{job.target_parents_json.length} 款</td>
-                  <td style={TD_STYLE}>
-                    放行 {job.applied_parents_json.length} / 拦截 {job.ex_blocked_parents_json.length}
-                  </td>
-                  <td style={TD_STYLE}>
-                    <span style={makePillStyle(getJobStatusTone(job.status))}>
-                      {MASS_REPLACE_STATUS_LABELS[job.status]}
-                    </span>
-                  </td>
-                  <td style={TD_STYLE}>{displayRoles(job.actor_name)}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </Table>
-      </div>
+      <CollectionView<MassReplaceJobRecord>
+        label="批量替料记录"
+        items={jobs}
+        getItemId={getMassJobId}
+        columns={jobColumns}
+        tableEngine="grid"
+        density="compact"
+        exportable={{ fileName: 'ecn-mass-replace-jobs' }}
+        emptyTitle="暂无批量替料作业记录。"
+        contextBar={
+          <span style={{ fontSize: 13, fontWeight: 600 }}>批量替料记录（{jobs.length}）</span>
+        }
+      />
     </div>
   );
 };

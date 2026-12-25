@@ -1,10 +1,16 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import React, { useCallback, useLayoutEffect, useMemo } from 'react';
+import {
+  Button,
+  CollectionView,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../../ui/RdSelect';
-import React from 'react';
+import { ensureKitRecordsStyles } from '../../ui/WorkbenchDensity';
 import type {
   PlmRequirementRecord,
   PlmRequirementTestResult,
 } from '../../../shared/plm/index.js';
+import { TEST_RESULT_LABELS } from './qualityShared.js';
 
 export interface RtmTabProps {
   loading: boolean;
@@ -17,6 +23,8 @@ export interface RtmTabProps {
   onQuickResultChange: (rec: PlmRequirementRecord, nextResult: PlmRequirementTestResult) => void;
 }
 
+const getRtmId = (r: PlmRequirementRecord) => r.reqNo;
+
 export function RtmTab({
   loading,
   totalCount,
@@ -27,10 +35,137 @@ export function RtmTab({
   onOpenEditRtm,
   onQuickResultChange,
 }: RtmTabProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
+  const handleActiveIdChange = useCallback(
+    (id: string | null) => {
+      if (!id) return;
+      const found = filteredRtm.find((r) => r.reqNo === id);
+      if (found) onOpenEditRtm(found);
+    },
+    [filteredRtm, onOpenEditRtm],
+  );
+
+  const columns = useMemo<readonly CollectionColumnOption<PlmRequirementRecord>[]>(
+    () => [
+      {
+        key: 'reqNo',
+        label: '需求编号',
+        primary: true,
+        locked: true,
+        pinned: 'left',
+        width: 136,
+        minWidth: 116,
+        maxWidth: 180,
+        filter: true,
+        filterValueGetter: (r) => r.reqNo,
+        render: (r) => (
+          <span className="plm-code rd-col-nowrap" data-plm-req-row={r.reqNo}>
+            {r.reqNo}
+          </span>
+        ),
+      },
+      {
+        key: 'material',
+        label: '关联物料',
+        width: 132,
+        minWidth: 108,
+        maxWidth: 180,
+        filter: true,
+        filterValueGetter: (r) => r.material || r.productId || '',
+        render: (r) => (
+          <span className="plm-muted rd-col-nowrap">{r.material || r.productId || '—'}</span>
+        ),
+      },
+      {
+        key: 'title',
+        label: '需求规格',
+        minWidth: 240,
+        filter: true,
+        filterValueGetter: (r) => [r.title, r.specTarget].filter(Boolean).join(' '),
+        render: (r) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <strong className="rd-cell-clamp-2" title={r.title}>
+              {r.title}
+            </strong>
+            {r.specTarget && <small className="plm-muted">{r.specTarget}</small>}
+          </div>
+        ),
+      },
+      {
+        key: 'designRef',
+        label: '设计交付',
+        width: 148,
+        minWidth: 116,
+        maxWidth: 220,
+        filter: true,
+        filterValueGetter: (r) => r.designRef || '',
+        render: (r) => <span className="plm-muted">{r.designRef || '—'}</span>,
+      },
+      {
+        key: 'testCaseRef',
+        label: '测试用例',
+        width: 148,
+        minWidth: 116,
+        maxWidth: 220,
+        filter: true,
+        filterValueGetter: (r) => r.testCaseRef || '',
+        render: (r) => <span className="plm-code">{r.testCaseRef || '—'}</span>,
+      },
+      {
+        key: 'testResult',
+        label: '验证结果',
+        width: 136,
+        minWidth: 120,
+        maxWidth: 168,
+        filter: true,
+        filterValueGetter: (r) => TEST_RESULT_LABELS[r.testResult] ?? r.testResult,
+        render: (r) => (
+          <div onClick={(e) => e.stopPropagation()}>
+            <RdSelect
+              className="cs-select plm-select-compact"
+              aria-label={`${r.reqNo} 验证结果`}
+              disabled={busyKey === r.reqNo}
+              value={r.testResult}
+              onValueChange={(nextValue) =>
+                onQuickResultChange(r, nextValue as PlmRequirementTestResult)
+              }
+              options={[
+                { value: 'pending', label: '待验证' },
+                { value: 'pass', label: '通过' },
+                { value: 'fail', label: '不通过' },
+              ]}
+            />
+          </div>
+        ),
+      },
+    ],
+    [busyKey, onQuickResultChange],
+  );
+
+  const emptyText =
+    (totalCount ?? filteredRtm.length) === 0
+      ? '暂无需求追踪记录，点击右上角「+ 新增需求条目」建立需求—设计—测试闭环'
+      : '当前筛选条件下暂无匹配的需求追踪条目';
+
   return (
-    <div data-plm-rtm-section="true">
-      <div className="plm-bar">
-        <div className="plm-bar-left">
+    <div data-plm-rtm-section="true" data-plm-table="rtm">
+      <CollectionView<PlmRequirementRecord>
+        label="需求追踪矩阵"
+        items={filteredRtm}
+        getItemId={getRtmId}
+        columns={columns}
+        searchable={false}
+        tableEngine="grid"
+        density="compact"
+        exportable={{ fileName: 'rtm-requirements' }}
+        onActiveIdChange={handleActiveIdChange}
+        loading={loading && filteredRtm.length === 0}
+        loadingMessage="正在加载需求追踪矩阵…"
+        emptyTitle={emptyText}
+        contextBar={
           <div className="plm-meta-line">
             <span>
               验证通过率 <strong>{rtmStats.passRate}%</strong>
@@ -42,86 +177,18 @@ export function RtmTab({
             <span>·</span>
             <span>待验证 {rtmStats.pendingCount}</span>
           </div>
-        </div>
-        <div className="plm-bar-right">
-          <button
+        }
+        actions={
+          <Button
             type="button"
-            className="cs-btn cs-btn--primary"
+            size="sm"
             data-plm-drawer-trigger="true"
             onClick={onOpenCreateRtm}
           >
             + 新增需求条目
-          </button>
-        </div>
-      </div>
-
-      <Table className="cs-table" data-plm-table="rtm">
-        <thead>
-          <tr>
-            <th>需求编号</th>
-            <th>关联物料</th>
-            <th>需求规格</th>
-            <th>设计交付</th>
-            <th>测试用例</th>
-            <th>验证结果</th>
-          </tr>
-        </thead>
-        <tbody>
-          {loading && filteredRtm.length === 0 ? (
-            <tr>
-              <td colSpan={6} className="plm-empty">
-                正在加载需求追踪矩阵…
-              </td>
-            </tr>
-          ) : filteredRtm.length === 0 ? (
-            <tr>
-              <td colSpan={6} className="plm-empty">
-                {(totalCount ?? filteredRtm.length) === 0
-                  ? '暂无需求追踪记录，点击右上角「+ 新增需求条目」建立需求—设计—测试闭环'
-                  : '当前筛选条件下暂无匹配的需求追踪条目'}
-              </td>
-            </tr>
-          ) : (
-            filteredRtm.map((r) => (
-              <tr
-                key={r.reqNo}
-                className="is-click"
-                data-plm-req-row={r.reqNo}
-                onClick={() => onOpenEditRtm(r)}
-              >
-                <td className="rd-col-nowrap">
-                  <span className="plm-code">{r.reqNo}</span>
-                </td>
-                <td className="rd-col-nowrap">
-                  <span className="plm-muted">{r.material || r.productId || '—'}</span>
-                </td>
-                <td>
-                  <strong className="rd-cell-clamp-2" title={r.title}>{r.title}</strong>
-                  {r.specTarget && <small className="plm-muted">{r.specTarget}</small>}
-                </td>
-                <td className="plm-muted">{r.designRef || '—'}</td>
-                <td>
-                  <span className="plm-code">{r.testCaseRef || '—'}</span>
-                </td>
-                <td onClick={(e) => e.stopPropagation()}>
-                  <RdSelect
-                    className="cs-select plm-select-compact"
-                    aria-label={`${r.reqNo} 验证结果`}
-                    disabled={busyKey === r.reqNo}
-                    value={r.testResult}
-                    onValueChange={(nextValue) => onQuickResultChange(r, nextValue as PlmRequirementTestResult)}
-                    options={[
-                      { value: 'pending', label: '待验证' },
-                      { value: 'pass', label: '通过' },
-                      { value: 'fail', label: '不通过' },
-                    ]}
-                  />
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </Table>
+          </Button>
+        }
+      />
     </div>
   );
 }

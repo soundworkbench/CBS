@@ -419,7 +419,7 @@ export function PlmQualityComplianceView({
   if (!active) return null;
 
   return (
-    <section className="cs-sheet-panel cs-enter" data-plm-panel="quality">
+    <section className="cs-enter min-w-0" data-plm-panel="quality">
       {/* Sub-Pill bar (hidden when flattened into parent single-level tabs) */}
       {!hideSubTabs ? (
         <div className="plm-bar plm-bar--subhead">
