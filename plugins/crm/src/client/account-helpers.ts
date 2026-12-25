@@ -489,9 +489,15 @@ export function buildAccountTimeline(
   serverEntries: readonly DealTimelineEntry[] = [],
 ): AccountTimelineEntry[] {
   const entries: AccountTimelineEntry[] = [];
+  const seenEventKeys = new Set<string>();
   const seenNoteTexts = new Set<string>();
 
   for (const item of serverEntries) {
+    const dedupKey = item.eventKey?.trim();
+    if (dedupKey) {
+      if (seenEventKeys.has(dedupKey)) continue;
+      seenEventKeys.add(dedupKey);
+    }
     const actor = item.actorId === '0' ? '系统' : item.actorName?.trim() || '团队成员';
     if (item.source === 'note') {
       const isPartner = Boolean(item.followupId) || item.eventKey.startsWith('wp:') || item.kind === 'wp_followup';
@@ -627,132 +633,496 @@ export interface EntityTreePathItem {
   depth: 0 | 1 | 2;
   tag: string;
   tone: PillTone;
+  secondaryTag?: string;
+  secondaryTone?: PillTone;
   isCurrent: boolean;
   masked: boolean;
+  isReference?: boolean;
+  refTargetAccountId?: string | null;
+  relationLabel?: string;
+  children: EntityTreePathItem[];
 }
 
+export interface BuildAccountEntityTreeOptions {
+  /** Optional permission filter applied before account.id deduplication. */
+  canViewAccount?: (accountId: string) => boolean;
+}
+
+function clampTreeDepth(depth: number): 0 | 1 | 2 {
+  if (depth <= 0) return 0;
+  if (depth === 1) return 1;
+  return 2;
+}
+
+function leafTags(leaf: AccountTreeLeaf, isCurrent: boolean): {
+  tag: string;
+  tone: PillTone;
+  secondaryTag?: string;
+  secondaryTone?: PillTone;
+} {
+  if (leaf.isolation) {
+    return {
+      tag: ISOLATION_LABELS[leaf.isolation],
+      tone: 'warn',
+      ...(leaf.signable ? {} : { secondaryTag: '不可签约', secondaryTone: 'quiet' as PillTone }),
+    };
+  }
+  if (!leaf.signable) {
+    return { tag: '不可签约', tone: 'quiet' };
+  }
+  return { tag: '签约法人', tone: isCurrent ? 'info' : 'neutral' };
+}
+
+/**
+ * Builds the right-rail 3-tier entity & proxy-purchase tree:
+ * 1. Prunes unauthorized accounts first.
+ * 2. Shares a single primary node index keyed strictly by `account.id` across
+ *    all roots, branches, pagination merges, and partner paths (never merges by
+ *    name, level, or array index — same-name distinct-ID accounts stay separate).
+ * 3. Stops immediately on ancestor back-edges to prevent cycles.
+ * 4. When the same `account.id` appears on another path, merges any new visible
+ *    children into the primary node and emits a reference jump node preserving
+ *    the relation label when appropriate.
+ * 5. Marks groups as「不可签约」and preserves isolation badges (e.g.「合资隔离」).
+ */
 export function buildAccountEntityTree(
   account: AccountRecord,
   detail: AccountDetailResponse | null,
   roots: readonly AccountTreeRoot[],
+  options?: BuildAccountEntityTreeOptions,
 ): EntityTreePathItem[] {
-  const items: EntityTreePathItem[] = [];
-  const seenAccountIds = new Set<string>();
+  const canView = options?.canViewAccount ?? (() => true);
+  const rootNodes: EntityTreePathItem[] = [];
+  const primaryByAccountId = new Map<string, EntityTreePathItem>();
+  const childIdsByParent = new Map<string, Set<string>>();
+  let refCounter = 0;
 
-  const pushNode = (item: EntityTreePathItem) => {
-    if (item.accountId) {
-      if (seenAccountIds.has(item.accountId)) return;
-      seenAccountIds.add(item.accountId);
+  function registerChild(parent: EntityTreePathItem | null, child: EntityTreePathItem) {
+    const list = parent ? parent.children : rootNodes;
+    const parentKey = parent ? parent.id : '__root__';
+    let seen = childIdsByParent.get(parentKey);
+    if (!seen) {
+      seen = new Set();
+      childIdsByParent.set(parentKey, seen);
     }
-    items.push(item);
-  };
+    if (seen.has(child.id)) return;
+    seen.add(child.id);
+    list.push(child);
+  }
 
-  if (roots.length > 0) {
-    for (const root of roots) {
-      const rootLeaf = root.accounts[0] ?? null;
-      const rootId = root.masked ? null : (root.id ?? rootLeaf?.id ?? null);
-      const isGroup = root.level === 'group' || root.children.length > 0;
-      pushNode({
-        id: `tree-root-${rootId ?? root.name ?? items.length}`,
-        accountId: rootId,
-        name: root.masked ? '跨区集团（已脱敏）' : (root.name ?? rootLeaf?.name ?? '未命名集团'),
-        depth: 0,
-        tag: isGroup ? '母集团' : rootLeaf?.isolation ? ISOLATION_LABELS[rootLeaf.isolation] : '签约法人',
-        tone: isGroup ? 'info' : rootLeaf?.isolation ? 'warn' : 'neutral',
-        isCurrent: Boolean(rootId && rootId === account.id),
-        masked: root.masked,
-      });
+  function appendChildToPrimary(primary: EntityTreePathItem, child: EntityTreePathItem) {
+    registerChild(primary, child);
+  }
 
-      const visit = (node: AccountTreeNode, depth: 1 | 2) => {
-        if (node.level === 'bg' || node.level === 'bu') {
-          if (node.name && node.accounts.length === 0) {
-            pushNode({
-              id: `tree-org-${node.level}-${node.name}-${items.length}`,
-              accountId: null,
-              name: node.name,
-              depth,
-              tag: '终端事业部',
-              tone: 'neutral',
-              isCurrent: false,
-              masked: false,
-            });
-          }
-        }
-        for (const leaf of node.accounts) {
-          const leafTag = leaf.isolation
-            ? ISOLATION_LABELS[leaf.isolation]
-            : node.level === 'bu' || node.level === 'bg'
-              ? '终端事业部'
-              : '签约法人';
-          pushNode({
-            id: `tree-leaf-${leaf.id}`,
+  function makeReferenceNode(
+    targetAccountId: string,
+    fallbackName: string,
+    depth: number,
+    relationLabel: string,
+    tone: PillTone = 'info',
+  ): EntityTreePathItem {
+    const primary = primaryByAccountId.get(targetAccountId);
+    refCounter += 1;
+    return {
+      id: `ref:${targetAccountId}:${relationLabel}:${refCounter}`,
+      accountId: targetAccountId,
+      name: primary?.name ?? fallbackName,
+      depth: clampTreeDepth(depth),
+      tag: relationLabel,
+      tone,
+      secondaryTag: '引用跳转',
+      secondaryTone: 'neutral',
+      isCurrent: targetAccountId === account.id,
+      masked: false,
+      isReference: true,
+      refTargetAccountId: targetAccountId,
+      relationLabel,
+      children: [],
+    };
+  }
+
+  function upsertAccountNode(
+    parent: EntityTreePathItem | null,
+    accountId: string,
+    spec: Omit<EntityTreePathItem, 'id' | 'children'>,
+    ancestorIds: ReadonlySet<string>,
+    relationLabel?: string,
+  ): { node: EntityTreePathItem; isPrimary: boolean; stoppedByCycle: boolean } | null {
+    // 1. Permission pruning first
+    if (!canView(accountId)) return null;
+
+    // 2. Ancestor back-edge protection: stop immediately to prevent infinite loops
+    if (ancestorIds.has(accountId)) {
+      return {
+        node: primaryByAccountId.get(accountId) ?? { id: `acct:${accountId}`, ...spec, children: [] },
+        isPrimary: false,
+        stoppedByCycle: true,
+      };
+    }
+
+    const existing = primaryByAccountId.get(accountId);
+    if (existing) {
+      const parentKey = parent ? parent.id : '__root__';
+      const alreadyInParent = childIdsByParent.get(parentKey)?.has(existing.id) ?? false;
+      if (relationLabel && !alreadyInParent) {
+        const refNode = makeReferenceNode(accountId, spec.name, spec.depth, relationLabel, spec.tone);
+        registerChild(parent, refNode);
+      }
+      return { node: existing, isPrimary: false, stoppedByCycle: false };
+    }
+
+    const primary: EntityTreePathItem = {
+      id: `acct:${accountId}`,
+      ...spec,
+      children: [],
+    };
+    primaryByAccountId.set(accountId, primary);
+    registerChild(parent, primary);
+    return { node: primary, isPrimary: true, stoppedByCycle: false };
+  }
+
+  // Scoped BG/BU org container lookup per parent node ID to prevent duplicate BG/BU wrappers
+  const orgContainerByKey = new Map<string, EntityTreePathItem>();
+
+  function getOrCreateOrgContainer(
+    parent: EntityTreePathItem | null,
+    level: 'bg' | 'bu',
+    name: string,
+    depth: number,
+  ): EntityTreePathItem {
+    const parentKey = parent ? parent.id : '__root__';
+    const key = `${parentKey}:${level}:${name}`;
+    const existing = orgContainerByKey.get(key);
+    if (existing) return existing;
+    const node: EntityTreePathItem = {
+      id: `org:${key}`,
+      accountId: null,
+      name,
+      depth: clampTreeDepth(depth),
+      tag: level === 'bg' ? 'BG 事业群' : 'BU 业务单元',
+      tone: 'neutral',
+      isCurrent: false,
+      masked: false,
+      children: [],
+    };
+    orgContainerByKey.set(key, node);
+    return node;
+  }
+
+  function visitNode(
+    node: AccountTreeNode,
+    parent: EntityTreePathItem | null,
+    depth: number,
+    ancestorIds: ReadonlySet<string>,
+  ) {
+    if (node.level === 'bg' || node.level === 'bu') {
+      const containerName = node.name?.trim();
+      const orgNode = containerName
+        ? getOrCreateOrgContainer(parent, node.level, containerName, depth)
+        : null;
+      const targetParent = orgNode ?? parent;
+      const nextDepth = orgNode ? depth + 1 : depth;
+
+      for (const leaf of node.accounts) {
+        if (!canView(leaf.id)) continue;
+        if (ancestorIds.has(leaf.id)) continue;
+        const tags = leafTags(leaf, leaf.id === account.id);
+        const res = upsertAccountNode(
+          targetParent,
+          leaf.id,
+          {
             accountId: leaf.id,
             name: leaf.name,
-            depth,
-            tag: leafTag,
-            tone: leaf.isolation ? 'warn' : leaf.id === account.id ? 'info' : 'neutral',
+            depth: clampTreeDepth(nextDepth),
+            tag: tags.tag,
+            tone: tags.tone,
+            secondaryTag: tags.secondaryTag,
+            secondaryTone: tags.secondaryTone,
             isCurrent: leaf.id === account.id,
             masked: false,
-          });
+          },
+          ancestorIds,
+          orgNode ? `${containerName} · 关联引用` : undefined,
+        );
+        if (res && !res.stoppedByCycle) {
+          const nextAncestors = new Set(ancestorIds);
+          nextAncestors.add(leaf.id);
+          // No children directly on AccountTreeLeaf
+          void nextAncestors;
         }
-        for (const child of node.children) {
-          visit(child, depth === 1 ? 2 : 2);
+      }
+
+      for (const child of node.children) {
+        visitNode(child, targetParent, nextDepth, ancestorIds);
+      }
+
+      if (orgNode && orgNode.children.length > 0) {
+        registerChild(parent, orgNode);
+      }
+      return;
+    }
+
+    // legal_entity or group intermediate node
+    const visibleLeaves = node.accounts.filter(leaf => canView(leaf.id));
+    let branchParent = parent;
+    let branchAncestors = ancestorIds;
+    let branchDepth = depth;
+
+    if (visibleLeaves.length > 0) {
+      for (const leaf of visibleLeaves) {
+        if (ancestorIds.has(leaf.id)) continue;
+        const tags = leafTags(leaf, leaf.id === account.id);
+        const res = upsertAccountNode(
+          parent,
+          leaf.id,
+          {
+            accountId: leaf.id,
+            name: leaf.name,
+            depth: clampTreeDepth(depth),
+            tag: tags.tag,
+            tone: tags.tone,
+            secondaryTag: tags.secondaryTag,
+            secondaryTone: tags.secondaryTone,
+            isCurrent: leaf.id === account.id,
+            masked: false,
+          },
+          ancestorIds,
+          node.children.length === 0 ? '关联引用' : undefined,
+        );
+        if (res && !res.stoppedByCycle) {
+          branchParent = res.node;
+          const nextAnc = new Set(ancestorIds);
+          nextAnc.add(leaf.id);
+          branchAncestors = nextAnc;
+          branchDepth = depth + 1;
         }
-      };
+      }
+    }
+
+    for (const child of node.children) {
+      visitNode(child, branchParent, branchDepth, branchAncestors);
+    }
+  }
+
+  if (roots.length > 0) {
+    for (let rootIdx = 0; rootIdx < roots.length; rootIdx += 1) {
+      const root = roots[rootIdx];
+      const rootLeaf = root.accounts.find(leaf => canView(leaf.id)) ?? null;
+      const isGroup = root.level === 'group' || root.children.length > 0;
+      const rootAccountId = root.masked ? null : (root.id ?? rootLeaf?.id ?? null);
+
+      if (rootAccountId && !canView(rootAccountId)) {
+        // Parent itself is unauthorized; still traverse visible children at root level
+        for (const child of root.children) {
+          visitNode(child, null, 0, new Set());
+        }
+        continue;
+      }
+
+      let rootNode: EntityTreePathItem;
+      let nextAncestors = new Set<string>();
+
+      if (rootAccountId) {
+        const isGroupEntity = isGroup || !root.signable;
+        const tag = isGroupEntity
+          ? '集团·不可签约'
+          : rootLeaf?.isolation
+            ? ISOLATION_LABELS[rootLeaf.isolation]
+            : '签约法人';
+        const tone: PillTone = isGroupEntity
+          ? 'info'
+          : rootLeaf?.isolation
+            ? 'warn'
+            : rootAccountId === account.id
+              ? 'info'
+              : 'neutral';
+        const secondaryTag =
+          isGroupEntity && rootLeaf?.isolation ? ISOLATION_LABELS[rootLeaf.isolation] : undefined;
+
+        const res = upsertAccountNode(
+          null,
+          rootAccountId,
+          {
+            accountId: rootAccountId,
+            name: root.name ?? rootLeaf?.name ?? '未命名集团',
+            depth: 0,
+            tag,
+            tone,
+            secondaryTag,
+            secondaryTone: secondaryTag ? 'warn' : undefined,
+            isCurrent: rootAccountId === account.id,
+            masked: false,
+          },
+          new Set(),
+        );
+        if (!res || res.stoppedByCycle) continue;
+        rootNode = res.node;
+        nextAncestors.add(rootAccountId);
+      } else {
+        rootNode = {
+          id: `masked-root:${rootIdx}`,
+          accountId: null,
+          name: '跨区集团（已脱敏）',
+          depth: 0,
+          tag: isGroup ? '集团·不可签约' : '跨区主体',
+          tone: 'info',
+          isCurrent: false,
+          masked: true,
+          children: [],
+        };
+        registerChild(null, rootNode);
+      }
+
+      // Also attach any additional distinct leaves on root.accounts (other than rootAccountId)
+      for (const leaf of root.accounts) {
+        if (leaf.id === rootAccountId || !canView(leaf.id) || nextAncestors.has(leaf.id)) continue;
+        const tags = leafTags(leaf, leaf.id === account.id);
+        upsertAccountNode(
+          rootNode,
+          leaf.id,
+          {
+            accountId: leaf.id,
+            name: leaf.name,
+            depth: 1,
+            tag: tags.tag,
+            tone: tags.tone,
+            secondaryTag: tags.secondaryTag,
+            secondaryTone: tags.secondaryTone,
+            isCurrent: leaf.id === account.id,
+            masked: false,
+          },
+          nextAncestors,
+          '关联引用',
+        );
+      }
 
       for (const child of root.children) {
-        visit(child, 1);
+        visitNode(child, rootNode, 1, nextAncestors);
       }
     }
   } else {
+    let parentNode: EntityTreePathItem | null = null;
     if (detail?.parent) {
-      pushNode({
-        id: `fallback-parent-${detail.parent.id}`,
-        accountId: detail.parent.masked ? null : detail.parent.id,
-        name: detail.parent.masked ? '跨区集团（已脱敏）' : (detail.parent.name?.trim() || '母集团'),
-        depth: 0,
-        tag: '母集团',
+      if (detail.parent.masked) {
+        parentNode = {
+          id: `fallback-parent-masked:${detail.parent.id}`,
+          accountId: null,
+          name: '跨区集团（已脱敏）',
+          depth: 0,
+          tag: '集团·不可签约',
+          tone: 'info',
+          isCurrent: false,
+          masked: true,
+          children: [],
+        };
+        registerChild(null, parentNode);
+      } else if (canView(detail.parent.id)) {
+        const res = upsertAccountNode(
+          null,
+          detail.parent.id,
+          {
+            accountId: detail.parent.id,
+            name: detail.parent.name?.trim() || '母集团',
+            depth: 0,
+            tag: '集团·不可签约',
+            tone: 'info',
+            isCurrent: detail.parent.id === account.id,
+            masked: false,
+          },
+          new Set(),
+        );
+        parentNode = res?.node ?? null;
+      }
+    }
+
+    if (canView(account.id)) {
+      const selfAncestors = new Set<string>(parentNode?.accountId ? [parentNode.accountId] : []);
+      const selfTag = account.isGroup
+        ? '集团·不可签约'
+        : account.isolation
+          ? ISOLATION_LABELS[account.isolation]
+          : account.signable
+            ? '签约法人'
+            : '不可签约';
+      const selfTone: PillTone = account.isolation ? 'warn' : 'info';
+      const res = upsertAccountNode(
+        parentNode,
+        account.id,
+        {
+          accountId: account.id,
+          name: account.name,
+          depth: parentNode ? 1 : 0,
+          tag: selfTag,
+          tone: selfTone,
+          isCurrent: true,
+          masked: false,
+        },
+        selfAncestors,
+      );
+      if (res && (account.bgName || account.buName)) {
+        const orgLabel = [account.bgName, account.buName].filter(Boolean).join(' / ');
+        appendChildToPrimary(res.node, {
+          id: `fallback-org:${account.id}`,
+          accountId: null,
+          name: orgLabel,
+          depth: parentNode ? 2 : 1,
+          tag: account.buName ? 'BU 业务单元' : 'BG 事业群',
+          tone: 'neutral',
+          isCurrent: false,
+          masked: false,
+          children: [],
+        });
+      }
+    }
+  }
+
+  // Attach proxy-purchase / partner links (preserving relation label; reference jump if already in tree)
+  const partnerAnchor = primaryByAccountId.get(account.id) ?? rootNodes[0] ?? null;
+  for (const link of detail?.partners ?? []) {
+    const relationLabel = link.kind === 'integrator' ? '集成商' : '代理商';
+    if (link.partner.masked) {
+      registerChild(partnerAnchor, {
+        id: `partner-masked:${link.partnerId}:${link.kind}`,
+        accountId: null,
+        name: '受限合作方（已脱敏）',
+        depth: 2,
+        tag: relationLabel,
         tone: 'info',
         isCurrent: false,
-        masked: detail.parent.masked,
+        masked: true,
+        relationLabel,
+        children: [],
       });
+      continue;
     }
-    pushNode({
-      id: `fallback-self-${account.id}`,
-      accountId: account.id,
-      name: account.name,
-      depth: detail?.parent ? 1 : 0,
-      tag: account.isGroup ? '母集团' : account.isolation ? ISOLATION_LABELS[account.isolation] : '签约法人',
-      tone: account.isolation ? 'warn' : 'info',
-      isCurrent: true,
-      masked: false,
-    });
-    if (account.buName || account.bgName) {
-      pushNode({
-        id: `fallback-org-${account.id}`,
-        accountId: null,
-        name: [account.bgName, account.buName].filter(Boolean).join(' / '),
-        depth: detail?.parent ? 2 : 1,
-        tag: '终端事业部',
-        tone: 'neutral',
-        isCurrent: false,
-        masked: false,
-      });
+    if (!canView(link.partnerId)) continue;
+    if (primaryByAccountId.has(link.partnerId)) {
+      const refNode = makeReferenceNode(
+        link.partnerId,
+        link.partner.name?.trim() || '未命名合作方',
+        2,
+        relationLabel,
+        'info',
+      );
+      registerChild(partnerAnchor, refNode);
+    } else {
+      upsertAccountNode(
+        partnerAnchor,
+        link.partnerId,
+        {
+          accountId: link.partnerId,
+          name: link.partner.name?.trim() || '未命名合作方',
+          depth: 2,
+          tag: relationLabel,
+          tone: 'info',
+          isCurrent: link.partnerId === account.id,
+          masked: false,
+          relationLabel,
+        },
+        new Set(),
+      );
     }
   }
 
-  for (const link of detail?.partners ?? []) {
-    pushNode({
-      id: `partner-${link.partnerId}-${link.kind}`,
-      accountId: link.partner.masked ? null : link.partnerId,
-      name: link.partner.masked ? '受限合作方（已脱敏）' : (link.partner.name?.trim() || '未命名合作方'),
-      depth: 2,
-      tag: link.kind === 'integrator' ? '集成商' : '代理商',
-      tone: 'info',
-      isCurrent: false,
-      masked: link.partner.masked,
-    });
-  }
-
-  return items;
+  return rootNodes;
 }

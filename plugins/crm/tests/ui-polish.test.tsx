@@ -441,7 +441,7 @@ describe('AccountContactsSection overflow menu and single-line phone', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: '查看明文' })).toBeNull();
-    expect(screen.getByRole('button', { name: '复制' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
     expect(screen.queryByRole('button', { name: '更多操作 示例工程师' })).toBeNull();
   });
 });

@@ -30,6 +30,7 @@ export interface CrmAccess {
   roles: CrmRole[];
   productLines: string[];
   readOnly: boolean;
+  actions?: readonly string[];
 }
 
 export interface LeadMetadata {

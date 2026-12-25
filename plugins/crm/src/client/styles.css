@@ -1201,8 +1201,12 @@
   overflow: auto;
 }
 
-/* 3-column Account Panorama Cockpit */
-.sw-crm-account-cockpit .sw-rc-activity > .sw-crm-mid-top {
+/* 3-column Account Panorama Cockpit (RecordDetailLayout v2) */
+.sw-crm-account-cockpit .sw-rc-activity > .sw-rc-focus-slot {
+  order: -2;
+}
+
+.sw-crm-account-cockpit .sw-rc-activity > .sw-crm-followup-box {
   order: -1;
 }
 
@@ -1221,6 +1225,154 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.sw-crm-quick-actions-wrap {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.sw-crm-quick-actions-wrap > .sw-rc-quick-bar {
+  display: contents;
+}
+
+.sw-crm-ai-banner-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sw-crm-ai-banner-desc {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sw-crm-erp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--sw-border, var(--border));
+  background: var(--background, var(--sw-surface));
+}
+
+.sw-crm-erp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sw-crm-erp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+}
+
+.sw-crm-erp-grid dt {
+  font-size: 12px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-crm-erp-grid dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground, var(--sw-text));
+}
+
+.sw-crm-erp-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sw-border, var(--border));
+}
+
+.sw-crm-mono-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-crm-timeline-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sw-crm-deal-rel-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.sw-crm-mini-stepper .sw-rc-lifecycle-list {
+  gap: 2px;
+}
+
+.sw-crm-mini-stepper .sw-rc-lifecycle-node {
+  padding: 2px 4px;
+  gap: 3px;
+}
+
+.sw-crm-mini-stepper .sw-rc-lifecycle-dot {
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+}
+
+.sw-crm-mini-stepper .sw-rc-lifecycle-label {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.sw-crm-entity-tree-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sw-crm-entity-tree-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sw-crm-tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground, var(--sw-muted-text));
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sw-crm-tree-toggle:hover {
+  background: var(--sw-hover, var(--muted));
+  color: var(--foreground, var(--sw-text));
+}
+
+.sw-crm-entity-tree-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .sw-crm-quick-actions-grid {
