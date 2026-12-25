@@ -1122,6 +1122,127 @@ describe('CollectionGridTree HierarchyTreeTable parity capabilities', () => {
     fireEvent.keyDown(screen.getByTestId('grid-row-SUB-1'), { key: 'ArrowLeft' })
     expect(onExpandedIdsChange).toHaveBeenCalledWith(['ASM-1'])
   })
+
+  it('aligns tree first-column header with 24px toggle slot when expandable, omits slot and header offset when flat, and keeps checkbox column unaffected', async () => {
+    installAgGridMock()
+    const flatOnlyNodes: HierarchyTreeNode<Item>[] = [
+      { id: 'RD-101', title: '激光测距模块', data: sampleItems[0]! },
+      { id: 'RD-102', title: '微压差变送器', data: sampleItems[1]!, children: [] },
+    ]
+
+    // 1. Expandable tree (even when collapsed to level 1) + selectable checkbox column
+    const { rerender } = render(
+      <CollectionGridTree<Item>
+        label="研发任务树"
+        tree={{
+          nodes: sampleTreeNodes,
+          columns: sampleTreeColumns,
+          firstColumnLabel: '任务标题',
+          defaultExpandedLevel: 1,
+        }}
+        nodes={sampleTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        selectable
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-TEAM-OPTICS')).toBeTruthy()
+    const expandableDefs = lastGridProps?.columnDefs ?? []
+    expect(expandableDefs[0]).toMatchObject({
+      colId: '__tree__',
+      headerName: '任务标题',
+      headerClass: 'sw-cv-grid-tree-header',
+    })
+    // Selection checkbox column must NOT receive the tree header offset class
+    expect(lastGridProps?.selectionColumnDef).toMatchObject({
+      pinned: 'left',
+      lockPinned: true,
+    })
+    expect(lastGridProps?.selectionColumnDef?.headerClass).toBeUndefined()
+    // Non-tree data columns must NOT receive sw-cv-grid-tree-header
+    for (const col of expandableDefs.slice(1)) {
+      expect(String(col.headerClass ?? '')).not.toContain('sw-cv-grid-tree-header')
+    }
+
+    // Branch row renders 18px toggle button with 6px gap; empty-group leaf renders 18px spacer
+    const branchRow = screen.getByTestId('grid-row-TEAM-OPTICS')
+    const branchCell = branchRow.querySelector('[data-slot="grid-tree-cell"]') as HTMLElement
+    expect(branchCell.style.gap).toBe('6px')
+    expect(branchRow.querySelector('[data-slot="grid-tree-toggle"]')).toBeTruthy()
+
+    const leafRow = screen.getByTestId('grid-row-TEAM-EMPTY')
+    const leafCell = leafRow.querySelector('[data-slot="grid-tree-cell"]') as HTMLElement
+    expect(leafCell.style.gap).toBe('6px')
+    expect(leafRow.querySelector('[data-slot="grid-tree-spacer"]')).toBeTruthy()
+
+    // 2. Flat tree (zero expandable nodes) -> no headerClass offset, no spacer, 0px gap
+    rerender(
+      <CollectionGridTree<Item>
+        label="扁平任务树"
+        tree={{
+          nodes: flatOnlyNodes,
+          columns: sampleTreeColumns,
+          firstColumnLabel: '任务标题',
+        }}
+        nodes={flatOnlyNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        selectable
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    const flatDefs = lastGridProps?.columnDefs ?? []
+    expect(flatDefs[0]?.colId).toBe('__tree__')
+    expect(flatDefs[0]?.headerClass).toBeUndefined()
+
+    const flatRow1 = screen.getByTestId('grid-row-RD-101')
+    const flatCell1 = flatRow1.querySelector('[data-slot="grid-tree-cell"]') as HTMLElement
+    expect(flatCell1.style.gap).toBe('0')
+    expect(flatRow1.querySelector('[data-slot="grid-tree-toggle"]')).toBeNull()
+    expect(flatRow1.querySelector('[data-slot="grid-tree-spacer"]')).toBeNull()
+
+    const flatRow2 = screen.getByTestId('grid-row-RD-102')
+    expect(flatRow2.querySelector('[data-slot="grid-tree-spacer"]')).toBeNull()
+
+    // 3. Regular non-tree list table is completely unaffected
+    rerender(
+      <CollectionGridList<Item>
+        label="普通列表"
+        items={sampleItems}
+        getItemId={item => item.id}
+        columns={sampleColumns}
+        primaryKey="title"
+        sort={null}
+        sortKeys={[]}
+        onSortChange={vi.fn()}
+        selectable
+        canOpen
+        activeId={null}
+        onOpen={vi.fn()}
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    for (const col of lastGridProps?.columnDefs ?? []) {
+      expect(String(col.headerClass ?? '')).not.toContain('sw-cv-grid-tree-header')
+    }
+
+    // 4. CSS rule aligns header label by exact 18px toggle + 6px gap = 24px
+    const css = readFileSync(resolve(__dirname, '../src/collection-view.css'), 'utf8')
+    expect(css).toMatch(/\.sw-cv-grid-tree\s+\.sw-cv-grid-tree-header\s+\.ag-header-cell-label\s*\{\s*padding-inline-start:\s*24px;\s*\}/)
+  })
 })
 
 describe('AG Grid Community v37 native capabilities & resolveTableEngine', () => {

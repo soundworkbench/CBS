@@ -1875,6 +1875,10 @@
   gap: 8px;
 }
 
+.sw-cv-grid-tree .sw-cv-grid-tree-header .ag-header-cell-label {
+  padding-inline-start: 24px;
+}
+
 .sw-cv-grid-tree-tools {
   margin-bottom: 0;
 }
