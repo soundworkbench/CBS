@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  calculatePlanCompletionRate, classifyPlanNode, DECISION_REVIEW_NODE_KEYS, PLAN_REVIEWS, resolvePlanLevel,
+  calculatePlanCompletionRate, classifyPlanNode, DECISION_REVIEW_NODE_KEYS, isLevel1PlanMilestone,
+  LEVEL1_PLAN_MILESTONE_KEYS, PLAN_REVIEWS, resolvePlanLevel,
   warningLevelForRate, type PlanNode,
 } from '../src/shared/ipd/planCompletionRate';
 import { PRODUCT_DEV_FLOW_NODES } from '../src/shared/ipd/productDevFlowTemplate';
@@ -147,5 +148,42 @@ describe('异常、时间与预警', () => {
     expect(PLAN_REVIEWS).toHaveLength(6);
     expect(classifyPlanNode('legacy', '5.21')).toBe('mkt_plan');
     expect(classifyPlanNode('task', '1.13', '决策评审')).toBe('eng_plan');
+  });
+
+  it('手填 actualEnd 覆盖 passedAt 参与 T0 与 E 核算并保留 rawPassedAt，输出 charter 与一级里程碑常量', () => {
+    expect(LEVEL1_PLAN_MILESTONE_KEYS).toEqual(['node_3_10', 'node_4_9', 'node_5_1', 'node_5_12', 'node_6_3']);
+    for (const key of LEVEL1_PLAN_MILESTONE_KEYS) expect(isLevel1PlanMilestone(key)).toBe(true);
+    for (const review of PLAN_REVIEWS) expect(isLevel1PlanMilestone(review.nodeKey)).toBe(false);
+
+    const nodes = fixture(2);
+    nodes[0].plannedEnd = null;
+    nodes[0].actualEnd = '2026-06-05';
+    nodes[1].plannedEnd = '2026-07-01';
+    nodes[1].actualEnd = '2026-07-20';
+    const before = calculatePlanCompletionRate({ nodes, asOf: '2026-07-25' });
+    expect(before.t0).toBe('2026-06-05');
+    expect(before.charter).toMatchObject({
+      stageKey: 'charter', nodeKey: 'node_1_13', passed: true, rawPassedAt: '2026-06-05', passedAt: '2026-06-05',
+    });
+    expect(before.items[0]).toMatchObject({ rawPassedAt: '2026-07-20', passedAt: '2026-07-20', end: '2026-07-20' });
+    expect(before.rate).toBeLessThan(90);
+
+    const after = calculatePlanCompletionRate({
+      nodes,
+      asOf: '2026-07-25',
+      baselines: {
+        charter: { actualEnd: '2026-05-27' },
+        concept: { actualEnd: '2026-06-30' },
+      },
+    });
+    expect(after.t0).toBe('2026-05-27');
+    expect(after.charter).toMatchObject({
+      stageKey: 'charter', nodeKey: 'node_1_13', passed: true, rawPassedAt: '2026-06-05', passedAt: '2026-05-27',
+    });
+    expect(after.items[0]).toMatchObject({
+      rawPassedAt: '2026-07-20', passedAt: '2026-06-30', end: '2026-06-30', score: 100,
+    });
+    expect(after.rate).toBe(100);
+    expect(after.warningLevel).toBe('none');
   });
 });

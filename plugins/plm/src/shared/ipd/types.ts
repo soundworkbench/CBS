@@ -174,6 +174,7 @@ export interface IpdWorkflowNodeRecord {
   status: IpdNodeStatus;
   source: IpdProjectSource;
   ownerRole: string;
+  ownerName?: string | null;
   isTailoredOut: boolean;
   plannedStart: string | null;
   plannedEnd: string | null;
@@ -459,6 +460,7 @@ export const UpdateWorkflowNodeInputSchema = z
     expectedLockVersion: z.number().int().min(1),
     status: IpdNodeStatusSchema.optional(),
     ownerRole: z.string().trim().min(1).max(80).optional(),
+    ownerName: z.string().trim().max(120).nullable().optional(),
     plannedStart: IsoDateStringSchema.nullable().optional(),
     plannedEnd: IsoDateStringSchema.nullable().optional(),
     actualStart: IsoDateStringSchema.nullable().optional(),

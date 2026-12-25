@@ -369,5 +369,155 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
         ),
       ).rejects.toMatchObject({ code: 'MANDATORY_GATE_LOCKED', status: 409 });
     });
+
+    it('Item #1323: 原生/重匹配/历史导入本地节点均可更新排期与责任人，保留日期/PII 校验、审计与关口直置拦截', async () => {
+      const created = await createNativeProject(
+        db,
+        { name: 'GRID880 排期校验款', lineName: '光学仪器', grade: 'A', templateKey: DEFAULT_IPD_TEMPLATE_KEY },
+        PDT_ACTOR,
+      );
+      const pid = created.project.workItemId;
+      const activity = created.nodes.find((n) => n.nodeType === 'activity')!;
+
+      const updated = await updateWorkflowNode(
+        db,
+        {
+          projectId: pid,
+          nodeKey: activity.nodeKey,
+          expectedLockVersion: 1,
+          plannedStart: '2026-09-01',
+          plannedEnd: '2026-09-15',
+          actualStart: '2026-09-02',
+          actualEnd: '2026-09-14',
+          ownerRole: '系统工程师',
+          ownerName: '陈明',
+        },
+        PDT_ACTOR,
+      );
+      expect(updated.node).toMatchObject({
+        plannedStart: '2026-09-01',
+        plannedEnd: '2026-09-15',
+        actualStart: '2026-09-02',
+        actualEnd: '2026-09-14',
+        ownerRole: '系统工程师',
+        ownerName: '陈明',
+      });
+      expect(updated.auditLog.action).toBe('node_updated');
+
+      // Date range & PII checks
+      await expect(
+        updateWorkflowNode(
+          db,
+          {
+            projectId: pid,
+            nodeKey: activity.nodeKey,
+            expectedLockVersion: 2,
+            plannedStart: '2026-09-20',
+            plannedEnd: '2026-09-10',
+          },
+          PDT_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+
+      await expect(
+        updateWorkflowNode(
+          db,
+          {
+            projectId: pid,
+            nodeKey: activity.nodeKey,
+            expectedLockVersion: 2,
+            ownerName: ['tester', 'example.invalid'].join('@'),
+          },
+          PDT_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'PII_VIOLATION', status: 400 });
+
+      // Historical imported local review node & rematched local node support schedule + owner fields
+      const projModel = db.getCollection('rd_projects')!.model;
+      const nodeModel = db.getCollection('rd_workflow_nodes')!.model;
+      await projModel.create({
+        work_item_id: 'MEEGLE-HIST-1',
+        name: '历史导入测试项目',
+        source: 'meegle',
+        status: 'open',
+        template_key: 'ipd_product_dev_flow_20260923',
+      });
+      await nodeModel.create({
+        project_work_item_id: 'MEEGLE-HIST-1',
+        node_key: 'node_2_17',
+        name: '市场评审',
+        node_type: 'gate',
+        status: 'in_progress',
+        lock_version: 1,
+        source: 'meegle',
+      });
+      await nodeModel.create({
+        project_work_item_id: 'MEEGLE-HIST-1',
+        node_key: 'node_2_1',
+        name: '重匹配本地活动',
+        node_type: 'activity',
+        status: 'not_started',
+        lock_version: 1,
+        source: 'native',
+      });
+
+      const histGate = await updateWorkflowNode(
+        db,
+        {
+          projectId: 'MEEGLE-HIST-1',
+          nodeKey: 'node_2_17',
+          expectedLockVersion: 1,
+          plannedStart: '2026-10-01',
+          plannedEnd: '2026-10-10',
+          actualStart: '2026-10-02',
+          actualEnd: '2026-10-09',
+          ownerRole: '市场经理',
+          ownerName: '周敏',
+        },
+        PDT_ACTOR,
+      );
+      expect(histGate.node).toMatchObject({
+        plannedStart: '2026-10-01',
+        plannedEnd: '2026-10-10',
+        actualStart: '2026-10-02',
+        actualEnd: '2026-10-09',
+        ownerRole: '市场经理',
+        ownerName: '周敏',
+      });
+
+      // Still blocks directly setting a review gate to done
+      await expect(
+        updateWorkflowNode(
+          db,
+          {
+            projectId: 'MEEGLE-HIST-1',
+            nodeKey: 'node_2_17',
+            expectedLockVersion: 2,
+            status: 'done',
+          },
+          PDT_ACTOR,
+        ),
+      ).rejects.toMatchObject({ code: 'TR_GATE_REQUIRES_APPROVAL', status: 409 });
+
+      const rematchedAct = await updateWorkflowNode(
+        db,
+        {
+          projectId: 'MEEGLE-HIST-1',
+          nodeKey: 'node_2_1',
+          expectedLockVersion: 1,
+          plannedStart: '2026-10-11',
+          plannedEnd: '2026-10-20',
+          ownerRole: '研发代表',
+          ownerName: '林涛',
+        },
+        PDT_ACTOR,
+      );
+      expect(rematchedAct.node).toMatchObject({
+        plannedStart: '2026-10-11',
+        plannedEnd: '2026-10-20',
+        ownerRole: '研发代表',
+        ownerName: '林涛',
+      });
+    });
   });
 });

@@ -157,24 +157,43 @@ function isGate(node: GateFields) {
   return node.g === 1 || node.bd === 'gate';
 }
 
+export const PRODUCT_DEV_CORE_GATE_KEYS: ReadonlySet<string> = new Set([
+  'node_1_13',
+  'node_2_17',
+  'node_3_22',
+  'node_4_17',
+  'node_5_24',
+  'node_6_15',
+]);
+
+export function isProductDevCoreGate(node: Partial<Pick<WorkflowNode, 'k'>>): boolean {
+  return typeof node.k === 'string' && PRODUCT_DEV_CORE_GATE_KEYS.has(node.k);
+}
+
 export function reviewEvidence(
-  status: Pick<WorkflowNode, 's' | 'reviewStatus'> & GateFields,
+  status: Pick<WorkflowNode, 's' | 'reviewStatus'> & GateFields & Partial<Pick<WorkflowNode, 'k'>>,
   criteria: { verdict: string; isVeto: boolean }[],
   deliverables: { isRequired: boolean; lastVerifiedStatus: string }[],
 ): WorkflowNode['reviewStatus'] {
   if (status.reviewStatus === 'blocked' || criteria.some(c => c.verdict === 'fail')
     || deliverables.some(d => d.isRequired && ['block', 'fail'].includes(d.lastVerifiedStatus)))
     return 'blocked';
-  if (isGate(status) && status.s === 'finished'
+  if (isGate(status) && status.s === 'finished' && !isProductDevCoreGate(status)
     && criteria.some(c => c.verdict === 'pending' || (c.isVeto && c.verdict !== 'pass')))
     return 'pre_review';
   return status.reviewStatus;
 }
 
-export type ProgressNode = GateFields & Pick<WorkflowNode, 's' | 'reviewStatus' | 'approvalStatus' | 'dl' | 'rf'>;
+export type ProgressNode = GateFields & Pick<WorkflowNode, 's' | 'reviewStatus' | 'approvalStatus' | 'dl' | 'rf'> & Partial<Pick<WorkflowNode, 'k'>>;
 
 export function reviewState(nodes: ProgressNode[]) {
   const active = nodes.filter(n => n.s !== 'skipped');
+  const coreGatePassed = active.some(
+    n => isProductDevCoreGate(n) && n.s === 'finished'
+      && n.reviewStatus !== 'blocked' && n.approvalStatus !== 'rejected',
+  );
+  if (coreGatePassed)
+    return { status: 'passed', tone: 'ok', label: '已完成' } as const;
   if (active.some(n => n.reviewStatus === 'blocked' || n.approvalStatus === 'rejected'
     || (n.s !== 'finished' && n.dl > 0)))
     return { status: 'blocked', tone: 'danger', label: '有卡点' } as const;
@@ -185,7 +204,7 @@ export function reviewState(nodes: ProgressNode[]) {
     || (isGate(n) && n.s === 'doing')))
     return { status: 'pending', tone: 'warn', label: '待核验' } as const;
   if (active.length && active.every(n => n.s === 'finished'))
-    return { status: 'passed', tone: 'ok', label: '已通过' } as const;
+    return { status: 'passed', tone: 'ok', label: '已完成' } as const;
   if (active.some(n => n.s !== 'not_started' || n.rf > 0))
     return { status: 'in_progress', tone: 'info', label: '进行中' } as const;
   return { status: 'not_started', tone: 'quiet', label: '未开始' } as const;

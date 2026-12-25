@@ -298,7 +298,7 @@ it('uses template keys and labels, keeps shared filters and drops incompatible o
   expect(container.querySelectorAll('[data-stage-header]')).toHaveLength(7);
   selectFlow('软研');
   for (const row of container.querySelectorAll<HTMLTableRowElement>('tbody tr')) {
-    expect(Array.from(row.cells, cell => cell.textContent).slice(12)).toEqual(['已通过', '进行中', '不适用', '未开始', '—']);
+    expect(Array.from(row.cells, cell => cell.textContent).slice(12)).toEqual(['已完成', '进行中', '不适用', '未开始', '—']);
     expect(row.querySelector('.rd-review')?.getAttribute('data-tone')).toBe('ok');
     expect(row.querySelector('.rd-review > *')).toBeNull();
   }

@@ -10,6 +10,20 @@ export const PLAN_REVIEWS = [
   { stageKey: 'release', nodeKey: 'node_6_15', label: '发布评审' },
 ] as const;
 
+export const LEVEL1_PLAN_MILESTONE_KEYS = [
+  'node_3_10',
+  'node_4_9',
+  'node_5_1',
+  'node_5_12',
+  'node_6_3',
+] as const;
+
+const LEVEL1_PLAN_MILESTONE_KEY_SET: ReadonlySet<string> = new Set(LEVEL1_PLAN_MILESTONE_KEYS);
+
+export function isLevel1PlanMilestone(nodeKey: string): boolean {
+  return LEVEL1_PLAN_MILESTONE_KEY_SET.has(String(nodeKey ?? '').trim());
+}
+
 // Filter scope only. The five milestones here never contribute to the score,
 // which is driven solely by PLAN_REVIEWS.
 export const DECISION_REVIEW_NODE_KEYS: readonly string[] = [
@@ -80,12 +94,14 @@ export function calculatePlanCompletionRate(input: PlanInput) {
     const override = input.baselines?.[review.stageKey];
     const applicable = !(merged && index < 2) && !node?.isTailoredOut;
     const passed = !!node && ['passed', 'done', 'finished', 'completed', '已通过'].includes(node.status);
-    const passedAt = passed ? calendarDay(node?.actualEnd) : null;
+    const rawPassedAt = passed ? calendarDay(node?.actualEnd) : null;
+    const overrideActualEnd = override?.actualEnd === undefined ? undefined : calendarDay(override.actualEnd);
+    const passedAt = passed ? (overrideActualEnd ?? rawPassedAt) : null;
     const plannedEnd = calendarDay(override?.plannedEnd === undefined ? node?.plannedEnd : override.plannedEnd);
-    const actualEnd = calendarDay(override?.actualEnd === undefined ? node?.actualEnd : override.actualEnd);
+    const actualEnd = overrideActualEnd !== undefined ? overrideActualEnd : calendarDay(node?.actualEnd);
     if (applicable && !node) anomalies.push(review.label + '节点缺失');
     if (applicable && passed && !passedAt) anomalies.push(review.label + '缺少实际通过日');
-    return { ...review, applicable, missing: !node, passed, passedAt, plannedEnd, actualEnd };
+    return { ...review, applicable, missing: !node, passed, rawPassedAt, passedAt, plannedEnd, actualEnd };
   });
   const charter = reviews[0];
   const t0 = merged ? start : charter.plannedEnd ?? charter.passedAt ?? start;
@@ -122,7 +138,7 @@ export function calculatePlanCompletionRate(input: PlanInput) {
   const rate = scoredCount ? Math.round(sum * 10 / scoredCount) / 10 : null;
   return {
     rate, warningLevel: warningLevelForRate(rate), t0, asOf, scoredCount, placeholderCount,
-    totalCount: items.filter(item => item.applicable).length, items, anomalies,
+    totalCount: items.filter(item => item.applicable).length, charter, items, anomalies,
     unapprovedChangeAnomaly: !!input.unapprovedChangeAnomaly,
     stageBaselines: reviews.map(({ stageKey, nodeKey, plannedEnd, actualEnd }) =>
       ({ stageKey, nodeKey, plannedEnd, actualEnd })),
