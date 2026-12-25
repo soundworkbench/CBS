@@ -201,8 +201,8 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
     );
     expect(tabs).toEqual(['列表', '卡片', '生命周期', '数据对账']);
 
-    // Uses WorkbenchDataCard (zero double border) & injects kit records.css
-    expect(container.querySelector('[data-slot="data-card"]')).toBeTruthy();
+    // ProductsDirectoryView 直出 CollectionGridTree 零外层 data-card 套框 & injects kit records.css
+    expect(container.querySelector('[data-slot="data-card"]')).toBeNull();
     expect(document.getElementById('swb-rd-kit-records-styles')).toBeTruthy();
 
     // Zero dirty terms & internal codes hidden from visible text
