@@ -17,6 +17,7 @@ import type {
   PilotBatchSummary,
   PilotBatchUpsertInput,
   PilotPhase,
+  PilotProjectOption,
   PilotYieldTrendResponse,
   RmaFeedbackRecord,
   RmaListResponse,
@@ -144,6 +145,7 @@ export function DocRmaPilotPanel({
   const initialPilot = useSwr ? getCached<PilotBatchListResponse>(swrScopeKey, pilotKey) : undefined;
   const initialPilotTrend = useSwr ? getCached<PilotYieldTrendResponse>(swrScopeKey, pilotTrendKey) : undefined;
   const [pilotRows, setPilotRows] = useState<PilotBatchRecord[]>(() => initialPilot?.rows ?? []);
+  const [pilotProjects, setPilotProjects] = useState<PilotProjectOption[]>(() => initialPilot?.projects ?? []);
   const [pilotSummary, setPilotSummary] = useState<PilotBatchSummary>(() => initialPilot?.summary ?? EMPTY_PILOT_SUMMARY);
   const [pilotTrend, setPilotTrend] = useState<PilotYieldTrendResponse | null>(() => initialPilotTrend ?? null);
   const [loadingPilot, setLoadingPilot] = useState(false);
@@ -208,6 +210,7 @@ export function DocRmaPilotPanel({
     const cachedTrend = useSwr && !forceRefresh ? getCached<PilotYieldTrendResponse>(swrScopeKey, pilotTrendKey) : undefined;
     if (cachedList) {
       setPilotRows(cachedList.rows);
+      setPilotProjects(cachedList.projects ?? []);
       setPilotSummary(cachedList.summary);
       if (cachedTrend) setPilotTrend(cachedTrend);
     } else {
@@ -226,6 +229,7 @@ export function DocRmaPilotPanel({
         useSwr ? swrFetch(swrScopeKey, pilotTrendKey, trendFn, { forceRefresh }) : trendFn(),
       ]);
       setPilotRows(listRes.rows);
+      setPilotProjects(listRes.projects ?? []);
       setPilotSummary(listRes.summary);
       setPilotTrend(trendRes);
     } catch (err) {
@@ -497,6 +501,7 @@ export function DocRmaPilotPanel({
       {activeTab === 'pilot_batches' && (
         <PilotBatchTab
           rows={pilotRows}
+          projects={pilotProjects}
           summary={pilotSummary}
           trend={pilotTrend}
           loading={loadingPilot}

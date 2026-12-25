@@ -144,6 +144,22 @@ export const PILOT_BATCH_STATUS_LABELS: Record<PilotBatchStatus, string> = {
   hold: '暂停挂起',
 };
 
+export const PILOT_OWNER_ROLE_PRESETS = [
+  '试产负责人',
+  '生产经理',
+  '项目经理',
+  '工程经理',
+  '品质经理',
+  'PMC',
+] as const;
+
+export interface PilotProjectOption {
+  id: number;
+  work_item_id: string;
+  name: string;
+  status?: string;
+}
+
 // ==================== Pure Utility Helpers ====================
 
 export function formatControlledDocNo(prefix: string, yearNum: number, seq: number): string {
@@ -354,6 +370,7 @@ export interface PilotBatchRecord {
   id: number;
   batch_code: string;
   project_id: number | null;
+  project_name: string | null;
   product_sap_code: string;
   phase: PilotPhase;
   planned_qty: number;
@@ -362,6 +379,9 @@ export interface PilotBatchRecord {
   first_pass_yield: number;
   hw_rev: string;
   fw_version: string;
+  image_version: string;
+  mech_rev: string;
+  production_order_code: string;
   status: PilotBatchStatus;
   summary_notes: string;
   owner_name: string;
@@ -392,6 +412,7 @@ export interface PilotBatchListResponse {
   rows: PilotBatchRecord[];
   total: number;
   summary: PilotBatchSummary;
+  projects?: PilotProjectOption[];
 }
 
 export interface PilotBatchUpsertInput {
@@ -405,6 +426,9 @@ export interface PilotBatchUpsertInput {
   passed_qty: number;
   hw_rev?: string;
   fw_version?: string;
+  image_version?: string;
+  mech_rev?: string;
+  production_order_code?: string;
   status?: PilotBatchStatus;
   summary_notes?: string;
   owner_name?: string;

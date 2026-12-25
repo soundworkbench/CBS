@@ -4,6 +4,7 @@ import {
   calculateFirstPassYield,
   PILOT_BATCH_STATUSES,
   PILOT_BATCH_STATUS_LABELS,
+  PILOT_OWNER_ROLE_PRESETS,
   PILOT_PHASE_LABELS,
   PILOT_PHASES,
   validatePilotQuantities,
@@ -11,6 +12,7 @@ import {
   type PilotBatchStatus,
   type PilotBatchUpsertInput,
   type PilotPhase,
+  type PilotProjectOption,
 } from '../../shared/doc-rma-pilot/index';
 import { RdSelect } from '../ui/RdSelect';
 import {
@@ -20,7 +22,12 @@ import {
   INPUT_STYLE,
   LABEL_STYLE,
   SURFACE_MUTED,
+  TEXT_MUTED,
 } from './docRmaPilotStyles';
+
+const CUSTOM_OWNER_VALUE = '__custom__';
+const isPresetOwnerRole = (value: string) =>
+  (PILOT_OWNER_ROLE_PRESETS as readonly string[]).includes(value);
 
 export interface PilotBatchDraft {
   batchCode: string;
@@ -32,8 +39,12 @@ export interface PilotBatchDraft {
   passedQty: string;
   hwRev: string;
   fwVersion: string;
+  imageVersion: string;
+  mechRev: string;
+  productionOrderCode: string;
   status: PilotBatchStatus;
   ownerName: string;
+  ownerMode: 'preset' | 'custom';
   notes: string;
 }
 
@@ -47,8 +58,12 @@ export const NEW_PILOT_BATCH_DRAFT: PilotBatchDraft = {
   passedQty: '18',
   hwRev: 'V1.0',
   fwVersion: 'v1.0.0',
+  imageVersion: '',
+  mechRev: '',
+  productionOrderCode: '',
   status: 'testing',
   ownerName: '试产负责人',
+  ownerMode: 'preset',
   notes: '',
 };
 
@@ -63,8 +78,12 @@ export function toPilotBatchDraft(record: PilotBatchRecord): PilotBatchDraft {
     passedQty: String(record.passed_qty),
     hwRev: record.hw_rev,
     fwVersion: record.fw_version,
+    imageVersion: record.image_version ?? '',
+    mechRev: record.mech_rev ?? '',
+    productionOrderCode: record.production_order_code ?? '',
     status: record.status,
     ownerName: record.owner_name,
+    ownerMode: isPresetOwnerRole(record.owner_name) ? 'preset' : 'custom',
     notes: record.summary_notes,
   };
 }
@@ -97,6 +116,9 @@ export function parsePilotBatchDraft(
       passed_qty: passed,
       hw_rev: draft.hwRev.trim(),
       fw_version: draft.fwVersion.trim(),
+      image_version: draft.imageVersion.trim(),
+      mech_rev: draft.mechRev.trim(),
+      production_order_code: draft.productionOrderCode.trim(),
       status: draft.status,
       owner_name: draft.ownerName.trim() || '试产负责人',
       summary_notes: draft.notes.trim(),
@@ -107,6 +129,8 @@ export function parsePilotBatchDraft(
 export interface PilotBatchFormProps {
   testId: string;
   draft: PilotBatchDraft;
+  projects?: PilotProjectOption[];
+  currentProjectName?: string | null;
   error: string | null;
   busy: boolean;
   autoFocus?: boolean;
@@ -117,10 +141,26 @@ export interface PilotBatchFormProps {
 
 /** Shared by batch creation and the detail drawer's edit mode. */
 export function PilotBatchForm({
-  testId, draft, error, busy, autoFocus, onChange, onSubmit, onCancel,
+  testId, draft, projects, currentProjectName, error, busy, autoFocus, onChange, onSubmit, onCancel,
 }: PilotBatchFormProps) {
   const set = (patch: Partial<PilotBatchDraft>) => onChange({ ...draft, ...patch });
   const previewYield = calculateFirstPassYield(toNumber(draft.passedQty), toNumber(draft.builtQty));
+  const projectList = projects ?? [];
+  const hasSelectedInList = !draft.projectId || projectList.some((p) => String(p.id) === draft.projectId);
+  const projectOptions = [
+    { value: '', label: projectList.length > 0 || draft.projectId ? '不关联研发项目' : '暂无可选研发项目' },
+    ...(!hasSelectedInList && draft.projectId
+      ? [{
+          value: draft.projectId,
+          label: currentProjectName ? `${currentProjectName} (#${draft.projectId})` : `已关联项目 #${draft.projectId}`,
+        }]
+      : []),
+    ...projectList.map((p) => ({
+      value: String(p.id),
+      label: p.work_item_id ? `${p.name} (${p.work_item_id})` : p.name,
+    })),
+  ];
+  const ownerSelectValue = draft.ownerMode === 'custom' ? CUSTOM_OWNER_VALUE : draft.ownerName;
 
   return (
     <form
@@ -172,16 +212,20 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>关联项目 ID</label>
-        <Input
-          aria-label="关联项目 ID"
-          type="number"
-          min={1}
-          placeholder="可选"
+        <label style={LABEL_STYLE}>关联研发项目</label>
+        <RdSelect
+          aria-label="关联研发项目"
           value={draft.projectId}
-          onChange={(e) => set({ projectId: e.target.value })}
+          disabled={projectList.length === 0 && !draft.projectId}
+          onValueChange={(nextValue) => set({ projectId: nextValue })}
           style={INPUT_STYLE}
+          options={projectOptions}
         />
+        {projectList.length === 0 && (
+          <div data-testid="pilot-projects-empty-hint" style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 4 }}>
+            暂无可选研发项目，可不关联直接保存
+          </div>
+        )}
       </div>
       <div>
         <label style={LABEL_STYLE}>试制阶段 *</label>
@@ -257,6 +301,36 @@ export function PilotBatchForm({
         />
       </div>
       <div>
+        <label style={LABEL_STYLE}>镜像版本</label>
+        <Input
+          aria-label="镜像版本"
+          placeholder="例如 img-v1.0.0"
+          value={draft.imageVersion}
+          onChange={(e) => set({ imageVersion: e.target.value })}
+          style={INPUT_STYLE}
+        />
+      </div>
+      <div>
+        <label style={LABEL_STYLE}>结构版本</label>
+        <Input
+          aria-label="结构版本"
+          placeholder="例如 MECH-V1.0"
+          value={draft.mechRev}
+          onChange={(e) => set({ mechRev: e.target.value })}
+          style={INPUT_STYLE}
+        />
+      </div>
+      <div>
+        <label style={LABEL_STYLE}>生产订单编码</label>
+        <Input
+          aria-label="生产订单编码"
+          placeholder="例如 MO-202612-001"
+          value={draft.productionOrderCode}
+          onChange={(e) => set({ productionOrderCode: e.target.value })}
+          style={INPUT_STYLE}
+        />
+      </div>
+      <div>
         <label style={LABEL_STYLE}>批次状态</label>
         <RdSelect
           aria-label="批次状态"
@@ -268,12 +342,34 @@ export function PilotBatchForm({
       </div>
       <div>
         <label style={LABEL_STYLE}>试制责任角色</label>
-        <Input
+        <RdSelect
           aria-label="试制责任角色"
-          value={draft.ownerName}
-          onChange={(e) => set({ ownerName: e.target.value })}
+          value={ownerSelectValue}
+          onValueChange={(nextValue) => {
+            if (nextValue === CUSTOM_OWNER_VALUE) {
+              set({
+                ownerMode: 'custom',
+                ownerName: isPresetOwnerRole(draft.ownerName) ? '' : draft.ownerName,
+              });
+            } else {
+              set({ ownerMode: 'preset', ownerName: nextValue });
+            }
+          }}
           style={INPUT_STYLE}
+          options={[
+            ...PILOT_OWNER_ROLE_PRESETS.map((role) => ({ value: role, label: role })),
+            { value: CUSTOM_OWNER_VALUE, label: '其他（自定义）' },
+          ]}
         />
+        {draft.ownerMode === 'custom' && (
+          <Input
+            aria-label="自定义试制责任角色"
+            placeholder="输入岗位角色（勿填个人联系方式）"
+            value={draft.ownerName}
+            onChange={(e) => set({ ownerName: e.target.value })}
+            style={{ ...INPUT_STYLE, marginTop: 6 }}
+          />
+        )}
       </div>
       <div style={{ gridColumn: '1 / -1' }}>
         <label style={LABEL_STYLE}>试制总结与良率异常备注</label>

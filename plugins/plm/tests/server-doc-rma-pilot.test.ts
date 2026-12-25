@@ -284,6 +284,9 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
     expect(ddlJoined).toContain('"linked_issue_id" BIGINT');
     expect(ddlJoined).toContain('"linked_ecr_id" BIGINT');
     expect(ddlJoined).toContain('"project_id" BIGINT');
+    expect(ddlJoined).toContain('ADD COLUMN IF NOT EXISTS "image_version" VARCHAR(64) NOT NULL DEFAULT \'\'');
+    expect(ddlJoined).toContain('ADD COLUMN IF NOT EXISTS "mech_rev" VARCHAR(64) NOT NULL DEFAULT \'\'');
+    expect(ddlJoined).toContain('ADD COLUMN IF NOT EXISTS "production_order_code" VARCHAR(80) NOT NULL DEFAULT \'\'');
     expect(ddlJoined).toContain('chk_rd_pilot_qty_bounds');
     expect(ddlJoined).toContain('chk_rd_pilot_yield_pct');
     expect(ddlJoined).toContain('fk_rd_rma_linked_issue');
@@ -855,6 +858,117 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
       const res = await save({ ...batch, id: created.id, expected_lock_version: 1 });
       expect(res.status).toBe(200);
       expect(audits()[0]!.before_json.owner_name).toBe('[已脱敏]');
+    });
+
+    it('persists image_version, mech_rev, production_order_code, supports MO search, returns project options & project_name, and enforces Zero-PII', async () => {
+      const { db, tables } = createMockDb({
+        userRoles: [{ userId: 7, roleName: 'rd_member' }],
+        projects: [
+          { id: 101, work_item_id: 'PRJ-LAB1500', name: 'LAB1500 研发项目', status: 'open' },
+          { id: 102, work_item_id: 'PRJ-DEL', name: '已删项目', status: 'archived', deleted_at: '2026-12-01T00:00:00.000Z' },
+        ],
+      });
+      db.collection({ name: 'rd_access_audit_logs' });
+      const actions = createDocRmaPilotActions({ db });
+
+      // Zero-PII check on new fields
+      const piiOrder = await runAction(actions, 'pilotBatchUpsert', {
+        db,
+        user: member,
+        body: { ...batch, batch_code: 'EVT-PII-01', production_order_code: 'MO-' + '13'.padEnd(11, '0') },
+      });
+      expect(piiOrder.status).toBe(400);
+      expect(piiOrder.body.error.code).toBe('PII_VIOLATION');
+
+      const piiImg = await runAction(actions, 'pilotBatchUpsert', {
+        db,
+        user: member,
+        body: { ...batch, batch_code: 'EVT-PII-02', image_version: 'owner@example.com' },
+      });
+      expect(piiImg.status).toBe(400);
+      expect(piiImg.body.error.code).toBe('PII_VIOLATION');
+
+      // Create with 3 new fields
+      const createdRes = await runAction(actions, 'pilotBatchUpsert', {
+        db,
+        user: member,
+        body: {
+          ...batch,
+          batch_code: 'DVT-ENH-01',
+          project_id: 101,
+          image_version: 'img-v1.2.0',
+          mech_rev: 'MECH-V2.0',
+          production_order_code: 'MO-202612-001',
+        },
+      });
+      expect(createdRes.status).toBe(201);
+      expect(createdRes.body.data).toMatchObject({
+        project_id: 101,
+        project_name: 'LAB1500 研发项目',
+        image_version: 'img-v1.2.0',
+        mech_rev: 'MECH-V2.0',
+        production_order_code: 'MO-202612-001',
+      });
+
+      // List returns active projects only, resolves project_name, and matches production_order_code search
+      const searchHit = await runAction(actions, 'pilotBatchList', {
+        db,
+        user: member,
+        query: { q: 'mo-202612-001' },
+      });
+      expect(searchHit.status).toBe(200);
+      expect(searchHit.body.data.rows).toHaveLength(1);
+      expect(searchHit.body.data.rows[0]).toMatchObject({
+        batch_code: 'DVT-ENH-01',
+        project_name: 'LAB1500 研发项目',
+        image_version: 'img-v1.2.0',
+        mech_rev: 'MECH-V2.0',
+        production_order_code: 'MO-202612-001',
+      });
+      expect(searchHit.body.data.projects).toEqual([
+        { id: 101, work_item_id: 'PRJ-LAB1500', name: 'LAB1500 研发项目', status: 'open' },
+      ]);
+
+      const searchMiss = await runAction(actions, 'pilotBatchList', {
+        db,
+        user: member,
+        query: { q: 'MO-999999' },
+      });
+      expect(searchMiss.body.data.rows).toHaveLength(0);
+
+      // Update new fields and verify audit captures them
+      const updatedRes = await runAction(actions, 'pilotBatchUpsert', {
+        db,
+        user: member,
+        body: {
+          ...batch,
+          id: createdRes.body.data.id,
+          batch_code: 'DVT-ENH-01',
+          expected_lock_version: 1,
+          image_version: 'img-v1.3.0',
+          mech_rev: 'MECH-V2.1',
+          production_order_code: 'MO-202612-002',
+        },
+      });
+      expect(updatedRes.status).toBe(200);
+      expect(updatedRes.body.data).toMatchObject({
+        project_name: 'LAB1500 研发项目',
+        image_version: 'img-v1.3.0',
+        mech_rev: 'MECH-V2.1',
+        production_order_code: 'MO-202612-002',
+      });
+      const audits = tables.get('rd_access_audit_logs') ?? [];
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.before_json).toMatchObject({
+        image_version: 'img-v1.2.0',
+        mech_rev: 'MECH-V2.0',
+        production_order_code: 'MO-202612-001',
+      });
+      expect(audits[0]!.after_json).toMatchObject({
+        image_version: 'img-v1.3.0',
+        mech_rev: 'MECH-V2.1',
+        production_order_code: 'MO-202612-002',
+      });
     });
   });
 
