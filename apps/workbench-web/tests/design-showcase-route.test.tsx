@@ -29,16 +29,34 @@ const platformDomain: WorkbenchDomain = {
   displayTitle: '底座工作台',
   group: 'enabling',
   basePath: '/platform',
+  menus: [{ key: 'overview', label: '底座总览', path: '/platform' }],
+};
+
+const designDomain: WorkbenchDomain = {
+  id: 'design',
+  shortName: '设计',
+  displayTitle: '设计工作台',
+  group: 'enabling',
+  layoutMode: 'inset',
+  basePath: '/design',
+  legacyPaths: ['/platform/design-system', '/platform/components'],
   menus: [
-    { key: 'overview', label: '底座总览', path: '/platform' },
-    { key: 'design-system', label: '设计系统', path: '/platform/design-system' },
+    { key: 'record', label: '记录详情', path: '/design?page=record' },
+    { key: 'collection', label: '数据视图', path: '/design?page=collection' },
+    { key: 'feed', label: '信息流', path: '/design?page=feed' },
+    { key: 'metrics', label: '指标与对比', path: '/design?page=metrics' },
+    { key: 'foundation', label: '基础控件', path: '/design?page=foundation' },
+    { key: 'standards', label: '规范与能力', path: '/design?page=standards' },
   ],
 };
 
-function makeSession(domains: WorkbenchDomain[]): ShellBootstrap {
+function makeSession(
+  domains: WorkbenchDomain[],
+  options?: { viewerKey?: string; roles?: string[] },
+): ShellBootstrap {
   return {
-    viewerKey: 'platform-member',
-    roles: ['member'],
+    viewerKey: options?.viewerKey ?? 'design-member',
+    roles: options?.roles ?? ['member'],
     domains,
     defaultLandingPath: domains[0]?.basePath ?? '/hub',
     roleLandingPath: domains[0]?.basePath ?? '/hub',
@@ -48,14 +66,14 @@ function makeSession(domains: WorkbenchDomain[]): ShellBootstrap {
 }
 
 function stubFetch(options: { authenticated?: boolean; session?: ShellBootstrap }) {
-  const { authenticated = true, session = makeSession([hubDomain, platformDomain]) } = options;
+  const { authenticated = true, session = makeSession([hubDomain, designDomain]) } = options;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('auth:check')) {
         return authenticated
-          ? Response.json({ data: { id: 'platform-member' } })
+          ? Response.json({ data: { id: session.viewerKey ?? 'design-member' } })
           : new Response(JSON.stringify({ errors: [{ message: 'Unauthorized' }] }), {
               status: 401,
               headers: { 'content-type': 'application/json' },
@@ -70,7 +88,7 @@ function stubFetch(options: { authenticated?: boolean; session?: ShellBootstrap 
 }
 
 beforeAll(async () => {
-  await preloadView('components');
+  await Promise.all([preloadView('design'), preloadView('components')]);
 });
 
 beforeEach(() => {
@@ -197,52 +215,105 @@ function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
   ]);
 }
 
-describe('DesignShowcaseRoute and /platform/design-system routing', () => {
-  it('lists every component in the grouped navigation of DesignShowcaseRoute', () => {
+describe('DesignShowcaseRoute and /design routing', () => {
+  it('lists every component in the grouped navigation of DesignShowcaseRoute without a Router', () => {
     const { getByRole, container } = render(<DesignShowcaseRoute />);
 
     expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
     expectNavigation(getByRole);
   });
 
-  it('declares /platform/design-system and /platform/components routes before /platform/* in App.tsx', () => {
+  it('preloads DesignShowcaseRoute via both preloadView("design") and preloadView("components")', async () => {
+    const [designMod, componentsMod] = await Promise.all([
+      preloadView('design'),
+      preloadView('components'),
+    ]);
+    expect(designMod?.default).toBe(DesignShowcaseRoute);
+    expect(componentsMod?.default).toBe(DesignShowcaseRoute);
+  });
+
+  it('declares /design and keeps /platform/design-system and /platform/components before /platform/* in App.tsx', () => {
     const appSource = readFileSync(path.join(appRoot, 'src/App.tsx'), 'utf8');
+    const designIndex = appSource.indexOf('<Route path="/design"');
+    const designWildcardIndex = appSource.indexOf('<Route path="/design/*"');
     const designSystemIndex = appSource.indexOf('<Route path="/platform/design-system"');
+    const designSystemWildcardIndex = appSource.indexOf('<Route path="/platform/design-system/*"');
     const legacyIndex = appSource.indexOf('<Route path="/platform/components"');
+    const legacyWildcardIndex = appSource.indexOf('<Route path="/platform/components/*"');
     const wildcardIndex = appSource.indexOf('<Route path="/platform/*"');
 
+    expect(designIndex).toBeGreaterThan(-1);
+    expect(designWildcardIndex).toBeGreaterThan(-1);
     expect(designSystemIndex).toBeGreaterThan(-1);
+    expect(designSystemWildcardIndex).toBeGreaterThan(-1);
     expect(legacyIndex).toBeGreaterThan(-1);
+    expect(legacyWildcardIndex).toBeGreaterThan(-1);
     expect(wildcardIndex).toBeGreaterThan(-1);
     expect(designSystemIndex).toBeLessThan(wildcardIndex);
+    expect(designSystemWildcardIndex).toBeLessThan(wildcardIndex);
     expect(legacyIndex).toBeLessThan(wildcardIndex);
+    expect(legacyWildcardIndex).toBeLessThan(wildcardIndex);
   });
 
-  it('mounts DesignShowcaseRoute inside WorkbenchShell on /platform/design-system when the viewer has platform domain access', async () => {
-    stubFetch({ session: makeSession([hubDomain, platformDomain]) });
-    const client = new APIClient({ onUnauthorized: vi.fn() });
+  it.each([
+    {
+      label: 'member with design domain',
+      session: makeSession([hubDomain, designDomain]),
+      entryPath: '/design',
+    },
+    {
+      label: 'member with design domain on /design?page=record',
+      session: makeSession([hubDomain, designDomain]),
+      entryPath: '/design?page=record',
+    },
+    {
+      label: 'design_system_viewer with only [designDomain] on /design',
+      session: makeSession([designDomain], {
+        viewerKey: 'design-viewer',
+        roles: ['design_system_viewer'],
+      }),
+      entryPath: '/design',
+    },
+    {
+      label: 'design_system_viewer with only [designDomain] on /design?page=record',
+      session: makeSession([designDomain], {
+        viewerKey: 'design-viewer',
+        roles: ['design_system_viewer'],
+      }),
+      entryPath: '/design?page=record',
+    },
+  ])(
+    'mounts DesignShowcaseRoute inside WorkbenchShell for $label without mounting platform',
+    async ({ session, entryPath }) => {
+      stubFetch({ session });
+      const client = new APIClient({ onUnauthorized: vi.fn() });
+      window.history.replaceState(null, '', entryPath);
 
-    const { getByRole, container } = render(
-      <APIClientProvider client={client}>
-        <CurrentUserProvider>
-          <MemoryRouter initialEntries={['/platform/design-system']}>
-            <WorkbenchAppShell />
-          </MemoryRouter>
-        </CurrentUserProvider>
-      </APIClientProvider>,
-    );
+      const { findByRole, container } = render(
+        <APIClientProvider client={client}>
+          <CurrentUserProvider>
+            <BrowserRouter>
+              <WorkbenchAppShell />
+            </BrowserRouter>
+          </CurrentUserProvider>
+        </APIClientProvider>,
+      );
 
-    await waitFor(() => {
+      const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
       expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
-    });
-    expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
-    expectNavigation(getByRole);
-  });
+      expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
+      if (entryPath.includes('page=record')) {
+        expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('记录详情');
+      } else {
+        expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
+      }
+    },
+  );
 
-  it('redirects /platform/components?page=... to /platform/design-system while preserving query params and hash', async () => {
-    stubFetch({ session: makeSession([hubDomain, platformDomain]) });
+  it('syncs DesignShowcaseView active item to 指标与对比 when navigating from /design?page=record to /design?page=metrics via shell sidebar link', async () => {
+    stubFetch({ session: makeSession([hubDomain, designDomain]) });
     const client = new APIClient({ onUnauthorized: vi.fn() });
-    window.history.replaceState(null, '', '/platform/components?page=gantt&ref=bookmark#top');
+    window.history.replaceState(null, '', '/design?page=record');
 
     const { findByRole, container } = render(
       <APIClientProvider client={client}>
@@ -255,28 +326,63 @@ describe('DesignShowcaseRoute and /platform/design-system routing', () => {
     );
 
     const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
-    const consolidated = isConsolidatedNavigation(navigation);
-    const expectedLabel = consolidated ? '数据视图' : '甘特时间轴';
+    expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('记录详情');
+
+    const metricsSidebarLink = container.querySelector('a[href="/design?page=metrics"]');
+    expect(metricsSidebarLink).toBeTruthy();
+    fireEvent.click(metricsSidebarLink!);
 
     await waitFor(() => {
-      expect(window.location.pathname).toBe('/platform/design-system');
+      expect(window.location.pathname + window.location.search).toBe('/design?page=metrics');
+      expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('指标与对比');
     });
-    expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
     expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
-    expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe(expectedLabel);
-    const params = new URLSearchParams(window.location.search);
-    expect(params.get('page')).toBe(consolidated ? 'collection' : 'gantt');
-    if (consolidated) {
-      expect(params.get('view')).toBe('gantt');
-    }
-    expect(params.get('ref')).toBe('bookmark');
-    expect(window.location.hash).toBe('#top');
   });
 
+  it.each([
+    '/platform/design-system?page=gantt&ref=bookmark#top',
+    '/platform/components?page=gantt&ref=bookmark#top',
+  ])(
+    'redirects %s to /design while preserving query params and hash',
+    async (legacyPath) => {
+      stubFetch({ session: makeSession([hubDomain, designDomain]) });
+      const client = new APIClient({ onUnauthorized: vi.fn() });
+      window.history.replaceState(null, '', legacyPath);
+
+      const { findByRole, container } = render(
+        <APIClientProvider client={client}>
+          <CurrentUserProvider>
+            <BrowserRouter>
+              <WorkbenchAppShell />
+            </BrowserRouter>
+          </CurrentUserProvider>
+        </APIClientProvider>,
+      );
+
+      const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
+      const consolidated = isConsolidatedNavigation(navigation);
+      const expectedLabel = consolidated ? '数据视图' : '甘特时间轴';
+
+      await waitFor(() => {
+        expect(window.location.pathname).toBe('/design');
+      });
+      expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
+      expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
+      expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe(expectedLabel);
+      const params = new URLSearchParams(window.location.search);
+      expect(params.get('page')).toBe(consolidated ? 'collection' : 'gantt');
+      if (consolidated) {
+        expect(params.get('view')).toBe('gantt');
+      }
+      expect(params.get('ref')).toBe('bookmark');
+      expect(window.location.hash).toBe('#top');
+    },
+  );
+
   it('keeps the shell mounted while components are opened and the back button is used', async () => {
-    stubFetch({ session: makeSession([hubDomain, platformDomain]) });
+    stubFetch({ session: makeSession([hubDomain, designDomain]) });
     const client = new APIClient({ onUnauthorized: vi.fn() });
-    window.history.replaceState(null, '', '/platform/design-system?page=gantt');
+    window.history.replaceState(null, '', '/design?page=gantt');
 
     const { findByRole, container } = render(
       <APIClientProvider client={client}>
@@ -321,11 +427,11 @@ describe('DesignShowcaseRoute and /platform/design-system routing', () => {
     expect(window.location.pathname + window.location.search).toBe(
       expectedUrl.pathname + expectedUrl.search,
     );
-    expect(expectedUrl.pathname).toBe('/platform/design-system');
+    expect(expectedUrl.pathname).toBe('/design');
     expect(expectedUrl.searchParams.get('page')).toBeTruthy();
     if (!consolidated) {
       expect(window.location.pathname + window.location.search).toBe(
-        '/platform/design-system?page=blueprint',
+        '/design?page=blueprint',
       );
     }
     if (historySteps === 1) {
@@ -337,10 +443,10 @@ describe('DesignShowcaseRoute and /platform/design-system routing', () => {
     expect(container.querySelector('[data-sw-view="components"]')).toBe(view);
   });
 
-  it.each(['/platform/design-system', '/platform/components'])(
-    'blocks %s via WorkbenchShell when the viewer lacks platform domain access',
+  it.each(['/design', '/platform/design-system', '/platform/components'])(
+    'blocks %s via WorkbenchShell when the viewer lacks design domain access',
     async (entryPath) => {
-      stubFetch({ session: makeSession([hubDomain]) });
+      stubFetch({ session: makeSession([hubDomain, platformDomain]) });
       const client = new APIClient({ onUnauthorized: vi.fn() });
 
       const { container } = render(
@@ -360,7 +466,7 @@ describe('DesignShowcaseRoute and /platform/design-system routing', () => {
     },
   );
 
-  it.each(['/platform/design-system', '/platform/components'])(
+  it.each(['/design', '/platform/design-system', '/platform/components'])(
     'redirects unauthenticated visitors on %s to /signin without mounting showcase',
     async (entryPath) => {
       stubFetch({ authenticated: false });
