@@ -116,14 +116,16 @@ export async function createIpdIssue(
   transaction?: unknown,
   // Derived records stay local and are never queued for Meegle creation.
   localOnly = false,
+  // Only the test service supplies these IDs, after checking ownership in the same transaction.
+  runEvidence?: string[],
 ): Promise<IpdIssueRecord> {
-  if (transaction) return createIssueInTransaction(db, input, actor, nowMs, transaction, localOnly);
+  if (transaction) return createIssueInTransaction(db, input, actor, nowMs, transaction, localOnly, runEvidence);
   return runInIpdOpsTransaction(db, 'rd_ipd_issues:create', tx =>
     createIssueInTransaction(db, input, actor, nowMs, tx, localOnly));
 }
 
 async function createIssueInTransaction(db: Database, input: unknown, actor: WorkbenchActor,
-  nowMs: number, transaction: unknown, localOnly: boolean): Promise<IpdIssueRecord> {
+  nowMs: number, transaction: unknown, localOnly: boolean, runEvidence?: string[]): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueCreateSchema.extend({
     sourceType: optionCode.default('hardware_dvt'), docLinks: docLinksSchema.optional(),
@@ -171,6 +173,7 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
           product_code: data.productCode,
           title: data.title,
           repro_steps: data.reproSteps,
+          ...(runEvidence?.length && { attachment_ids: runEvidence }),
           root_cause: data.rootCause,
           status: 'open',
           ...(data.sourceType === 'customer_complaint'

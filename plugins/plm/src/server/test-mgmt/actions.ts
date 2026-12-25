@@ -2,6 +2,9 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
 import { getProjectQuery, getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
+import { buildTestCasesImportTemplate } from './excel-codec';
+import { adoptTestCaseAiFindings, runTestCaseAiReview } from './ai-review-service';
+import { listTestEvidence, uploadTestEvidence } from './evidence';
 import {
   parseOptionalBoolean,
   parseOptionalInt,
@@ -30,6 +33,8 @@ import {
   createTestSuite,
   getTestCaseHistory,
   getTestCoverageReport,
+  getTestPlanFullReport,
+  parseAndImportTestCases,
   listTestCases,
   listTestPlanRuns,
   listTestPlans,
@@ -49,6 +54,14 @@ export const TEST_MGMT_READ_ACTION_NAMES = [
   'testPlanRoundsList',
   'testCasesExport',
   'testCoverageReport',
+] as const;
+
+export const TEST_MGMT_LIVE_READ_ACTION_NAMES = [
+  'testCasesImportTemplate', 'testPlanReportGet', 'testCaseAiReviewRun', 'testPlanRunEvidenceList',
+] as const;
+
+export const TEST_MGMT_EXTENDED_WRITE_ACTION_NAMES = [
+  'testCasesBatchImport', 'testCaseAiReviewAdopt', 'testPlanRunEvidenceUpload',
 ] as const;
 
 export const TEST_MGMT_WRITE_ACTION_NAMES = [
@@ -72,7 +85,13 @@ export const TEST_MGMT_ACTION_NAMES = [
   ...TEST_MGMT_WRITE_ACTION_NAMES,
 ] as const;
 
-export type TestMgmtActionName = (typeof TEST_MGMT_ACTION_NAMES)[number];
+export const ALL_TEST_MGMT_ACTION_NAMES = [
+  ...TEST_MGMT_ACTION_NAMES,
+  ...TEST_MGMT_LIVE_READ_ACTION_NAMES,
+  ...TEST_MGMT_EXTENDED_WRITE_ACTION_NAMES,
+] as const;
+
+export type TestMgmtActionName = (typeof ALL_TEST_MGMT_ACTION_NAMES)[number];
 export type TestMgmtPluginLike = Plugin | { db: Database } | Database;
 
 function resolveDb(pluginOrDb: TestMgmtPluginLike): Database {
@@ -89,6 +108,11 @@ function handleTestMgmtError(ctx: ActionContext, error: unknown): void {
   }
   if (isUniqueConstraintError(error)) {
     sendError(ctx, 409, 'DUPLICATE_RECORD', '测试记录编号或唯一键冲突，请刷新后重试');
+    return;
+  }
+  if (error instanceof Error && 'status' in error && typeof error.status === 'number' &&
+      [400, 401, 403, 404, 409, 413].includes(error.status)) {
+    sendError(ctx, error.status, 'TEST_REQUEST_REJECTED', '操作无法完成，请检查参数和访问权限');
     return;
   }
   sendError(ctx, 500, 'TEST_MGMT_INTERNAL_ERROR', '研发测试管理服务内部错误');
@@ -154,8 +178,14 @@ function wrapGuarded(
 
 export function createTestMgmtActions(
   pluginOrDb: TestMgmtPluginLike,
+  resourceManager?: object,
 ): Record<TestMgmtActionName, ResourcerActionHandler> {
   const db = resolveDb(pluginOrDb);
+  function attachments(ctx: ActionContext): object {
+    const manager = resourceManager ?? ctx.app?.resourceManager;
+    if (!manager) throw new TestMgmtError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
+    return manager;
+  }
 
   return {
     // ---- Suites ----
@@ -185,8 +215,24 @@ export function createTestMgmtActions(
     }),
 
     // ---- Cases ----
+    testCasesImportTemplate: wrapGuarded(db, 'read', '下载导入模板', () => buildTestCasesImportTemplate()),
+    testCasesBatchImport: wrapGuarded(db, 'write', '导入用例', (ctx, db, actor) =>
+      parseAndImportTestCases(db, getRequestBody(ctx), actor)),
+    testCaseAiReviewRun: wrapGuarded(db, 'read', '评审用例', (ctx, db) => {
+      const input = { ...getRequestBody(ctx) };
+      const project = getProjectQuery(ctx);
+      if (project) input.projectId = project;
+      for (const key of ['planId', 'suiteId']) {
+        const value = getQueryString(ctx, key);
+        if (value !== undefined) input[key] = Number(value);
+      }
+      return runTestCaseAiReview(db, input);
+    }),
+    testCaseAiReviewAdopt: wrapGuarded(db, 'write', '采纳用例', (ctx, db, actor) =>
+      adoptTestCaseAiFindings(db, getRequestBody(ctx), actor)),
     testCasesList: wrapGuarded(db, 'read', '查看测试用例列表', (ctx, lookupDb) =>
       listTestCases(lookupDb, {
+        projectId: getProjectQuery(ctx),
         suiteId:
           parseOptionalInt(getQueryString(ctx, 'suiteId')) ??
           parseOptionalInt(getQueryString(ctx, 'suite_id')),
@@ -241,6 +287,13 @@ export function createTestMgmtActions(
     }),
 
     // ---- Plans ----
+    testPlanReportGet: wrapGuarded(db, 'read', '查看完整测试报告', (ctx, db) =>
+      getTestPlanFullReport(db, resolveIntParam(ctx, getRequestBody(ctx), ['planId', 'plan_id']))),
+    testPlanRunEvidenceUpload: wrapGuarded(db, 'write', '上传测试证据', ctx =>
+      uploadTestEvidence(ctx, attachments(ctx), getRequestBody(ctx)), 201),
+    testPlanRunEvidenceList: wrapGuarded(db, 'read', '查询测试证据', ctx =>
+      listTestEvidence(ctx, attachments(ctx), resolveIntParam(ctx, getRequestBody(ctx), ['runId']),
+        Number(getQueryString(ctx, 'offset') ?? 0))),
     testPlansList: wrapGuarded(db, 'read', '查看测试计划列表', (ctx, lookupDb) =>
       listTestPlans(lookupDb, {
         projectId: getProjectQuery(ctx),

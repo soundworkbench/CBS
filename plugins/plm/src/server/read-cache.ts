@@ -221,6 +221,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
  * and should NOT invalidate the read cache.
  */
 const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
+  'testCasesImportTemplate', 'testPlanReportGet', 'testCaseAiReviewRun', 'testPlanRunEvidenceList',
   'testCasesExport',
   // `snapshot` uses dedicated `SnapshotCache` (30s TTL, singleflight, viewer/role/view isolated,
   // invalidated by RdReadCache only when writes touch `projects` or `ipd`).
@@ -373,6 +374,9 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   testPlanCreate: ['tests', 'ipd', 'projects', 'overview'],
   testPlanUpdate: ['tests', 'ipd', 'projects', 'overview'],
   testCasesBatchMove: ['tests'],
+  testCasesBatchImport: ['tests', 'ipd', 'projects', 'overview'],
+  testCaseAiReviewAdopt: ['tests', 'ipd', 'projects', 'overview'],
+  testPlanRunEvidenceUpload: ['tests'],
   testCasesBatchDelete: ['tests', 'ipd', 'projects', 'overview'],
   testPlanArchive: ['tests', 'ipd', 'projects', 'overview'],
   testPlanRoundCreate: ['tests', 'ipd', 'projects', 'overview'],

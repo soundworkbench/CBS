@@ -665,7 +665,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createPreResearchActions(db),
         ...createTechTreeActions(db),
         ...createMcpActions(db, { readCache: this.readCache, app: this.app }),
-        ...createTestMgmtActions(db),
+        ...createTestMgmtActions(db, this.app.resourceManager),
         ...createQmsBridgeActions(db, this.policyGate, {
           emit: emitBridgeEvent,
           onClosure: () => this.readCache.invalidateNamespaces(['plm', 'projects', 'overview']),
