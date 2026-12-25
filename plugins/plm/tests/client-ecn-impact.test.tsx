@@ -426,7 +426,7 @@ describe('EcnImpactPanel interactive 3-segment behavior (JSDOM)', () => {
     });
 
     expect(api.analyzeImpact).toHaveBeenCalledWith({ part_sap_code: '7004001235', max_depth: 8 });
-    expect(container.textContent).toContain('DEMO5102 防爆测试设备');
+    await vi.waitFor(() => expect(container.textContent).toContain('DEMO5102 防爆测试设备'), { timeout: 5000 });
     expect(container.textContent).toContain('CNEx25.8899X');
     expect(container.textContent).toContain('DEMO5102 二代防爆机型研发');
     expect(container.querySelector('[data-testid="impact-cycle-badge"]')).not.toBeNull();
@@ -490,7 +490,7 @@ describe('EcnImpactPanel interactive 3-segment behavior (JSDOM)', () => {
     });
 
     expect(container.querySelector('[data-testid="ecn-disposition-section"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="disp-row-10"]')).not.toBeNull();
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="disp-row-10"]')).not.toBeNull(), { timeout: 5000 });
 
     const parentInput = container.querySelector('[data-testid="disp-input-parent"]') as HTMLInputElement;
     await act(async () => {

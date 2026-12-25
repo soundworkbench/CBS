@@ -1,6 +1,7 @@
 import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useState } from 'react';
+import { Button } from '@soundworkbench/workbench-kit';
 import { Layers, PackageCheck, Repeat2 } from 'lucide-react';
 import type {
   DispositionStatus,
@@ -259,8 +260,8 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
       {/* Header & 3-Segment Navigation */}
       <div
         style={{
-          ...CARD_STYLE,
-          padding: '12px 16px',
+          padding: '4px 0 10px',
+          borderBottom: NEUTRAL_BORDER,
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
@@ -341,19 +342,15 @@ export const EcnImpactPanel: React.FC<EcnImpactPanelProps> = ({
           }}
         >
           <span>{errorBanner}</span>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => setErrorBanner(null)}
-            style={{
-              border: 'none',
-              background: 'transparent',
-              color: ECN_IMPACT_TOKENS.dangerRed,
-              fontSize: 12,
-              cursor: 'pointer',
-            }}
+            style={{ color: ECN_IMPACT_TOKENS.dangerRed }}
           >
             关闭
-          </button>
+          </Button>
         </div>
       )}
 

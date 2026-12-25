@@ -1,26 +1,27 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
-import { RdSelect } from '../ui/RdSelect';
-import React from 'react';
+import React, { useLayoutEffect, useMemo } from 'react';
+import {
+  Button,
+  CollectionView,
+  StatusPill,
+  type CollectionColumnOption,
+  type StatusPillProps,
+} from '@soundworkbench/workbench-kit';
 import { AlertTriangle, Layers, Lock, Search, ShieldAlert } from 'lucide-react';
+import { RdSelect } from '../ui/RdSelect';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import {
   ECN_IMPACT_RISK_LABELS,
   MAX_IMPACT_TRAVERSAL_DEPTH,
+  type ImpactedAssemblyNode,
   type PartChangeImpactResult,
 } from '../../shared/ecn-impact/index';
 import {
   CARD_STYLE,
   ECN_IMPACT_TOKENS,
   INPUT_STYLE,
-  makePillStyle,
   MONO_CODE_STYLE,
-  NEUTRAL_BORDER,
-  PRIMARY_BTN_STYLE,
-  SECONDARY_BTN_STYLE,
   SELECT_STYLE,
-  SMALL_BTN_STYLE,
   SUB_CARD_STYLE,
-  TD_STYLE,
-  TH_STYLE,
 } from './styles';
 
 export interface ImpactScopeSectionProps {
@@ -35,12 +36,14 @@ export interface ImpactScopeSectionProps {
   onPrefillMassReplace: (partSap: string, parents: string[]) => void;
 }
 
-function getRiskTone(level: PartChangeImpactResult['risk_level']) {
-  if (level === 'critical') return 'danger' as const;
-  if (level === 'high') return 'amber' as const;
-  if (level === 'medium') return 'info' as const;
-  return 'success' as const;
+function getRiskTone(level: PartChangeImpactResult['risk_level']): StatusPillProps['tone'] {
+  if (level === 'critical') return 'danger';
+  if (level === 'high') return 'warn';
+  if (level === 'medium') return 'info';
+  return 'ok';
 }
+
+const getAssemblyId = (node: ImpactedAssemblyNode) => node.sap_code;
 
 export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
   partSapCode,
@@ -53,7 +56,131 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
   onPrefillDisposition,
   onPrefillMassReplace,
 }) => {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const finishedCodes = result?.affected_finished_products.map((p) => p.sap_code) ?? [];
+  const resultPartCode = result?.part_sap_code ?? '';
+
+  const assemblyColumns = useMemo<readonly CollectionColumnOption<ImpactedAssemblyNode>[]>(
+    () => [
+      {
+        key: 'sap_code',
+        label: '上级料号',
+        primary: true,
+        locked: true,
+        pinned: 'left',
+        width: 152,
+        minWidth: 128,
+        maxWidth: 200,
+        filter: true,
+        filterValueGetter: (node) => node.sap_code,
+        render: (node) => (
+          <span
+            style={MONO_CODE_STYLE}
+            className="rd-col-nowrap"
+            data-testid={`impact-assembly-row-${node.sap_code}`}
+          >
+            {node.sap_code}
+          </span>
+        ),
+      },
+      {
+        key: 'name',
+        label: '名称与路径',
+        minWidth: 240,
+        filter: true,
+        filterValueGetter: (node) => `${node.name} ${node.sample_path.join(' ')}`,
+        render: (node) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <div style={{ fontWeight: 500 }}>{node.name}</div>
+            <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
+              路径：{node.sample_path.join(' → ')}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'product_type',
+        label: '类型',
+        width: 108,
+        minWidth: 88,
+        maxWidth: 148,
+        filter: true,
+        filterValueGetter: (node) =>
+          node.is_finished_product ? '成品整机' : node.product_type ?? '组件',
+        render: (node) => (
+          <StatusPill tone={node.is_finished_product ? 'info' : 'quiet'}>
+            {node.is_finished_product ? '成品整机' : node.product_type ?? '组件'}
+          </StatusPill>
+        ),
+      },
+      {
+        key: 'min_depth',
+        label: '路径深度',
+        width: 96,
+        minWidth: 80,
+        maxWidth: 120,
+        filter: 'number',
+        filterValueGetter: (node) => node.min_depth,
+        render: (node) => <span className="rd-col-nowrap">L{node.min_depth}</span>,
+      },
+      {
+        key: 'per_unit_qty',
+        label: '单机累计用量',
+        align: 'right',
+        width: 124,
+        minWidth: 104,
+        maxWidth: 160,
+        filter: 'number',
+        filterValueGetter: (node) => node.per_unit_qty,
+        render: (node) => (
+          <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {node.per_unit_qty} {node.unit}
+          </span>
+        ),
+      },
+      {
+        key: 'ex_protected',
+        label: '防爆安规护栏',
+        width: 124,
+        minWidth: 104,
+        maxWidth: 160,
+        filter: true,
+        filterValueGetter: (node) => (node.ex_protected ? '防爆受控' : '常规放行'),
+        render: (node) =>
+          node.ex_protected ? (
+            <StatusPill tone="danger">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <ShieldAlert size={11} />
+                防爆受控
+              </span>
+            </StatusPill>
+          ) : (
+            <StatusPill tone="ok">常规放行</StatusPill>
+          ),
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        width: 132,
+        minWidth: 116,
+        maxWidth: 160,
+        render: (node) => (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onPrefillDisposition(resultPartCode, node.sap_code)}
+          >
+            登记库存处置
+          </Button>
+        ),
+      },
+    ],
+    [onPrefillDisposition, resultPartCode],
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="ecn-impact-scope-section">
@@ -91,33 +218,34 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
             value={maxDepth}
             onValueChange={(nextValue) => onMaxDepthChange(Number(nextValue))}
             style={SELECT_STYLE}
-            options={Array.from({ length: MAX_IMPACT_TRAVERSAL_DEPTH }, (_, i) => i + 1).map((d) => ({ value: d, label: `最多 ${d} 层` }))}
+            options={Array.from({ length: MAX_IMPACT_TRAVERSAL_DEPTH }, (_, i) => i + 1).map((d) => ({
+              value: d,
+              label: `最多 ${d} 层`,
+            }))}
           />
         </label>
 
-        <button
+        <Button
           type="button"
+          size="sm"
           data-testid="impact-analyze-btn"
           disabled={loading || !partSapCode.trim()}
           onClick={onRunAnalyze}
-          style={{
-            ...PRIMARY_BTN_STYLE,
-            opacity: loading || !partSapCode.trim() ? 0.6 : 1,
-          }}
         >
           <Layers size={14} />
           {loading ? '穿透计算中...' : '一键穿透影响范围'}
-        </button>
+        </Button>
 
         {result && finishedCodes.length > 0 && (
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             data-testid="impact-to-mass-replace-btn"
             onClick={() => onPrefillMassReplace(result.part_sap_code, finishedCodes)}
-            style={SECONDARY_BTN_STYLE}
           >
             带入 {finishedCodes.length} 款整机至批量替料
-          </button>
+          </Button>
         )}
       </div>
 
@@ -143,22 +271,26 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                 <span style={{ fontSize: 14, fontWeight: 600, color: ECN_IMPACT_TOKENS.textPrimary }}>
                   {result.part_name}
                 </span>
-                {result.part_rev && <span style={makePillStyle('neutral')}>版本 {result.part_rev}</span>}
+                {result.part_rev && <StatusPill tone="quiet">版本 {result.part_rev}</StatusPill>}
                 {result.cycle_detected && (
-                  <span style={makePillStyle('amber')} data-testid="impact-cycle-badge">
-                    已拦截 {result.cycles_skipped} 条 BOM 环路
+                  <span data-testid="impact-cycle-badge">
+                    <StatusPill tone="warn">已拦截 {result.cycles_skipped} 条 BOM 环路</StatusPill>
                   </span>
                 )}
                 {result.truncated && (
-                  <span style={makePillStyle('danger')} data-testid="impact-truncated-badge">
-                    结果已截断（{result.truncation_reasons.join('/')}）
+                  <span data-testid="impact-truncated-badge">
+                    <StatusPill tone="danger">
+                      结果已截断（{result.truncation_reasons.join('/')}）
+                    </StatusPill>
                   </span>
                 )}
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={makePillStyle(getRiskTone(result.risk_level))} data-testid="impact-risk-badge">
-                  风险评分 {result.risk_score} · {ECN_IMPACT_RISK_LABELS[result.risk_level]}
+                <span data-testid="impact-risk-badge">
+                  <StatusPill tone={getRiskTone(result.risk_level)}>
+                    风险评分 {result.risk_score} · {ECN_IMPACT_RISK_LABELS[result.risk_level]}
+                  </StatusPill>
                 </span>
               </div>
             </div>
@@ -227,92 +359,31 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                   key={item.dept}
                   title={item.reasons.join('；')}
                   data-testid={`review-dept-${item.dept}`}
-                  style={makePillStyle(item.dept === '安规防爆' ? 'danger' : 'info')}
                 >
-                  {item.dept}
+                  <StatusPill tone={item.dept === '安规防爆' ? 'danger' : 'info'}>
+                    {item.dept}
+                  </StatusPill>
                 </span>
               ))}
             </div>
           </div>
 
           {/* Affected Assemblies & Finished Products */}
-          <div style={{ ...CARD_STYLE, overflow: 'hidden' }}>
-            <div
-              style={{
-                padding: '10px 14px',
-                borderBottom: NEUTRAL_BORDER,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
+          <CollectionView<ImpactedAssemblyNode>
+            label="受影响上级组件与成品整机清单"
+            items={result.affected_assemblies}
+            getItemId={getAssemblyId}
+            columns={assemblyColumns}
+            tableEngine="grid"
+            density="compact"
+            exportable={{ fileName: `ecn-impact-${result.part_sap_code}` }}
+            emptyTitle="当前料号暂未匹配到任何上级 BOM 引用。"
+            contextBar={
               <span style={{ fontSize: 13, fontWeight: 600, color: ECN_IMPACT_TOKENS.textPrimary }}>
                 受影响上级组件与 成品整机清单（穿透深度 {result.reached_depth} 层）
               </span>
-            </div>
-            <Table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  <th style={TH_STYLE}>上级料号</th>
-                  <th style={TH_STYLE}>名称</th>
-                  <th style={TH_STYLE}>类型</th>
-                  <th style={TH_STYLE}>路径深度</th>
-                  <th style={TH_STYLE}>单机累计用量</th>
-                  <th style={TH_STYLE}>防爆/安规护栏</th>
-                  <th style={TH_STYLE}>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.affected_assemblies.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} style={{ ...TD_STYLE, textAlign: 'center', color: ECN_IMPACT_TOKENS.textSecondary }}>
-                      当前料号暂未匹配到任何上级 BOM 引用。
-                    </td>
-                  </tr>
-                ) : (
-                  result.affected_assemblies.map((node) => (
-                    <tr key={node.sap_code} data-testid={`impact-assembly-row-${node.sap_code}`}>
-                      <td style={{ ...TD_STYLE, ...MONO_CODE_STYLE }}>{node.sap_code}</td>
-                      <td style={TD_STYLE}>
-                        <div style={{ fontWeight: 500 }}>{node.name}</div>
-                        <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary }}>
-                          路径：{node.sample_path.join(' → ')}
-                        </div>
-                      </td>
-                      <td style={TD_STYLE}>
-                        <span style={makePillStyle(node.is_finished_product ? 'info' : 'neutral')}>
-                          {node.is_finished_product ? '成品整机' : node.product_type ?? '组件'}
-                        </span>
-                      </td>
-                      <td style={TD_STYLE}>L{node.min_depth}</td>
-                      <td style={TD_STYLE}>
-                        {node.per_unit_qty} {node.unit}
-                      </td>
-                      <td style={TD_STYLE}>
-                        {node.ex_protected ? (
-                          <span style={makePillStyle('danger')}>
-                            <ShieldAlert size={11} />
-                            防爆受控
-                          </span>
-                        ) : (
-                          <span style={makePillStyle('success')}>常规放行</span>
-                        )}
-                      </td>
-                      <td style={TD_STYLE}>
-                        <button
-                          type="button"
-                          style={SMALL_BTN_STYLE}
-                          onClick={() => onPrefillDisposition(result.part_sap_code, node.sap_code)}
-                        >
-                          登记库存处置
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </Table>
-          </div>
+            }
+          />
 
           {/* Projects & Compliance Certs/Locks 2-column grid */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
@@ -328,7 +399,7 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                     <div key={proj.work_item_id} style={SUB_CARD_STYLE} data-testid={`impact-project-${proj.work_item_id}`}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                         <span style={{ fontSize: 13, fontWeight: 600 }}>{proj.name}</span>
-                        {proj.stage && <span style={makePillStyle('info')}>{proj.stage}</span>}
+                        {proj.stage && <StatusPill tone="info">{proj.stage}</StatusPill>}
                       </div>
                       <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
                         匹配依据：{proj.matched_by.join(' · ')}
@@ -354,7 +425,7 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                     <div key={cert.cert_no} style={SUB_CARD_STYLE} data-testid={`impact-cert-${cert.cert_no}`}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                         <span style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{cert.cert_no}</span>
-                        <span style={makePillStyle(cert.is_ex_cert ? 'danger' : 'amber')}>{cert.cert_type}</span>
+                        <StatusPill tone={cert.is_ex_cert ? 'danger' : 'warn'}>{cert.cert_type}</StatusPill>
                       </div>
                       <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>
                         关联料号：{cert.material}
@@ -369,9 +440,9 @@ export const ImpactScopeSection: React.FC<ImpactScopeSectionProps> = ({
                           <AlertTriangle size={12} color={ECN_IMPACT_TOKENS.dangerRed} />
                           禁替锁 #{lock.id}（{lock.parent_sap_code ?? '全机型'}）
                         </span>
-                        <span style={makePillStyle('danger')}>
+                        <StatusPill tone="danger">
                           {lock.allow_substitute_with_ecr ? '需 ECN 特批' : '绝对禁替'}
-                        </span>
+                        </StatusPill>
                       </div>
                       {lock.reason && (
                         <div style={{ fontSize: 12, color: ECN_IMPACT_TOKENS.textSecondary, marginTop: 4 }}>

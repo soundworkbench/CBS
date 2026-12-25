@@ -156,7 +156,7 @@ it('防爆禁替锁显示中文状态并保留锁定枚举', async () => {
   })));
 });
 
-it('批量替料说明正式清单保护范围、拦截类型和操作人', () => {
+it('批量替料说明正式清单保护范围、拦截类型和操作人', async () => {
   const job: MassReplaceJobRecord = {
     id: 1, job_code: 'J1', ecn_no: null, old_sap_code: 'A', new_sap_code: 'B', target_parents_json: ['M1'],
     ex_blocked_parents_json: [], applied_parents_json: [], status: 'previewed', actor_user_id: null,
@@ -171,6 +171,7 @@ it('批量替料说明正式清单保护范围、拦截类型和操作人', () =
       ex_blocked_parents: [{ parent_sap_code: 'M1', parent_name: null, guard_source: 'explicit_lock',
         guard_type: 'ex_proof_cdf', cert_no: null, lock_ids: [1], allow_ecn_override: false, reason: '禁止替代' }],
     }} />);
+  await screen.findByText('PLM 管理员');
   checkCopy('不会修改 SAP 正式物料清单', '防爆 CDF 关键件', 'PLM 管理员');
 });
 

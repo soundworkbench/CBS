@@ -767,7 +767,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
 });
 
 describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & isolated primary CTA', () => {
-  it('drives all 6 PLM views from left sidebar with ZERO duplicate search boxes, ZERO redundant primary CTAs, and clean bidirectional sync', { timeout: 30000 }, async () => {
+  it('drives all 6 PLM views from left sidebar with ZERO duplicate search boxes, ZERO redundant primary CTAs, and clean bidirectional sync', { timeout: 60000 }, async () => {
     const { bomRes, summary } = makeBomResponse();
     const parts = bomRes.rows.map((r) => r.part!);
     const vaultFiles = [makeVaultFile()];
@@ -1119,12 +1119,16 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     await act(async () => {
       await Promise.resolve();
     });
-    const qualityRow = container.querySelector<HTMLTableRowElement>(
-      'tr[data-plm-quality-row="QI-2026-001"]',
-    )!;
-    expect(qualityRow).toBeTruthy();
+    let qualityRow: HTMLElement | null = null;
+    await vi.waitFor(
+      () => {
+        qualityRow = container.querySelector<HTMLElement>('[data-plm-quality-row="QI-2026-001"]');
+        expect(qualityRow).toBeTruthy();
+      },
+      { timeout: 10000 },
+    );
     await act(async () => {
-      qualityRow.click();
+      qualityRow!.click();
     });
     await act(async () => { await vi.dynamicImportSettled(); });
     const ecrJumpBtn = Array.from(

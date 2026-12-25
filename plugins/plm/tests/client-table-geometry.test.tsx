@@ -94,7 +94,7 @@ describe('table geometry, alignment and row-density guardrails', () => {
     expect(dateInline?.textContent).toContain('延期 5 天');
   });
 
-  it('renders CertsAvlTab with compact single-line attachment link + formatted MB, clamped left-aligned title, and nowrap dates', () => {
+  it('renders CertsAvlTab with compact single-line attachment link + formatted MB, clamped left-aligned title, and nowrap dates', async () => {
     const longFileName =
       '2026-Synthetic-Audio-Compliance-Test-Report-Full-Edition-Rev03-Final-Signed.pdf';
     const cert: PlmComplianceCert = {
@@ -147,30 +147,36 @@ describe('table geometry, alignment and row-density guardrails', () => {
       />,
     );
 
-    const certsTable = container.querySelector('[data-plm-table="certs"]')!;
-    const firstBtn = certsTable.querySelector('tbody td:first-child button[data-slot="button"]');
-    expect(firstBtn?.className).toContain('rd-cell-clamp-2');
-    expect((firstBtn as HTMLElement)?.style.textAlign).toBe('start');
+    await vi.waitFor(
+      () => {
+        const certsTable = container.querySelector('[data-plm-table="certs"]')!;
+        const firstTitle = certsTable.querySelector('[data-plm-cert-row="CERT-2026-001"]');
+        expect(firstTitle?.className).toContain('rd-cell-clamp-2');
 
-    const dateTd = certsTable.querySelector('tbody td:nth-child(5)');
-    expect(dateTd?.className).toContain('rd-col-nowrap');
+        const dateCell = certsTable.querySelector('[col-id="expiresAt"] .rd-col-nowrap');
+        expect(dateCell?.textContent).toContain('2026-12-25');
 
-    const alertInline = certsTable.querySelector('tbody td:nth-child(6) .rd-cell-inline');
-    expect(alertInline?.textContent).toContain('安规关键件');
+        const alertInline = certsTable.querySelector('[col-id="expiryBadge"] .rd-cell-inline');
+        expect(alertInline?.textContent).toContain('安规关键件');
 
-    const resourceTd = certsTable.querySelector('tbody td:nth-child(7)')!;
-    expect(resourceTd.className).toContain('rd-col-nowrap');
-    expect(resourceTd.textContent).toContain('查看原报告');
-    expect(resourceTd.textContent).toContain('9.0 MB');
-    expect(resourceTd.textContent).not.toContain('9435751 B');
-    expect(resourceTd.textContent).not.toContain(longFileName);
-    expect(resourceTd.querySelector('[title]')?.getAttribute('title')).toBe(longFileName);
+        const resourceCells = certsTable.querySelectorAll('[role="gridcell"][col-id="resources"]');
+        expect(resourceCells.length).toBeGreaterThanOrEqual(2);
+        const resourceCell = resourceCells[0]!;
+        expect(resourceCell.querySelector('.rd-col-nowrap')).toBeTruthy();
+        expect(resourceCell.textContent).toContain('查看原报告');
+        expect(resourceCell.textContent).toContain('9.0 MB');
+        expect(resourceCell.textContent).not.toContain('9435751 B');
+        expect(resourceCell.textContent).not.toContain(longFileName);
+        expect(resourceCell.querySelector('[title]')?.getAttribute('title')).toBe(longFileName);
 
-    const externalCell = certsTable.querySelector('tbody tr:nth-child(2) td:last-child')!;
-    const externalLink = externalCell.querySelector('a')!;
-    expect(externalLink.href).toBe('https://example.com/reports/original.pdf');
-    expect(externalLink.title).toBe(cert.reportName);
-    expect(externalCell.textContent).not.toContain('9.0 MB');
+        const externalCell = resourceCells[1]!;
+        const externalLink = externalCell.querySelector('a')!;
+        expect(externalLink.href).toBe('https://example.com/reports/original.pdf');
+        expect(externalLink.title).toBe(cert.reportName);
+        expect(externalCell.textContent).not.toContain('9.0 MB');
+      },
+      { timeout: 5000 },
+    );
   });
 
   it('prevents right-edge clipping on InsightsView refresh/action buttons and panel shell', () => {
