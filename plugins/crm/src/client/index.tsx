@@ -25,6 +25,7 @@ const DeferredPoolPage = deferPanel<DealsPageProps>(
   () => loadPluginChunk<typeof import('./DealsPage')>('deals').then(m => m.PoolPage),
   '正在加载增量公海…',
 );
+const DeferredTodayFocusPage = deferPanel<DealsPageProps>(() => loadPluginChunk<typeof import('./DealsPage')>('deals').then(m => m.TodayFocusPage), '正在加载今日聚焦…');
 
 function BlueprintRedirect({ redirect }: { redirect: () => void }) {
   useEffect(redirect, [redirect]);
@@ -54,7 +55,8 @@ export default class CrmClient extends Plugin {
         Component: () => (
           <div className="sw-crm-root">
             <style>{styles}</style>
-            {page.key === 'leads' ? (
+            {(page.key as string) === 'today' ? <DeferredTodayFocusPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} /> :
+            page.key === 'leads' ? (
               <LeadsPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
             ) : page.key === 'accounts' ? (
               <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
