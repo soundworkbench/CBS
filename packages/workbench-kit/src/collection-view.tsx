@@ -1,8 +1,9 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Lock, PanelLeft, Plus, Search,
-  SlidersHorizontal, X,
+  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Columns3, Download, Filter, Lock, PanelLeft, Pin, Plus, RotateCcw,
+  Search, SlidersHorizontal, X,
 } from 'lucide-react'
+import type { CollectionGridActiveFilter, CollectionGridHandle } from './collection-grid-adapter'
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
 import { WorkbenchPagination } from './content'
 import { Button, Checkbox, Input } from './controls'
@@ -32,8 +33,37 @@ import { cn } from './utils'
 /* -------------------------------------------------------------------------- */
 
 export type CollectionDisplayMode = 'list' | 'cards' | 'tree' | 'board' | 'gantt'
+export type CollectionTableEngine = 'native' | 'grid'
+export type CollectionColumnFilterType = 'text' | 'number' | 'date' | false
+export type CollectionCellEditorType = 'text' | 'number' | 'select'
 export type CollectionGanttProps = Omit<GanttTimelineProps, 'selectedId' | 'onSelect'>
 export type CollectionValue = string | number | boolean | null | undefined
+
+export interface CollectionCellValueChangedEvent<T = any> {
+  item: T
+  columnKey: string
+  oldValue: unknown
+  newValue: unknown
+}
+
+/**
+ * Resolves the table engine for list and tree modes.
+ * Defaults to AG Grid Community (`'grid'`) in all real browsers and non-JSDOM runtimes,
+ * falling back to the synchronous semantic table (`'native'`) only in JSDOM when omitted.
+ */
+export function resolveTableEngine(
+  tableEngine?: CollectionTableEngine,
+  userAgent?: string,
+): CollectionTableEngine {
+  if (tableEngine !== undefined) return tableEngine
+  const ua = arguments.length >= 2
+    ? userAgent
+    : (typeof navigator !== 'undefined' ? navigator.userAgent : undefined)
+  if (typeof ua === 'string' && /\bjsdom\b/i.test(ua)) {
+    return 'native'
+  }
+  return 'grid'
+}
 export type CollectionFilterOption = WorkbenchFacetedFilterProps['options'][number]
 /** Selected option values by filter key. Ranges hold `[from, to]`, with an empty string for an open end. */
 export type CollectionFilterValues = Readonly<Record<string, readonly string[]>>
@@ -71,6 +101,8 @@ export interface CollectionColumnOption<T = any> {
   key: string
   label: string
   align?: 'left' | 'center' | 'right'
+  /** Raw value for AG Grid filtering, quick search, CSV export and inline editing. Defaults to `item[key]`. */
+  getValue?(item: T): CollectionValue
   /** Reads `item[key]` when omitted. */
   render?(item: T): React.ReactNode
   /** Opens the record and cannot be hidden. Defaults to the first column. */
@@ -79,6 +111,16 @@ export interface CollectionColumnOption<T = any> {
   defaultHidden?: boolean
   /** The sort option its header applies. Defaults to the option with the same key. */
   sortKey?: string
+  /** AG Grid column filter type. Defaults to `'text'`; pass `false` to disable. */
+  filter?: CollectionColumnFilterType
+  /** Enables double-click inline editing in AG Grid list mode. */
+  editable?: boolean | ((item: T) => boolean)
+  /** AG Grid cell editor kind when `editable` is enabled. */
+  cellEditor?: CollectionCellEditorType
+  /** Select options when `cellEditor` is `'select'`. */
+  cellEditorOptions?: readonly string[]
+  /** Fires when an inline edit commits on this column. */
+  onCellValueChanged?(event: CollectionCellValueChangedEvent<T>): void
   /** Fixed column width in pixels (AG Grid engine). Omits flex sizing when set. */
   width?: number
   /** Minimum column width in pixels (AG Grid engine). */
@@ -233,12 +275,22 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   density?: 'comfortable' | 'compact'
   /** Keeps the header of the list and tree in view while the records scroll in their own frame. */
   stickyHeader?: boolean
-  /** Table rendering engine for list and tree modes. Defaults to `'native'`. */
-  tableEngine?: 'native' | 'grid'
+  /** Table rendering engine for list and tree modes. Defaults to `'grid'` in browsers and `'native'` in JSDOM. */
+  tableEngine?: CollectionTableEngine
   /** Explicit height for the AG Grid engine. Omit to auto-size to content. */
   gridHeight?: React.CSSProperties['height']
   /** Fires when a user finishes resizing a column in AG Grid list mode. */
   onColumnResized?: (columnKey: string, width: number) => void
+  /** Pinned bottom summary row(s) rendered by AG Grid list mode. */
+  pinnedBottomRowData?: readonly T[]
+  /** Fires when a user commits an inline cell edit in AG Grid list mode. */
+  onCellValueChanged?: (event: CollectionCellValueChangedEvent<T>) => void
+  /** Initial state of the AG Grid native floating filter row. */
+  enableFloatingFilter?: boolean
+  /** Shows the native CSV export button in AG Grid modes. Defaults to `true`. */
+  enableGridExport?: boolean
+  /** File name for native CSV export. Defaults to `${label}.csv`. */
+  gridExportFileName?: string
   className?: string
 }
 
@@ -582,6 +634,69 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
   </DropdownMenu>
 }
 
+function GridColumnsMenu({ columns, onToggleVisible, onTogglePin, onReset }: {
+  columns: readonly { key: string; label: string; locked: boolean; visible: boolean; pinned: 'left' | 'right' | null }[]
+  onToggleVisible(key: string, visible: boolean): void
+  onTogglePin(key: string, pinned: 'left' | 'right' | null): void
+  onReset(): void
+}) {
+  return <Popover>
+    <PopoverTrigger asChild>
+      <Button size="sm" variant="outline" data-slot="grid-columns-trigger" aria-label="列显隐与冻结">
+        <Columns3 size={14} aria-hidden />列与冻结
+      </Button>
+    </PopoverTrigger>
+    <PopoverContent align="end" aria-label="列显隐与冻结" className="sw-cv-grid-cols-menu">
+      <div className="sw-cv-grid-cols-head">
+        <span>列显隐与冻结</span>
+        <Button size="sm" variant="ghost" data-slot="grid-columns-reset" onClick={onReset}>
+          <RotateCcw size={13} aria-hidden />重置列状态
+        </Button>
+      </div>
+      <div className="sw-cv-grid-cols-list" role="list">
+        {columns.map(({ key, label, locked, visible, pinned }) => (
+          <div key={key} className="sw-cv-grid-cols-row" role="listitem" data-col-key={key}>
+            <label className="sw-cv-grid-cols-check">
+              <Checkbox
+                aria-label={`显示${label}`}
+                checked={visible}
+                disabled={locked}
+                onCheckedChange={checked => onToggleVisible(key, checked === true)}
+              />
+              <span className="sw-cv-grid-cols-label">{label}</span>
+              {locked && <Lock size={12} aria-hidden />}
+            </label>
+            <div className="sw-cv-grid-cols-pins" role="group" aria-label={`${label}冻结设置`}>
+              <button
+                type="button"
+                className="sw-cv-grid-pin-btn"
+                data-active={pinned === 'left' || undefined}
+                aria-pressed={pinned === 'left'}
+                aria-label={`左侧冻结${label}`}
+                title={pinned === 'left' ? '取消左侧冻结' : '固定在左侧'}
+                onClick={() => onTogglePin(key, pinned === 'left' ? null : 'left')}
+              >
+                <Pin size={12} aria-hidden />左
+              </button>
+              <button
+                type="button"
+                className="sw-cv-grid-pin-btn"
+                data-active={pinned === 'right' || undefined}
+                aria-pressed={pinned === 'right'}
+                aria-label={`右侧冻结${label}`}
+                title={pinned === 'right' ? '取消右侧冻结' : '固定在右侧'}
+                onClick={() => onTogglePin(key, pinned === 'right' ? null : 'right')}
+              >
+                右
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </PopoverContent>
+  </Popover>
+}
+
 const modeOptions: Record<CollectionDisplayMode, { label: string; text: string }> = {
   list: { label: '列表视图', text: '列表' },
   cards: { label: '卡片视图', text: '卡片' },
@@ -718,10 +833,12 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
     columns, modes = ['list'], tree, board, gantt, renderers, pageSize, footer, bulkActions, actions, density, className,
     renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
-    tableEngine = 'native', gridHeight, onColumnResized,
+    tableEngine, gridHeight, onColumnResized, pinnedBottomRowData, onCellValueChanged,
+    enableFloatingFilter = false, enableGridExport = true, gridExportFileName,
     emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel,
     sidebarActive = !!sidebarActiveLabel, contextBar, contextKey, onClearAllFilters, searchMode,
   } = props
+  const resolvedTableEngine = resolveTableEngine(tableEngine)
   const failed = hasCollectionError(error)
 
   const columnOptions: readonly CollectionColumnOption<T>[] = columns ?? tree?.columns ?? []
@@ -756,6 +873,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const [offset, setOffset] = useControlled(props.offset, 0, props.onPageChange)
   const [editing, setEditing] = React.useState<string>()
   const [treeOrder, setTreeOrder] = React.useState<readonly string[]>()
+  const [floatingFilter, setFloatingFilter] = React.useState(enableFloatingFilter)
+  const [gridActiveFilters, setGridActiveFilters] = React.useState<CollectionGridActiveFilter[]>([])
+  const [pinnedColumns, setPinnedColumns] = React.useState<Record<string, 'left' | 'right' | null>>({})
+  const gridHandleRef = React.useRef<CollectionGridHandle | null>(null)
   // The order in force when a view without its own sorting was opened.
   const [carriedSort, setCarriedSort] = React.useState(sort)
   const toolbar = React.useRef<HTMLDivElement>(null)
@@ -847,8 +968,14 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     const target = searchInput.current ?? toolbar.current?.querySelector<HTMLElement>('button:not(.sw-cv-entry)')
     target?.focus()
   }
-  const resetQuery = () => applyQuery(baseline)
+  const resetQuery = () => {
+    gridHandleRef.current?.resetAllFilters()
+    setGridActiveFilters([])
+    applyQuery(baseline)
+  }
   function clearQuery() {
+    gridHandleRef.current?.resetAllFilters()
+    setGridActiveFilters([])
     applyQuery({ search: '', filters: {} })
     onClearAllFilters?.()
   }
@@ -979,12 +1106,36 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     }
   })
 
+  React.useEffect(() => {
+    if (mode !== 'list' || resolvedTableEngine !== 'grid') {
+      setGridActiveFilters([])
+    }
+  }, [mode, resolvedTableEngine])
+
+  function handleGridColumnVisible(key: string, nextVisible: boolean) {
+    const shown = columnOptions.filter(column => locked(column) || visibleKeys.includes(column.key)).map(column => column.key)
+    const nextKeys = nextVisible ? [...new Set([...shown, key])] : shown.filter(entry => entry !== key)
+    setVisibleKeys(columnOptions.filter(column => nextKeys.includes(column.key)).map(column => column.key))
+    gridHandleRef.current?.setColumnVisible(key, nextVisible)
+  }
+
+  function handleGridColumnPin(key: string, nextPin: 'left' | 'right' | null) {
+    setPinnedColumns(current => ({ ...current, [key]: nextPin }))
+    gridHandleRef.current?.setColumnPinned(key, nextPin)
+  }
+
+  function handleGridColumnsReset() {
+    setVisibleKeys(defaults.columns)
+    setPinnedColumns({})
+    gridHandleRef.current?.resetColumns()
+  }
+
   function renderBody() {
     const custom = renderers?.[mode]
     if (custom) return custom(page, context)
     if (mode === 'tree' && tree) {
       const visibleTreeColumns = tree.columns.filter(column => !hidden.has(column.key))
-      if (tableEngine === 'grid') {
+      if (resolvedTableEngine === 'grid') {
         return <React.Suspense fallback={
           <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-grid-loading" role="status" aria-busy="true">
             <span>正在加载表格…</span>
@@ -999,12 +1150,14 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             canOpen={canOpen}
             onSelect={node => context.onOpen(node.data)}
             revealIds={constrained ? matched.map(getItemId) : tree.revealIds}
+            quickFilterText={manual ? undefined : search}
             onVisibleIdsChange={ids => { setTreeOrder(ids); tree.onVisibleIdsChange?.(ids) }}
             density={density}
             height={gridHeight}
             selectable={!!bulkActions}
             selectedIds={context.selectedIds}
             onSelectedIdsChange={context.onSelectedIdsChange}
+            gridHandleRef={gridHandleRef}
           />
         </React.Suspense>
       }
@@ -1045,7 +1198,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
         })}
       </div>
     }
-    if (tableEngine === 'grid') {
+    if (resolvedTableEngine === 'grid') {
       return <React.Suspense fallback={
         <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-grid-loading" role="status" aria-busy="true">
           <span>正在加载表格…</span>
@@ -1055,7 +1208,9 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           label={label}
           items={page}
           getItemId={getItemId}
-          columns={context.columns}
+          columns={columnOptions}
+          visibleColumnKeys={visible.map(column => column.key)}
+          pinnedColumns={pinnedColumns}
           primaryKey={primaryKey}
           sort={sort}
           sortKeys={sortOptions.map(option => option.key)}
@@ -1069,6 +1224,12 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           density={density}
           height={gridHeight}
           onColumnResized={onColumnResized}
+          floatingFilter={floatingFilter}
+          quickFilterText={manual ? undefined : search}
+          pinnedBottomRowData={pinnedBottomRowData}
+          onCellValueChanged={onCellValueChanged}
+          onActiveFiltersChange={setGridActiveFilters}
+          gridHandleRef={gridHandleRef}
         />
       </React.Suspense>
     }
@@ -1086,7 +1247,9 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const countText = hideCount ? '' : isFiltered
     ? (manual ? `筛选出 ${total} 条` : `筛选出 ${matched.length} / ${total} 条`)
     : `共 ${total} 条`
-  const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
+  const isGridList = resolvedTableEngine === 'grid' && mode === 'list' && !renderers?.list
+  const isGridTree = resolvedTableEngine === 'grid' && mode === 'tree' && !!tree && !renderers?.tree
+  const menuColumns = !isGridList && (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>
   const main = <div className="sw-cv-main">
@@ -1138,6 +1301,29 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       </div>
       <div className="sw-cv-controls">
         {countText && <span className="sw-cv-count" role="status">{countText}</span>}
+        {isGridList && <Button size="sm" variant="outline" data-slot="grid-floating-filter-toggle"
+          data-active={floatingFilter || undefined} aria-pressed={floatingFilter}
+          onClick={() => setFloatingFilter(current => !current)}>
+          <Filter size={14} aria-hidden />列筛选行
+        </Button>}
+        {isGridList && columnOptions.length > 0 && <GridColumnsMenu
+          columns={columnOptions.map(column => ({
+            key: column.key,
+            label: column.label,
+            locked: locked(column),
+            visible: visible.includes(column),
+            pinned: Object.prototype.hasOwnProperty.call(pinnedColumns, column.key)
+              ? (pinnedColumns[column.key] ?? null)
+              : (column.pinned ?? null),
+          }))}
+          onToggleVisible={handleGridColumnVisible}
+          onTogglePin={handleGridColumnPin}
+          onReset={handleGridColumnsReset}
+        />}
+        {(isGridList || isGridTree) && enableGridExport && <Button size="sm" variant="outline" data-slot="grid-export-csv"
+          onClick={() => gridHandleRef.current?.exportCsv(gridExportFileName ?? `${label}.csv`)}>
+          <Download size={14} aria-hidden />导出 CSV
+        </Button>}
         {(sortOptions.length > 0 || menuColumns.length > 0) && <DisplayMenu sortOptions={sortOptions} sort={sort}
           showSort={!sortedInHeader} onSortChange={changeSort} defaultColumns={defaults.columns}
           columns={menuColumns.map(column => ({
@@ -1148,6 +1334,26 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
         {actions}
       </div>
     </div>
+
+    {isGridList && gridActiveFilters.length > 0 && (
+      <div className="sw-cv-grid-filters" data-slot="grid-active-filters" role="group" aria-label="已启用的列筛选">
+        {gridActiveFilters.map(filter => (
+          <span key={filter.key} className="sw-cv-pill" data-slot="grid-filter-pill" data-filter={filter.key} data-active="true">
+            <span className="sw-cv-grid-filter-text">{filter.label}：<strong>{filter.summary}</strong></span>
+            <button
+              type="button"
+              aria-label={`移除${filter.label}列筛选`}
+              onClick={() => gridHandleRef.current?.clearColumnFilter(filter.key)}
+            >
+              <X size={13} aria-hidden />
+            </button>
+          </span>
+        ))}
+        <Button size="sm" variant="ghost" data-slot="grid-reset-filters" onClick={clearQuery}>
+          重置全部筛选
+        </Button>
+      </div>
+    )}
 
     {contextBar && <div className="sw-cv-context" data-slot="collection-context">{contextBar}</div>}
 
@@ -1164,7 +1370,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       nextOffset={(paged || totalCount !== undefined ? start + pageSize! < (paged ? ordered.length : totalCount!) : items.length >= pageSize!)
         ? start + pageSize! : null} />}
     {footer}
-    {bulkActions && (mode === 'list' || (mode === 'tree' && tableEngine === 'grid') || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
+    {bulkActions && (mode === 'list' || (mode === 'tree' && resolvedTableEngine === 'grid') || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
       onClear={clearSelection} drawerOpen={drawerOpen} blockedReason={blocked}>
       {!blocked && bulkActions(selected, clearSelection)}
     </BulkActionBar>}

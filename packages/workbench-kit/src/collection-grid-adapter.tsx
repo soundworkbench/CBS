@@ -1,8 +1,10 @@
 import * as React from 'react'
 import type {
   CellKeyDownEvent,
+  CellValueChangedEvent,
   ColDef,
   ColumnResizedEvent,
+  FilterChangedEvent,
   GridApi,
   GridReadyEvent,
   RowClassRules,
@@ -31,8 +33,15 @@ import type {
   HierarchyTreeTableProps,
   HierarchyTreeViewMode,
 } from './hierarchy-tree-table'
+import { matchesTerms, searchTerms } from './search-terms'
 import { CellEmpty } from './table'
-import type { CollectionColumnOption, CollectionSort, CollectionValue } from './collection-view'
+import type {
+  CollectionCellValueChangedEvent,
+  CollectionColumnFilterType,
+  CollectionColumnOption,
+  CollectionSort,
+  CollectionValue,
+} from './collection-view'
 
 const INTERACTIVE_SELECTOR =
   'button, a, input, select, textarea, label, [role="button"], [role^="menu"], [contenteditable], .ag-selection-checkbox, .ag-checkbox'
@@ -50,13 +59,120 @@ const TREE_MODE_LABELS: Record<HierarchyTreeViewMode, string> = {
   rollup: '汇总',
 }
 
+function readColumnRawValue<T>(column: CollectionColumnOption<T>, item: T): CollectionValue | readonly CollectionValue[] {
+  if (column.getValue) return column.getValue(item)
+  return (item as Record<string, CollectionValue | readonly CollectionValue[]>)[column.key]
+}
+
 function readColumnCell<T>(column: CollectionColumnOption<T>, item: T): React.ReactNode {
   if (column.render) return column.render(item)
-  const raw = (item as Record<string, CollectionValue | readonly CollectionValue[]>)[column.key]
+  const raw = readColumnRawValue(column, item)
   const values = ([] as CollectionValue[])
     .concat(raw as CollectionValue | CollectionValue[])
     .filter((value): value is string | number | boolean => value != null && value !== '')
   return values.length ? values.join('、') : <CellEmpty />
+}
+
+export function resolveColumnFilter(filter?: CollectionColumnFilterType): string | false {
+  if (filter === false) return false
+  if (filter === 'number') return 'agNumberColumnFilter'
+  if (filter === 'date') return 'agDateColumnFilter'
+  return 'agTextColumnFilter'
+}
+
+export function compareIsoDateFilterValue(filterLocalDateAtMidnight: Date, cellValue: unknown): number {
+  if (cellValue == null || cellValue === '') return -1
+  let cellDate: Date
+  if (cellValue instanceof Date) {
+    cellDate = new Date(cellValue.getFullYear(), cellValue.getMonth(), cellValue.getDate())
+  } else {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(cellValue))
+    if (!match) return -1
+    cellDate = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  }
+  const filterTime = new Date(
+    filterLocalDateAtMidnight.getFullYear(),
+    filterLocalDateAtMidnight.getMonth(),
+    filterLocalDateAtMidnight.getDate(),
+  ).getTime()
+  const cellTime = cellDate.getTime()
+  if (cellTime === filterTime) return 0
+  return cellTime < filterTime ? -1 : 1
+}
+
+export interface CollectionGridActiveFilter {
+  key: string
+  label: string
+  summary: string
+}
+
+export interface CollectionGridHandle {
+  exportCsv: (fileName?: string) => void
+  setColumnVisible: (colId: string, visible: boolean) => void
+  setColumnPinned: (colId: string, pinned: 'left' | 'right' | null) => void
+  resetColumns: () => void
+  clearColumnFilter: (colId: string) => void
+  resetAllFilters: () => void
+}
+
+function formatFilterCondition(condition: Record<string, unknown>): string {
+  const type = String(condition.type ?? '')
+  if (type === 'blank') return '为空'
+  if (type === 'notBlank') return '不为空'
+  const rawFrom = condition.filter ?? (typeof condition.dateFrom === 'string' ? condition.dateFrom.slice(0, 10) : condition.dateFrom)
+  const rawTo = condition.filterTo ?? (typeof condition.dateTo === 'string' ? condition.dateTo.slice(0, 10) : condition.dateTo)
+  const from = rawFrom != null ? String(rawFrom) : ''
+  const to = rawTo != null ? String(rawTo) : ''
+  if (type === 'inRange') return `${from} 至 ${to}`
+  const ops: Record<string, string> = {
+    contains: '包含',
+    notContains: '不包含',
+    equals: '=',
+    notEqual: '≠',
+    startsWith: '开头',
+    endsWith: '结尾',
+    greaterThan: '>',
+    greaterThanOrEqual: '≥',
+    lessThan: '<',
+    lessThanOrEqual: '≤',
+  }
+  const prefix = ops[type]
+  if (prefix) return `${prefix} ${from}`.trim()
+  return from || type || '已筛选'
+}
+
+export function summarizeGridFilterModel<T>(
+  filterModel: Record<string, unknown> | null | undefined,
+  columns: readonly CollectionColumnOption<T>[],
+): CollectionGridActiveFilter[] {
+  if (!filterModel) return []
+  const labelMap = new Map(columns.map(col => [col.key, col.label]))
+  const result: CollectionGridActiveFilter[] = []
+  for (const [key, entry] of Object.entries(filterModel)) {
+    if (!entry || typeof entry !== 'object') continue
+    const model = entry as Record<string, unknown>
+    let summary = ''
+    if (Array.isArray(model.conditions) && model.conditions.length > 0) {
+      const joiner = model.operator === 'OR' ? ' 或 ' : ' 且 '
+      summary = model.conditions
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map(formatFilterCondition)
+        .join(joiner)
+    } else if (model.condition1 && typeof model.condition1 === 'object') {
+      const joiner = model.operator === 'OR' ? ' 或 ' : ' 且 '
+      const parts = [formatFilterCondition(model.condition1 as Record<string, unknown>)]
+      if (model.condition2 && typeof model.condition2 === 'object') {
+        parts.push(formatFilterCondition(model.condition2 as Record<string, unknown>))
+      }
+      summary = parts.join(joiner)
+    } else {
+      summary = formatFilterCondition(model)
+    }
+    if (summary) {
+      result.push({ key, label: labelMap.get(key) ?? key, summary })
+    }
+  }
+  return result
 }
 
 function renderGridCellContent(content: React.ReactNode): React.ReactNode {
@@ -79,7 +195,9 @@ export function buildListRowClassRules<T>(
   getItemId: (item: T) => string,
 ): RowClassRules<T> {
   return {
-    'sw-grid-row-active': params => Boolean(activeId && params.data != null && getItemId(params.data) === activeId),
+    'sw-grid-row-active': params =>
+      Boolean(!params.node?.rowPinned && activeId && params.data != null && getItemId(params.data) === activeId),
+    'sw-grid-row-summary': params => Boolean(params.node?.rowPinned),
   }
 }
 
@@ -451,6 +569,8 @@ export interface CollectionGridListProps<T> {
   items: readonly T[]
   getItemId: (item: T) => string
   columns: readonly CollectionColumnOption<T>[]
+  visibleColumnKeys?: readonly string[]
+  pinnedColumns?: Readonly<Record<string, 'left' | 'right' | null>>
   primaryKey?: string
   sort: CollectionSort | null
   sortKeys: readonly string[]
@@ -464,6 +584,12 @@ export interface CollectionGridListProps<T> {
   density?: 'comfortable' | 'compact'
   height?: React.CSSProperties['height']
   onColumnResized?: (columnKey: string, width: number) => void
+  floatingFilter?: boolean
+  quickFilterText?: string
+  pinnedBottomRowData?: readonly T[]
+  onCellValueChanged?: (event: CollectionCellValueChangedEvent<T>) => void
+  onActiveFiltersChange?: (filters: CollectionGridActiveFilter[]) => void
+  gridHandleRef?: React.MutableRefObject<CollectionGridHandle | null>
 }
 
 export function CollectionGridList<T>({
@@ -471,6 +597,8 @@ export function CollectionGridList<T>({
   items,
   getItemId,
   columns,
+  visibleColumnKeys,
+  pinnedColumns,
   primaryKey,
   sort,
   sortKeys,
@@ -484,6 +612,12 @@ export function CollectionGridList<T>({
   density,
   height,
   onColumnResized,
+  floatingFilter = false,
+  quickFilterText,
+  pinnedBottomRowData,
+  onCellValueChanged,
+  onActiveFiltersChange,
+  gridHandleRef,
 }: CollectionGridListProps<T>) {
   const gridApiRef = React.useRef<GridApi<T> | null>(null)
   const syncingSelectionRef = React.useRef(false)
@@ -491,6 +625,12 @@ export function CollectionGridList<T>({
   sortRef.current = sort
   const selectedIdsRef = React.useRef(selectedIds)
   selectedIdsRef.current = selectedIds
+  const columnsRef = React.useRef(columns)
+  columnsRef.current = columns
+  const onCellValueChangedRef = React.useRef(onCellValueChanged)
+  onCellValueChangedRef.current = onCellValueChanged
+  const onActiveFiltersChangeRef = React.useRef(onActiveFiltersChange)
+  onActiveFiltersChangeRef.current = onActiveFiltersChange
 
   const columnSortKeyMap = React.useMemo(() => {
     const map = new Map<string, string>()
@@ -500,13 +640,24 @@ export function CollectionGridList<T>({
     return map
   }, [columns])
 
+  const hasEditableColumns = React.useMemo(
+    () => columns.some(column => Boolean(column.editable)),
+    [columns],
+  )
+
+  const visibleKeySet = React.useMemo(
+    () => (visibleColumnKeys ? new Set(visibleColumnKeys) : null),
+    [visibleColumnKeys],
+  )
+
   const defaultColDef = React.useMemo<ColDef<T>>(() => ({
     autoHeight: true,
     resizable: true,
     sortable: false,
     suppressMovable: true,
     minWidth: 110,
-  }), [])
+    floatingFilter,
+  }), [floatingFilter])
 
   const columnDefs = React.useMemo<ColDef<T>[]>(() => columns.map(column => {
     const sortKey = column.sortKey ?? column.key
@@ -524,6 +675,12 @@ export function CollectionGridList<T>({
       : column.align === 'center'
         ? 'sw-cv-grid-header-center'
         : undefined
+    const resolvedFilter = resolveColumnFilter(column.filter)
+    const resolvedPin = pinnedColumns && Object.prototype.hasOwnProperty.call(pinnedColumns, column.key)
+      ? pinnedColumns[column.key]
+      : column.pinned
+    const isHidden = visibleKeySet ? !visibleKeySet.has(column.key) : undefined
+    const isEditable = column.editable != null && column.editable !== false
 
     return {
       colId: column.key,
@@ -533,17 +690,44 @@ export function CollectionGridList<T>({
       sort: isSortable && sort?.key === sortKey ? sort.direction : null,
       // Sorting is controlled by CollectionView so manual and client modes stay consistent.
       comparator: isSortable ? () => 0 : undefined,
+      valueGetter: params => (params.data != null ? readColumnRawValue(column, params.data) : undefined),
+      filter: resolvedFilter,
+      floatingFilter: resolvedFilter !== false && floatingFilter,
+      ...(resolvedFilter === 'agDateColumnFilter'
+        ? { filterParams: { comparator: compareIsoDateFilterValue, buttons: ['reset'] } }
+        : resolvedFilter !== false
+          ? { filterParams: { buttons: ['reset'] } }
+          : {}),
       type: column.align === 'right' ? 'rightAligned' : undefined,
       cellClass: alignClass,
       headerClass: headerAlignClass,
       minWidth: column.minWidth ?? (hasFixedWidth ? Math.min(column.width!, defaultMinWidth) : defaultMinWidth),
       ...(hasFixedWidth ? { width: column.width } : { flex: isPrimary ? 1.4 : 1 }),
       ...(column.maxWidth != null ? { maxWidth: column.maxWidth } : {}),
-      ...(column.pinned != null ? { pinned: column.pinned } : {}),
-      cellRenderer: (params: { data?: T }) => {
+      ...(resolvedPin != null ? { pinned: resolvedPin } : {}),
+      ...(isHidden !== undefined ? { hide: isHidden } : {}),
+      ...(isEditable
+        ? {
+            editable: params => {
+              if (params.data == null || params.node?.rowPinned) return false
+              return typeof column.editable === 'function' ? column.editable(params.data) : Boolean(column.editable)
+            },
+            singleClickEdit: false,
+            cellEditor: column.cellEditor === 'select'
+              ? 'agSelectCellEditor'
+              : column.cellEditor === 'number'
+                ? 'agNumberCellEditor'
+                : 'agTextCellEditor',
+            ...(column.cellEditor === 'select'
+              ? { cellEditorParams: { values: [...(column.cellEditorOptions ?? [])] } }
+              : {}),
+            valueSetter: params => params.newValue !== params.oldValue,
+          }
+        : {}),
+      cellRenderer: (params: { data?: T; node?: { rowPinned?: string | null } }) => {
         if (params.data == null) return null
         const content = renderGridCellContent(readColumnCell(column, params.data))
-        if (canOpen && isPrimary) {
+        if (canOpen && isPrimary && !params.node?.rowPinned) {
           const id = getItemId(params.data)
           return (
             <button
@@ -563,7 +747,19 @@ export function CollectionGridList<T>({
         return content
       },
     }
-  }), [columns, primaryKey, sortKeys, sort?.key, sort?.direction, canOpen, getItemId, onOpen])
+  }), [
+    columns,
+    primaryKey,
+    sortKeys,
+    sort?.key,
+    sort?.direction,
+    canOpen,
+    getItemId,
+    onOpen,
+    floatingFilter,
+    pinnedColumns,
+    visibleKeySet,
+  ])
 
   const rowClassRules = React.useMemo(
     () => buildListRowClassRules(activeId, getItemId),
@@ -576,7 +772,7 @@ export function CollectionGridList<T>({
     syncingSelectionRef.current = true
     try {
       api.forEachNode(node => {
-        if (node.data == null) return
+        if (node.data == null || node.rowPinned) return
         const shouldSelect = selectedSet.has(getItemId(node.data))
         if (node.isSelected() !== shouldSelect) {
           node.setSelected(shouldSelect, false, 'api')
@@ -586,6 +782,54 @@ export function CollectionGridList<T>({
       syncingSelectionRef.current = false
     }
   }, [selectable, getItemId])
+
+  React.useEffect(() => {
+    if (!gridHandleRef) return
+    const handle: CollectionGridHandle = {
+      exportCsv: fileName => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.exportDataAsCsv?.(fileName ? { fileName } : undefined)
+      },
+      setColumnVisible: (colId, visible) => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.setColumnsVisible?.([colId], visible)
+      },
+      setColumnPinned: (colId, pinned) => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.setColumnsPinned?.([colId], pinned)
+      },
+      resetColumns: () => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.resetColumnState?.()
+      },
+      clearColumnFilter: colId => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        if (typeof api.setColumnFilterModel === 'function') {
+          void Promise.resolve(api.setColumnFilterModel(colId, null)).then(() => {
+            api.onFilterChanged?.()
+          })
+        } else if (typeof api.getFilterModel === 'function' && typeof api.setFilterModel === 'function') {
+          const next = { ...(api.getFilterModel() ?? {}) }
+          delete next[colId]
+          api.setFilterModel(next)
+        }
+      },
+      resetAllFilters: () => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.setFilterModel?.(null)
+      },
+    }
+    gridHandleRef.current = handle
+    return () => {
+      if (gridHandleRef.current === handle) gridHandleRef.current = null
+    }
+  }, [gridHandleRef])
 
   React.useEffect(() => {
     const api = gridApiRef.current
@@ -623,7 +867,7 @@ export function CollectionGridList<T>({
   }, [selectable, getItemId, onSelectedIdsChange])
 
   const handleRowClicked = React.useCallback((event: RowClickedEvent<T>) => {
-    if (!canOpen || event.data == null) return
+    if (!canOpen || event.data == null || event.node?.rowPinned) return
     if (isInteractiveTarget(event.event?.target ?? null)) return
     onOpen(event.data)
   }, [canOpen, onOpen])
@@ -638,12 +882,45 @@ export function CollectionGridList<T>({
     onColumnResized(colId, Math.round(actualWidth))
   }, [onColumnResized])
 
+  const handleFilterChanged = React.useCallback((event: FilterChangedEvent<T>) => {
+    if (!onActiveFiltersChangeRef.current) return
+    const model = event.api.getFilterModel?.() as Record<string, unknown> | undefined
+    onActiveFiltersChangeRef.current(summarizeGridFilterModel(model, columnsRef.current))
+  }, [])
+
+  const handleCellValueChanged = React.useCallback((event: CellValueChangedEvent<T>) => {
+    if (event.data == null || event.node?.rowPinned) return
+    const colId = event.colDef?.colId ?? event.column?.getColId?.()
+    if (!colId) return
+    const column = columnsRef.current.find(entry => entry.key === colId)
+    let nextValue: unknown = event.newValue
+    if (column?.cellEditor === 'number' && typeof nextValue === 'string') {
+      const parsed = Number(nextValue)
+      if (Number.isFinite(parsed)) nextValue = parsed
+    }
+    if (nextValue === event.oldValue) return
+    const payload: CollectionCellValueChangedEvent<T> = {
+      item: event.data,
+      columnKey: colId,
+      oldValue: event.oldValue,
+      newValue: nextValue,
+    }
+    column?.onCellValueChanged?.(payload)
+    onCellValueChangedRef.current?.(payload)
+  }, [])
+
   const isCompact = density === 'compact'
   const rowHeight = isCompact ? 32 : 38
   const headerHeight = isCompact ? 32 : 36
 
   const rowSelection = React.useMemo(() => selectable
-    ? { mode: 'multiRow' as const, checkboxes: true, headerCheckbox: true, enableClickSelection: false }
+    ? {
+        mode: 'multiRow' as const,
+        checkboxes: true,
+        headerCheckbox: true,
+        enableClickSelection: false,
+        isRowSelectable: (node: { rowPinned?: string | null }) => !node.rowPinned,
+      }
     : undefined, [selectable])
 
   return (
@@ -657,6 +934,7 @@ export function CollectionGridList<T>({
         height={height ?? 'auto'}
         domLayout={height != null ? 'normal' : 'autoHeight'}
         rowData={items as T[]}
+        pinnedBottomRowData={pinnedBottomRowData?.length ? [...pinnedBottomRowData] : undefined}
         columnDefs={columnDefs}
         defaultColDef={defaultColDef}
         rowHeight={rowHeight}
@@ -664,13 +942,17 @@ export function CollectionGridList<T>({
         getRowId={params => getItemId(params.data)}
         rowClassRules={rowClassRules}
         rowSelection={rowSelection}
-        suppressCellFocus
+        quickFilterText={quickFilterText}
+        includeHiddenColumnsInQuickFilter
+        suppressCellFocus={!hasEditableColumns}
         animateRows={false}
         onGridReady={handleGridReady}
         onSortChanged={handleSortChanged}
         onSelectionChanged={handleSelectionChanged}
         onRowClicked={handleRowClicked}
         onColumnResized={onColumnResized ? handleColumnResized : undefined}
+        onFilterChanged={handleFilterChanged}
+        onCellValueChanged={handleCellValueChanged}
       />
     </div>
   )
@@ -685,6 +967,7 @@ export interface CollectionGridTreeProps<T> {
   canOpen: boolean
   onSelect: (node: HierarchyTreeNode<T>) => void
   revealIds?: readonly string[]
+  quickFilterText?: string
   onVisibleIdsChange?: (ids: readonly string[]) => void
   density?: 'comfortable' | 'compact'
   height?: React.CSSProperties['height']
@@ -694,10 +977,27 @@ export interface CollectionGridTreeProps<T> {
   expandedIds?: readonly string[] | ReadonlySet<string>
   onExpandedIdsChange?: (ids: readonly string[]) => void
   pinnedBottomRowData?: readonly FlatGridTreeRow<GridTreePayload<T>>[]
+  gridHandleRef?: React.MutableRefObject<CollectionGridHandle | null>
 }
 
 function toExpandedSet(ids: readonly string[] | ReadonlySet<string>): Set<string> {
   return ids instanceof Set ? new Set(ids) : new Set(ids)
+}
+
+function nodeSearchableText<T>(node: GridTreeNode<GridTreePayload<T>>): string {
+  const hNode = node.data.node
+  if (!hNode) return node.id
+  const parts: string[] = [hNode.id, hNode.title]
+  if (hNode.subtitle != null) parts.push(String(hNode.subtitle))
+  if (hNode.outline != null) parts.push(String(hNode.outline))
+  if (hNode.data && typeof hNode.data === 'object') {
+    for (const value of Object.values(hNode.data as Record<string, unknown>)) {
+      if (typeof value === 'string' || typeof value === 'number') {
+        parts.push(String(value))
+      }
+    }
+  }
+  return parts.join(' ')
 }
 
 export function CollectionGridTree<T>({
@@ -709,6 +1009,7 @@ export function CollectionGridTree<T>({
   canOpen,
   onSelect,
   revealIds,
+  quickFilterText,
   onVisibleIdsChange,
   density,
   height,
@@ -718,6 +1019,7 @@ export function CollectionGridTree<T>({
   expandedIds: propExpandedIds,
   onExpandedIdsChange: propOnExpandedIdsChange,
   pinnedBottomRowData: propPinnedBottomRowData,
+  gridHandleRef,
 }: CollectionGridTreeProps<T>) {
   const gridApiRef = React.useRef<GridApi<FlatGridTreeRow<GridTreePayload<T>>> | null>(null)
   const syncingSelectionRef = React.useRef(false)
@@ -774,12 +1076,22 @@ export function CollectionGridTree<T>({
   )
 
   const revealKey = revealIds !== undefined ? JSON.stringify(revealIds) : undefined
+  const quickTerms = React.useMemo(() => searchTerms(quickFilterText ?? ''), [quickFilterText])
+  const filterKey = revealKey !== undefined || quickTerms.length > 0
+    ? JSON.stringify([revealKey ?? null, quickTerms])
+    : undefined
 
   const effectiveGridNodes = React.useMemo(() => {
-    if (revealKey === undefined) return scopedGridNodes
-    const hitSet = new Set<string>(JSON.parse(revealKey) as string[])
-    return filterGridTree(scopedGridNodes, node => hitSet.has(node.id))
-  }, [scopedGridNodes, revealKey])
+    let next = scopedGridNodes
+    if (revealKey !== undefined) {
+      const hitSet = new Set<string>(JSON.parse(revealKey) as string[])
+      next = filterGridTree(next, node => hitSet.has(node.id))
+    }
+    if (quickTerms.length > 0) {
+      next = filterGridTree(next, node => matchesTerms(nodeSearchableText(node), quickTerms))
+    }
+    return next
+  }, [scopedGridNodes, revealKey, quickTerms])
 
   const allExpandableIds = React.useMemo(
     () => collectGridTreeExpandableIds(effectiveGridNodes),
@@ -795,23 +1107,55 @@ export function CollectionGridTree<T>({
     if (controlledExpanded !== undefined) {
       return toExpandedSet(controlledExpanded)
     }
-    if (revealKey !== undefined) {
-      if (searchOverride?.key === revealKey) return searchOverride.ids
+    if (filterKey !== undefined) {
+      if (searchOverride?.key === filterKey) return searchOverride.ids
       return new Set(allExpandableIds)
     }
     return ownExpandedIds
-  }, [controlledExpanded, revealKey, searchOverride, allExpandableIds, ownExpandedIds])
+  }, [controlledExpanded, filterKey, searchOverride, allExpandableIds, ownExpandedIds])
 
   const setActiveExpandedIds = React.useCallback((next: Set<string>) => {
     if (controlledExpanded === undefined) {
-      if (revealKey !== undefined) {
-        setSearchOverride({ key: revealKey, ids: next })
+      if (filterKey !== undefined) {
+        setSearchOverride({ key: filterKey, ids: next })
       } else {
         setOwnExpandedIds(next)
       }
     }
     onExpandedChange?.(Array.from(next))
-  }, [controlledExpanded, revealKey, onExpandedChange])
+  }, [controlledExpanded, filterKey, onExpandedChange])
+
+  React.useEffect(() => {
+    if (!gridHandleRef) return
+    const handle: CollectionGridHandle = {
+      exportCsv: fileName => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.exportDataAsCsv?.(fileName ? { fileName } : undefined)
+      },
+      setColumnVisible: (colId, visible) => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.setColumnsVisible?.([colId], visible)
+      },
+      setColumnPinned: (colId, pinned) => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.setColumnsPinned?.([colId], pinned)
+      },
+      resetColumns: () => {
+        const api = gridApiRef.current
+        if (!api || api.isDestroyed?.()) return
+        api.resetColumnState?.()
+      },
+      clearColumnFilter: () => {},
+      resetAllFilters: () => {},
+    }
+    gridHandleRef.current = handle
+    return () => {
+      if (gridHandleRef.current === handle) gridHandleRef.current = null
+    }
+  }, [gridHandleRef])
 
   const handleToggle = React.useCallback((id: string) => {
     const next = new Set(activeExpandedIds)

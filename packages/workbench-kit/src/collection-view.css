@@ -2002,11 +2002,13 @@
   color: var(--sw-muted-text);
 }
 
-/* Pinned bottom summary row */
+/* Pinned bottom summary row (list & tree) */
+.sw-cv-grid .ag-floating-bottom,
 .sw-cv-grid-tree .ag-floating-bottom {
   border-top: 1px solid var(--sw-border);
 }
 
+.sw-cv-grid .ag-row.sw-grid-row-summary,
 .sw-cv-grid-tree .ag-row.sw-grid-row-summary {
   background-color: var(--sw-muted-surface, var(--sw-hover));
   font-weight: 600;
@@ -2016,6 +2018,123 @@
 .sw-cv-grid-summary-label {
   font-weight: 600;
   color: var(--sw-text);
+}
+
+/* AG Grid toolbar controls: floating filter toggle, active filter pills, columns & pin menu */
+.sw-cv-controls [data-slot="grid-floating-filter-toggle"][data-active="true"] {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft, color-mix(in srgb, var(--sw-accent) 10%, transparent));
+  color: var(--sw-accent);
+}
+
+.sw-cv-grid-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sw-cv-grid-filter-text {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px 0 8px;
+  font-size: 12px;
+  line-height: 24px;
+}
+
+.sw-cv-grid-cols-menu {
+  width: 272px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sw-cv-grid-cols-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--sw-hairline, var(--sw-border));
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+.sw-cv-grid-cols-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.sw-cv-grid-cols-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.sw-cv-grid-cols-row:hover {
+  background: var(--sw-hover);
+}
+
+.sw-cv-grid-cols-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  color: var(--sw-text);
+  cursor: pointer;
+}
+
+.sw-cv-grid-cols-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw-cv-grid-cols-pins {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.sw-cv-grid-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--sw-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--sw-muted-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sw-cv-grid-pin-btn:hover {
+  color: var(--sw-text);
+  border-color: var(--sw-text);
+}
+
+.sw-cv-grid-pin-btn[data-active="true"] {
+  border-color: var(--sw-accent);
+  background: var(--sw-accent-soft, color-mix(in srgb, var(--sw-accent) 12%, transparent));
+  color: var(--sw-accent);
+  font-weight: 600;
 }
 
 /* Subtree focus-drill button inside grid tree rows */
