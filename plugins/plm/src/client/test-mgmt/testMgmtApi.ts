@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { errorText } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
-import { createWorkbenchActionRequester } from '../part-selector/partSelectorApi';
+import { useDictionary } from '../admin-config/runtime';
+import { buildAuthHeaders, createWorkbenchActionRequester } from '../part-selector/partSelectorApi';
 import { csvCell } from '../plm/csvCell';
 import testMgmtCss from './test-mgmt.css?raw';
 
@@ -53,10 +54,24 @@ export class TestMgmtApiError extends Error {
 export type TestRunResult = 'pass' | 'fail' | 'block' | 'untested';
 export type ServerTestRunResult = 'untested' | 'pass' | 'fail' | 'blocked' | 'retest_needed';
 export type TestPriority = 'P0' | 'P1' | 'P2' | 'P3';
-export type TestCaseTypeCode = 'functional' | 'regression' | 'hardware' | 'emc' | 'exproof' | 'reliability';
-export type TestPlanStatus = 'draft' | 'in_progress' | 'blocked' | 'completed';
-export type ServerTestPlanStatus = 'draft' | 'running' | 'completed' | 'archived';
+export type TestCaseTypeCode =
+  | 'functional'
+  | 'regression'
+  | 'firmware_regression'
+  | 'hardware'
+  | 'emc'
+  | 'exproof'
+  | 'reliability';
+export type TestPlanStatus = 'draft' | 'in_progress' | 'blocked' | 'completed' | 'cancelled' | 'archived';
+export type ServerTestPlanStatus = 'draft' | 'running' | 'completed' | 'cancelled' | 'archived';
 export type TestPlanStage = 'EVT' | 'DVT' | 'PVT' | '回归' | '认证' | '其他';
+export type TestPlanRoundScope = 'failed_blocked' | 'all';
+
+export interface TestEmployeeOption {
+  userId: string | null;
+  name: string;
+  departmentName?: string;
+}
 
 export interface TestCaseStep {
   no: number;
@@ -143,7 +158,17 @@ export interface TestPlanRecord {
   projectName: string;
   stage: TestPlanStage;
   testType: string;
+  ownerUserId?: string | null;
   ownerName: string;
+  ownerRole?: string;
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
+  hwVersion?: string;
+  fwVersion?: string;
+  swVersion?: string;
+  archivedAt?: string | null;
+  archivedPrevStatus?: TestPlanStatus | null;
+  currentRound?: number;
   status: TestPlanStatus;
   targetReviewNode: string;
   /** Server-verified: the target resolves to an active review node of this project. */
@@ -152,6 +177,56 @@ export interface TestPlanRecord {
   stats: TestPlanStats;
   updatedAt: string;
   lockVersion?: number;
+}
+
+export interface TestPlanRoundDiffItem {
+  caseId: number | string;
+  caseCode: string;
+  from: TestRunResult;
+  to: TestRunResult;
+}
+
+export interface TestPlanRoundRecord {
+  id: number | string;
+  planId: number | string;
+  roundNo: number;
+  name: string;
+  scope: TestPlanRoundScope | string;
+  changeNote: string;
+  hwVersion: string;
+  fwVersion: string;
+  swVersion: string;
+  startedAt: string | null;
+  createdBy: string;
+  summary: TestPlanStats;
+  diff: TestPlanRoundDiffItem[];
+}
+
+export interface TestPlanRoundsListResponse {
+  planId: number | string;
+  currentRound: number;
+  total: number;
+  items: TestPlanRoundRecord[];
+}
+
+export interface TestPlanRoundCreateInput {
+  planId: number | string;
+  name?: string;
+  scope: TestPlanRoundScope;
+  hwVersion?: string;
+  fwVersion?: string;
+  swVersion?: string;
+  changeNote?: string;
+  expectedLockVersion?: number;
+}
+
+export interface TestPlanRoundCreateResponse {
+  ok: boolean;
+  planId: number | string;
+  currentRound: number;
+  round: TestPlanRoundRecord;
+  copiedCount: number;
+  lockVersion: number;
 }
 
 export interface ProjectReviewNode {
@@ -170,6 +245,7 @@ export interface TestPlanListResponse {
 export interface TestPlanRunRecord {
   id: number | string;
   planId: number | string;
+  roundNo?: number;
   caseId: number | string;
   caseCode: string;
   title: string;
@@ -191,6 +267,7 @@ export interface TestPlanRunRecord {
 }
 
 export interface TestPlanRunsListResponse {
+  roundNo?: number;
   plan?: TestPlanRecord;
   items: TestPlanRunRecord[];
   summary: TestPlanStats;
@@ -276,7 +353,13 @@ export interface TestPlanCreateInput {
   projectName?: string;
   stage?: string;
   testType: string;
-  ownerName?: string;
+  ownerUserId?: string | null;
+  ownerName?: string | null;
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
+  hwVersion?: string;
+  fwVersion?: string;
+  swVersion?: string;
   targetReviewNode?: string;
   status?: TestPlanStatus;
 }
@@ -287,7 +370,13 @@ export interface TestPlanUpdateInput {
   projectId?: string;
   stage?: string;
   testType?: string;
-  ownerName?: string;
+  ownerUserId?: string | null;
+  ownerName?: string | null;
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
+  hwVersion?: string;
+  fwVersion?: string;
+  swVersion?: string;
   status?: TestPlanStatus;
   targetReviewNode?: string;
   reviewBound?: boolean;
@@ -333,6 +422,7 @@ export interface TestMgmtApiClient {
   updateCase(input: TestCaseUpdateInput): Promise<TestCaseRecord>;
   getCaseHistory(caseId: number | string): Promise<TestCaseHistoryResponse>;
   listPlans(filter?: {
+    includeArchived?: boolean;
     projectId?: string;
     testType?: string;
     status?: string;
@@ -342,10 +432,35 @@ export interface TestMgmtApiClient {
   }): Promise<TestPlanListResponse>;
   createPlan(input: TestPlanCreateInput): Promise<TestPlanRecord>;
   updatePlan(input: TestPlanUpdateInput): Promise<TestPlanRecord>;
+  listTestPlanRounds(planId: number | string): Promise<TestPlanRoundsListResponse>;
+  createTestPlanRound(input: TestPlanRoundCreateInput): Promise<TestPlanRoundCreateResponse>;
+  archiveOrRestoreTestPlan(input: {
+    planId: number | string;
+    restore: boolean;
+    expectedLockVersion?: number;
+  }): Promise<TestPlanRecord>;
+  batchMoveTestCases(input: {
+    caseIds: Array<number | string>;
+    targetSuiteId: number | string | null;
+  }): Promise<{ movedCount: number }>;
+  batchDeleteTestCases(input: {
+    caseIds: Array<number | string>;
+  }): Promise<{ deletedCount: number }>;
+  exportTestCasesExcel(input: {
+    suiteId?: number | string;
+    caseIds?: Array<number | string>;
+    filename?: string;
+  }): Promise<void>;
+  listEmployees(params?: { q?: string; limit?: number }): Promise<TestEmployeeOption[]>;
   listReviewNodes(projectId: string): Promise<ProjectReviewNode[]>;
-  addCasesToPlan(input: { planId: number | string; caseIds: Array<number | string> }): Promise<{ addedCount: number }>;
+  addCasesToPlan(input: {
+    planId: number | string;
+    caseIds: Array<number | string>;
+    roundNo?: number;
+  }): Promise<{ addedCount: number }>;
   listPlanRuns(filter: {
     planId: number | string;
+    roundNo?: number;
     suiteName?: string;
     result?: string;
     search?: string;
@@ -360,6 +475,7 @@ export interface TestMgmtApiClient {
 export const TEST_CASE_TYPE_LABELS: Record<TestCaseTypeCode, string> = {
   functional: '功能测试',
   regression: '软件回归',
+  firmware_regression: '固件回归',
   hardware: '硬件测试',
   emc: 'EMC 认证',
   exproof: '防爆与安规',
@@ -369,6 +485,7 @@ export const TEST_CASE_TYPE_LABELS: Record<TestCaseTypeCode, string> = {
 export const TEST_CASE_TYPE_OPTIONS: ReadonlyArray<{ value: TestCaseTypeCode; label: string }> = [
   { value: 'functional', label: '功能测试' },
   { value: 'regression', label: '软件回归' },
+  { value: 'firmware_regression', label: '固件回归' },
   { value: 'hardware', label: '硬件测试' },
   { value: 'emc', label: 'EMC 认证' },
   { value: 'exproof', label: '防爆与安规' },
@@ -378,6 +495,7 @@ export const TEST_CASE_TYPE_OPTIONS: ReadonlyArray<{ value: TestCaseTypeCode; la
 export const TEST_PLAN_TYPE_LABELS: Readonly<Record<string, string>> = {
   hardware: '硬件功能',
   firmware: '固件软件',
+  firmware_regression: '固件回归',
   software: '软件测试',
   reliability: '环境可靠性',
   certification: '型式认证',
@@ -395,6 +513,32 @@ export const TEST_PLAN_TYPE_LABELS: Readonly<Record<string, string>> = {
   production: '量产准出',
 };
 
+export const DEFAULT_TEST_TYPE_CHOICES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'functional', label: '功能测试' },
+  { value: 'regression', label: '软件回归' },
+  { value: 'firmware_regression', label: '固件回归' },
+  { value: 'hardware', label: '硬件测试' },
+  { value: 'emc', label: 'EMC 认证' },
+  { value: 'exproof', label: '防爆与安规' },
+  { value: 'reliability', label: '环境可靠性' },
+];
+
+export function useTestTypeDictionary() {
+  const dict = useDictionary('test_type');
+  return useMemo(() => {
+    const fallback = DEFAULT_TEST_TYPE_CHOICES.map((item) => ({ ...item }));
+    return {
+      items: dict.items,
+      labelOf: (code?: string | null) => {
+        const raw = (code ?? '').trim();
+        if (!raw) return '—';
+        return dict.label(raw, formatTestPlanTypeLabel(raw));
+      },
+      choices: (previous?: string) => dict.choices(fallback, previous),
+    };
+  }, [dict]);
+}
+
 export function formatTestPlanTypeLabel(testType?: string | null): string {
   const raw = (testType ?? '').trim();
   if (!raw) return '—';
@@ -402,11 +546,13 @@ export function formatTestPlanTypeLabel(testType?: string | null): string {
   return mapped ?? TEST_CASE_TYPE_LABELS[raw as TestCaseTypeCode] ?? raw;
 }
 
-export const PLAN_STATUS_LABELS: Record<TestPlanStatus, { label: string; tone: 'quiet' | 'info' | 'warn' | 'ok' }> = {
+export const PLAN_STATUS_LABELS: Record<TestPlanStatus, { label: string; tone: 'quiet' | 'info' | 'warn' | 'ok' | 'danger' }> = {
   draft: { label: '草稿', tone: 'quiet' },
   in_progress: { label: '进行中', tone: 'info' },
   blocked: { label: '阻塞中', tone: 'warn' },
   completed: { label: '已完成', tone: 'ok' },
+  cancelled: { label: '已取消', tone: 'danger' },
+  archived: { label: '已归档', tone: 'quiet' },
 };
 
 export const RUN_RESULT_LABELS: Record<TestRunResult | 'retest_needed' | 'uncovered', { label: string; tone: 'ok' | 'danger' | 'warn' | 'quiet' }> = {
@@ -437,6 +583,7 @@ export const DEFAULT_TEST_TYPES = [
   '硬件型式试验',
   '量产准出',
   '软件回归',
+  '固件回归',
   '防爆与安规',
   '硬件冒烟',
   '自动化校准',
@@ -471,9 +618,18 @@ function toPositiveIntOrNull(value: unknown): number | null {
 
 export function normalizeCaseTypeCode(raw: unknown): TestCaseTypeCode {
   const s = String(raw ?? '').trim().toLowerCase();
-  if (s === 'functional' || s === 'regression' || s === 'hardware' || s === 'emc' || s === 'exproof' || s === 'reliability') {
+  if (
+    s === 'functional' ||
+    s === 'regression' ||
+    s === 'firmware_regression' ||
+    s === 'hardware' ||
+    s === 'emc' ||
+    s === 'exproof' ||
+    s === 'reliability'
+  ) {
     return s;
   }
+  if (s.includes('固件') && s.includes('回归')) return 'firmware_regression';
   if (s.includes('回归')) return 'regression';
   if (s.includes('防爆') || s.includes('安规')) return 'exproof';
   if (s.includes('emc') || s.includes('电磁')) return 'emc';
@@ -498,6 +654,8 @@ export function toServerPlanStatus(status?: TestPlanStatus): ServerTestPlanStatu
   if (!status) return undefined;
   if (status === 'in_progress' || status === 'blocked') return 'running';
   if (status === 'completed') return 'completed';
+  if (status === 'cancelled') return 'cancelled';
+  if (status === 'archived') return 'archived';
   return 'draft';
 }
 
@@ -517,7 +675,9 @@ export function normalizePriority(raw: unknown): TestPriority {
 
 export function normalizePlanStatus(raw: unknown, blockedCount = 0): TestPlanStatus {
   const s = String(raw ?? '').trim().toLowerCase();
-  if (s === 'completed' || s === 'done' || s === 'finished' || s === 'archived' || s === '已完成') return 'completed';
+  if (s === 'archived' || s === '已归档') return 'archived';
+  if (s === 'cancelled' || s === 'canceled' || s === '已取消') return 'cancelled';
+  if (s === 'completed' || s === 'done' || s === 'finished' || s === '已完成') return 'completed';
   if (s === 'blocked' || s === '阻塞中' || s === '已阻塞') return 'blocked';
   if (s === 'draft' || s === 'not_started' || s === '未开始' || s === '草稿') return 'draft';
   if (blockedCount > 0 && (s === 'running' || s === 'in_progress' || s === '进行中')) return 'blocked';
@@ -659,6 +819,10 @@ function normalizePlan(raw: unknown): TestPlanRecord {
     r.reviewGateKey ?? r.review_gate_key ?? r.targetReviewNode ?? r.target_review_node ?? r.targetGate ?? r.boundReviewNodeName,
     '',
   );
+  const plannedStartRaw = r.plannedStart ?? r.planned_start;
+  const plannedEndRaw = r.plannedEnd ?? r.planned_end;
+  const archivedAtRaw = r.archivedAt ?? r.archived_at;
+  const archivedPrevRaw = r.archivedPrevStatus ?? r.archived_prev_status;
   return {
     id: r.id ?? r.planId ?? r.plan_id ?? '',
     planCode: asString(r.planCode ?? r.plan_code ?? r.code, String(r.id ?? '')),
@@ -667,7 +831,17 @@ function normalizePlan(raw: unknown): TestPlanRecord {
     projectName: asString(r.projectName ?? r.project_name ?? r.project, ''),
     stage: normalizeStage(r.stage ?? r.phase),
     testType: asString(r.testType ?? r.test_type ?? r.type, '功能测试'),
+    ownerUserId: r.ownerUserId ?? r.owner_user_id ?? null,
     ownerName: asString(r.ownerName ?? r.owner_name ?? r.ownerRole ?? r.owner_role ?? r.owner, '—'),
+    ownerRole: asString(r.ownerRole ?? r.owner_role, ''),
+    plannedStart: plannedStartRaw ? String(plannedStartRaw).slice(0, 10) : null,
+    plannedEnd: plannedEndRaw ? String(plannedEndRaw).slice(0, 10) : null,
+    hwVersion: asString(r.hwVersion ?? r.hw_version, ''),
+    fwVersion: asString(r.fwVersion ?? r.fw_version, ''),
+    swVersion: asString(r.swVersion ?? r.sw_version, ''),
+    archivedAt: archivedAtRaw ? String(archivedAtRaw) : null,
+    archivedPrevStatus: archivedPrevRaw ? normalizePlanStatus(archivedPrevRaw) : null,
+    currentRound: Math.max(1, asNumber(r.currentRound ?? r.current_round, 1)),
     status: normalizePlanStatus(r.status, block),
     targetReviewNode: reviewGateKey,
     // A stored key alone proves nothing: legacy values were free text.
@@ -676,6 +850,35 @@ function normalizePlan(raw: unknown): TestPlanRecord {
     stats: { total, executed, pass, fail, block, untested, retest, passRate },
     updatedAt: asString(r.updatedAt ?? r.updated_at, '').slice(0, 10),
     lockVersion: r.lockVersion ?? r.lock_version,
+  };
+}
+
+function normalizePlanRound(raw: unknown): TestPlanRoundRecord {
+  const r = asRecord(raw);
+  const diffRaw = Array.isArray(r.diff) ? r.diff : [];
+  const diff: TestPlanRoundDiffItem[] = diffRaw.map((entry) => {
+    const item = asRecord(entry);
+    return {
+      caseId: item.caseId ?? item.case_id ?? '',
+      caseCode: asString(item.caseCode ?? item.case_code, ''),
+      from: normalizeRunResult(item.from),
+      to: normalizeRunResult(item.to),
+    };
+  });
+  return {
+    id: r.id ?? r.roundNo ?? r.round_no ?? '',
+    planId: r.planId ?? r.plan_id ?? '',
+    roundNo: Math.max(1, asNumber(r.roundNo ?? r.round_no, 1)),
+    name: asString(r.name, `第 ${Math.max(1, asNumber(r.roundNo ?? r.round_no, 1))} 轮`),
+    scope: asString(r.scope, 'all'),
+    changeNote: asString(r.changeNote ?? r.change_note, ''),
+    hwVersion: asString(r.hwVersion ?? r.hw_version, ''),
+    fwVersion: asString(r.fwVersion ?? r.fw_version, ''),
+    swVersion: asString(r.swVersion ?? r.sw_version, ''),
+    startedAt: r.startedAt ?? r.started_at ? String(r.startedAt ?? r.started_at).slice(0, 10) : null,
+    createdBy: asString(r.createdBy ?? r.created_by, ''),
+    summary: r.summary ? normalizePlan({ stats: r.summary }).stats : computeRunsStats([]),
+    diff,
   };
 }
 
@@ -694,6 +897,7 @@ function normalizeRun(raw: unknown): TestPlanRunRecord {
   return {
     id: r.id ?? r.runId ?? r.run_id ?? '',
     planId: r.planId ?? r.plan_id ?? '',
+    roundNo: Math.max(1, asNumber(r.roundNo ?? r.round_no, 1)),
     caseId: r.caseId ?? r.case_id ?? '',
     caseCode: asString(r.caseCode ?? r.case_code ?? r.code, String(r.caseId ?? r.id ?? '')),
     title: asString(r.caseTitle ?? r.case_title ?? r.title, ''),
@@ -1090,7 +1294,16 @@ export function createTestMgmtApi(
         testType: (input.testType || 'functional').trim(),
         status: toServerPlanStatus(input.status) ?? 'running',
       };
-      if (input.ownerName?.trim()) payload.ownerRole = input.ownerName.trim();
+      if (input.ownerUserId !== undefined) payload.ownerUserId = input.ownerUserId?.trim() || null;
+      if (input.ownerName?.trim()) {
+        payload.ownerName = input.ownerName.trim();
+        payload.ownerRole = input.ownerName.trim();
+      }
+      if (input.plannedStart !== undefined) payload.plannedStart = input.plannedStart?.trim() || null;
+      if (input.plannedEnd !== undefined) payload.plannedEnd = input.plannedEnd?.trim() || null;
+      if (input.hwVersion?.trim()) payload.hwVersion = input.hwVersion.trim();
+      if (input.fwVersion?.trim()) payload.fwVersion = input.fwVersion.trim();
+      if (input.swVersion?.trim()) payload.swVersion = input.swVersion.trim();
       if (input.targetReviewNode?.trim()) payload.reviewGateKey = input.targetReviewNode.trim();
       const raw = await request<unknown>({ action: 'testPlanCreate', method: 'POST', data: payload });
       const rec = asRecord(raw);
@@ -1105,7 +1318,17 @@ export function createTestMgmtApi(
       if (input.projectId !== undefined) payload.projectId = input.projectId.trim();
       if (input.stage !== undefined) payload.stage = normalizeStage(input.stage);
       if (input.testType !== undefined) payload.testType = input.testType.trim();
-      if (input.ownerName !== undefined) payload.ownerRole = input.ownerName.trim();
+      if (input.ownerUserId !== undefined) payload.ownerUserId = input.ownerUserId?.trim() || null;
+      if (input.ownerName !== undefined) {
+        const trimmedOwner = input.ownerName?.trim() || null;
+        payload.ownerName = trimmedOwner;
+        if (trimmedOwner) payload.ownerRole = trimmedOwner;
+      }
+      if (input.plannedStart !== undefined) payload.plannedStart = input.plannedStart?.trim() || null;
+      if (input.plannedEnd !== undefined) payload.plannedEnd = input.plannedEnd?.trim() || null;
+      if (input.hwVersion !== undefined) payload.hwVersion = input.hwVersion.trim();
+      if (input.fwVersion !== undefined) payload.fwVersion = input.fwVersion.trim();
+      if (input.swVersion !== undefined) payload.swVersion = input.swVersion.trim();
       if (input.status !== undefined) payload.status = toServerPlanStatus(input.status);
       if (input.reviewGateKey !== undefined) {
         payload.reviewGateKey = input.reviewGateKey;
@@ -1126,6 +1349,147 @@ export function createTestMgmtApi(
       return normalizePlan(rec.plan ?? rec.item ?? raw);
     },
 
+    listTestPlanRounds: async (planId) => {
+      const raw = await request<unknown>({
+        action: 'testPlanRoundsList',
+        method: 'GET',
+        params: { planId: toPositiveIntOrNull(planId) ?? planId },
+      });
+      const rec = asRecord(raw);
+      const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : [];
+      const items = list.map(normalizePlanRound);
+      return {
+        planId: rec.planId ?? rec.plan_id ?? planId,
+        currentRound: Math.max(1, asNumber(rec.currentRound ?? rec.current_round, items.at(-1)?.roundNo ?? 1)),
+        total: asNumber(rec.total, items.length),
+        items,
+      };
+    },
+
+    createTestPlanRound: async (input) => {
+      const payload: Record<string, unknown> = {
+        planId: toPositiveIntOrNull(input.planId) ?? Number(input.planId),
+        scope: input.scope,
+      };
+      if (input.name?.trim()) payload.name = input.name.trim();
+      if (input.hwVersion !== undefined) payload.hwVersion = input.hwVersion.trim();
+      if (input.fwVersion !== undefined) payload.fwVersion = input.fwVersion.trim();
+      if (input.swVersion !== undefined) payload.swVersion = input.swVersion.trim();
+      if (input.changeNote !== undefined) payload.changeNote = input.changeNote.trim();
+      if (input.expectedLockVersion !== undefined) payload.expectedLockVersion = input.expectedLockVersion;
+      const raw = await request<unknown>({ action: 'testPlanRoundCreate', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      return {
+        ok: Boolean(rec.ok ?? true),
+        planId: rec.planId ?? rec.plan_id ?? input.planId,
+        currentRound: Math.max(1, asNumber(rec.currentRound ?? rec.current_round, 2)),
+        round: normalizePlanRound(rec.round ?? rec.item ?? raw),
+        copiedCount: asNumber(rec.copiedCount ?? rec.copied_count, 0),
+        lockVersion: asNumber(rec.lockVersion ?? rec.lock_version, (input.expectedLockVersion ?? 1) + 1),
+      };
+    },
+
+    archiveOrRestoreTestPlan: async (input) => {
+      const payload: Record<string, unknown> = {
+        planId: toPositiveIntOrNull(input.planId) ?? Number(input.planId),
+        restore: Boolean(input.restore),
+      };
+      if (input.expectedLockVersion !== undefined) {
+        payload.expectedLockVersion = input.expectedLockVersion;
+      }
+      const raw = await request<unknown>({ action: 'testPlanArchive', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      return normalizePlan(rec.plan ?? rec.item ?? raw);
+    },
+
+    batchMoveTestCases: async (input) => {
+      const payload = {
+        caseIds: input.caseIds.map((id) => toPositiveIntOrNull(id) ?? Number(id)),
+        targetSuiteId: toPositiveIntOrNull(input.targetSuiteId),
+      };
+      const raw = await request<unknown>({ action: 'testCasesBatchMove', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      return { movedCount: asNumber(rec.movedCount ?? rec.moved_count, input.caseIds.length) };
+    },
+
+    batchDeleteTestCases: async (input) => {
+      const payload = {
+        caseIds: input.caseIds.map((id) => toPositiveIntOrNull(id) ?? Number(id)),
+      };
+      const raw = await request<unknown>({ action: 'testCasesBatchDelete', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      return { deletedCount: asNumber(rec.deletedCount ?? rec.deleted_count, input.caseIds.length) };
+    },
+
+    exportTestCasesExcel: async (input) => {
+      const params: Record<string, string> = {};
+      if (input.caseIds && input.caseIds.length > 0) {
+        params.caseIds = input.caseIds.map((id) => String(toPositiveIntOrNull(id) ?? Number(id))).join(',');
+      } else if (input.suiteId !== undefined && input.suiteId !== null && String(input.suiteId) !== '') {
+        params.suiteId = String(toPositiveIntOrNull(input.suiteId) ?? Number(input.suiteId));
+      } else {
+        throw new TestMgmtApiError(400, 'INVALID_EXPORT', '请选择一个目录或勾选用例');
+      }
+      const client = hostClient ?? activeHostClient;
+      let blob: Blob;
+      if (client?.request) {
+        const response = await client.request<Blob>({
+          url: 'plmWorkbench:testCasesExport',
+          method: 'get',
+          params,
+          responseType: 'blob',
+        });
+        const data = response?.data;
+        blob = data instanceof Blob
+          ? data
+          : new Blob([data as BlobPart], {
+              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            });
+      } else {
+        const qs = new URLSearchParams(params).toString();
+        const res = await fetch(`/api/plmWorkbench:testCasesExport?${qs}`, {
+          method: 'GET',
+          credentials: 'include',
+          headers: buildAuthHeaders(client, { authenticator: true, role: 'client-and-storage' }),
+        });
+        if (!res.ok) throw new TestMgmtApiError(res.status, 'TEST_MGMT_EXPORT_FAILED', '导出测试用例失败');
+        blob = await res.blob();
+      }
+      if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+        return;
+      }
+      const filename = input.filename?.trim() || `test-cases-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+
+    listEmployees: async (params = {}) => {
+      const raw = await request<unknown>({
+        action: 'ipdEmployeeDirectory',
+        method: 'GET',
+        params: {
+          ...(params.q ? { q: params.q } : {}),
+          ...(params.limit ? { limit: params.limit } : {}),
+        },
+      });
+      const rec = asRecord(raw);
+      const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : [];
+      return list
+        .map(asRecord)
+        .filter((item) => Boolean(asString(item.name).trim()))
+        .map((item) => ({
+          userId: item.userId ? String(item.userId) : item.user_id ? String(item.user_id) : null,
+          name: asString(item.name).trim(),
+          departmentName: asString(item.departmentName ?? item.department_name, '') || undefined,
+        }));
+    },
+
     listReviewNodes: async (projectId) => {
       const raw = await request<unknown>({ action: 'ipdReviewFlowsList', method: 'GET', params: { projectId } });
       const items = asRecord(raw).items;
@@ -1140,26 +1504,35 @@ export function createTestMgmtApi(
     },
 
     addCasesToPlan: async (input) => {
-      const payload = {
+      const payload: Record<string, unknown> = {
         planId: toPositiveIntOrNull(input.planId) ?? Number(input.planId),
         caseIds: input.caseIds.map((id) => toPositiveIntOrNull(id) ?? Number(id)),
       };
+      if (input.roundNo !== undefined) {
+        payload.roundNo = toPositiveIntOrNull(input.roundNo) ?? Number(input.roundNo);
+      }
       const raw = await request<unknown>({ action: 'testPlanAddCases', method: 'POST', data: payload });
       const rec = asRecord(raw);
       return { addedCount: asNumber(rec.addedCount ?? rec.added_count ?? rec.createdCount ?? rec.count, input.caseIds.length) };
     },
 
     listPlanRuns: async (filter) => {
+      const params: Record<string, unknown> = {
+        ...filter,
+        planId: toPositiveIntOrNull(filter.planId) ?? filter.planId,
+      };
+      if (filter.roundNo === undefined) delete params.roundNo;
       const raw = await request<unknown>({
         action: 'testPlanRunsList',
         method: 'GET',
-        params: { ...filter, planId: toPositiveIntOrNull(filter.planId) ?? filter.planId },
+        params,
       });
       const rec = asRecord(raw);
       const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : Array.isArray(rec.runs) ? rec.runs : [];
       const items = list.map(normalizeRun);
       const summary = rec.summary ? normalizePlan({ stats: rec.summary }).stats : computeRunsStats(items);
       return {
+        roundNo: rec.roundNo !== undefined ? asNumber(rec.roundNo, 1) : filter.roundNo,
         plan: rec.plan ? normalizePlan(rec.plan) : undefined,
         items,
         summary,

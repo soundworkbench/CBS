@@ -72,7 +72,9 @@ export function TestMgmtView({
   const api = useTestMgmtApi(apiClient);
   const swrScopeKey = useSwrScopeKey();
 
-  const plansCacheKey = `test-mgmt:plans:${projectId || 'all'}`;
+  const [includeArchived, setIncludeArchived] = useState(false);
+
+  const plansCacheKey = `test-mgmt:plans:${projectId || 'all'}${includeArchived ? ':archived' : ''}`;
   const suitesCacheKey = 'test-mgmt:suites';
   const casesCacheKey = 'test-mgmt:cases:all';
   const reportCacheKey = `test-mgmt:coverage:${projectId || 'all'}`;
@@ -117,7 +119,11 @@ export function TestMgmtView({
       const raw = await swrFetch<unknown>(
         swrScopeKey,
         plansCacheKey,
-        () => api.listPlans(projectId ? { projectId } : {}),
+        () =>
+          api.listPlans({
+            ...(projectId ? { projectId } : {}),
+            ...(includeArchived ? { includeArchived: true } : {}),
+          }),
         { forceRefresh },
       );
       const res = normalizePlanListResponse(raw);
@@ -133,7 +139,7 @@ export function TestMgmtView({
     } finally {
       setLoadingPlans(false);
     }
-  }, [api, swrScopeKey, plansCacheKey, projectId, initialPlanId, activePlan]);
+  }, [api, swrScopeKey, plansCacheKey, projectId, includeArchived, initialPlanId, activePlan]);
 
   const loadCasesAndSuites = useCallback(async (forceRefresh = false) => {
     if (!hasCasesRef.current) setLoadingCases(true);
@@ -330,6 +336,8 @@ export function TestMgmtView({
           loading={loadingPlans}
           canWrite={canWrite}
           projectOptions={projectOptions}
+          includeArchived={includeArchived}
+          onIncludeArchivedChange={(next) => setIncludeArchived(next)}
           createOpen={createPlanOpen}
           onCloseCreate={() => setCreatePlanOpen(false)}
           onOpenPlan={(plan) => setActivePlan(plan)}

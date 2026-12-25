@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import {
   Button,
+  Checkbox,
   StatusPill,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
@@ -11,13 +12,14 @@ import { RdSelect } from '../ui/RdSelect';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { useListPage } from '../ui/useListPage';
 import { TestDrawer } from './TestDrawer';
+import { TestOwnerPicker } from './TestOwnerPicker';
+import { TestPlanDetailDrawer } from './TestPlanDetailDrawer';
 import {
   DEFAULT_STAGES,
-  DEFAULT_TEST_TYPES,
-  formatTestPlanTypeLabel,
   PLAN_STATUS_LABELS,
   reviewNodeOptions,
   useProjectReviewNodes,
+  useTestTypeDictionary,
   type TestMgmtApiClient,
   type TestPlanRecord,
   type TestPlanStatus,
@@ -34,6 +36,8 @@ export interface TestPlansTabProps {
   loading: boolean;
   canWrite: boolean;
   projectOptions: TestProjectOption[];
+  includeArchived?: boolean;
+  onIncludeArchivedChange?: (next: boolean) => void;
   createOpen: boolean;
   onCloseCreate: () => void;
   onOpenPlan: (plan: TestPlanRecord) => void;
@@ -41,7 +45,7 @@ export interface TestPlansTabProps {
   onToast?: (msg: string) => void;
 }
 
-const ALL_STATUSES: readonly TestPlanStatus[] = ['in_progress', 'blocked', 'completed', 'draft'];
+const ALL_STATUSES: readonly TestPlanStatus[] = ['in_progress', 'blocked', 'completed', 'draft', 'cancelled', 'archived'];
 
 export function TestPlansTab({
   api,
@@ -49,26 +53,37 @@ export function TestPlansTab({
   loading,
   canWrite,
   projectOptions,
+  includeArchived = false,
+  onIncludeArchivedChange,
   createOpen,
   onCloseCreate,
   onOpenPlan,
   onRefresh,
   onToast,
 }: TestPlansTabProps) {
+  const testTypeDict = useTestTypeDictionary();
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [typeFilter, setTypeFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchBusy, setBatchBusy] = useState(false);
+  const [rowBusyId, setRowBusyId] = useState<string | null>(null);
+  const [detailPlanId, setDetailPlanId] = useState<string | null>(null);
 
   // Create plan drawer form state
   const [formName, setFormName] = useState('');
   const [formProjectId, setFormProjectId] = useState(projectOptions[0]?.projectId ?? '');
   const [formProjectName, setFormProjectName] = useState(projectOptions[0]?.projectName ?? '');
   const [formStage, setFormStage] = useState<string>('DVT');
-  const [formType, setFormType] = useState<string>(DEFAULT_TEST_TYPES[0]);
-  const [formOwner, setFormOwner] = useState('');
+  const [formType, setFormType] = useState<string>('functional');
+  const [formOwnerUserId, setFormOwnerUserId] = useState<string | null>(null);
+  const [formOwnerName, setFormOwnerName] = useState('');
+  const [formPlannedStart, setFormPlannedStart] = useState('');
+  const [formPlannedEnd, setFormPlannedEnd] = useState('');
+  const [formHwVersion, setFormHwVersion] = useState('');
+  const [formFwVersion, setFormFwVersion] = useState('');
+  const [formSwVersion, setFormSwVersion] = useState('');
   const [formTargetReview, setFormTargetReview] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -95,13 +110,21 @@ export function TestPlansTab({
   }, [projectMap, plans]);
 
   const typeFacetOptions = useMemo(() => {
-    const types = Array.from(new Set(plans.map((p) => p.testType).filter(Boolean)));
-    return types.map((value) => ({
+    const known = new Map<string, string>();
+    for (const opt of testTypeDict.choices()) {
+      known.set(opt.value, opt.label);
+    }
+    for (const p of plans) {
+      if (p.testType && !known.has(p.testType)) {
+        known.set(p.testType, testTypeDict.labelOf(p.testType));
+      }
+    }
+    return Array.from(known.entries()).map(([value, label]) => ({
       value,
-      label: formatTestPlanTypeLabel(value),
+      label,
       count: plans.filter((p) => p.testType === value).length,
     }));
-  }, [plans]);
+  }, [plans, testTypeDict]);
 
   const statusFacetOptions = useMemo(() => {
     return ALL_STATUSES.map((value) => ({
@@ -162,13 +185,57 @@ export function TestPlansTab({
     [planById, onOpenPlan],
   );
 
+  const handleRowStatus = useCallback(
+    async (plan: TestPlanRecord, nextStatus: TestPlanStatus, actionLabel: string) => {
+      if (!canWrite) return;
+      const key = String(plan.id);
+      setRowBusyId(key);
+      try {
+        await api.updatePlan({
+          id: plan.id,
+          status: nextStatus,
+          expectedLockVersion: plan.lockVersion,
+        });
+        await onRefresh();
+        onToast?.(`测试计划「${plan.name}」已${actionLabel}`);
+      } catch (err) {
+        onToast?.(errorText(err, `计划${actionLabel}失败`));
+      } finally {
+        setRowBusyId(null);
+      }
+    },
+    [api, canWrite, onRefresh, onToast],
+  );
+
+  const handleRowArchive = useCallback(
+    async (plan: TestPlanRecord, restore: boolean) => {
+      if (!canWrite) return;
+      const key = String(plan.id);
+      setRowBusyId(key);
+      try {
+        await api.archiveOrRestoreTestPlan({
+          planId: plan.id,
+          restore,
+          expectedLockVersion: plan.lockVersion,
+        });
+        await onRefresh();
+        onToast?.(restore ? `已恢复测试计划「${plan.name}」` : `已归档测试计划「${plan.name}」`);
+      } catch (err) {
+        onToast?.(errorText(err, restore ? '恢复计划失败' : '归档计划失败'));
+      } finally {
+        setRowBusyId(null);
+      }
+    },
+    [api, canWrite, onRefresh, onToast],
+  );
+
   const columns = useMemo<readonly CollectionColumnOption<TestPlanRecord>[]>(
     () => [
       {
         key: 'name',
         label: '计划名称',
         primary: true,
-        minWidth: 220,
+        minWidth: 230,
         render: (plan) => (
           <div data-test-plan-row={String(plan.id)}>
             <div className="rd-tm-cell-title rd-cell-clamp-2" title={plan.name}>
@@ -179,14 +246,21 @@ export function TestPlansTab({
               {plan.targetReviewNode ? ` · ${plan.reviewNodeName || plan.targetReviewNode}` : ''}
               {plan.reviewBound ? ' · 已关联准出' : ''}
             </div>
+            {(plan.hwVersion || plan.fwVersion || plan.swVersion) && (
+              <div className="rd-tm-version-row" data-plan-versions={String(plan.id)}>
+                {plan.hwVersion && <span className="rd-tm-version-tag">HW {plan.hwVersion}</span>}
+                {plan.fwVersion && <span className="rd-tm-version-tag">FW {plan.fwVersion}</span>}
+                {plan.swVersion && <span className="rd-tm-version-tag">SW {plan.swVersion}</span>}
+              </div>
+            )}
           </div>
         ),
       },
       {
         key: 'project',
         label: '所属项目',
-        width: 150,
-        minWidth: 120,
+        width: 144,
+        minWidth: 116,
         render: (plan) => {
           const projectDisplay = formatProjectDisplayName(
             plan.projectId,
@@ -202,31 +276,50 @@ export function TestPlansTab({
       {
         key: 'stage',
         label: '阶段',
-        width: 90,
-        minWidth: 80,
+        width: 84,
+        minWidth: 74,
         render: (plan) => <span className="rd-col-nowrap">{plan.stage} 阶段</span>,
       },
       {
         key: 'testType',
         label: '测试类型',
-        width: 112,
-        minWidth: 100,
+        width: 108,
+        minWidth: 96,
         render: (plan) => (
-          <StatusPill tone="neutral">{formatTestPlanTypeLabel(plan.testType)}</StatusPill>
+          <StatusPill tone="neutral">{testTypeDict.labelOf(plan.testType)}</StatusPill>
         ),
+      },
+      {
+        key: 'schedule',
+        label: '计划周期',
+        width: 156,
+        minWidth: 132,
+        render: (plan) => {
+          const text = plan.plannedStart || plan.plannedEnd
+            ? `${plan.plannedStart || '待定'} 至 ${plan.plannedEnd || '待定'}`
+            : '—';
+          return <span className="rd-tm-mono rd-col-nowrap">{text}</span>;
+        },
       },
       {
         key: 'ownerName',
         label: '负责人',
-        width: 108,
-        minWidth: 96,
+        width: 100,
+        minWidth: 88,
         render: (plan) => <span className="rd-col-nowrap">{plan.ownerName || '—'}</span>,
+      },
+      {
+        key: 'currentRound',
+        label: '当前轮次',
+        width: 78,
+        minWidth: 72,
+        render: (plan) => <StatusPill tone="neutral">R{plan.currentRound ?? 1}</StatusPill>,
       },
       {
         key: 'progress',
         label: '执行进度',
-        width: 196,
-        minWidth: 172,
+        width: 184,
+        minWidth: 164,
         render: (plan) => {
           const { stats } = plan;
           const passPct = stats.total > 0 ? (stats.pass / stats.total) * 100 : 0;
@@ -251,8 +344,8 @@ export function TestPlansTab({
       {
         key: 'passRate',
         label: '通过率',
-        width: 84,
-        minWidth: 76,
+        width: 78,
+        minWidth: 72,
         align: 'right',
         render: (plan) => {
           const rateTone =
@@ -267,15 +360,98 @@ export function TestPlansTab({
       {
         key: 'status',
         label: '状态',
-        width: 96,
-        minWidth: 88,
+        width: 90,
+        minWidth: 82,
         render: (plan) => {
-          const statusMeta = PLAN_STATUS_LABELS[plan.status];
+          const statusMeta = PLAN_STATUS_LABELS[plan.status] ?? PLAN_STATUS_LABELS.in_progress;
           return <StatusPill tone={statusMeta.tone}>{statusMeta.label}</StatusPill>;
         },
       },
+      {
+        key: 'actions',
+        label: '操作',
+        width: 210,
+        minWidth: 186,
+        render: (plan) => {
+          const busy = rowBusyId === String(plan.id);
+          return (
+            <div className="rd-tm-row-actions" onClick={(e) => e.stopPropagation()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-open-plan-detail={String(plan.id)}
+                onClick={() => setDetailPlanId(String(plan.id))}
+              >
+                详情
+              </Button>
+              {canWrite && plan.status === 'draft' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  data-plan-start={String(plan.id)}
+                  onClick={() => void handleRowStatus(plan, 'in_progress', '启动')}
+                >
+                  启动
+                </Button>
+              )}
+              {canWrite && (plan.status === 'in_progress' || plan.status === 'blocked') && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    data-plan-complete={String(plan.id)}
+                    onClick={() => void handleRowStatus(plan, 'completed', '完成')}
+                  >
+                    完成
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    data-plan-cancel={String(plan.id)}
+                    onClick={() => void handleRowStatus(plan, 'cancelled', '取消')}
+                  >
+                    取消
+                  </Button>
+                </>
+              )}
+              {canWrite && (
+                plan.status === 'archived' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    data-plan-restore={String(plan.id)}
+                    onClick={() => void handleRowArchive(plan, true)}
+                  >
+                    恢复
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    data-plan-archive={String(plan.id)}
+                    onClick={() => void handleRowArchive(plan, false)}
+                  >
+                    归档
+                  </Button>
+                )
+              )}
+            </div>
+          );
+        },
+      },
     ],
-    [projectMap],
+    [canWrite, handleRowArchive, handleRowStatus, projectMap, rowBusyId, testTypeDict],
   );
 
   const handleBatchBindReview = async () => {
@@ -329,11 +505,24 @@ export function TestPlansTab({
         projectId: formProjectId || undefined,
         projectName: resolvedProjName || undefined,
         stage: formStage,
-        testType: formType.trim() || '功能测试',
-        ownerName: formOwner.trim() || undefined,
+        testType: formType.trim() || 'functional',
+        ownerUserId: formOwnerUserId,
+        ownerName: formOwnerName.trim() || undefined,
+        plannedStart: formPlannedStart || null,
+        plannedEnd: formPlannedEnd || null,
+        hwVersion: formHwVersion.trim() || undefined,
+        fwVersion: formFwVersion.trim() || undefined,
+        swVersion: formSwVersion.trim() || undefined,
         targetReviewNode: formTargetReview || undefined,
       });
       setFormName('');
+      setFormOwnerUserId(null);
+      setFormOwnerName('');
+      setFormPlannedStart('');
+      setFormPlannedEnd('');
+      setFormHwVersion('');
+      setFormFwVersion('');
+      setFormSwVersion('');
       setFormTargetReview('');
       onCloseCreate();
       await onRefresh();
@@ -383,6 +572,16 @@ export function TestPlansTab({
                 onChange={setStatusFilter}
                 options={statusFacetOptions}
               />
+              {onIncludeArchivedChange && (
+                <label className="rd-tm-archived-toggle" data-toggle-show-archived="true">
+                  <Checkbox
+                    aria-label="显示已归档"
+                    checked={includeArchived}
+                    onCheckedChange={(checked) => onIncludeArchivedChange(checked === true)}
+                  />
+                  <span>显示已归档</span>
+                </label>
+              )}
             </>
           }
           hasActiveFilters={hasFilters}
@@ -547,7 +746,7 @@ export function TestPlansTab({
                 aria-label="测试类型"
                 value={formType}
                 onValueChange={setFormType}
-                options={DEFAULT_TEST_TYPES.map((t) => ({ value: t, label: t }))}
+                options={testTypeDict.choices(formType)}
               />
             </div>
 
@@ -555,13 +754,87 @@ export function TestPlansTab({
               <label className="rd-tm-field-label" htmlFor="tm-plan-owner">
                 负责人
               </label>
-              <input
+              <TestOwnerPicker
+                api={api}
                 id="tm-plan-owner"
+                ariaLabel="负责人"
+                enabled={createOpen && canWrite}
+                ownerUserId={formOwnerUserId}
+                ownerName={formOwnerName}
+                onChange={(next) => {
+                  setFormOwnerUserId(next.ownerUserId);
+                  setFormOwnerName(next.ownerName);
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="rd-tm-field-grid-2">
+            <div className="rd-tm-field">
+              <label className="rd-tm-field-label" htmlFor="tm-plan-start">
+                计划开始日期
+              </label>
+              <input
+                id="tm-plan-start"
+                className="rd-tm-input"
+                type="date"
+                value={formPlannedStart}
+                onChange={(e) => setFormPlannedStart(e.target.value)}
+              />
+            </div>
+
+            <div className="rd-tm-field">
+              <label className="rd-tm-field-label" htmlFor="tm-plan-end">
+                计划结束日期
+              </label>
+              <input
+                id="tm-plan-end"
+                className="rd-tm-input"
+                type="date"
+                value={formPlannedEnd}
+                onChange={(e) => setFormPlannedEnd(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="rd-tm-field-grid-3">
+            <div className="rd-tm-field">
+              <label className="rd-tm-field-label" htmlFor="tm-plan-hw">
+                硬件版本
+              </label>
+              <input
+                id="tm-plan-hw"
                 className="rd-tm-input"
                 type="text"
-                placeholder="测试负责人姓名或角色"
-                value={formOwner}
-                onChange={(e) => setFormOwner(e.target.value)}
+                placeholder="如 HW-V1.0"
+                value={formHwVersion}
+                onChange={(e) => setFormHwVersion(e.target.value)}
+              />
+            </div>
+            <div className="rd-tm-field">
+              <label className="rd-tm-field-label" htmlFor="tm-plan-fw">
+                固件版本
+              </label>
+              <input
+                id="tm-plan-fw"
+                className="rd-tm-input"
+                type="text"
+                placeholder="如 FW-2.0.0"
+                value={formFwVersion}
+                onChange={(e) => setFormFwVersion(e.target.value)}
+              />
+            </div>
+            <div className="rd-tm-field">
+              <label className="rd-tm-field-label" htmlFor="tm-plan-sw">
+                软件版本
+              </label>
+              <input
+                id="tm-plan-sw"
+                className="rd-tm-input"
+                type="text"
+                placeholder="如 SW-3.1.0"
+                value={formSwVersion}
+                onChange={(e) => setFormSwVersion(e.target.value)}
               />
             </div>
           </div>
@@ -581,6 +854,18 @@ export function TestPlansTab({
           </div>
         </form>
       </TestDrawer>
+
+      <TestPlanDetailDrawer
+        open={Boolean(detailPlanId)}
+        api={api}
+        plan={detailPlanId ? plans.find((p) => String(p.id) === detailPlanId) ?? null : null}
+        canWrite={canWrite}
+        onClose={() => setDetailPlanId(null)}
+        onPlanUpdated={async () => {
+          await onRefresh();
+        }}
+        onToast={onToast}
+      />
     </>
   );
 }
