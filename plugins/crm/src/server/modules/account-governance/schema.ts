@@ -9,9 +9,23 @@ export const snapshotGuard: Handler = async (ctx, next) => {
   return next();
 };
 
-export async function ensureSnapshots({ transact, run }: AccountStore) {
+type SchemaRow = Record<string, unknown>;
+type SchemaTransaction =
+  | { sequelize: { query(sql: string, options: { transaction: object }): Promise<[SchemaRow[], unknown]> } }
+  | { query(sql: string): Promise<{ rows: SchemaRow[] }> };
+
+// The shared store defaults bind to [], which enables Sequelize's bind parser even for static SQL.
+async function schemaQuery(tx: SchemaTransaction, statement: string) {
+  if ('sequelize' in tx) {
+    const [rows] = await tx.sequelize.query(statement, { transaction: tx });
+    return rows;
+  }
+  return (await tx.query(statement)).rows;
+}
+
+export async function ensureSnapshots({ transact }: AccountStore) {
   await transact(async tx => {
-    const sql = (statement: string) => run(statement, [], tx);
+    const sql = (statement: string) => schemaQuery(tx as SchemaTransaction, statement);
     await sql(`CREATE TABLE IF NOT EXISTS crm_account_merge_snapshots (
       id BIGSERIAL, target_account_id BIGINT NOT NULL, merged_at TIMESTAMPTZ NOT NULL,
       audit_id BIGINT NOT NULL, snapshot JSONB NOT NULL, CONSTRAINT pk_crm_ag_merges PRIMARY KEY (id))`);
@@ -27,8 +41,8 @@ export async function ensureSnapshots({ transact, run }: AccountStore) {
       row.valid === true && row.relname === name && row.indisprimary === primary && row.indisunique === primary && row.fields === fields);
     if (indexes.length !== 2 || !matches('pk_crm_ag_merges', true, 'id') ||
       !matches('idx_crm_ag_merge_target', false, 'target_account_id,merged_at')) throw new Error('CRM_MERGE_SCHEMA_INVALID');
-    await sql(`CREATE OR REPLACE FUNCTION crm_ag_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION 'CRM_MERGE_IMMUTABLE' USING ERRCODE = '42501'; END; $$`);
+    await sql(`CREATE OR REPLACE FUNCTION crm_ag_append_only() RETURNS trigger LANGUAGE plpgsql AS '
+      BEGIN RAISE EXCEPTION ''CRM_MERGE_IMMUTABLE'' USING ERRCODE = ''42501''; END;'`);
     await sql(`CREATE OR REPLACE TRIGGER trg_crm_ag_append_only BEFORE UPDATE OR DELETE OR TRUNCATE
       ON crm_account_merge_snapshots FOR EACH STATEMENT EXECUTE FUNCTION crm_ag_append_only()`);
   });
