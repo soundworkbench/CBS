@@ -25,7 +25,7 @@ it.each(['rd_member', 'rd_viewer', 'doc_control'])('renders only permitted file 
   const props = { filteredFiles: [file], catFilter: 'ALL', lcFilter: 'ALL', onOpen3dViewer: vi.fn(),
     onOpenPreviewDrawer: vi.fn(), onDownloadFile: vi.fn(), historyMap: {} } as unknown as VaultFilesTableProps;
   const { container } = render(<VaultFilesTable {...props} />);
-  expect(screen.getByText(file.fileName)).toBeTruthy();
+  expect(await screen.findByText(file.fileName)).toBeTruthy();
   expect(screen.getByText('内部')).toBeTruthy();
   expect(container.innerHTML).not.toMatch(/nodeHash|private|A\/B|校验|aaaaaaaaaaaa/);
   expect(screen.queryByRole('columnheader', { name: 'SHA-256 摘要' })).toBeNull();

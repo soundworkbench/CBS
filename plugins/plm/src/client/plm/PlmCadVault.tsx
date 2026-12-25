@@ -1,6 +1,6 @@
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
-import { Button, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
 import { TabList } from '../ui/TabList';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import React, { useEffect, useLayoutEffect, useState } from 'react';
@@ -122,25 +122,23 @@ export function PlmCadVault(props: PlmCadVaultProps) {
       </div>
     ) : active === 'merge_review' ? (
       <div className="cs-enter flex flex-col gap-3" data-plm-panel="cad">
-        <WorkbenchDataCard>
-          <GitVaultWorkbenchLazy key={active} mode={active} canWrite={canWrite} onToast={onToast} />
-        </WorkbenchDataCard>
+        <GitVaultWorkbenchLazy key={active} mode={active} canWrite={canWrite} onToast={onToast} />
         <section aria-label="图纸包会签">
           <h3 style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 600 }}>图纸包会签</h3>
-          {canWrite ? <DrawingPackagesView /> : <WorkbenchDataCard>
+          {canWrite ? <DrawingPackagesView /> : (
             <div style={{ padding: 12 }}>
               {directory.error || directory.items.map(pkg => <p key={pkg.package_code}>
                 {pkg.package_name} · {pkg.version} · {({ draft: '草稿', in_signoff: '会签中', approved: '已批准', released: '已签发', superseded: '已替代' })[pkg.status]}
               </p>)}
               {!directory.error && !directory.items.length && '暂无图纸包'}
             </div>
-          </WorkbenchDataCard>}
+          )}
         </section>
       </div>
     ) : (
-      <WorkbenchDataCard className="cs-enter" data-plm-panel="cad">
+      <div className="cs-enter flex flex-col gap-3" data-plm-panel="cad">
         <GitVaultWorkbenchLazy key={active} mode={active} canWrite={canWrite} onToast={onToast} />
-        {capabilities.canManageVault && <section style={{ padding: 12 }}>
+        {capabilities.canManageVault && <section style={{ padding: '4px 0' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <input className="plm-inline-search" type="search" placeholder="搜索外发供应商或料号"
               value={releaseSearch} onChange={e => setReleaseSearch(e.target.value)} />
@@ -149,7 +147,7 @@ export function PlmCadVault(props: PlmCadVaultProps) {
           </div>
           <PlmVaultPanel {...panelProps} mode="packages" searchQuery={releaseSearch} />
         </section>}
-      </WorkbenchDataCard>
+      </div>
     )}
     {sync && <VaultSheet title="桌面同步" onClose={() => setSync(false)}>
       {canWrite && <div style={{ marginBottom: 12 }}>

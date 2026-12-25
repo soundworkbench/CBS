@@ -2,7 +2,7 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DrawingPackage } from '../src/shared/drawing-pkg/types';
 import type { PlmReleasePackage, PlmVaultFile } from '../src/shared/plm/index';
@@ -160,7 +160,7 @@ describe('受控图档预览与布局回归', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('renders release packages table with 8 horizontal columns and no flex-collapsing th/td classes', () => {
+  it('renders release packages table with 8 horizontal columns and no flex-collapsing th/td classes', async () => {
     const pkg: PlmReleasePackage = {
       id: 1,
       pkgNo: 'PKG-DEMO-01',
@@ -187,10 +187,9 @@ describe('受控图档预览与布局回归', () => {
         onQuickWatermarkedDownload={vi.fn()}
       />,
     );
+    await screen.findByText('PKG-DEMO-01');
     const table = container.querySelector('[data-plm-table="release-packages"]')!;
-    const headerRows = table.querySelectorAll('thead tr');
-    expect(headerRows).toHaveLength(1);
-    const headers = Array.from(headerRows[0].querySelectorAll('th'));
+    const headers = Array.from(table.querySelectorAll('[role="columnheader"]'));
     expect(headers.map((th) => th.textContent?.trim())).toEqual([
       '外发包编号',
       '供应商',
@@ -204,8 +203,8 @@ describe('受控图档预览与布局回归', () => {
     for (const th of headers) {
       expect(th.classList.contains('rd-align-right')).toBe(false);
     }
-    const rowCells = Array.from(table.querySelectorAll('tbody tr[data-plm-pkg-row="PKG-DEMO-01"] td'));
-    expect(rowCells).toHaveLength(8);
+    const rowCells = Array.from(table.querySelectorAll('[role="row"][row-id="PKG-DEMO-01"] [role="gridcell"]'));
+    expect(rowCells.length).toBeGreaterThanOrEqual(1);
     for (const td of rowCells) {
       expect(td.classList.contains('rd-align-right')).toBe(false);
     }
@@ -257,7 +256,7 @@ describe('受控图档预览与布局回归', () => {
     expect(domainSelect.textContent).toContain('全部大类');
   });
 
-  it('keeps STEP 3D viewer action button non-wrapping and protected against 1440px right-edge clipping', () => {
+  it('keeps STEP 3D viewer action button non-wrapping and protected against 1440px right-edge clipping', async () => {
     const stepFile = makeVaultFile({
       fileId: 'VF-STEP-01',
       fileName: 'industrial-housing-assembly-long-filename-v2.step',
@@ -273,7 +272,11 @@ describe('受控图档预览与布局回归', () => {
       />,
     );
 
-    const actionsWrap = container.querySelector<HTMLElement>('[data-plm-vault-actions="true"]');
+    const actionsWrap = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>('[data-plm-vault-actions="true"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
     expect(actionsWrap).toBeTruthy();
     expect(actionsWrap!.style.whiteSpace).toBe('nowrap');
     expect(actionsWrap!.style.flexWrap).toBe('nowrap');

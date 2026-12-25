@@ -435,8 +435,10 @@ describe('Wave 4B Lane Q — DfmeaLabPanel Interactive UI', () => {
     await act(async () => {
       compareBtn.click();
     });
-    expect(container.textContent).toContain('+500 ms');
-    expect(container.textContent).toContain('= 1000 ms');
+    await waitFor(() => {
+      expect(container.textContent).toContain('+500 ms');
+      expect(container.textContent).toContain('= 1000 ms');
+    });
     assertNoColoredBorderLeft(container);
   });
 });

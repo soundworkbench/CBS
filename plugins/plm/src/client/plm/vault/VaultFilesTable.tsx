@@ -366,7 +366,13 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       key: 'fileName',
       label: '受控文件',
       primary: true,
+      pinned: 'left',
       locked: true,
+      filter: true,
+      filterValueGetter: (f) => {
+        const { confidentiality } = f.metadata ?? parseVaultFileNote(f.note, f.fileName);
+        return `${f.fileName} ${confidentiality ? vaultLevelLabel[confidentiality] : ''}`.trim();
+      },
       render: (f) => {
         const { confidentiality } = f.metadata ?? parseVaultFileNote(f.note, f.fileName);
         return (
@@ -396,11 +402,15 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
     {
       key: 'fileCategory',
       label: '文件类别',
+      filter: true,
+      filterValueGetter: (f) => vaultCategoryLabel(f.fileCategory),
       render: (f) => <span className="rd-col-nowrap">{vaultCategoryLabel(f.fileCategory)}</span>,
     },
     {
       key: 'sapCode',
       label: '归属 SAP 料号',
+      filter: true,
+      filterValueGetter: (f) => f.sapCode ?? '',
       render: (f) =>
         f.sapCode ? (
           <span
@@ -423,6 +433,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
     {
       key: 'version',
       label: '版本',
+      filter: true,
+      filterValueGetter: (f) => f.version ?? '',
       render: (f) => (
         <span
           className="rd-col-nowrap"
@@ -436,11 +448,15 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       key: 'sizeBytes',
       label: '文件大小',
       align: 'right',
+      filter: true,
+      filterValueGetter: (f) => formatBytes(f.sizeBytes),
       render: (f) => <span className="rd-col-nowrap rd-align-right">{formatBytes(f.sizeBytes)}</span>,
     },
     {
       key: 'lifecycle',
       label: '受控状态',
+      filter: true,
+      filterValueGetter: (f) => (f.lifecycle === 'WIP' ? '设计中' : f.lifecycle),
       render: (f) => <span className="rd-col-nowrap">{renderVaultLifecycleBadge(f.lifecycle)}</span>,
     },
     {
@@ -554,9 +570,11 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       key: 'path',
       label: '文件名',
       primary: true,
+      pinned: 'left',
       locked: true,
       width: 320,
       minWidth: 220,
+      filter: true,
       render: (row) => (
         <span style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
           <VaultThumbnail small name={row.path} />
@@ -575,6 +593,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       locked: true,
       width: 112,
       minWidth: 92,
+      filter: true,
+      filterValueGetter: (row) => row.versionLabel,
       render: (row) => (
         <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
           {row.versionLabel}
@@ -587,6 +607,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       locked: true,
       width: 116,
       minWidth: 96,
+      filter: true,
+      filterValueGetter: (row) => (row.lock ? '已检出' : '可检出'),
       render: (row) => <StatusPill tone={row.lock ? 'warn' : 'quiet'}>{row.lock ? '已检出' : '可检出'}</StatusPill>,
     },
   ], []);
@@ -732,6 +754,7 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
             actions={toolbarActions}
             density="compact"
             tableEngine="grid"
+            exportable
           />
         ) : (
           <CollectionView<PlmVaultFile>
@@ -781,6 +804,8 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
             emptyDescription="可切换左侧目录、调整搜索关键词或清空筛选条件"
             actions={toolbarActions}
             density="compact"
+            tableEngine="grid"
+            exportable
           />
         )}
       </div>

@@ -5,6 +5,7 @@ import path from 'node:path';
 import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   BatchAutoParseResponse,
@@ -503,7 +504,9 @@ describe('Client Parametric Lib — PartParametricForm & ParametricSearchPanel',
     // Category tree & initial hit rendered
     expect(container.querySelector('[data-testid="cat-node-resistor_smd"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="cat-node-mems_mic"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="search-hit-ROH-R6M8"]')).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="search-hit-ROH-R6M8"]')).not.toBeNull();
+    });
 
     // Fill range filter: resistance_ohm 10 ~ 100 kΩ + package_case=0805 + reuse_grade
     const minInput = container.querySelector(
@@ -555,11 +558,17 @@ describe('Client Parametric Lib — PartParametricForm & ParametricSearchPanel',
     );
 
     // Click row triggers onSelectPart
-    const hitRow = container.querySelector('[data-testid="search-hit-ROH-R6M8"]') as HTMLElement;
+    const hitRow = await waitFor(() => {
+      const el = container.querySelector('[data-testid="search-hit-ROH-R6M8"]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
     await act(async () => {
       hitRow.click();
     });
-    expect(onSelectPart).toHaveBeenCalledWith(expect.objectContaining({ sap_code: 'ROH-R6M8' }));
+    await waitFor(() => {
+      expect(onSelectPart).toHaveBeenCalledWith(expect.objectContaining({ sap_code: 'ROH-R6M8' }));
+    });
 
     // Trigger batch dry-run preview
     const batchBtn = container.querySelector(
