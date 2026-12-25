@@ -206,6 +206,109 @@ function ratchetLimit(map, file) {
   return map && Object.prototype.hasOwnProperty.call(map, file) ? map[file] : 0;
 }
 
+export function legacyJsxTableCount(file, text) {
+  if (!/\.[jt]sx$/.test(file) || !/\b(?:Table|WorkbenchDataTable)\b/.test(text)) return 0;
+  const ts = require('typescript');
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  const tags = new Set(['Table', 'WorkbenchDataTable']);
+  for (const statement of tree.statements) {
+    if (!ts.isImportDeclaration(statement) || !KIT_IMPORT.test(statement.moduleSpecifier.text)) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const { name, propertyName } of bindings.elements) {
+        if (tags.has(propertyName?.text)) tags.add(name.text);
+      }
+    }
+  }
+  let count = 0;
+  function visit(node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName;
+      if (tags.has(ts.isPropertyAccessExpression(tag) ? tag.name.text : tag.text)) count++;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  return count;
+}
+
+// Count list keys on the renderer object, never inside another mode's implementation.
+export function listRendererLines(file, text) {
+  if (!/\.[cm]?[jt]sx?$/.test(file) || !/\brenderers\b/.test(text)) return [];
+  const ts = require('typescript');
+  // Parse JSX with the TSX grammar so type arguments and assertions cannot hide a prop.
+  const kind = /\.[cm]?[jt]sx$/.test(file) ? ts.ScriptKind.TSX : undefined;
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const found = new Set();
+  function nameOf(node) {
+    if (ts.isElementAccessExpression(node) || ts.isComputedPropertyName(node)) {
+      const key = ts.skipOuterExpressions(node.argumentExpression ?? node.expression);
+      return ts.isStringLiteralLike(key) ? key.text : undefined;
+    }
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    return node.text;
+  }
+  function inspectValue(value, seen = new Set()) {
+    if (!value) return;
+    const node = ts.skipOuterExpressions(value);
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const prop of node.properties) {
+        if (ts.isSpreadAssignment(prop)) inspectValue(prop.expression, seen);
+        else if (nameOf(prop.name) === 'list') found.add(prop);
+      }
+    } else if (ts.isConditionalExpression(node)) {
+      inspectValue(node.whenTrue, seen);
+      inspectValue(node.whenFalse, seen);
+    } else if (ts.isBinaryExpression(node) && ['&&', '||', '??'].includes(node.operatorToken.getText(tree))) {
+      inspectValue(node.left, seen);
+      inspectValue(node.right, seen);
+    } else if (ts.isIdentifier(node)) {
+      // Follow local aliases in the nearest enclosing block, including forward declarations.
+      for (let scope = node.parent; scope; scope = scope.parent) {
+        if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+        for (const statement of scope.statements) {
+          if (!ts.isVariableStatement(statement)) continue;
+          const match = statement.declarationList.declarations.find(d => d.name.text === node.text);
+          if (match) return inspectValue(match.initializer, seen);
+        }
+      }
+    }
+  }
+  function visit(node) {
+    if (ts.isJsxAttribute(node) && node.name.text === 'renderers') {
+      inspectValue(node.initializer?.expression);
+    } else if ((ts.isPropertyAssignment(node) || ts.isVariableDeclaration(node)) && nameOf(node.name) === 'renderers') {
+      inspectValue(node.initializer);
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        nameOf(node.left) === 'renderers') {
+      inspectValue(node.right);
+    } else if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+        nameOf(node) === 'list' && nameOf(ts.skipOuterExpressions(node.expression)) === 'renderers') {
+      // The kit itself reads renderers?.list to select the built-in table engine.
+      if (!node.questionDotToken || file !== 'packages/workbench-kit/src/collection-view.tsx') found.add(node);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  return [...found].map(node => tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1);
+}
+
+export function staleUiCounts(read, baseline = uiGuardBaseline) {
+  const stale = [];
+  for (const [rule, measure] of [
+    ['legacyJsxTable', legacyJsxTableCount],
+    ['collectionViewListRenderer', (file, text) => listRendererLines(file, text).length],
+  ]) {
+    for (const [file, limit] of Object.entries(baseline[rule] ?? {})) {
+      const count = measure(file, read(file) ?? '');
+      if (count < limit) stale.push('scripts/ui-guard-baseline.json: lower ' + rule + ' for ' + file + ' to ' + count);
+    }
+  }
+  return stale;
+}
+
 export function checkUiStandardsDoc(repoRoot = root) {
   const problems = [];
   for (const file of Object.keys(csTokenBaseline)) {
@@ -213,7 +316,7 @@ export function checkUiStandardsDoc(repoRoot = root) {
       problems.push('scripts/cs-token-baseline.json: zero-tolerance path must not be baselined (' + file + ')');
     }
   }
-  for (const zeroKey of ['attachShadow', 'tailwindHexColor', 'tailwindMicroFont', 'swChart']) {
+  for (const zeroKey of ['attachShadow', 'tailwindHexColor', 'tailwindMicroFont', 'swChart', 'rawTable', 'fakeSwDataTable', 'tableMicroPill']) {
     const entries = uiGuardBaseline[zeroKey];
     if (entries && Object.keys(entries).length > 0) {
       problems.push('scripts/ui-guard-baseline.json: zero-tolerance rule must not be baselined (' + zeroKey + ')');
@@ -238,6 +341,11 @@ export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines 
   const hits = new Set(inspect(text).map(rule => 'privacy/' + rule));
   checkWheelReinvention(file, text, hits);
   for (const issue of checkCbsGovernance(file, text)) hits.add(issue);
+  const listLines = listRendererLines(file, text);
+  const listLimit = ratchetLimit(uiBaselines?.collectionViewListRenderer, file);
+  if (listLines.length > listLimit) {
+    hits.add('ui-standards/collection-view-list-renderer: line ' + listLines[listLimit] + ', use CollectionView columns instead of renderers.list');
+  }
   if (!/^(?:plugins|packages|apps)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(file) ||
       /(?:\/__tests__\/|\.(?:test|spec)\.)/.test(file)) return [...hits];
   const business = /^plugins\/(?!workbench-shell\/)/.test(file);
@@ -265,6 +373,9 @@ export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines 
     const rawTableCount = text.match(RAW_TABLE_RE)?.length ?? 0;
     if (rawTableCount > ratchetLimit(uiBaselines?.rawTable, file)) {
       hits.add('ui-standards/raw-table');
+    }
+    if (legacyJsxTableCount(file, text) > ratchetLimit(uiBaselines?.legacyJsxTable, file)) {
+      hits.add('ui-standards/legacy-jsx-table');
     }
     const fakeDataTableCount = text.match(FAKE_SW_DATA_TABLE_RE)?.length ?? 0;
     if (fakeDataTableCount > ratchetLimit(uiBaselines?.fakeSwDataTable, file)) {
@@ -488,8 +599,8 @@ export function guard() {
     for (const rule of checkBuiltClient(resolve(root, dir), slug)) errors.push(dir + ': ' + rule);
   }
   for (const rule of checkUiStandardsDoc(root)) errors.push(rule);
-  errors.push(...staleBaselineErrors(staleTableMicroPills(file =>
-    existsSync(resolve(root, file)) ? readFileSync(resolve(root, file), 'utf8') : undefined)));
+  const read = file => existsSync(resolve(root, file)) ? readFileSync(resolve(root, file), 'utf8') : undefined;
+  errors.push(...staleBaselineErrors([...staleTableMicroPills(read), ...staleUiCounts(read)]));
   errors.push(...drift);
   errors.push(...checkMcpCoverage(root));
   errors.push(...checkShellBoundaries(root));

@@ -1,71 +1,61 @@
 {
-  "_comment": "Wave 2 ratchet baseline (monotonically decreasing). attachShadow, --sw-chart-*, tailwindHexColor and tailwindMicroFont are 0 and strictly zero-tolerance. Remaining rawTable and fakeSwDataTable entries are locked to Wave 2 actual counts.",
-  "rawTable": {
+  "_comment": "Per-file ceilings only decrease. Raw tables, fake sw-data-table wrappers and private table pills have no remaining allowances.",
+  "rawTable": {},
+  "fakeSwDataTable": {},
+  "tableMicroPill": {},
+  "legacyJsxTable": {
+    "plugins/crm/src/client/AccountsPage.tsx": 1,
+    "plugins/crm/src/client/DealsPage.tsx": 1,
+    "plugins/crm/src/client/LeadsPage.tsx": 1,
+    "plugins/crm/src/client/components/DealDetailContent.tsx": 1,
+    "plugins/crm/src/client/components/DealIndustrialPanel.tsx": 1,
+    "plugins/crm/src/client/components/DomesticPool.tsx": 1,
+    "plugins/crm/src/client/modules/quotes/QuoteDetailDrawer.tsx": 1,
+    "plugins/insights/src/client/components.tsx": 1,
+    "plugins/insights/src/client/products.tsx": 1,
+    "plugins/insights/src/client/views.tsx": 1,
+    "plugins/ontology-core/src/client/DesignSystem.tsx": 1,
+    "plugins/ontology-core/src/client/Entities.tsx": 2,
+    "plugins/ontology-core/src/client/KnowledgeHealthPanel.tsx": 3,
+    "plugins/ontology-core/src/client/MetricExplorer.tsx": 1,
+    "plugins/ontology-core/src/client/OntologyWorkbenchApp.tsx": 2,
+    "plugins/ontology-core/src/client/resources.tsx": 1,
+    "plugins/planning/src/client/Workbench.tsx": 1,
+    "plugins/planning/src/client/panels/AnnualViews.tsx": 1,
+    "plugins/planning/src/client/panels/Markets.tsx": 1,
+    "plugins/planning/src/client/ui/grid.tsx": 1,
     "plugins/planning/src/client/ui/material-markdown.tsx": 1,
-    "plugins/plm/src/client/access-control/AccessAuditLogsView.tsx": 1,
-    "plugins/plm/src/client/access-control/MembersRolesView.tsx": 1,
-    "plugins/plm/src/client/access-control/RoleMatrixView.tsx": 1,
-    "plugins/plm/src/client/access-control/TrialAllowlistView.tsx": 1,
-    "plugins/plm/src/client/capacity-baseline/CapacityHeatmapView.tsx": 1,
-    "plugins/plm/src/client/capacity-baseline/ScheduleBaselineView.tsx": 1,
-    "plugins/plm/src/client/collab-ops/EscalationCenterPanel.tsx": 1,
-    "plugins/plm/src/client/defect-feishu/FeishuApprovalLogPanel.tsx": 1,
-    "plugins/plm/src/client/defect-feishu/UnifiedDefectBoard.tsx": 1,
-    "plugins/plm/src/client/dfmea-lab/DfmeaSection.tsx": 1,
+    "plugins/plm/src/client/ai-prereview/AiPrereviewDetailsSection.tsx": 1,
+    "plugins/plm/src/client/components/FlowView.tsx": 1,
+    "plugins/plm/src/client/components/ProjectDetailPlanPanel.tsx": 1,
+    "plugins/plm/src/client/components/ProjectsListPanel.tsx": 1,
+    "plugins/plm/src/client/components/WeeklyBoardTable.tsx": 1,
     "plugins/plm/src/client/draft-ebom/CbbTagActionModal.tsx": 1,
     "plugins/plm/src/client/draft-ebom/DraftEbomCsvModal.tsx": 1,
     "plugins/plm/src/client/drawing-diff/StructuredDiffTable.tsx": 2,
-    "plugins/plm/src/client/drawing-pkg/DrawingPackagesView.tsx": 1,
-    "plugins/plm/src/client/intel-intake/IntelIntakePanel.tsx": 1,
+    "plugins/plm/src/client/ipd-ops/TaskWbsTable.tsx": 1,
+    "plugins/plm/src/client/ipd/DeliverablePreviewBody.tsx": 1,
+    "plugins/plm/src/client/ipd/ProjectDocsSpotCheckPanel.tsx": 1,
+    "plugins/plm/src/client/ipd/SafeMarkdownPreview.tsx": 1,
     "plugins/plm/src/client/ipd/TrGatePanel.tsx": 1,
     "plugins/plm/src/client/part-master/PartBulkImportModal.tsx": 1,
-    "plugins/plm/src/client/part-selector/DualSourceSelectorPanel.tsx": 2,
-    "plugins/plm/src/client/part-selector/PartCompareModal.tsx": 1,
-    "plugins/plm/src/client/part-selector/PartDetailPage.tsx": 1,
+    "plugins/plm/src/client/plm-media/PartImageUploadModal.tsx": 1,
+    "plugins/plm/src/client/plm-media/PartSpecCleansingDrawer.tsx": 2,
     "plugins/plm/src/client/plm/PlmBaselineDiffDrawer.tsx": 1,
     "plugins/plm/src/client/plm/PlmCadImportDrawer.tsx": 1,
     "plugins/plm/src/client/plm/PlmPartDetailContent.tsx": 1,
-    "plugins/plm/src/client/wave2-ops/QualityBulkImportPreview.tsx": 1,
-    "plugins/plm/src/client/wave4-readiness/CadPilotTab.tsx": 1,
-    "plugins/plm/src/client/wave4-readiness/SapWritebackTab.tsx": 1
+    "plugins/plm/src/client/test-mgmt/TestCaseImportModal.tsx": 2,
+    "plugins/plm/src/client/test-mgmt/TestCaseLibraryTab.tsx": 1,
+    "plugins/plm/src/client/test-mgmt/TestFullReportPanel.tsx": 3,
+    "plugins/plm/src/client/test-mgmt/TestPlanAddCasesDrawer.tsx": 1,
+    "plugins/plm/src/client/test-mgmt/TestPlanDetailDrawer.tsx": 2,
+    "plugins/plm/src/client/test-mgmt/TestRunStepTable.tsx": 1,
+    "plugins/plm/src/client/ui/timesheetControls.tsx": 1,
+    "plugins/plm/src/client/wave2-ops/QualityBulkImportPreview.tsx": 2
   },
-  "fakeSwDataTable": {
-    "plugins/plm/src/client/plm/PlmServerTable.tsx": 1
-  },
-  "tableMicroPill": {
-    "plugins/plm/src/client/ai-prereview/AiPrereviewDetailsSection.tsx": {
-      "display: 'inline-block'; padding: '2px 8px'; borderRadius: 999; border: `1px solid ${badge.border}`; backgroundColor: badge.bg; color: badge.color; fontSize: 11; fontWeight: 600": 1
-    },
-    "plugins/plm/src/client/bom-rollup/BomRollupHeatmapTable.tsx": {
-      "display: 'inline-flex'; alignItems: 'center'; gap: 4; padding: '2px 7px'; borderRadius: 999; fontSize: 11; border: `1px solid ${ROLLUP_TOKENS.healthyGreenBorder}`; background: ROLLUP_TOKENS.healthyGreenBg; color: ROLLUP_TOKENS.healthyGreen": 1,
-      "display: 'inline-flex'; alignItems: 'center'; gap: 4; padding: '2px 7px'; borderRadius: 999; fontSize: 11; border: `1px solid ${palette.border}`; background: palette.bg; color: palette.text": 1
-    },
-    "plugins/plm/src/client/cbb-trl-score/BomReuseScoreView.tsx": {
-      "display: 'inline-block'; padding: '2px 8px'; borderRadius: CTS_TOKENS.radiusPill; fontSize: '11px'; fontWeight: 600; backgroundColor: sp.bg; color: sp.fg; border: `1px solid ${sp.border}`": 1
-    },
-    "plugins/plm/src/client/cbb-trl-score/TechTrlView.tsx": {
-      "display: 'inline-block'; padding: '3px 9px'; borderRadius: CTS_TOKENS.radiusPill; fontSize: '11px'; fontWeight: 700; whiteSpace: 'nowrap'; backgroundColor: palette.bg; color: palette.fg; border: `1px solid ${palette.border}`": 1,
-      "fontSize: '11px'; padding: '1px 6px'; borderRadius: '6px'; backgroundColor: CTS_TOKENS.bgSubtle; border: `1px solid ${CTS_TOKENS.border}`; fontFamily: 'monospace'": 1
-    },
-    "plugins/plm/src/client/defect-feishu/FeishuApprovalLogPanel.tsx": {
-      "display: 'inline-block'; marginTop: 4; fontSize: 11; padding: '1px 6px'; borderRadius: 4; background: 'var(--muted)'; color: 'var(--foreground)'": 1,
-      "display: 'inline-block'; fontSize: 11; fontWeight: 500; padding: '2px 8px'; borderRadius: 999; background: st.bg; color: st.color; border: `1px solid ${st.border}`": 1
-    },
-    "plugins/plm/src/client/defect-feishu/UnifiedDefectBoard.tsx": {
-      "fontSize: 11; padding: '1px 6px'; borderRadius: 999; background: item.sourceOrigin === 'ipd' ? 'var(--accent)' : 'var(--cs-warning-bg)'; color: item.sourceOrigin === 'ipd' ? 'var(--primary)' : 'var(--cs-warning-fg)'; border: '1px solid var(--border)'; whiteSpace: 'nowrap'": 1,
-      "fontSize: 11; padding: '1px 6px'; borderRadius: 4; background: 'var(--muted)'; color: 'var(--foreground)'": 1,
-      "fontSize: 11; padding: '1px 6px'; borderRadius: 4; background: 'var(--accent)'; color: 'var(--cs-brand)'": 1,
-      "display: 'inline-block'; fontSize: 11; fontWeight: 500; padding: '2px 8px'; borderRadius: 999; background: stStyle.bg; color: stStyle.color; border: `1px solid ${stStyle.border}`": 1
-    },
-    "plugins/plm/src/client/doc-rma-pilot/RmaFeedbackTab.tsx": {
-      "fontSize: 11; padding: '2px 7px'; borderRadius: 6; border: BORDER_SUBTLE; backgroundColor: 'var(--accent)'; color: 'var(--primary)'; width: 'fit-content'": 1,
-      "fontSize: 11; padding: '2px 7px'; borderRadius: 6; border: BORDER_SUBTLE; backgroundColor: 'var(--accent)'; color: 'var(--cs-brand)'; width: 'fit-content'": 1
-    },
-    "plugins/plm/src/client/drawing-diff/StructuredDiffTable.tsx": {
-      "display: 'inline-block'; padding: '2px 7px'; borderRadius: 6; fontSize: 11; fontWeight: 500; backgroundColor: c.bg; color: c.color; border: `1px solid ${c.border}`": 1
-    },
-    "plugins/plm/src/client/drawing-pkg/DrawingPackagesView.tsx": {
-      "padding: '2px 7px'; borderRadius: 5; border: BORDER_SUBTLE; fontSize: 11; color: 'var(--foreground)'; backgroundColor: 'var(--muted)'": 1
-    }
+  "collectionViewListRenderer": {
+    "plugins/plm/src/client/components/ProjectsView.tsx": 1,
+    "plugins/plm/src/client/ipd-ops/RisksView.tsx": 1,
+    "plugins/plm/src/client/ipd-ops/UnifiedIssuesView.tsx": 1
   }
 }
