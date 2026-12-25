@@ -1,33 +1,24 @@
 import { useDictionary } from '../admin-config/runtime';
 import { ownerFields, type Person } from './ResponsiblePersonPicker';
-import { personName } from '../../shared/ipd-ops/person';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
-  StatusPill,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   CollectionView,
   SavedViewsBar,
-  type CollectionColumnOption,
-  type CollectionFilterDef,
   type CollectionFilterValues,
   type CollectionSavedView,
   type CollectionSort,
-  type CollectionSortOption,
   type CollectionViewPreset,
   type SavedView,
 } from '@soundworkbench/workbench-kit';
 import { deferPanel } from '../deferPanel';
 import { useViewer } from '../viewer';
 import { matchesCell, RiskMatrix, type RiskCell } from './RiskMatrix';
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
-  IPD_RISK_LEVELS,
-  IPD_RISK_LEVEL_LABELS,
-  IPD_RISK_STATUSES,
-  IPD_RISK_STATUS_LABELS,
   type IpdDeriveResult,
   type IpdRiskCreateInput,
   type IpdRiskLevel,
@@ -43,11 +34,9 @@ import {
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { pages, getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
-import { formatProjectDisplayName, isUnlinkedProjectId } from '../ui/formatFileSize';
+import { isUnlinkedProjectId } from '../ui/formatFileSize';
 import {
   GroupBySelect,
-  groupItems,
-  groupItemsByOwner,
   LIST_GROUP_OPTIONS,
   useCollapsedGroups,
   type ListGroupBy,
@@ -64,58 +53,24 @@ import {
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
 import { RiskDrawer } from './RiskDrawer';
+import {
+  buildRiskCollectionColumns,
+  buildRiskCollectionFilters,
+  compareRisks,
+  DEFAULT_RISK_VISIBLE_COLUMNS,
+  groupRisksForList,
+  matchesRiskViewScope,
+  projectLabelFor,
+  RISK_SORT_OPTIONS,
+  RisksGroupedList,
+  type RiskViewScope,
+} from './riskGridColumns';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
 import { extractUnclosedLinksError } from './workItemLinkHelpers';
-
-type RiskViewScope = 'all' | 'open' | 'high' | 'triggered' | 'board';
 
 const RdSubmoduleOverviewBoard = deferPanel(() =>
   import('../components/ProjectsView').then((m) => m.RdSubmoduleOverviewBoard),
 );
-
-const RISK_LEVEL_TONE = { high: 'danger', medium: 'warn', low: 'quiet' } as const;
-const RISK_STATUS_TONE: Record<IpdRiskStatus, 'danger' | 'warn' | 'info' | 'ok'> = {
-  triggered: 'danger', mitigating: 'info', monitoring: 'warn', closed: 'ok',
-};
-const RISK_LEVEL_RANK: Record<IpdRiskLevel, number> = { high: 0, medium: 1, low: 2 };
-const RISK_STATUS_RANK: Record<IpdRiskStatus, number> = { triggered: 0, mitigating: 1, monitoring: 2, closed: 3 };
-
-const DEFAULT_VISIBLE_COLUMNS = [
-  'title',
-  'project',
-  'riskLevel',
-  'riskType',
-  'mitigationPlan',
-  'owner',
-  'dueDate',
-  'status',
-  'taskAction',
-] as const;
-const RISK_SORT_OPTIONS: readonly CollectionSortOption<IpdRiskRecord>[] = [
-  { key: 'riskLevel', label: '风险等级' }, { key: 'dueDate', label: '截止日期' },
-  { key: 'status', label: '状态' }, { key: 'title', label: '风险标题' },
-];
-
-function compareRisks(a: IpdRiskRecord, b: IpdRiskRecord, sort: CollectionSort): number {
-  const sign = sort.direction === 'asc' ? 1 : -1;
-  if (sort.key === 'riskLevel') return sign * (RISK_LEVEL_RANK[a.riskLevel] - RISK_LEVEL_RANK[b.riskLevel]);
-  if (sort.key === 'status') return sign * (RISK_STATUS_RANK[a.status] - RISK_STATUS_RANK[b.status]);
-  if (sort.key === 'dueDate') {
-    if (!a.dueDate || !b.dueDate) return Number(!a.dueDate) - Number(!b.dueDate);
-    return sign * a.dueDate.localeCompare(b.dueDate, 'zh-CN', { numeric: true });
-  }
-  return sort.key === 'title' ? sign * a.title.localeCompare(b.title, 'zh-CN', { numeric: true }) : 0;
-}
-
-function matchesViewScope(item: IpdRiskRecord, scope: RiskViewScope): boolean {
-  if (scope === 'open') return item.status !== 'closed';
-  if (scope === 'high') return item.riskLevel === 'high' && item.status !== 'closed';
-  return scope === 'triggered' ? item.status === 'triggered' : true;
-}
-
-const stopClick = (event: React.MouseEvent) => event.stopPropagation();
-const projectLabelFor = (projectId: string | null | undefined, map: Map<string, string>) =>
-  formatProjectDisplayName(projectId, projectId ? map.get(projectId) : undefined);
 
 export interface RisksViewProps {
   initialRiskId?: string;
@@ -168,7 +123,7 @@ export function RisksView({
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>(projectId ? [projectId] : []);
   const [sort, setSort] = useState<CollectionSort | null>(null);
-  const [visibleColumnKeys, setVisibleColumnKeys] = useState<readonly string[]>(DEFAULT_VISIBLE_COLUMNS);
+  const [visibleColumnKeys, setVisibleColumnKeys] = useState<readonly string[]>(DEFAULT_RISK_VISIBLE_COLUMNS);
   const [density, setDensity] = useState<'comfortable' | 'compact'>('compact');
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
@@ -235,7 +190,7 @@ export function RisksView({
   const allItems = data?.items ?? [];
 
   const scopedBaseItems = useMemo(
-    () => allItems.filter((item) => matchesViewScope(item, viewScope)),
+    () => allItems.filter((item) => matchesRiskViewScope(item, viewScope)),
     [allItems, viewScope],
   );
 
@@ -486,28 +441,10 @@ export function RisksView({
     [collectionViews],
   );
 
-  const collectionFilters = useMemo<CollectionFilterDef<IpdRiskRecord>[]>(() => {
-    const defs: CollectionFilterDef<IpdRiskRecord>[] = [
-      {
-        key: 'level', label: '风险等级', pinned: true,
-        options: IPD_RISK_LEVELS.map((value) => ({
-          value, label: IPD_RISK_LEVEL_LABELS[value],
-          count: scopedBaseItems.filter((r) => r.riskLevel === value).length,
-        })),
-      },
-      {
-        key: 'status', label: '状态', pinned: true,
-        options: IPD_RISK_STATUSES.map((value) => ({
-          value, label: IPD_RISK_STATUS_LABELS[value],
-          count: scopedBaseItems.filter((r) => r.status === value).length,
-        })),
-      },
-    ];
-    if (!projectId && projectFacetOptions.length > 0) {
-      defs.push({ key: 'project', label: '项目', pinned: true, options: projectFacetOptions });
-    }
-    return defs;
-  }, [projectFacetOptions, projectId, scopedBaseItems]);
+  const collectionFilters = useMemo(
+    () => buildRiskCollectionFilters({ scopedBaseItems, projectId, projectFacetOptions }),
+    [projectFacetOptions, projectId, scopedBaseItems],
+  );
 
   const collectionFilterValues: CollectionFilterValues = {
     ...(levelFilter.length ? { level: levelFilter } : {}),
@@ -519,16 +456,10 @@ export function RisksView({
     setStatusFilter([...(next.status ?? [])]);
     if (!projectId) setProjectFilter([...(next.project ?? [])]);
   };
-  const groupedRows = useMemo(() => {
-    if (groupBy === 'none') return null;
-    if (groupBy === 'productLine') {
-      return groupItems(rows, (item) => (item.projectId ? projectLineMap.get(item.projectId) : ''), '未分类产品线');
-    }
-    if (groupBy === 'project') {
-      return groupItems(rows, (item) => (item.projectId ? projectLabelFor(item.projectId, projectMap) : ''), '未关联项目');
-    }
-    return groupItemsByOwner(rows, (item) => ({ userId: item.ownerUserId, name: item.ownerName }), '待分配');
-  }, [groupBy, projectLineMap, projectMap, rows]);
+  const groupedRows = useMemo(
+    () => groupRisksForList(rows, groupBy, projectLineMap, projectMap),
+    [groupBy, projectLineMap, projectMap, rows],
+  );
 
   const eligible = useCallback((risk: IpdRiskRecord) => !readOnly && risk.status !== 'closed'
     && !risk.linkedTaskId && !isUnlinkedProjectId(risk.projectId), [readOnly]);
@@ -570,105 +501,14 @@ export function RisksView({
     ) : '—';
   }, [busy, convert, converting, eligible]);
 
-  const riskColumns = useMemo<CollectionColumnOption<IpdRiskRecord>[]>(() => [
-    {
-      key: 'title',
-      label: '风险标题',
-      primary: true,
-      locked: true,
-      pinned: 'left',
-      minWidth: 220,
-      filter: 'text',
-      filterValueGetter: (item) => item.title,
-      render: (item) => (
-        <div className="rd-cell-clamp-2" data-risk-row={item.riskCode} title={item.title} style={{ fontWeight: 500 }}>
-          {item.title}
-        </div>
-      ),
-    },
-    {
-      key: 'project',
-      label: '所属项目',
-      width: 150,
-      minWidth: 120,
-      filter: 'text',
-      filterValueGetter: (item) => projectLabelFor(item.projectId, projectMap),
-      render: (item) => <span className="rd-col-nowrap">{projectLabelFor(item.projectId, projectMap)}</span>,
-    },
-    {
-      key: 'riskLevel',
-      label: '风险等级',
-      width: 100,
-      minWidth: 88,
-      filter: 'text',
-      filterValueGetter: (item) => IPD_RISK_LEVEL_LABELS[item.riskLevel],
-      render: (item) => (
-        <span className="rd-col-nowrap">
-          <StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill>
-        </span>
-      ),
-    },
-    {
-      key: 'riskType',
-      label: '风险类型',
-      width: 110,
-      minWidth: 96,
-      filter: 'text',
-      filterValueGetter: (item) => (item.riskType ? types.label(item.riskType) : ''),
-      render: (item) => <span className="rd-col-nowrap">{item.riskType ? types.label(item.riskType) : '—'}</span>,
-    },
-    {
-      key: 'mitigationPlan',
-      label: '缓解措施',
-      width: 240,
-      minWidth: 180,
-      filter: 'text',
-      filterValueGetter: (item) => item.mitigationPlan || '',
-      render: (item) => (
-        <div className="rd-cell-clamp-2" title={item.mitigationPlan || '—'}>
-          {item.mitigationPlan || '—'}
-        </div>
-      ),
-    },
-    {
-      key: 'owner',
-      label: '责任人',
-      width: 110,
-      minWidth: 96,
-      filter: 'text',
-      filterValueGetter: (item) => personName(item.ownerName) || '待分配',
-      render: (item) => <span className="rd-col-nowrap">{personName(item.ownerName) || '待分配'}</span>,
-    },
-    {
-      key: 'dueDate',
-      label: '截止日期',
-      width: 112,
-      minWidth: 104,
-      filter: 'date',
-      filterValueGetter: (item) => item.dueDate ?? '',
-      render: (item) => <span className="rd-col-nowrap">{item.dueDate || '—'}</span>,
-    },
-    {
-      key: 'status',
-      label: '状态',
-      width: 100,
-      minWidth: 88,
-      filter: 'text',
-      filterValueGetter: (item) => IPD_RISK_STATUS_LABELS[item.status],
-      render: (item) => (
-        <span className="rd-col-nowrap">
-          <StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill>
-        </span>
-      ),
-    },
-    {
-      key: 'taskAction',
-      label: '处置任务',
-      width: 130,
-      minWidth: 116,
-      render: (item) => <span className="rd-col-nowrap" onClick={stopClick}>{taskAction(item)}</span>,
-    },
-  ], [projectMap, taskAction, types]);
+  const riskColumns = useMemo(
+    () => buildRiskCollectionColumns({
+      projectMap,
+      riskTypeLabel: types.label,
+      renderTaskAction: (item) => taskAction(item),
+    }),
+    [projectMap, taskAction, types],
+  );
 
   const cellContextKey = cell ? (cell === 'unassessed' ? 'unassessed' : `${cell.rowId}:${cell.columnId}`) : '';
 
@@ -792,104 +632,14 @@ export function RisksView({
         }
         renderers={groupedRows ? {
           list: (_items, ctx) => (
-            <div data-slot="collection-grouped-list" className="rd-ledger-table-wrap">
-              {groupedRows.map((group) => {
-                const isCollapsed = collapsedGroups.has(group.key);
-                return (
-                  <div key={group.key} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <div
-                      data-list-group-header={group.key}
-                      data-collapsed={isCollapsed ? 'true' : 'false'}
-                      style={{ background: 'var(--muted)', padding: '6px 12px' }}
-                    >
-                      <button
-                        type="button"
-                        aria-expanded={!isCollapsed}
-                        data-group-toggle={group.key}
-                        onClick={() => toggleGroup(group.key)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          width: '100%',
-                          border: 0,
-                          background: 'transparent',
-                          padding: 0,
-                          cursor: 'pointer',
-                          color: 'var(--foreground)',
-                          fontWeight: 600,
-                          fontSize: 12.5,
-                          textAlign: 'left',
-                        }}
-                      >
-                        {isCollapsed ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
-                        <span>{group.label}</span>
-                        <span
-                          data-group-count={group.items.length}
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 500,
-                            color: 'var(--muted-foreground)',
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
-                        >
-                          ({group.items.length})
-                        </span>
-                      </button>
-                    </div>
-                    {!isCollapsed && group.items.map((item) => (
-                      <div
-                        key={item.id}
-                        role="row"
-                        data-selected={selectedIds.has(item.id)}
-                        data-clickable="true"
-                        onClick={(event) => {
-                          const target = event.target as Element;
-                          if (target.closest('button, a, input, [role="checkbox"]')) return;
-                          openEdit(item);
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 12,
-                          padding: '6px 12px',
-                          borderTop: '1px solid var(--border)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {ctx.columns.map((col) => (
-                          <div
-                            key={col.key}
-                            role="gridcell"
-                            style={{
-                              flex: col.primary ? '1 1 200px' : `0 0 ${col.width ?? col.minWidth ?? 120}px`,
-                              minWidth: col.minWidth ?? col.width ?? 76,
-                              overflow: 'hidden',
-                            }}
-                          >
-                            {col.primary ? (
-                              <button
-                                type="button"
-                                className="sw-cv-open"
-                                data-record-id={String(item.id)}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEdit(item);
-                                }}
-                              >
-                                {col.render ? col.render(item) : String((item as any)[col.key] ?? '')}
-                              </button>
-                            ) : (
-                              col.render ? col.render(item) : String((item as any)[col.key] ?? '')
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
+            <RisksGroupedList
+              groups={groupedRows}
+              columns={ctx.columns}
+              collapsedGroups={collapsedGroups}
+              selectedIds={selectedIds}
+              onToggleGroup={toggleGroup}
+              onOpenDetail={openEdit}
+            />
           ),
         } : undefined}
         footer={!errorMsg && !(loading && !data) ? (
