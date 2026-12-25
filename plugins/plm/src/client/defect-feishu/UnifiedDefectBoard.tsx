@@ -1,10 +1,15 @@
-import { formatProjectDisplayName } from '../ui/formatFileSize';
-import { errorText } from '../api/feedback';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CollectionView,
+  Input,
+  StatusPill,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import { ArrowRightLeft, CheckCircle2, Link2, RefreshCw, Search } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
+import { errorText } from '../api/feedback';
+import { RdSelect } from '../ui/RdSelect';
 import {
   DEFECT_SOURCE_ORIGIN_LABELS,
   DEFECT_SYNC_STATUS_LABELS,
@@ -30,13 +35,23 @@ import {
   BTN_PRIMARY,
   BTN_SECONDARY,
   CARD_BOX,
-  DEFECT_STATUS_BADGE,
   ERROR_BANNER,
   INPUT_STYLE,
   KPI_BOX,
   SEVERITY_DOT_COLOR,
   SUCCESS_BANNER,
 } from './styles';
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const DEFECT_EXPORTABLE = { fileName: '统一缺陷台账.csv' } as const;
+const getDefectRowId = (item: UnifiedDefectRecord) => item.unifiedCode;
+const DEFECT_STATUS_TONE: Record<UnifiedDefectStatus, 'danger' | 'warn' | 'info' | 'ok'> = {
+  open: 'danger',
+  analyzing: 'warn',
+  fixing: 'info',
+  verifying: 'info',
+  closed: 'ok',
+};
 
 export interface UnifiedDefectBoardProps {
   apiClient?: APIClientLike | null;
@@ -134,12 +149,16 @@ export function UnifiedDefectBoard({
     { key: 'plm_dvt' as const, label: `PLM DVT (${data?.countsByOrigin.plm_dvt ?? 0})` },
   ];
 
-  const columns = useMemo<WorkbenchColumn<UnifiedDefectRecord>[]>(() => {
-    const base: WorkbenchColumn<UnifiedDefectRecord>[] = [
+  const columns = useMemo<readonly CollectionColumnOption<UnifiedDefectRecord>[]>(() => {
+    const base: CollectionColumnOption<UnifiedDefectRecord>[] = [
       {
         key: 'unifiedCode',
-        header: '统一编号',
-        cell: (item) => (
+        label: '统一编号',
+        primary: true,
+        minWidth: 145,
+        filter: 'text',
+        filterValueGetter: (item) => item.unifiedCode,
+        render: (item) => (
           <div data-testid={`defect-row-${item.unifiedCode}`} style={{ fontWeight: 600, fontFamily: 'monospace' }}>
             {item.unifiedCode}
           </div>
@@ -147,27 +166,24 @@ export function UnifiedDefectBoard({
       },
       {
         key: 'sourceOrigin',
-        header: '来源',
-        cell: (item) => (
-          <span
-            style={{
-              fontSize: 12,
-              padding: '1px 6px',
-              borderRadius: 999,
-              background: item.sourceOrigin === 'ipd' ? 'var(--accent)' : 'var(--cs-warning-bg)',
-              color: item.sourceOrigin === 'ipd' ? 'var(--primary)' : 'var(--cs-warning-fg)',
-              border: '1px solid var(--border)',
-              whiteSpace: 'nowrap',
-            }}
-          >
+        label: '来源',
+        width: 108,
+        minWidth: 96,
+        filter: 'text',
+        filterValueGetter: (item) => DEFECT_SOURCE_ORIGIN_LABELS[item.sourceOrigin],
+        render: (item) => (
+          <StatusPill tone={item.sourceOrigin === 'ipd' ? 'info' : 'warn'}>
             {DEFECT_SOURCE_ORIGIN_LABELS[item.sourceOrigin]}
-          </span>
+          </StatusPill>
         ),
       },
       {
         key: 'title',
-        header: '严重度与缺陷现象',
-        cell: (item) => (
+        label: '严重度与缺陷现象',
+        minWidth: 240,
+        filter: 'text',
+        filterValueGetter: (item) => `${item.severity} ${item.title} ${item.rootCause ?? ''}`.trim(),
+        render: (item) => (
           <div style={{ maxWidth: 320 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span
@@ -184,8 +200,11 @@ export function UnifiedDefectBoard({
       },
       {
         key: 'projectId',
-        header: '所属项目',
-        cell: (item) => (
+        label: '所属项目',
+        minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (item) => formatProjectDisplayName(item.projectId),
+        render: (item) => (
           <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--foreground)' }}>
             {formatProjectDisplayName(item.projectId)}
           </span>
@@ -193,14 +212,17 @@ export function UnifiedDefectBoard({
       },
       {
         key: 'materialCode',
-        header: '料号',
-        cell: (item) => (
+        label: '料号',
+        minWidth: 130,
+        filter: 'text',
+        filterValueGetter: (item) => `${item.materialCode || ''} ${item.linkedEcrNo || ''} ${item.linkedEcnNo || ''}`.trim(),
+        render: (item) => (
           <div>
             <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.materialCode || '—'}</div>
             {(item.linkedEcrNo || item.linkedEcnNo) && (
               <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                 {item.linkedEcrNo && <span style={{ fontSize: 12, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>{item.linkedEcrNo}</span>}
-                {item.linkedEcnNo && <span style={{ fontSize: 12, padding: '1px 6px', borderRadius: 4, background: 'var(--accent)', color: 'var(--cs-brand)' }}>{item.linkedEcnNo}</span>}
+                {item.linkedEcnNo && <span style={{ fontSize: 12, padding: '1px 6px', borderRadius: 4, background: 'var(--accent)', color: 'var(--primary)' }}>{item.linkedEcnNo}</span>}
               </div>
             )}
           </div>
@@ -208,27 +230,28 @@ export function UnifiedDefectBoard({
       },
       {
         key: 'status',
-        header: '状态与同步',
-        cell: (item) => {
-          const stStyle = DEFECT_STATUS_BADGE[item.status];
-          return (
-            <div>
-              <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: stStyle.bg, color: stStyle.color, border: `1px solid ${stStyle.border}` }}>
-                {UNIFIED_DEFECT_STATUS_LABELS[item.status]}
-              </span>
-              <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
-                {DEFECT_SYNC_STATUS_LABELS[item.syncStatus]} · {item.ownerName || '待指派'}
-              </div>
+        label: '状态与同步',
+        minWidth: 140,
+        filter: 'text',
+        filterValueGetter: (item) => `${UNIFIED_DEFECT_STATUS_LABELS[item.status]} ${DEFECT_SYNC_STATUS_LABELS[item.syncStatus]} ${item.ownerName || ''}`.trim(),
+        render: (item) => (
+          <div>
+            <StatusPill tone={DEFECT_STATUS_TONE[item.status]}>
+              {UNIFIED_DEFECT_STATUS_LABELS[item.status]}
+            </StatusPill>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
+              {DEFECT_SYNC_STATUS_LABELS[item.syncStatus]} · {item.ownerName || '待指派'}
             </div>
-          );
-        },
+          </div>
+        ),
       },
     ];
     if (!readOnly) {
       base.push({
         key: 'actions',
-        header: '快捷闭环操作',
-        cell: (item) => {
+        label: '快捷闭环操作',
+        minWidth: 230,
+        render: (item) => {
           const nextStatus = NEXT_STATUS_MAP[item.status];
           const isBusy = busyCode === item.unifiedCode;
           return (
@@ -312,13 +335,13 @@ export function UnifiedDefectBoard({
 
               {ecrDraftFor === item.unifiedCode && (
                 <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                  <input
+                  <Input
                     type="text"
                     data-testid={`ecr-input-${item.unifiedCode}`}
                     placeholder="输入 ECR-2026-001"
                     value={ecrNoInput}
                     onChange={(e) => setEcrNoInput(e.target.value)}
-                    style={{ ...INPUT_STYLE, height: 28, width: 150 }}
+                    style={{ height: 28, width: 150 }}
                   />
                   <button
                     type="button"
@@ -471,18 +494,22 @@ export function UnifiedDefectBoard({
         </div>
       )}
 
-      <div style={{ ...CARD_BOX, padding: 0, overflowX: 'auto' }}>
-        <WorkbenchDataTable
-          label="统一研发问题与 PLM DVT 缺陷台账"
-          rows={items}
-          columns={columns}
-          rowKey={(item) => item.unifiedCode}
-          loading={loading && items.length === 0}
-          toolbar={null}
-          pagination={null}
-          empty="暂无匹配的缺陷记录"
-        />
-      </div>
+      <CollectionView<UnifiedDefectRecord>
+        label="统一研发问题与 PLM DVT 缺陷台账"
+        manual
+        items={items}
+        getItemId={getDefectRowId}
+        totalCount={items.length}
+        columns={columns}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        exportable={DEFECT_EXPORTABLE}
+        loading={loading && items.length === 0}
+        loadingMessage="正在加载统一缺陷台账…"
+        emptyTitle="暂无匹配的缺陷记录"
+      />
     </div>
   );
 }

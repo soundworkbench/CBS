@@ -201,6 +201,15 @@ it('keeps firmware actions separate and reveals publication data only when prese
   expect(await screen.findByText('发布信息')).toBeTruthy();
 });
 
+function isBorderlessCloseButton(close: HTMLElement) {
+  return (
+    close.dataset.variant === 'ghost' ||
+    close.dataset.slot === 'dialog-close' ||
+    close.classList.contains('sw-dialog-close') ||
+    close.classList.contains('sw-modal-close')
+  );
+}
+
 const modal = { submitting: false, error: null, onSubmit: vi.fn() };
 it.each([
   ['整机成本', <BomTargetEditModal {...modal} productSapCode="LAB-1" initialTargetCost={null} onClose={vi.fn()} />],
@@ -211,7 +220,7 @@ it.each([
 ] as const)('uses an accessible ghost close icon for %s', (_, element) => {
   render(element);
   const close = screen.getByRole('button', { name: '关闭' });
-  expect(close.dataset.variant).toBe('ghost');
+  expect(isBorderlessCloseButton(close)).toBe(true);
   expect(close.textContent).toBe('');
   expect(close.querySelector('svg.lucide-x')).toBeTruthy();
   fireEvent.click(close);

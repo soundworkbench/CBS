@@ -324,7 +324,7 @@ describe('Plan Change Approval Flow (Batch 2)', () => {
     });
   });
 
-  it('displays consistent discounted formula in AuditDrawer and RdDashboardPage only when k>0', () => {
+  it('displays consistent discounted formula in AuditDrawer and RdDashboardPage only when k>0', async () => {
     const projWithChanges = makeProject('PROJ-D1', 1);
     render(
       <PlanCompletionAuditDrawer
@@ -380,7 +380,9 @@ describe('Plan Change Approval Flow (Batch 2)', () => {
         }}
       />,
     );
-    expect(document.querySelector('[data-plan-rate-discount="P-K1"]')?.textContent).toContain('×0.9^1');
+    await waitFor(() => {
+      expect(document.querySelector('[data-plan-rate-discount="P-K1"]')?.textContent).toContain('×0.9^1');
+    });
     expect(document.querySelector('[data-plan-rate-discount="P-K0"]')).toBeNull();
   });
 

@@ -1,17 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Button,
+  CollectionView,
   Skeleton,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchPageHeader,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import type {
   RdDashboardOverviewData,
   RdDashboardPlanProject,
@@ -19,6 +14,15 @@ import type {
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
 import { requestAction } from '../api/workbenchApi';
+
+type TopStayIssue = RdDashboardOverviewData['issues']['topStays'][number];
+
+const LIST_ONLY_MODES: readonly ['list'] = ['list'];
+const LOWEST_EXPORTABLE = { fileName: '计划完成率最低项目.csv' } as const;
+const WARNINGS_EXPORTABLE = { fileName: '预警项目清单.csv' } as const;
+const ISSUES_EXPORTABLE = { fileName: '超阈值滞留问题排行.csv' } as const;
+const getPlanProjectId = (item: RdDashboardPlanProject) => item.projectId;
+const getTopStayId = (item: TopStayIssue) => `${item.projectId}:${item.issueCode}`;
 
 type WarningFilter = 'all' | 'level1' | 'level2' | 'level3';
 type ProjectScope = 'all' | 'company';
@@ -46,14 +50,18 @@ export interface RdDashboardPageProps {
   onFetchDashboard?: (params: OverviewQuery) => Promise<OverviewResponse>;
 }
 
-const CARD_STYLE: React.CSSProperties = {
-  background: 'var(--card)',
-  border: '1px solid var(--border)',
-  borderRadius: 'var(--radius, 8px)',
-  padding: '14px 16px',
+const SECTION_STYLE: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: 12,
+  gap: 10,
+  paddingTop: 12,
+  borderTop: '1px solid var(--border)',
+};
+
+const FIRST_SECTION_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 10,
 };
 
 const KPI_GRID_STYLE: React.CSSProperties = {
@@ -199,6 +207,238 @@ export function RdDashboardPage({
     ? '统计口径：全部项目'
     : '统计口径：仅统计进行中项目';
 
+  const handleOpenProjectId = useMemo(
+    () => (onOpenProject ? (id: string | null) => { if (id) onOpenProject(id); } : undefined),
+    [onOpenProject],
+  );
+
+  const lowestProjectColumns = useMemo<readonly CollectionColumnOption<RdDashboardPlanProject>[]>(
+    () => [
+      {
+        key: 'projectName',
+        label: '项目名称',
+        primary: true,
+        minWidth: 160,
+        filter: 'text',
+        filterValueGetter: (item) => item.projectName || item.projectId,
+        render: (item) => item.projectName || item.projectId,
+      },
+      {
+        key: 'productLine',
+        label: '产品线',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (item) => item.productLine || '',
+        render: (item) => item.productLine || '—',
+      },
+      {
+        key: 'projectGradeLabel',
+        label: '项目等级',
+        width: 100,
+        minWidth: 88,
+        filter: 'text',
+        filterValueGetter: (item) => item.projectGradeLabel,
+        render: (item) => item.projectGradeLabel,
+      },
+      {
+        key: 'rate',
+        label: '计划完成率',
+        align: 'right',
+        minWidth: 130,
+        filter: 'number',
+        filterValueGetter: (item) => item.rate,
+        render: (item) => (
+          <div style={NUM_CELL_STYLE}>
+            <span>{fmtRate(item.rate)}</span>
+            {(item.changeCount ?? 0) > 0 && (
+              <span
+                data-plan-rate-discount={item.projectId}
+                style={{ display: 'block', fontSize: 11, color: 'var(--muted-foreground)' }}
+              >
+                {item.baseRate != null ? `${fmtRate(item.baseRate)} ` : ''}×{item.changeFactor ?? 0.9}^{item.changeCount}（变更 {item.changeCount} 次）
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'mainDelayedReview',
+        label: '主拖期评审节点',
+        minWidth: 160,
+        filter: 'text',
+        filterValueGetter: (item) =>
+          item.mainDelayedReview
+            ? `${item.mainDelayedReview.label}（逾期 ${item.mainDelayedReview.overdueDays} 天）`
+            : '无',
+        render: (item) =>
+          item.mainDelayedReview
+            ? `${item.mainDelayedReview.label}（逾期 ${item.mainDelayedReview.overdueDays} 天）`
+            : '无',
+      },
+    ],
+    [],
+  );
+
+  const warningProjectColumns = useMemo<readonly CollectionColumnOption<RdDashboardPlanProject>[]>(
+    () => [
+      {
+        key: 'projectName',
+        label: '项目',
+        primary: true,
+        minWidth: 150,
+        filter: 'text',
+        filterValueGetter: (item) => item.projectName || item.projectId,
+        render: (item) => (
+          <span data-warning-project={item.projectId}>{item.projectName || item.projectId}</span>
+        ),
+      },
+      {
+        key: 'productLine',
+        label: '产品线',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (item) => item.productLine || '',
+        render: (item) => item.productLine || '—',
+      },
+      {
+        key: 'projectGradeLabel',
+        label: '项目等级',
+        width: 96,
+        minWidth: 84,
+        filter: 'text',
+        filterValueGetter: (item) => item.projectGradeLabel,
+        render: (item) => item.projectGradeLabel,
+      },
+      {
+        key: 'rate',
+        label: '计划完成率',
+        align: 'right',
+        minWidth: 120,
+        filter: 'number',
+        filterValueGetter: (item) => item.rate,
+        render: (item) => (
+          <div style={NUM_CELL_STYLE}>
+            <span>{fmtRate(item.rate)}</span>
+            {(item.changeCount ?? 0) > 0 && (
+              <span
+                data-warning-rate-discount={item.projectId}
+                style={{ display: 'block', fontSize: 11, color: 'var(--muted-foreground)' }}
+              >
+                {item.baseRate != null ? `${fmtRate(item.baseRate)} ` : ''}×{item.changeFactor ?? 0.9}^{item.changeCount}（变更 {item.changeCount} 次）
+              </span>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'warningLevel',
+        label: '预警等级',
+        width: 104,
+        minWidth: 92,
+        filter: 'text',
+        filterValueGetter: (item) => (item.warningLevel !== 'none' ? WARNING_META[item.warningLevel].label : ''),
+        render: (item) => {
+          const meta = item.warningLevel !== 'none' ? WARNING_META[item.warningLevel] : null;
+          return meta ? <StatusPill tone={meta.tone}>{meta.label}</StatusPill> : '—';
+        },
+      },
+      {
+        key: 'currentReview',
+        label: '当前评审',
+        minWidth: 110,
+        filter: 'text',
+        filterValueGetter: (item) => item.currentReview || '',
+        render: (item) => item.currentReview || '—',
+      },
+      {
+        key: 'overdueDays',
+        label: '逾期天数',
+        align: 'right',
+        width: 92,
+        minWidth: 80,
+        filter: 'number',
+        filterValueGetter: (item) => item.overdueDays,
+        render: (item) => <span style={NUM_CELL_STYLE}>{item.overdueDays}</span>,
+      },
+      {
+        key: 'projectManager',
+        label: '项目经理',
+        minWidth: 100,
+        filter: 'text',
+        filterValueGetter: (item) => item.projectManager || '',
+        render: (item) => item.projectManager || '—',
+      },
+    ],
+    [],
+  );
+
+  const criticalLimit = thresholds?.criticalIssueStayDays ?? 3;
+  const majorLimit = thresholds?.majorIssueStayDays ?? 7;
+
+  const topStayColumns = useMemo<readonly CollectionColumnOption<TopStayIssue>[]>(
+    () => [
+      {
+        key: 'issueCode',
+        label: '问题编号',
+        primary: true,
+        minWidth: 130,
+        filter: 'text',
+        filterValueGetter: (item) => item.issueCode,
+        render: (item) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{item.issueCode}</span>,
+      },
+      {
+        key: 'projectId',
+        label: '所属项目',
+        minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (item) => item.projectId,
+        render: (item) => item.projectId,
+      },
+      {
+        key: 'severity',
+        label: '严重度',
+        width: 88,
+        minWidth: 78,
+        filter: 'text',
+        filterValueGetter: (item) => item.severity,
+        render: (item) => (
+          <StatusPill tone={item.severity === 'S0' ? 'danger' : 'warn'}>{item.severity}</StatusPill>
+        ),
+      },
+      {
+        key: 'status',
+        label: '当前状态',
+        width: 100,
+        minWidth: 88,
+        filter: 'text',
+        filterValueGetter: (item) => ISSUE_STATUS_LABELS[item.status] ?? item.status,
+        render: (item) => ISSUE_STATUS_LABELS[item.status] ?? item.status,
+      },
+      {
+        key: 'stayDays',
+        label: '停留天数',
+        align: 'right',
+        width: 96,
+        minWidth: 84,
+        filter: 'number',
+        filterValueGetter: (item) => item.stayDays,
+        render: (item) => <span style={NUM_CELL_STYLE}>{item.stayDays}</span>,
+      },
+      {
+        key: 'escalation',
+        label: '升级预警',
+        minWidth: 126,
+        filter: 'text',
+        filterValueGetter: (item) => `超阈值 ≥${item.severity === 'S0' ? criticalLimit : majorLimit}天`,
+        render: (item) => {
+          const limit = item.severity === 'S0' ? criticalLimit : majorLimit;
+          return <StatusPill tone="danger">超阈值 ≥{limit}天</StatusPill>;
+        },
+      },
+    ],
+    [criticalLimit, majorLimit],
+  );
+
   return (
     <section className="sw-page rd-ipd-page" data-testid="rd-dashboard-page">
       <WorkbenchPageHeader
@@ -252,9 +492,9 @@ export function RdDashboardPage({
           <Skeleton />
         </div>
       ) : overview && !errorMsg ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* 1. 项目概况 */}
-          <div style={CARD_STYLE} data-testid="rd-dashboard-key-projects">
+          <div style={FIRST_SECTION_STYLE} data-testid="rd-dashboard-key-projects">
             <div style={CARD_HEADER_STYLE}>
               <h2 style={SECTION_TITLE_STYLE}>项目概况</h2>
               <div role="group" aria-label="项目范围" style={TAB_BAR_STYLE}>
@@ -306,7 +546,7 @@ export function RdDashboardPage({
           </div>
 
           {/* 2. 计划完成率 */}
-          <div style={CARD_STYLE} data-testid="rd-dashboard-plan-completion">
+          <div style={SECTION_STYLE} data-testid="rd-dashboard-plan-completion">
             <div style={CARD_HEADER_STYLE}>
               <h2 style={SECTION_TITLE_STYLE}>计划完成率</h2>
               <span data-testid="rd-dashboard-rule-hint" style={HINT_STYLE}>{ruleHint}</span>
@@ -323,68 +563,25 @@ export function RdDashboardPage({
                 </div>
               ))}
             </div>
-            <Table aria-label="计划完成率最低项目">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>项目名称</TableHead>
-                  <TableHead>产品线</TableHead>
-                  <TableHead>项目等级</TableHead>
-                  <TableHead style={NUM_CELL_STYLE}>计划完成率</TableHead>
-                  <TableHead>主拖期评审节点</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {overview.planCompletion.lowestProjects.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                      暂无符合口径的计划完成率记录
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  overview.planCompletion.lowestProjects.map((item) => (
-                    <TableRow key={item.projectId}>
-                      <TableCell>
-                        {onOpenProject ? (
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            style={{ padding: 0, height: 'auto' }}
-                            onClick={() => onOpenProject(item.projectId)}
-                          >
-                            {item.projectName || item.projectId}
-                          </Button>
-                        ) : (
-                          item.projectName || item.projectId
-                        )}
-                      </TableCell>
-                      <TableCell>{item.productLine || '—'}</TableCell>
-                      <TableCell>{item.projectGradeLabel}</TableCell>
-                      <TableCell style={NUM_CELL_STYLE}>
-                        <span>{fmtRate(item.rate)}</span>
-                        {(item.changeCount ?? 0) > 0 && (
-                          <span
-                            data-plan-rate-discount={item.projectId}
-                            style={{ display: 'block', fontSize: 11, color: 'var(--muted-foreground)' }}
-                          >
-                            {item.baseRate != null ? `${fmtRate(item.baseRate)} ` : ''}×{item.changeFactor ?? 0.9}^{item.changeCount}（变更 {item.changeCount} 次）
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {item.mainDelayedReview
-                          ? `${item.mainDelayedReview.label}（逾期 ${item.mainDelayedReview.overdueDays} 天）`
-                          : '无'}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+            <CollectionView<RdDashboardPlanProject>
+              label="计划完成率最低项目"
+              manual
+              items={overview.planCompletion.lowestProjects}
+              getItemId={getPlanProjectId}
+              totalCount={overview.planCompletion.lowestProjects.length}
+              columns={lowestProjectColumns}
+              modes={LIST_ONLY_MODES}
+              defaultDisplayMode="list"
+              tableEngine="grid"
+              density="compact"
+              exportable={LOWEST_EXPORTABLE}
+              onActiveIdChange={handleOpenProjectId}
+              emptyTitle="暂无符合口径的计划完成率记录"
+            />
           </div>
 
           {/* 3. 预警项目 */}
-          <div style={CARD_STYLE} data-testid="rd-dashboard-warnings">
+          <div style={SECTION_STYLE} data-testid="rd-dashboard-warnings">
             <div style={CARD_HEADER_STYLE}>
               <h2 style={SECTION_TITLE_STYLE}>预警项目</h2>
               <div role="tablist" aria-label="预警等级筛选" style={TAB_BAR_STYLE}>
@@ -411,75 +608,25 @@ export function RdDashboardPage({
                 ))}
               </div>
             </div>
-            <Table aria-label="预警项目清单">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>项目</TableHead>
-                  <TableHead>产品线</TableHead>
-                  <TableHead>项目等级</TableHead>
-                  <TableHead style={NUM_CELL_STYLE}>计划完成率</TableHead>
-                  <TableHead>预警等级</TableHead>
-                  <TableHead>当前评审</TableHead>
-                  <TableHead style={NUM_CELL_STYLE}>逾期天数</TableHead>
-                  <TableHead>项目经理</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredWarnings.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                      当前筛选下暂无预警项目
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredWarnings.map((item) => {
-                    const meta = item.warningLevel !== 'none' ? WARNING_META[item.warningLevel] : null;
-                    return (
-                      <TableRow key={item.projectId} data-warning-project={item.projectId}>
-                        <TableCell>
-                          {onOpenProject ? (
-                            <Button
-                              type="button"
-                              variant="link"
-                              size="sm"
-                              style={{ padding: 0, height: 'auto' }}
-                              onClick={() => onOpenProject(item.projectId)}
-                            >
-                              {item.projectName || item.projectId}
-                            </Button>
-                          ) : (
-                            item.projectName || item.projectId
-                          )}
-                        </TableCell>
-                        <TableCell>{item.productLine || '—'}</TableCell>
-                        <TableCell>{item.projectGradeLabel}</TableCell>
-                        <TableCell style={NUM_CELL_STYLE}>
-                          <span>{fmtRate(item.rate)}</span>
-                          {(item.changeCount ?? 0) > 0 && (
-                            <span
-                              data-warning-rate-discount={item.projectId}
-                              style={{ display: 'block', fontSize: 11, color: 'var(--muted-foreground)' }}
-                            >
-                              {item.baseRate != null ? `${fmtRate(item.baseRate)} ` : ''}×{item.changeFactor ?? 0.9}^{item.changeCount}（变更 {item.changeCount} 次）
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {meta ? <StatusPill tone={meta.tone}>{meta.label}</StatusPill> : '—'}
-                        </TableCell>
-                        <TableCell>{item.currentReview || '—'}</TableCell>
-                        <TableCell style={NUM_CELL_STYLE}>{item.overdueDays}</TableCell>
-                        <TableCell>{item.projectManager || '—'}</TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
+            <CollectionView<RdDashboardPlanProject>
+              label="预警项目清单"
+              manual
+              items={filteredWarnings}
+              getItemId={getPlanProjectId}
+              totalCount={filteredWarnings.length}
+              columns={warningProjectColumns}
+              modes={LIST_ONLY_MODES}
+              defaultDisplayMode="list"
+              tableEngine="grid"
+              density="compact"
+              exportable={WARNINGS_EXPORTABLE}
+              onActiveIdChange={handleOpenProjectId}
+              emptyTitle="当前筛选下暂无预警项目"
+            />
           </div>
 
           {/* 4. 问题关闭率与滞留排行 */}
-          <div style={CARD_STYLE} data-testid="rd-dashboard-issues">
+          <div style={SECTION_STYLE} data-testid="rd-dashboard-issues">
             <h2 style={SECTION_TITLE_STYLE}>问题关闭率与滞留排行</h2>
             <div style={KPI_GRID_STYLE}>
               {[
@@ -494,48 +641,20 @@ export function RdDashboardPage({
                 </div>
               ))}
             </div>
-            <Table aria-label="超阈值滞留问题排行">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>问题编号</TableHead>
-                  <TableHead>所属项目</TableHead>
-                  <TableHead>严重度</TableHead>
-                  <TableHead>当前状态</TableHead>
-                  <TableHead style={NUM_CELL_STYLE}>停留天数</TableHead>
-                  <TableHead>升级预警</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {overview.issues.topStays.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} style={{ color: 'var(--muted-foreground)', textAlign: 'center' }}>
-                      暂无超阈值滞留的致命或严重问题
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  overview.issues.topStays.map((item) => {
-                    const limit =
-                      item.severity === 'S0'
-                        ? (thresholds?.criticalIssueStayDays ?? 3)
-                        : (thresholds?.majorIssueStayDays ?? 7);
-                    return (
-                      <TableRow key={`${item.projectId}:${item.issueCode}`}>
-                        <TableCell style={{ fontVariantNumeric: 'tabular-nums' }}>{item.issueCode}</TableCell>
-                        <TableCell>{item.projectId}</TableCell>
-                        <TableCell>
-                          <StatusPill tone={item.severity === 'S0' ? 'danger' : 'warn'}>{item.severity}</StatusPill>
-                        </TableCell>
-                        <TableCell>{ISSUE_STATUS_LABELS[item.status] ?? item.status}</TableCell>
-                        <TableCell style={NUM_CELL_STYLE}>{item.stayDays}</TableCell>
-                        <TableCell>
-                          <StatusPill tone="danger">超阈值 ≥{limit}天</StatusPill>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
+            <CollectionView<TopStayIssue>
+              label="超阈值滞留问题排行"
+              manual
+              items={overview.issues.topStays}
+              getItemId={getTopStayId}
+              totalCount={overview.issues.topStays.length}
+              columns={topStayColumns}
+              modes={LIST_ONLY_MODES}
+              defaultDisplayMode="list"
+              tableEngine="grid"
+              density="compact"
+              exportable={ISSUES_EXPORTABLE}
+              emptyTitle="暂无超阈值滞留的致命或严重问题"
+            />
           </div>
         </div>
       ) : null}
