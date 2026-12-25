@@ -1,4 +1,5 @@
 import type { ProductWorkbenchActor } from '../../product-workbench/errors';
+import type { NotificationApp } from '../../ipd/formal-review-materials';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
 import { appendMcpAuditLog } from '../key-service';
@@ -70,19 +71,19 @@ export function bindModel(db: Database, table: string, transaction: unknown): Da
 export function writeTool<T>(
   meta: Metadata & Required<Pick<McpToolDefinition, 'invalidateNamespaces'>>,
   schema: z.ZodType<T>,
-  run: (db: Database, args: T, auth: McpAuthenticatedContext, tx: unknown) =>
+  run: (db: Database, args: T, auth: McpAuthenticatedContext, tx: unknown, app?: NotificationApp) =>
     Promise<{ data: unknown; targetId: string; onCommit?: () => Promise<unknown> | void; onRollback?: () => Promise<unknown> | void }>,
 ): McpToolDefinition {
   return {
     ...meta, actionKind: 'write', accessTier: 'write', inputSchema: inputSchema(schema),
-    async execute(db, args, auth, signal) {
+    async execute(db, args, auth, signal, app) {
       const input = validate(schema, args);
       const start = Date.now();
       let onCommit: (() => Promise<unknown> | void) | undefined;
       let onRollback: (() => Promise<unknown> | void) | undefined;
       try {
         const out = await db.sequelize.transaction(async (tx: unknown) => {
-          const { onCommit: commitHook, onRollback: rollbackHook, ...result } = await run(db, input, auth, tx);
+          const { onCommit: commitHook, onRollback: rollbackHook, ...result } = await run(db, input, auth, tx, app);
           onCommit = commitHook;
           onRollback = rollbackHook;
           signal.throwIfAborted();

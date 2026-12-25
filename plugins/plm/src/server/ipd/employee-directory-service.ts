@@ -175,13 +175,13 @@ async function accountLookup(db: Database, transaction?: unknown) {
   const model = db.getCollection?.('users')?.model;
   const users: Record<string, unknown>[] = model
     ? (await model.findAll({ attributes: accountAttributes(model, 'nickname'), transaction })).map(toPlainRow) : [];
-  const enabled = new Set<string>();
+  const enabled = new Map<string, string | null>();
   const idByName = new Map<string, string | null>();
   for (const user of users) {
     const id = accountId.safeParse(user.id);
     if (!id.success || !isEnabledAccount(user)) continue;
-    enabled.add(id.data);
     const name = sanitizeEmployeeDisplayName(user.nickname);
+    enabled.set(id.data, name);
     if (name) idByName.set(name, idByName.has(name) ? null : id.data);
   }
 
@@ -214,7 +214,12 @@ async function accountLookup(db: Database, transaction?: unknown) {
   for (const m of members) {
     if (m.memberKey) byMemberKey.set(m.memberKey, m);
   }
-  return { unlinked, resolve, byMemberKey };
+  const inactive = new Set(members.filter(m => !m.active).map(m => m.linkedUserId));
+  const activeId = (value: unknown) => {
+    const id = accountId.safeParse(value);
+    return id.success && enabled.has(id.data) && !inactive.has(id.data) ? id.data : null;
+  };
+  return { unlinked, resolve, byMemberKey, activeId, nickname: (id: string) => enabled.get(id) };
 }
 
 export async function readAccountLookup(db: Database, transaction?: unknown) {

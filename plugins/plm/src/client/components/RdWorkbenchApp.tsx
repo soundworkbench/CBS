@@ -290,7 +290,11 @@ function RdWorkbenchView({
       if (nav === 'tasks' || nav === 'issues' || nav === 'tests') setIpdOpsProjectId(routeQuery.projectId);
     }
     if (nav === 'projects' && routeQuery.node) setSelectedFlowNodeKey(routeQuery.node);
-  }, [nav, routeQuery]);
+    if (nav === 'projects' && projectDetailId && routeQuery.reviewPackage?.includes('|')) {
+      setProjectId(projectDetailId);
+      setSheet({ type: 'pkg', projectId: projectDetailId, pkgId: routeQuery.reviewPackage, focusKey: null });
+    }
+  }, [nav, routeQuery, projectDetailId]);
 
   const handleCloseMobileNav = useCallback(() => setMobileNavOpen(false), [setMobileNavOpen]);
 
@@ -646,7 +650,7 @@ function RdWorkbenchView({
                       ? 'plan'
                       : routeQuery.tab) as ProjectDetailTabAlias | undefined
                   }
-                  initialNodeKey={detailTarget?.id === projectDetailId ? detailTarget.nodeKey : undefined}
+                  initialNodeKey={detailTarget?.id === projectDetailId ? detailTarget.nodeKey : routeQuery.nodeKey}
                   initialAi={detailTarget?.id === projectDetailId && detailTarget.ai}
                   onBack={() => {
                     setDetailTarget(undefined);

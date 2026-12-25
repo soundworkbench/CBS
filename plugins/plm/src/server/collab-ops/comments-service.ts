@@ -1,3 +1,5 @@
+import type { NotificationApp } from '../ipd/formal-review-materials';
+import { createReviewComment } from './review-comment';
 import { canPlmAction } from '../rbac-policy';
 import { createHash } from 'node:crypto';
 import { parseReviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
@@ -188,13 +190,14 @@ export function commentStorageKey(type: CollabEntityType, id: string, projectId?
 async function assertReviewProjectWritable(db: Database, projectId: string, transaction?: unknown) {
   const project = await requireCollabCollection(db, 'rd_projects').model.findOne({
     where: { work_item_id: projectId },
-    attributes: ['source'],
     ...buildLockTxOpts(transaction),
   });
   if (!project) throw new CollabOpsError('PROJECT_NOT_FOUND', 404, '未找到所属项目');
-  if (toPlainRow(project).source !== 'native') {
+  const row = toPlainRow(project);
+  if (row.source !== 'native') {
     throw new CollabOpsError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能发表或撤回节点评论');
   }
+  return row;
 }
 
 export async function listComments(
@@ -246,7 +249,7 @@ export async function createComment(
   db: Database,
   rawInput: unknown,
   actor: CollabActor,
-  options: FeishuDispatchOptions & { baseUrl?: string } = {},
+  options: FeishuDispatchOptions & { baseUrl?: string; app?: NotificationApp } = {},
 ): Promise<CommentCreateResponse> {
   if (!actor.userId) {
     throw new CollabOpsError('UNAUTHORIZED', 401, '请先登录后再发表评论');
@@ -278,7 +281,6 @@ export async function createComment(
   const storageKey = commentStorageKey(input.entityType, input.entityId, input.projectId);
   if (input.entityType === 'review_node') {
     if (!input.projectId) throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目');
-    await assertReviewProjectWritable(db, input.projectId);
   }
 
   // Reject PII in raw input before sanitization so email/phone inside tags cannot bypass audit
@@ -298,7 +300,9 @@ export async function createComment(
   assertNoContactPii(cleanBody, '评论内容');
 
   const safeAuthorName = resolveSafeAuthorName({ nickname: actor.name }, actor.userId);
-  const mentions = normalizeAndDedupeMentions(input.mentions, cleanBody);
+  const mentions = normalizeAndDedupeMentions(input.entityType === 'review_node'
+    ? input.mentions.map(({ userId, displayName }) => ({ userId, displayName }))
+    : input.mentions, cleanBody);
 
   const col = requireCollabCollection(db, 'rd_comments');
 
@@ -321,11 +325,27 @@ export async function createComment(
   }
 
   const now = options.now ?? new Date();
+  if (input.entityType === 'review_node' && input.projectId) {
+    const projectId = input.projectId;
+    const [, nodeKey] = parseReviewNodeCommentId(input.entityId)!;
+    const { row, onCommit } = await runInTransaction(db, async transaction => {
+      const project = await assertReviewProjectWritable(db, projectId, transaction);
+      return createReviewComment(db, {
+        project, nodeKey, storageKey, parentId: input.parentCommentId, authorId: toDbUserId(actor.userId),
+        fallbackName: safeAuthorName, body: cleanBody, mentions, now, app: options.app, dryRun: input.dryRun,
+      }, transaction);
+    });
+    onCommit();
+    return {
+      comment: { ...mapCommentRow(row), entityId: input.entityId },
+      dispatches: [], policySnapshot: toPolicySnapshot(readFeishuGuardPolicy(options.env)),
+    };
+  }
+
   const created = await col.model.create({
     entity_type: input.entityType,
     entity_id: storageKey,
-    // Long node keys are hashed, so their project cannot be recovered from entity_id.
-    project_id: input.entityType === 'review_node' ? input.projectId : null,
+    project_id: null,
     parent_comment_id: input.parentCommentId ?? null,
     body: cleanBody,
     mentions_json: mentions,

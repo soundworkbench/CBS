@@ -63,6 +63,14 @@ export function computeWorkflowSummary(wf: WorkflowData): RdProject['ws'] {
   };
 }
 
+export function snapshotNode(rawRow: Record<string, any>): WorkflowNode {
+  const node = nodeRowToWorkflowNode(rawRow);
+  if (node.k === 'node_1_13') node.st = '立项';
+  node.n = currentReviewName(node.k, node.n);
+  node.pk = currentReviewName(node.k, node.pk);
+  return node;
+}
+
 function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
   const rawJson = rawRow.raw_json as Partial<WorkflowNode> & Record<string, any> | null | undefined;
   const status = workflowStatus(String(rawRow.status || rawJson?.s || '').trim());
@@ -448,10 +456,7 @@ export async function buildSnapshotFromDb(
     if (plain.is_tailored_out === true || plain.archived === true) continue;
     const pid = String(plain.project_work_item_id);
     const list = nodesByProj.get(pid) ?? [];
-    const node = nodeRowToWorkflowNode(plain);
-    if (node.k === 'node_1_13') node.st = '立项';
-    node.n = currentReviewName(node.k, node.n);
-    node.pk = currentReviewName(node.k, node.pk);
+    const node = snapshotNode(plain);
     applyEvidence?.(pid, node, plain);
     if (approvals?.size) {
       // Writeback uses project::node or the row ID. Older review flows used : and /.

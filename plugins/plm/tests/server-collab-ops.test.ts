@@ -1,3 +1,6 @@
+import { notificationBindings, type NotificationInput } from '../../workbench-shell/src/shared/server-registry';
+import { notification } from '../../workbench-shell/src/shared/notifications';
+import { readInitialRoute } from '../src/client/components/workbenchRoutes';
 import { reviewNodeCommentId } from '../src/shared/collab-ops/reviewNode';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { engineeringNotes } from './fixtures/engineering-notes';
@@ -128,6 +131,7 @@ function createInMemoryCollabDb(options: {
   registerCollabOpsCollections(db);
   for (const extra of [
     'rd_projects',
+    'rd_workbox_audit_logs',
     'rd_tasks',
     'rd_ipd_tasks',
     'rd_issues',
@@ -370,6 +374,93 @@ describe('P0 Night-Mode Anti-Disturbance Feishu Dispatch Guard', () => {
     expect(forcedDryRun.deliveryMode).toBe('dry_run');
     expect(forcedDryRun.sent).toBe(false);
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Web stage review discussion notifications', () => {
+  function setup() {
+    const db = createInMemoryCollabDb({ withRolesUsers: true });
+    const app = { resourceManager: {} };
+    const sent: NotificationInput[] = [];
+    const send = vi.fn(async (message: NotificationInput) => {
+      sent.push(notification.parse(message));
+      return { id: 'dispatch', status: 'suppressed' as const, retryCount: 0 };
+    });
+    notificationBindings(app).service = { send } as any;
+    db.collection({ name: 'users' });
+    db._rows('users').push({ id: 1, nickname: '成员甲' }, { id: 2, nickname: '成员乙' },
+      { id: 3, nickname: '成员丙' }, { id: 4, nickname: '成员丁' }, { id: 5, nickname: '成员丙', disabled: true });
+    db._rows('rolesUsers').push({ userId: 1, roleName: 'rd_member' });
+    const project = { work_item_id: 'PA', name: '测试项目甲', source: 'native', lpdt_role_code: '成员丙' };
+    const node = { project_work_item_id: 'PA', node_key: 'gate', name: '样机评审', node_type: 'gate',
+      owner_name: '成员乙、成员甲', stage_label: '验证' };
+    db._rows('rd_projects').push(project);
+    db._rows('rd_workflow_nodes').push(node, { ...node, project_work_item_id: 'PB', owner_name: '成员丁' });
+    const actions = createCollabOpsActions(db);
+    async function post(body: string, extra = {}, key = 'gate') {
+      const ctx = Object.assign(makeActionCtx({ db, user: { id: 1 }, body: {
+        entityType: 'review_node', projectId: 'PA', entityId: reviewNodeCommentId('PA', key),
+        entityTitle: '客户端标题', body, ...extra,
+      } }), { app });
+      await actions.commentsCreate(ctx as any, async () => {});
+      expect(ctx.status).toBe(201);
+      return ctx.body.data.comment;
+    }
+    return { db, sent, post, project, node };
+  }
+
+  it('resolves active, unique nicknames for unlinked owners and managers and opens the scoped thread', async () => {
+    const { db, post, sent, project } = setup();
+    db.sequelize.getDialect = () => 'postgres';
+    db.sequelize.query.mockImplementation(async (sql: string) => sql.includes('to_regclass')
+      ? [[{ directory: 'rd_org_directory_members' }]] : [[
+        { displayName: '成员乙', linkedUserId: null, active: true },
+        { displayName: '成员丙', linkedUserId: null, active: true },
+      ]]);
+    const comment = await post('建议复测' + '测'.repeat(500) + '尾标');
+    expect(sent.map(m => m.recipientUserId)).toEqual(['2', '3']);
+    expect(new Set(sent.map(m => m.dedupeKey)).size).toBe(2);
+    const message = sent[0]!;
+    expect(message).toMatchObject({ domain: 'rd', channel: 'feishu', eventType: 'mention' });
+    for (const part of ['测试项目甲', '验证', '样机评审', '成员甲', '建议复测', '…']) expect(message.summary).toContain(part);
+    expect(message.summary).not.toMatch(/尾标|客户端标题/);
+    const [pathname, search] = message.actionUrl!.split('?');
+    expect(readInitialRoute(undefined, { pathname, search, hash: '' })).toMatchObject({
+      projectDetailId: 'PA', queryParams: { nodeKey: 'gate', commentId: String(comment.id) },
+    });
+    project.lpdt_role_code = '成员乙';
+    await post('再次复测');
+    expect(sent.map(m => m.recipientUserId)).toEqual(['2', '3', '2']);
+    expect(sent[2].dedupeKey).not.toBe(message.dedupeKey);
+  });
+
+  it('targets only structured and text mentions, ignoring client channel ids and excluding the author', async () => {
+    const { sent, post, db } = setup();
+    await post('@成员甲 @成员丁 请核验', { mentions: [{ userId: 4, displayName: '成员丁', feishuOpenId: 'untrusted' }] });
+    await post('@成员丁 请复查');
+    expect(sent.map(m => m.recipientUserId)).toEqual(['4', '4']);
+    expect(JSON.stringify(db._rows('rd_comments'))).not.toContain('untrusted');
+    expect(db._rows('rd_escalation_logs')).toHaveLength(0);
+  });
+
+  it('audits self-only, ambiguous, disabled and preview cases without broadening the audience', async () => {
+    const { db, post, sent } = setup();
+    db._rows('users').push({ id: 6, nickname: '成员丁' }, { id: 7, nickname: '成员戊', active: false });
+    await post('@成员甲 @成员丁 @成员戊 请核验');
+    await post('预演', { dryRun: true });
+    expect(sent).toEqual([]);
+    expect(db._rows('rd_workbox_audit_logs').map((r: any) => r.detail_json)).toMatchObject([
+      { status: 'skipped', reason: 'no_recipient', recipientCount: 0 },
+      { status: 'skipped', reason: 'dry_run', recipientCount: 2 },
+    ]);
+  });
+
+  it('keeps the original flow package thread and its own project owners', async () => {
+    const { post, sent } = setup();
+    const key = '验证|gate|样机评审';
+    await post('活动包复核', {}, key);
+    expect(sent.map(m => m.recipientUserId)).toEqual(['2', '3']);
+    expect(sent[0].actionUrl).toContain('reviewPackage=' + encodeURIComponent(key));
   });
 });
 

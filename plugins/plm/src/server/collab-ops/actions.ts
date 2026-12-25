@@ -230,7 +230,7 @@ export function createCollabOpsActions(
       try {
         const actor = await resolveTrustedCollabActor(ctx, db);
         const body = getRequestBody(ctx);
-        const result = await createComment(db, body, actor, options);
+        const result = await createComment(db, body, actor, { ...options, app: ctx.app });
         sendJson(ctx, result, 201);
       } catch (err) {
         handleCollabOpsActionError(ctx, err);

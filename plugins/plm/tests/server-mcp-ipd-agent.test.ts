@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { LocalAttachmentStorage } from '../../workbench-shell/src/server/attachment-storage';
 import { describe, expect, it, vi } from 'vitest';
 import { activeRoleScope, resolveGrantedRoles } from '../../workbench-shell/src/server/roles';
-import { attachmentBindings, type AttachmentMetadata } from '../../workbench-shell/src/shared/server-registry';
+import { rdWorkboxAuditLogsCollection } from '../src/server/workbox/collections';
+import { attachmentBindings, notificationBindings, type NotificationInput, type AttachmentMetadata } from '../../workbench-shell/src/shared/server-registry';
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import { IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
 import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
@@ -58,7 +59,7 @@ function actor(roles: string[]) {
 
 async function setup() {
   const db = createSchemaEnforcingMockDb();
-  for (const def of [rdMcpAuditLogsCollection, rdCommentsCollection, bomHeaders, bomRows, cadFiles, ecns, parts, sapJobs,
+  for (const def of [rdMcpAuditLogsCollection, rdCommentsCollection, rdWorkboxAuditLogsCollection, bomHeaders, bomRows, cadFiles, ecns, parts, sapJobs,
     ...DRAFT_EBOM_COLLECTIONS, rdIpdIssuesCollection, rdIpdRequirementsCollection, rdIpdRisksCollection, ...TEST_MGMT_COLLECTIONS]) db.collection(def);
   const model = (name: string) => db.getCollection(name).model;
   for (const project of ['A', 'B']) {
@@ -1274,6 +1275,53 @@ describe('IPD 节点 MCP', () => {
     } finally {
       unregister();
     }
+  });
+
+  it('routes AI reviews after commit and shows the caller nickname only in the Web thread', async () => {
+    const { db, rows, call, model } = await setup();
+    db.collection({ name: 'users', fields: [{ type: 'string', name: 'nickname' }] });
+    await model('users').bulkCreate([{ id: 7, nickname: '评审甲' }, { id: 8, nickname: '评审乙' },
+      { id: 9, nickname: '评审丙' }, { id: 10, nickname: '评审丁' }]);
+    const project = rows('rd_projects')[0]!;
+    project.lpdt_role_code = '评审丙';
+    Object.assign(rows('rd_workflow_nodes')[0]!, { name: '原型评审', stage_label: '开发', owner_name: '评审乙、评审甲' });
+    const app = { resourceManager: {} };
+    const sent: NotificationInput[] = [];
+    notificationBindings(app).service = { send: async (message: NotificationInput) => {
+      sent.push(message);
+      return { id: 'delivery', status: 'sent', retryCount: 0 };
+    } } as any;
+    const tool = getMcpToolByName('ipd_node_comment_create')!;
+    const database = db as unknown as Database;
+    const post = (body: string) => tool.execute(database, { ...node, body }, actor(agent), new AbortController().signal, app);
+    const first = await post('请补充试验数据');
+    expect(sent.map(m => m.recipientUserId)).toEqual(['8', '9']);
+    expect(sent[0]).toMatchObject({ channel: 'feishu', eventType: 'mention',
+      actionUrl: '/plm/ipd/projects/A?nodeKey=start&commentId=' + first.targetId });
+    for (const part of ['项目A', '开发', '原型评审', '评审甲', '[AI 评审意见] 请补充试验数据']) {
+      expect(sent[0].summary).toContain(part);
+    }
+    const ctx = { state: { currentUser: { id: 7 } }, request: { query: {
+      entityType: 'review_node', entityId: JSON.stringify(['A', 'start']),
+    } }, body: undefined };
+    await createCollabOpsActions(database).commentsList(ctx as any, async () => {});
+    expect(ctx.body).toMatchObject({ data: { items: [{ authorName: '评审甲' }] } });
+    expect(JSON.stringify(first.data)).not.toContain('评审甲');
+    expect(JSON.stringify(await call('ipd_node_comments_list', node, agent))).not.toContain('评审甲');
+
+    await post('@评审丁 @评审甲 @评审丁 请复核');
+    expect(sent.map(m => m.recipientUserId)).toEqual(['8', '9', '10']);
+    project.lpdt_role_code = '评审乙';
+    await post('[AI 评审意见] 已复核');
+    expect(sent.map(m => m.recipientUserId)).toEqual(['8', '9', '10', '8']);
+    await post('@评审甲 自查');
+    expect(rows('rd_workbox_audit_logs').at(-1)?.detail_json).toMatchObject({ status: 'skipped', reason: 'no_recipient' });
+
+    vi.spyOn(model('rd_mcp_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit rollback'));
+    await expect(post('回滚验证')).rejects.toThrow();
+    expect(rows('rd_comments')).toHaveLength(4);
+    expect(rows('rd_workbox_audit_logs')).toHaveLength(4);
+    expect(sent).toHaveLength(4);
   });
 
   it('refreshes the cached drawer and MCP thread immediately after a review comment is committed', async () => {

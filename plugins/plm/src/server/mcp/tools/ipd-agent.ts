@@ -14,6 +14,7 @@ import { appendMcpAuditLog } from '../key-service';
 import { scanZeroPiiStrict } from '../../pii-guard';
 import { parseSafeBigIntId, redactFreeTextPii, sanitizeAiPrereviewActorName } from '../../ai-prereview/errors';
 import { reviewNodeCommentId } from '../../../shared/collab-ops/reviewNode';
+import { createReviewComment } from '../../collab-ops/review-comment';
 import { commentStorageKey, listComments, normalizeAndDedupeMentions } from '../../collab-ops/comments-service';
 import { sanitizePlainText } from '../../plain-text';
 import { assertReviewEditable, assertUpstreamReviews, latestRound } from '../../ipd/formal-review-state';
@@ -1096,7 +1097,7 @@ export const ipdReviewEventTools = [
     policyAction: 'mcp.review.event',
     targetEntity: commentsTable,
     invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.commentsCreate,
-  }, nodeCommentCreateInput, async (db, { project_id, node_key, body, mention_roles }, auth, transaction) => {
+  }, nodeCommentCreateInput, async (db, { project_id, node_key, body, mention_roles }, auth, transaction, app) => {
     const mentionRoles = mention_roles ?? [];
     const formattedBody = formatReviewCommentBody(body);
     assertZeroPiiPayload({ body: formattedBody, mentionRoles }, '节点协作评论');
@@ -1106,28 +1107,18 @@ export const ipdReviewEventTools = [
     if (project.source !== 'native') {
       throw new McpServiceError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能发表节点评论');
     }
-    await nodeRows(db, project_id, node_key, transaction);
+    const [node] = await nodeRows(db, project_id, node_key, transaction);
 
-    const commentCol = requireCollection(db, commentsTable);
     const authorRole = auth.roles[0] ?? IPD_AGENT_ROLE;
     const authorId = parseSafeBigIntId(auth.userId);
     if (!authorId) throw new McpServiceError('INVALID_AUTHOR', 403, '评论作者身份无效');
     const entityId = reviewNodeCommentId(project_id, node_key);
     const now = new Date();
-    const created = await commentCol.model.create({
-      entity_type: 'review_node',
-      entity_id: commentStorageKey('review_node', entityId, project_id),
-      project_id,
-      parent_comment_id: null,
-      author_user_id: authorId,
-      author_name: sanitizeAiPrereviewActorName(null, auth.roles),
-      mentions_json: normalizeAndDedupeMentions([], formattedBody),
-      body: formattedBody,
-      is_deleted: false,
-      created_at: now,
-      updated_at: now,
-    }, { transaction });
-    const row = toPlainRow(created);
+    const { row, onCommit } = await createReviewComment(db, {
+      project, node, nodeKey: node_key, storageKey: commentStorageKey('review_node', entityId, project_id),
+      authorId, fallbackName: sanitizeAiPrereviewActorName(null, auth.roles),
+      mentions: normalizeAndDedupeMentions([], formattedBody), body: formattedBody, now, app,
+    }, transaction);
 
     const auditCol = db.getCollection?.('rd_node_audit_logs');
     if (auditCol?.model && typeof auditCol.model.create === 'function') {
@@ -1148,7 +1139,7 @@ export const ipdReviewEventTools = [
       }, { transaction });
     }
 
-    return result({
+    const response = result({
       id: row.id,
       comment_id: row.id,
       project_id,
@@ -1160,6 +1151,7 @@ export const ipdReviewEventTools = [
       source_channel: 'mcp',
       created_at: now.toISOString(),
     });
+    return { ...response, onCommit };
   }),
 ];
 
