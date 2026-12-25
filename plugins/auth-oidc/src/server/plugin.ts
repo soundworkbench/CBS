@@ -315,6 +315,9 @@ export function createWorkbenchOidcActions(deps: WorkbenchOidcActionDeps): {
         dynamicAllowlist.entries,
       );
       if (!allowCheck.allowed) {
+        if (allowCheck.code === 'OIDC_DEFAULT_ROLE_INVALID') {
+          logger?.error?.('[workbench-oidc] OIDC_DEFAULT_ROLE_INVALID: unsafe allowlist default_role blocked sign-in');
+        }
         setCookies(ctx, [clearStateCookie, clearTicketCookie]);
         setError(
           ctx,
@@ -326,7 +329,7 @@ export function createWorkbenchOidcActions(deps: WorkbenchOidcActionDeps): {
         return;
       }
 
-      const effectiveDefaultRole = allowCheck.defaultRole || config.defaultRole;
+      const effectiveDefaultRole = allowCheck.defaultRole ?? config.defaultRole;
       const { token, user } = await provisionAndSignNocoBaseUser(
         {
           db: deps.app.db,

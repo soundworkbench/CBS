@@ -39,6 +39,8 @@ export interface OidcTicketCookiePayload {
 export interface VerifiedIdTokenUser {
   sub: string;
   unionId: string;
+  /** A subject fallback is valid for account lookup only, never for notification delivery. */
+  unionIdFromSub?: true;
   name: string;
   email: string | null;
   emailVerified: boolean;
@@ -52,7 +54,8 @@ export interface VerifiedIdTokenUser {
 export interface AllowlistEvaluation {
   allowed: boolean;
   matchedBy?: 'union_id' | 'verified_email';
-  code?: 'ALLOWLIST_EMPTY' | 'NOT_ALLOWLISTED' | 'EMAIL_UNVERIFIED' | 'OIDC_ALLOWLIST_DISABLED';
+  code?: 'ALLOWLIST_EMPTY' | 'NOT_ALLOWLISTED' | 'EMAIL_UNVERIFIED' | 'OIDC_ALLOWLIST_DISABLED'
+    | 'OIDC_DEFAULT_ROLE_INVALID';
   reason?: string;
 }
 
@@ -484,10 +487,8 @@ export async function verifyIdToken(
   }
 
   const sub = claims.sub.trim();
-  const unionId =
-    typeof claims.union_id === 'string' && claims.union_id.trim()
-      ? claims.union_id.trim()
-      : sub;
+  const claimedUnionId = typeof claims.union_id === 'string' ? claims.union_id.trim() : '';
+  const unionId = claimedUnionId || sub;
   const name =
     typeof claims.name === 'string' && claims.name.trim()
       ? claims.name.trim()
@@ -503,6 +504,7 @@ export async function verifyIdToken(
       : null;
 
   const verified: VerifiedIdTokenUser = { sub, unionId, name, email, emailVerified, picture };
+  if (!claimedUnionId) verified.unionIdFromSub = true;
   if (typeof claims.open_id === 'string' && claims.open_id.trim()) {
     verified.openId = claims.open_id.trim();
   }

@@ -1,5 +1,6 @@
 import { createSign, generateKeyPairSync, type KeyObject } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ActionContext, NocoBaseApplication } from '@nocobase/server';
 import {
   DynamicAllowlistReadError,
@@ -104,7 +105,10 @@ function createDynamicMockApp(options?: {
 }) {
   let nextUserId = 200;
   const users: Array<Record<string, unknown>> = [...(options?.existingUsers ?? [])];
-  const roles = new Set(['rd_builder', 'rd_pmo', 'plm_admin', 'doc_control', 'rd_member', 'rd_viewer', 'member']);
+  const roles = new Set([
+    'rd_builder', 'rd_pmo', 'plm_admin', 'doc_control', 'rd_member', 'rd_viewer', 'member',
+    'design_system_viewer', 'ontology_reader', 'qms_viewer', 'crm_global_viewer',
+  ]);
   const rolesUsers: Array<{ userId: number; roleName: string; default?: boolean }> = [
     ...(options?.existingRolesUsers ?? []),
   ];
@@ -385,6 +389,24 @@ describe('OIDC dynamic allowlist evaluation & fallback rules', () => {
     expect(loaded.available).toBe(true);
     expect(loaded.entries).toHaveLength(1);
     expect(loaded.entries[0].defaultRole).toBeNull();
+    expect(evaluateCombinedAllowlist(baseUser, baseUser.unionId, loaded.entries)).toMatchObject({
+      allowed: false, code: 'OIDC_DEFAULT_ROLE_INVALID',
+    });
+  });
+
+  it('blocks overlapping unsafe rules only for the identities they match', () => {
+    const exact: DynamicAllowlistEntry = {
+      identifierType: 'email', identifierValue: baseUser.email!, defaultRole: 'rd_viewer', status: 'active',
+    };
+    const department: DynamicAllowlistEntry = {
+      identifierType: 'department', identifierValue: baseUser.department!, defaultRole: 'admin', status: 'active',
+    };
+    expect(evaluateCombinedAllowlist(baseUser, '', [exact, department])).toMatchObject({
+      allowed: false, code: 'OIDC_DEFAULT_ROLE_INVALID',
+    });
+    expect(evaluateCombinedAllowlist({ ...baseUser, department: null }, '', [exact, department])).toMatchObject({
+      allowed: true, defaultRole: 'rd_viewer',
+    });
   });
 });
 
@@ -458,6 +480,154 @@ describe('OIDC login/callback/status end-to-end with dynamic allowlist', () => {
     await actions.callback(req.ctx, async () => {});
     return { req, actions };
   }
+
+  const claims = {
+    sub: 'subject_01', union_id: 'on_trial_01', email: 'env_user@example.com', email_verified: true,
+  };
+
+  it.each(['admin', ' ROOT ', 'unknown_role', '  ', 42])(
+    'denies invalid default_role %j before provisioning even with static access and rd_member fallback',
+    async (default_role) => {
+      const { app, users, rolesUsers } = createDynamicMockApp({
+        allowlistRows: [{ identifier_type: 'email', identifier_value: claims.email, default_role }],
+      });
+      const error = vi.fn();
+      app.logger = { error };
+      const create = vi.spyOn(app.db.getRepository('users')!, 'create');
+      const { req, actions } = await runCallbackWithClaims(app, makeConfig(), claims);
+      expect(req.ctx.status).toBe(403);
+      expect(req.ctx.body).toMatchObject({ error: { code: 'OIDC_DEFAULT_ROLE_INVALID' } });
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('OIDC_DEFAULT_ROLE_INVALID'));
+      expect(create).not.toHaveBeenCalled();
+      expect(users).toEqual([]);
+      expect(rolesUsers).toEqual([]);
+      expect(app.authManager.jwt.sign).not.toHaveBeenCalled();
+      expect(app.db.sequelize!.query).not.toHaveBeenCalled();
+      expect(actions.ticketStore.size()).toBe(0);
+    },
+  );
+
+  it('denies an invalid role on a returning account before signing or syncing identities', async () => {
+    const { app, users } = createDynamicMockApp({
+      existingUsers: [{ id: 55, username: 'legacy', email: claims.email }],
+      allowlistRows: [{ identifierType: 'email', identifierValue: claims.email, defaultRole: 'admin' }],
+    });
+    const { req } = await runCallbackWithClaims(app, makeConfig(), claims);
+    expect(req.ctx.body).toMatchObject({ error: { code: 'OIDC_DEFAULT_ROLE_INVALID' } });
+    expect(users).toHaveLength(1);
+    expect(app.authManager.jwt.sign).not.toHaveBeenCalled();
+    expect(app.db.sequelize!.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['design_system_viewer', 'design_system_viewer'],
+    ['ontology_reader', 'ontology_reader'],
+    ['qms_viewer', 'qms_viewer'],
+    ['crm_global_viewer', 'crm_global_viewer'],
+    ['pmo', 'rd_pmo'],
+    [null, 'rd_member'],
+  ])('provisions only the expected role for default_role %j', async (default_role, expected) => {
+    const { app, users, rolesUsers } = createDynamicMockApp({
+      allowlistRows: [{ identifier_type: 'email', identifier_value: claims.email, default_role }],
+    });
+    const { req } = await runCallbackWithClaims(app, makeConfig(), claims);
+    expect(req.ctx.status).toBe(302);
+    expect(users).toHaveLength(1);
+    expect(rolesUsers).toEqual([{ userId: users[0].id, roleName: expected, default: true }]);
+  });
+
+  it('never provisions a privileged environment default', async () => {
+    const { app, users, rolesUsers } = createDynamicMockApp();
+    const { req } = await runCallbackWithClaims(app, makeConfig({ defaultRole: 'root' }), claims);
+    expect(req.ctx.body).toMatchObject({ error: { code: 'OIDC_DEFAULT_ROLE_INVALID' } });
+    expect(users).toEqual([]);
+    expect(rolesUsers).toEqual([]);
+  });
+
+  function identityFixture(app: NocoBaseApplication) {
+    const sql = new DatabaseSync(':memory:');
+    onTestFinished(() => sql.close());
+    sql.exec(`CREATE TABLE sw_user_channel_identities (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel TEXT NOT NULL, external_id_type TEXT NOT NULL,
+      external_id TEXT NOT NULL, source TEXT NOT NULL, updated_at TEXT NOT NULL,
+      UNIQUE (user_id, channel), UNIQUE (channel, external_id_type, external_id)
+    )`);
+    app.db.sequelize!.query = async (statement, options) => {
+      if (!('bind' in options)) throw new Error('Expected bound identity values');
+      const values = Object.fromEntries(options.bind.map((value, index) => ['$' + (index + 1), value]));
+      return sql.prepare(statement).run(values);
+    };
+    const rows = () => sql.prepare('SELECT * FROM sw_user_channel_identities').all();
+    return { sql, rows };
+  }
+
+  it('inserts and refreshes one Feishu identity across successful logins', async () => {
+    const { app, users } = createDynamicMockApp();
+    const { sql, rows } = identityFixture(app);
+    const login = () => runCallbackWithClaims(app, makeConfig(), claims);
+    expect((await login()).req.ctx.status).toBe(302);
+    const expected = {
+      user_id: String(users[0].id), channel: 'feishu', external_id_type: 'union_id',
+      external_id: claims.union_id, source: 'auth_oidc_login', updated_at: expect.any(String),
+    };
+    expect(rows()).toMatchObject([expected]);
+    const id = rows()[0].id;
+    sql.exec("UPDATE sw_user_channel_identities SET external_id_type='open_id', external_id='ou_old', source='legacy'");
+    expect((await login()).req.ctx.status).toBe(302);
+    expect(rows()).toEqual([{ ...expected, id }]);
+    expect(users).toHaveLength(1);
+  });
+
+  it('repairs a missing identity for a legacy account without changing local roles', async () => {
+    const local = { userId: 55, roleName: 'member', default: true };
+    const { app, users, rolesUsers } = createDynamicMockApp({
+      existingUsers: [{ id: 55, username: 'legacy', email: claims.email }],
+      existingRolesUsers: [local],
+    });
+    const { rows } = identityFixture(app);
+    expect((await runCallbackWithClaims(app, makeConfig(), claims)).req.ctx.status).toBe(302);
+    expect(rows()).toMatchObject([{ user_id: '55', external_id: claims.union_id }]);
+    expect(users).toHaveLength(1);
+    expect(rolesUsers).toEqual([local]);
+  });
+
+  it('does not take a union ID already owned by another account', async () => {
+    const { app } = createDynamicMockApp();
+    const error = vi.fn();
+    app.logger = { error };
+    const { sql, rows } = identityFixture(app);
+    sql.prepare(`INSERT INTO sw_user_channel_identities VALUES
+      ('existing', '55', 'feishu', 'union_id', ?, 'legacy', '2026-01-01')`).run(claims.union_id);
+    const before = rows();
+    expect((await runCallbackWithClaims(app, makeConfig(), claims)).req.ctx.status).toBe(302);
+    expect(rows()).toEqual(before);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('sw_user_channel_identities'));
+  });
+
+  it.each([undefined, '  ', 42])('never registers the subject when union_id is %j', async (union_id) => {
+    const { app } = createDynamicMockApp();
+    const { req } = await runCallbackWithClaims(app, makeConfig(), { ...claims, union_id });
+    expect(req.ctx.status).toBe(302);
+    expect(app.db.sequelize!.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['42P01', 'table missing'],
+    ['08006', 'write failed'],
+    ['23505', 'identity conflict'],
+  ])('logs identity write failure %s without leaking data or blocking sign-in', async (code, reason) => {
+    const { app } = createDynamicMockApp();
+    const error = vi.fn();
+    app.logger = { error };
+    vi.mocked(app.db.sequelize!.query!).mockRejectedValueOnce(
+      Object.assign(new Error('query failed for ' + claims.union_id), { original: { code } }),
+    );
+    const { req, actions } = await runCallbackWithClaims(app, makeConfig(), claims);
+    expect(req.ctx.status).toBe(302);
+    expect(actions.ticketStore.size()).toBe(1);
+    expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('sw_user_channel_identities: ' + reason));
+    expect(String(error.mock.calls)).not.toContain(claims.union_id);
+  });
 
   it('allows dynamic active user with empty env allowlist and provisions configured default_role', async () => {
     const { app, rolesUsers } = createDynamicMockApp({

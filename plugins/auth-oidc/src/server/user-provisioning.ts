@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   ActionContext,
   NocoBaseAuthManager,
@@ -6,6 +7,7 @@ import type {
 } from '@nocobase/server';
 import { WorkbenchOidcAuth } from './auth-type';
 import { AUTH_TYPE } from './constants';
+import { postgresErrorCode } from './dynamic-allowlist';
 import { deterministicOidcUsername, type VerifiedIdTokenUser } from './oidc';
 import type { TicketUserSummary } from './ticket-store';
 
@@ -16,8 +18,12 @@ export interface ProvisionResult {
   roleAssigned: string | null;
 }
 
-const PRIVILEGED_ROLES = new Set(['root', 'admin']);
 const PRIVILEGED_USERNAMES = new Set(['root', 'admin', 'nocobase']);
+
+function isPrivilegedRole(role: string): boolean {
+  const name = role.trim().toLowerCase();
+  return name === 'root' || name === 'admin';
+}
 
 export class OidcProvisionError extends Error {
   public readonly status: number;
@@ -89,7 +95,7 @@ function hasPrivilegedRoleOrUsername(
   roleNames: Set<string>,
 ): boolean {
   for (const role of roleNames) {
-    if (PRIVILEGED_ROLES.has(role.toLowerCase())) {
+    if (isPrivilegedRole(role)) {
       return true;
     }
   }
@@ -161,6 +167,42 @@ async function signUserSessionToken(
   return fallback;
 }
 
+async function syncFeishuIdentity(
+  db: NocoBaseDatabase,
+  userId: number | string,
+  verified: VerifiedIdTokenUser,
+  logger?: NocoBaseLogger,
+): Promise<void> {
+  if (verified.unionIdFromSub || typeof verified.unionId !== 'string') return;
+  const unionId = verified.unionId.trim();
+  if (!unionId) return;
+
+  // Only update this user's channel. The external identity key rejects claims by another user.
+  try {
+    const sequelize = db.sequelize;
+    if (!sequelize?.query) {
+      logger?.error?.('[workbench-oidc] Cannot sync sw_user_channel_identities: database query unavailable');
+      return;
+    }
+    await sequelize.query(
+      `INSERT INTO sw_user_channel_identities
+         (id, user_id, channel, external_id_type, external_id, source, updated_at)
+       VALUES ($1, $2, 'feishu', 'union_id', $3, 'auth_oidc_login', $4)
+       ON CONFLICT (user_id, channel) DO UPDATE SET
+         external_id_type = EXCLUDED.external_id_type,
+         external_id = EXCLUDED.external_id,
+         source = EXCLUDED.source,
+         updated_at = EXCLUDED.updated_at`,
+      { bind: [randomUUID(), String(userId), unionId, new Date().toISOString()] },
+    );
+  } catch (err) {
+    // Database errors can contain the full statement and personal identifiers.
+    const code = postgresErrorCode(err);
+    const reason = code === '42P01' ? 'table missing' : code === '23505' ? 'identity conflict' : 'write failed';
+    logger?.error?.(`[workbench-oidc] Feishu sync to sw_user_channel_identities: ${reason}. Will retry on next sign-in`);
+  }
+}
+
 export async function provisionAndSignNocoBaseUser(
   deps: {
     db: NocoBaseDatabase;
@@ -199,6 +241,9 @@ export async function provisionAndSignNocoBaseUser(
   const created = !userRecord;
   let roleAssigned: string | null = null;
   if (!userRecord) {
+    if (isPrivilegedRole(defaultRole)) {
+      throw new OidcProvisionError('OIDC_DEFAULT_ROLE_INVALID', 403, '默认角色配置无效，请联系管理员处理。');
+    }
     const sequelize = deps.db.sequelize;
     if (typeof sequelize?.transaction !== 'function') {
       throw new OidcProvisionError(
@@ -277,6 +322,7 @@ export async function provisionAndSignNocoBaseUser(
   }
 
   const token = await signUserSessionToken(deps, userId);
+  await syncFeishuIdentity(deps.db, userId, verified, deps.logger);
 
   const userSummary: TicketUserSummary = {
     id: userId,
