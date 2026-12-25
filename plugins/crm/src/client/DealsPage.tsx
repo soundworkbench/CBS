@@ -1159,5 +1159,6 @@ export { AccountFullDetailPanel } from './components/AccountFullDetailPanel';
 
 export { PoolPage } from './PoolPage';
 export { ReturnToPoolDialog } from './components/ReturnToPoolDialog';
+export { TodayFocusPage } from './modules/today-focus/TodayFocusPage';
 
 export default DealsPage;

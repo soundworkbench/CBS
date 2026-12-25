@@ -29,6 +29,7 @@ import { createHmacProvider, createNonceStore } from './workpartner-auth';
 import { createPartnerBridge } from './workpartner-http';
 import { createPartnerService } from './workpartner-service';
 import { registerQuotes, upgradeQuotes } from './modules/quotes';
+import { todayFocusActions } from './modules/today-focus/today-focus-actions';
 
 export { CRM_BLUEPRINT_SPEC };
 export { requireApproval, requireRecordAccess, requireWritable } from './access';
@@ -124,6 +125,7 @@ export default class CrmServer extends Plugin {
     const actions = {
       access: accessAction(read), ...leadActions(read, leads, deals.canConvert), ...accountActions(read, accounts),
       ...dealActions(read, colleague, deals), ...poolActions(read, pool), ...partnerUiActions(read, partner, accounts),
+      ...todayFocusActions(this.db, read),
     };
     const registerGovernance = await (await import('./modules/account-governance')).install(this.db, this.app.acl, actions, accounts, deals, read, unionId);
     const samples = await (await import('./modules/deal-samples-forecast')).prepare(this, read, deals, actions);

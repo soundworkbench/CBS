@@ -47,12 +47,10 @@ it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals and /crm/pool w
     expect(poolHtml).toContain('正在加载增量公海');
     expect(poolHtml).not.toContain('尚未开放');
 
-    for (const path of ['/crm']) {
-      const Page = routes.get(path)!;
-      const html = renderToStaticMarkup(<Page />);
-      expect(html).toMatch(/<button[^>]*>系统蓝图<\/button>/);
-      expect(html).toContain('尚未开放');
-    }
+    const TodayRoute = routes.get('/crm')!;
+    const todayHtml = renderToStaticMarkup(<TodayRoute />);
+    expect(todayHtml).toContain('正在加载今日聚焦');
+    expect(todayHtml).not.toContain('尚未开放');
     const Redirect = routes.get('/crm/blueprint')!;
     expect(renderToStaticMarkup(<Redirect />)).toContain('href="/blueprint/crm"');
     expect(workbenchRegistry.getSnapshot().map(item => item.id)).toContain('crm');
