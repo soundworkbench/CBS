@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
@@ -56,13 +56,31 @@ export function TestCaseAiReviewDrawer({
   const [adoptedIndices, setAdoptedIndices] = useState<Set<number>>(() => new Set());
   const [result, setResult] = useState<TestCaseAiReviewResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   const highRiskCount = useMemo(
     () => (result?.findings ?? []).filter((f) => f.severity === 'high').length,
     [result],
   );
 
+  const handleProjectChange = (nextProjectId: string) => {
+    requestSeqRef.current += 1;
+    setProjectId(nextProjectId);
+    setResult(null);
+    setErrorMsg(null);
+    setAdoptedIndices(new Set());
+  };
+
+  const handleSuiteChange = (nextSuiteId: string) => {
+    requestSeqRef.current += 1;
+    setSuiteId(nextSuiteId);
+    setResult(null);
+    setErrorMsg(null);
+    setAdoptedIndices(new Set());
+  };
+
   const handleRunReview = async () => {
+    const reqSeq = ++requestSeqRef.current;
     setLoading(true);
     setErrorMsg(null);
     setAdoptedIndices(new Set());
@@ -71,11 +89,18 @@ export function TestCaseAiReviewDrawer({
         projectId: projectId || null,
         suiteId: suiteId || null,
       });
-      setResult(res);
+      if (requestSeqRef.current === reqSeq) {
+        setResult(res);
+      }
     } catch (err) {
-      setErrorMsg(errorText(err, '执行 AI 用例评审失败'));
+      if (requestSeqRef.current === reqSeq) {
+        setResult(null);
+        setErrorMsg(errorText(err, '执行 AI 用例评审失败'));
+      }
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === reqSeq) {
+        setLoading(false);
+      }
     }
   };
 
@@ -154,8 +179,8 @@ export function TestCaseAiReviewDrawer({
               id="tm-ai-project"
               aria-label="评审项目"
               value={projectId}
-              disabled={loading}
-              onValueChange={setProjectId}
+              disabled={loading || adoptingKey !== null}
+              onValueChange={handleProjectChange}
               options={[
                 { value: '', label: '全部项目' },
                 ...projectOptions.map((p) => ({
@@ -174,8 +199,8 @@ export function TestCaseAiReviewDrawer({
               id="tm-ai-suite"
               aria-label="目标目录"
               value={suiteId}
-              disabled={loading}
-              onValueChange={setSuiteId}
+              disabled={loading || adoptingKey !== null}
+              onValueChange={handleSuiteChange}
               options={[
                 { value: '', label: '全部目录' },
                 ...suites.map((s) => ({ value: String(s.id), label: s.name })),

@@ -897,4 +897,164 @@ describe('PLM Test Management Batch 2B frontend interactions', () => {
       expect(issueCall![0].data.evidenceAttachmentIds).toBeUndefined();
     });
   });
+
+  it('clears previous plan report and disables download when switching to a failing plan in TestFullReportPanel', async () => {
+    const baseMock = createBatch2MockClient();
+    const request = vi.fn(async (cfg: { url: string; method?: string; params?: any; data?: any }) => {
+      const action = cfg.url.replace(/^plmWorkbench:/, '');
+      if (action === 'testPlanReportGet' && String(cfg.params?.planId) === '102') {
+        throw new Error('目标计划报告加载失败');
+      }
+      return baseMock.request(cfg);
+    });
+
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView apiClient={{ request } as any} canWrite initialTab="report" />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-open-full-report="true"]')).toBeTruthy();
+    });
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-full-report="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-report-release-verdict="true"]')?.textContent).toContain('暂缓发布');
+      expect(screen.getByText('ISS-901')).toBeTruthy();
+      expect(document.querySelector<HTMLButtonElement>('[data-download-full-report-html="true"]')!.disabled).toBe(false);
+    });
+
+    await chooseOption(screen.getByRole('combobox', { name: '选择完整报告测试计划' }), '102');
+
+    await waitFor(() => {
+      expect(screen.getByText('目标计划报告加载失败')).toBeTruthy();
+      expect(document.querySelector('[data-report-release-verdict="true"]')).toBeNull();
+      expect(screen.queryByText('ISS-901')).toBeNull();
+      expect(document.querySelector<HTMLButtonElement>('[data-download-full-report-html="true"]')!.disabled).toBe(true);
+      expect(document.querySelector<HTMLButtonElement>('[data-print-full-report="true"]')!.disabled).toBe(true);
+    });
+  });
+
+  it('clears stale AI review results and adopted state immediately when switching project or suite scope', async () => {
+    const mockApi = createBatch2MockClient();
+
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView
+          apiClient={mockApi as any}
+          canWrite
+          initialTab="cases"
+          projectOptions={[
+            { projectId: 'PRJ-01', projectName: '声学成像仪二代' },
+            { projectId: 'PRJ-02', projectName: '便携数采仪' },
+          ]}
+        />
+      </div>,
+    );
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-case-ai-review="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-case-ai-review-panel="true"]')).toBeTruthy();
+    });
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-run-ai-review="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-ai-review-metrics="true"]')).toBeTruthy();
+      expect(document.querySelector('[data-adopt-finding="0"]')).toBeTruthy();
+    });
+
+    // Adopt finding 0
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-adopt-finding="0"]')!);
+    await waitFor(() => {
+      expect(document.querySelector<HTMLButtonElement>('[data-adopt-finding="0"]')!.textContent).toBe('已采纳');
+    });
+
+    // Switch project scope -> review metrics, findings and adopted state are cleared immediately
+    await chooseOption(screen.getByRole('combobox', { name: '评审项目' }), 'PRJ-01');
+    await waitFor(() => {
+      expect(document.querySelector('[data-ai-review-metrics="true"]')).toBeNull();
+      expect(document.querySelector('[data-ai-findings-list="true"]')).toBeNull();
+      expect(document.querySelector('[data-adopt-all-findings="true"]')).toBeNull();
+    });
+
+    // Re-run review -> finding 0 is not marked adopted from previous scope
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-run-ai-review="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector<HTMLButtonElement>('[data-adopt-finding="0"]')!.textContent).toBe('采纳写入');
+    });
+
+    // Switch suite scope -> review results cleared immediately again
+    await chooseOption(screen.getByRole('combobox', { name: '目标目录' }), '1');
+    await waitFor(() => {
+      expect(document.querySelector('[data-ai-review-metrics="true"]')).toBeNull();
+      expect(document.querySelector('[data-ai-findings-list="true"]')).toBeNull();
+    });
+  });
+
+  it('clears stale dry-run preview and disables confirm import when changing target suite, project, or file', async () => {
+    const mockApi = createBatch2MockClient();
+
+    render(
+      <div className="sw-rd-root">
+        <TestMgmtView
+          apiClient={mockApi as any}
+          canWrite
+          initialTab="cases"
+          projectOptions={[
+            { projectId: 'PRJ-01', projectName: '声学成像仪二代' },
+            { projectId: 'PRJ-02', projectName: '便携数采仪' },
+          ]}
+        />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-open-case-import="true"]')).toBeTruthy();
+    });
+
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-case-import="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-case-import-dialog="true"]')).toBeTruthy();
+    });
+
+    const fileInput = document.querySelector<HTMLInputElement>('[data-import-file-input="true"]')!;
+    const goodFile = new File(['good,csv'], 'cases-good.csv', { type: 'text/csv' });
+    fireEvent.change(fileInput, { target: { files: [goodFile] } });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-import-preview="true"]')).toBeTruthy();
+      expect(document.querySelector<HTMLButtonElement>('[data-confirm-case-import="true"]')!.disabled).toBe(false);
+    });
+
+    // Switching default suite immediately clears old preview and disables confirm button
+    await chooseOption(screen.getByRole('combobox', { name: '默认目录' }), '1');
+    await waitFor(() => {
+      expect(document.querySelector('[data-import-preview="true"]')).toBeNull();
+      expect(document.querySelector<HTMLButtonElement>('[data-confirm-case-import="true"]')!.disabled).toBe(true);
+      expect(document.querySelector('[data-revalidate-case-import="true"]')).toBeTruthy();
+    });
+
+    // Re-validate preview restores confirm button
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-revalidate-case-import="true"]')!);
+    await waitFor(() => {
+      expect(document.querySelector('[data-import-preview="true"]')).toBeTruthy();
+      expect(document.querySelector<HTMLButtonElement>('[data-confirm-case-import="true"]')!.disabled).toBe(false);
+    });
+
+    // Switching project also clears old preview and disables confirm button
+    await chooseOption(screen.getByRole('combobox', { name: '归属项目' }), 'PRJ-01');
+    await waitFor(() => {
+      expect(document.querySelector('[data-import-preview="true"]')).toBeNull();
+      expect(document.querySelector<HTMLButtonElement>('[data-confirm-case-import="true"]')!.disabled).toBe(true);
+    });
+
+    // Clearing file input clears preview and keeps confirm disabled
+    fireEvent.change(fileInput, { target: { files: [] } });
+    await waitFor(() => {
+      expect(document.querySelector('[data-import-preview="true"]')).toBeNull();
+      expect(document.querySelector('[data-revalidate-case-import="true"]')).toBeNull();
+      expect(document.querySelector<HTMLButtonElement>('[data-confirm-case-import="true"]')!.disabled).toBe(true);
+    });
+  });
 });

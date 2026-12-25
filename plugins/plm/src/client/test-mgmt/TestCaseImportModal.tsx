@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import {
   Dialog,
@@ -69,15 +69,59 @@ export function TestCaseImportModal({
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dryRunSeqRef = useRef(0);
 
   useEffect(() => {
     if (open) {
+      dryRunSeqRef.current += 1;
       setFilename('');
       setContentBase64('');
       setPreview(null);
       setErrorMsg(null);
     }
   }, [open]);
+
+  const handleProjectChange = (nextProjectId: string) => {
+    dryRunSeqRef.current += 1;
+    setProjectId(nextProjectId);
+    setPreview(null);
+    setErrorMsg(null);
+  };
+
+  const handleDefaultSuiteChange = (nextSuiteId: string) => {
+    dryRunSeqRef.current += 1;
+    setDefaultSuiteId(nextSuiteId);
+    setPreview(null);
+    setErrorMsg(null);
+  };
+
+  const runDryRunPreview = async (targetFilename: string, targetBase64: string) => {
+    const reqSeq = ++dryRunSeqRef.current;
+    setBusy(true);
+    setErrorMsg(null);
+    setPreview(null);
+    try {
+      const res = await api.importTestCases({
+        filename: targetFilename,
+        contentBase64: targetBase64,
+        defaultSuiteId: defaultSuiteId || null,
+        projectId: projectId || null,
+        dryRun: true,
+      });
+      if (dryRunSeqRef.current === reqSeq) {
+        setPreview(res);
+      }
+    } catch (err) {
+      if (dryRunSeqRef.current === reqSeq) {
+        setPreview(null);
+        setErrorMsg(errorText(err, '解析导入文件失败'));
+      }
+    } finally {
+      if (dryRunSeqRef.current === reqSeq) {
+        setBusy(false);
+      }
+    }
+  };
 
   const handleDownloadTemplate = async () => {
     setDownloading(true);
@@ -94,13 +138,20 @@ export function TestCaseImportModal({
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (!file) return;
-    setBusy(true);
-    setErrorMsg(null);
+    const reqSeq = ++dryRunSeqRef.current;
     setPreview(null);
+    setErrorMsg(null);
+    if (!file) {
+      setFilename('');
+      setContentBase64('');
+      return;
+    }
+    setBusy(true);
+    setFilename(file.name);
+    setContentBase64('');
     try {
       const base64 = await readFileAsBase64(file);
-      setFilename(file.name);
+      if (dryRunSeqRef.current !== reqSeq) return;
       setContentBase64(base64);
       const res = await api.importTestCases({
         filename: file.name,
@@ -109,11 +160,19 @@ export function TestCaseImportModal({
         projectId: projectId || null,
         dryRun: true,
       });
-      setPreview(res);
+      if (dryRunSeqRef.current === reqSeq) {
+        setPreview(res);
+      }
     } catch (err) {
-      setErrorMsg(errorText(err, '解析导入文件失败'));
+      if (dryRunSeqRef.current === reqSeq) {
+        setPreview(null);
+        setErrorMsg(errorText(err, '解析导入文件失败'));
+      }
     } finally {
-      setBusy(false);
+      event.target.value = '';
+      if (dryRunSeqRef.current === reqSeq) {
+        setBusy(false);
+      }
     }
   };
 
@@ -164,7 +223,7 @@ export function TestCaseImportModal({
                 aria-label="归属项目"
                 value={projectId}
                 disabled={busy}
-                onValueChange={setProjectId}
+                onValueChange={handleProjectChange}
                 options={[
                   { value: '', label: '不限项目' },
                   ...projectOptions.map((p) => ({
@@ -184,7 +243,7 @@ export function TestCaseImportModal({
                 aria-label="默认目录"
                 value={defaultSuiteId}
                 disabled={busy}
-                onValueChange={setDefaultSuiteId}
+                onValueChange={handleDefaultSuiteChange}
                 options={[
                   { value: '', label: '按表格路径或未分组' },
                   ...suites.map((s) => ({ value: String(s.id), label: s.name })),
@@ -206,19 +265,33 @@ export function TestCaseImportModal({
               {downloading ? '下载中…' : '下载标准模板（.xlsx）'}
             </Button>
 
-            <label className="rd-tm-archived-toggle" style={{ cursor: 'pointer' }}>
-              <Upload size={13} aria-hidden="true" />
-              <span>{filename ? `已选择：${filename}` : '选择 .xlsx 或 .csv 文件'}</span>
-              <Input
-                type="file"
-                aria-label="选择导入文件"
-                data-import-file-input="true"
-                accept=".xlsx,.csv"
-                disabled={busy}
-                onChange={(e) => void handleFileChange(e)}
-                style={{ display: 'none' }}
-              />
-            </label>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {filename && contentBase64 && !preview && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  data-revalidate-case-import="true"
+                  onClick={() => void runDryRunPreview(filename, contentBase64)}
+                >
+                  重新校验预览
+                </Button>
+              )}
+              <label className="rd-tm-archived-toggle" style={{ cursor: 'pointer' }}>
+                <Upload size={13} aria-hidden="true" />
+                <span>{filename ? `已选择：${filename}` : '选择 .xlsx 或 .csv 文件'}</span>
+                <Input
+                  type="file"
+                  aria-label="选择导入文件"
+                  data-import-file-input="true"
+                  accept=".xlsx,.csv"
+                  disabled={busy}
+                  onChange={(e) => void handleFileChange(e)}
+                  style={{ display: 'none' }}
+                />
+              </label>
+            </div>
           </div>
 
           {preview && (

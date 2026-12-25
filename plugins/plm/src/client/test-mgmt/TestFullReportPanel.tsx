@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import {
   Alert,
@@ -121,6 +121,7 @@ export function TestFullReportPanel({
   const [report, setReport] = useState<TestPlanFullReportResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     if (!selectedPlanId && plans[0]) {
@@ -129,8 +130,11 @@ export function TestFullReportPanel({
   }, [plans, selectedPlanId]);
 
   useEffect(() => {
+    const reqSeq = ++requestSeqRef.current;
+    setReport(null);
     if (!selectedPlanId) {
-      setReport(null);
+      setLoading(false);
+      setErrorMsg(null);
       return;
     }
     let cancelled = false;
@@ -139,41 +143,54 @@ export function TestFullReportPanel({
     void api
       .getTestPlanFullReport(selectedPlanId)
       .then((res) => {
-        if (!cancelled) setReport(res);
+        if (!cancelled && requestSeqRef.current === reqSeq) {
+          setReport(res);
+        }
       })
       .catch((err) => {
-        if (!cancelled) setErrorMsg(errorText(err, '加载完整测试报告失败'));
+        if (!cancelled && requestSeqRef.current === reqSeq) {
+          setReport(null);
+          setErrorMsg(errorText(err, '加载完整测试报告失败'));
+        }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && requestSeqRef.current === reqSeq) {
+          setLoading(false);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, [api, selectedPlanId]);
 
+  const activeReport =
+    report && selectedPlanId && String(report.plan.id) === String(selectedPlanId)
+      ? report
+      : null;
+
   const handlePrint = () => {
+    if (!activeReport) return;
     if (typeof window !== 'undefined' && typeof window.print === 'function') {
       window.print();
     }
   };
 
   const handleDownloadHtml = () => {
-    if (!report) return;
+    if (!activeReport) return;
     if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
       return;
     }
-    const html = buildFullReportHtml(report);
+    const html = buildFullReportHtml(activeReport);
     const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `test-report-${report.plan.planCode || report.plan.id}.html`;
+    anchor.download = `test-report-${activeReport.plan.planCode || activeReport.plan.id}.html`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onToast?.(`已下载离线完整测试报告（${report.plan.planCode}）`);
+    onToast?.(`已下载离线完整测试报告（${activeReport.plan.planCode}）`);
   };
 
   const planOptions = plans.map((p) => ({
@@ -202,7 +219,7 @@ export function TestFullReportPanel({
             type="button"
             variant="outline"
             size="sm"
-            disabled={!report}
+            disabled={!activeReport}
             data-print-full-report="true"
             onClick={handlePrint}
           >
@@ -213,7 +230,7 @@ export function TestFullReportPanel({
             type="button"
             className="cs-btn--primary"
             size="sm"
-            disabled={!report}
+            disabled={!activeReport}
             data-download-full-report-html="true"
             onClick={handleDownloadHtml}
           >
@@ -226,39 +243,39 @@ export function TestFullReportPanel({
       {errorMsg && <Alert variant="destructive">{errorMsg}</Alert>}
       {loading && <div className="rd-tm-readonly-box">正在生成完整测试报告…</div>}
 
-      {!loading && report && (
+      {!loading && activeReport && (
         <>
           <div className="rd-tm-card" style={{ padding: 16, gap: 14 }}>
             <div className="rd-tm-section-head">
               <div>
-                <div className="rd-tm-exec-title">{report.plan.name}</div>
+                <div className="rd-tm-exec-title">{activeReport.plan.name}</div>
                 <div className="rd-tm-cell-sub">
-                  {report.plan.planCode} · {formatProjectDisplayName(report.plan.projectId, report.plan.projectName)} · {report.plan.stage} · {formatTestPlanTypeLabel(report.plan.testType)}
+                  {activeReport.plan.planCode} · {formatProjectDisplayName(activeReport.plan.projectId, activeReport.plan.projectName)} · {activeReport.plan.stage} · {formatTestPlanTypeLabel(activeReport.plan.testType)}
                 </div>
               </div>
-              <StatusPill tone={report.releaseRecommendation.eligible ? 'ok' : 'danger'}>
-                {report.releaseRecommendation.advice}
+              <StatusPill tone={activeReport.releaseRecommendation.eligible ? 'ok' : 'danger'}>
+                {activeReport.releaseRecommendation.advice}
               </StatusPill>
             </div>
 
             <div className="rd-tm-meta-grid" data-report-plan-meta="true">
               <div>
                 <div className="rd-tm-meta-label">负责人</div>
-                <div className="rd-tm-meta-val">{report.plan.ownerName || '—'}</div>
+                <div className="rd-tm-meta-val">{activeReport.plan.ownerName || '—'}</div>
               </div>
               <div>
                 <div className="rd-tm-meta-label">计划周期</div>
                 <div className="rd-tm-meta-val">
-                  {report.plan.plannedStart || '—'} 至 {report.plan.plannedEnd || '—'}
+                  {activeReport.plan.plannedStart || '—'} 至 {activeReport.plan.plannedEnd || '—'}
                 </div>
               </div>
               <div>
                 <div className="rd-tm-meta-label">硬固软版本</div>
                 <div className="rd-tm-version-row">
-                  {report.plan.hwVersion && <span className="rd-tm-version-tag">HW {report.plan.hwVersion}</span>}
-                  {report.plan.fwVersion && <span className="rd-tm-version-tag">FW {report.plan.fwVersion}</span>}
-                  {report.plan.swVersion && <span className="rd-tm-version-tag">SW {report.plan.swVersion}</span>}
-                  {!report.plan.hwVersion && !report.plan.fwVersion && !report.plan.swVersion && (
+                  {activeReport.plan.hwVersion && <span className="rd-tm-version-tag">HW {activeReport.plan.hwVersion}</span>}
+                  {activeReport.plan.fwVersion && <span className="rd-tm-version-tag">FW {activeReport.plan.fwVersion}</span>}
+                  {activeReport.plan.swVersion && <span className="rd-tm-version-tag">SW {activeReport.plan.swVersion}</span>}
+                  {!activeReport.plan.hwVersion && !activeReport.plan.fwVersion && !activeReport.plan.swVersion && (
                     <span className="rd-tm-cell-sub">未填写</span>
                   )}
                 </div>
@@ -266,7 +283,7 @@ export function TestFullReportPanel({
               <div>
                 <div className="rd-tm-meta-label">发布准出判定</div>
                 <div className="rd-tm-meta-val" data-report-release-verdict="true">
-                  {report.releaseRecommendation.advice}（阈值 {report.releaseRecommendation.threshold}%，阻断缺陷 {report.releaseRecommendation.blockingCount} 个）
+                  {activeReport.releaseRecommendation.advice}（阈值 {activeReport.releaseRecommendation.threshold}%，阻断缺陷 {activeReport.releaseRecommendation.blockingCount} 个）
                 </div>
               </div>
             </div>
@@ -289,7 +306,7 @@ export function TestFullReportPanel({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {report.rounds.map((r) => (
+                  {activeReport.rounds.map((r) => (
                     <TableRow key={r.roundNo}>
                       <TableCell>R{r.roundNo} · {r.name}</TableCell>
                       <TableCell className="rd-tm-mono">
@@ -311,7 +328,7 @@ export function TestFullReportPanel({
           </div>
 
           <div className="rd-tm-card" style={{ padding: 16, gap: 10 }}>
-            <div className="rd-tm-section-title">未关闭问题清单（{report.openIssues.length}）</div>
+            <div className="rd-tm-section-title">未关闭问题清单（{activeReport.openIssues.length}）</div>
             <div className="rd-tm-step-table-wrap">
               <Table className="rd-tm-table" aria-label="未关闭问题清单表">
                 <TableHeader>
@@ -323,12 +340,12 @@ export function TestFullReportPanel({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {report.openIssues.length === 0 ? (
+                  {activeReport.openIssues.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={4} className="rd-tm-empty-cell">当前计划无未关闭缺陷</TableCell>
                     </TableRow>
                   ) : (
-                    report.openIssues.map((issue) => (
+                    activeReport.openIssues.map((issue) => (
                       <TableRow key={String(issue.id || issue.issueCode)}>
                         <TableCell className="rd-tm-mono">{issue.issueCode}</TableCell>
                         <TableCell>{issue.title}</TableCell>
@@ -343,7 +360,7 @@ export function TestFullReportPanel({
           </div>
 
           <div className="rd-tm-card" style={{ padding: 16, gap: 10 }}>
-            <div className="rd-tm-section-title">实测偏差摘要（{report.deviations.length}）</div>
+            <div className="rd-tm-section-title">实测偏差摘要（{activeReport.deviations.length}）</div>
             <div className="rd-tm-step-table-wrap">
               <Table className="rd-tm-table" aria-label="实测偏差摘要表">
                 <TableHeader>
@@ -356,12 +373,12 @@ export function TestFullReportPanel({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {report.deviations.length === 0 ? (
+                  {activeReport.deviations.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={5} className="rd-tm-empty-cell">暂无超标实测偏差</TableCell>
                     </TableRow>
                   ) : (
-                    report.deviations.map((dev, idx) => (
+                    activeReport.deviations.map((dev, idx) => (
                       <TableRow key={`${dev.runId}-${dev.stepIndex}-${idx}`}>
                         <TableCell className="rd-tm-mono">R{dev.roundNo}</TableCell>
                         <TableCell className="rd-tm-mono">{dev.caseCode}</TableCell>
@@ -383,7 +400,7 @@ export function TestFullReportPanel({
           <div className="rd-tm-card" style={{ padding: 16, gap: 10 }}>
             <div className="rd-tm-section-title">签字确认栏</div>
             <div className="rd-tm-signoff-grid" data-report-signoff="true">
-              {report.signOff.map((slot) => (
+              {activeReport.signOff.map((slot) => (
                 <div key={slot.role} className="rd-tm-signoff-card">
                   <div className="rd-tm-cell-title">{slot.role}</div>
                   <div className="rd-tm-cell-sub">签字：{slot.signature ?? '待签署'}</div>
