@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isBusinessDomain } from '../shared/catalog';
-import { DESIGN_SYSTEM_VIEWER } from '../shared/design-system';
+import { DESIGN_SYSTEM_DOMAIN_ID, DESIGN_SYSTEM_VIEWER } from '../shared/design-system';
 import type { McpToolActor } from '../shared/server-registry';
 import type { WorkbenchRegistry } from '../shared/registry';
 import { McpError, type McpDatabase } from './mcp-keys';
@@ -184,7 +184,8 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
       const covered = new Set<string>(assigned.map(domainFor));
       const businessRoles = assigned.filter(role => role !== DESIGN_SYSTEM_VIEWER);
       for (const entry of registered) {
-        if (businessRoles.length && (!entry.requiredRoles?.length || entry.requiredRoles.some(r => businessRoles.includes(r)))) covered.add(entry.id);
+        if (entry.id !== DESIGN_SYSTEM_DOMAIN_ID && businessRoles.length &&
+          (!entry.requiredRoles?.length || entry.requiredRoles.some(r => businessRoles.includes(r)))) covered.add(entry.id);
       }
       return { ...user, roles: assigned, domains: [...covered].sort() };
     });

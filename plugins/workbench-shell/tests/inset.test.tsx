@@ -20,20 +20,32 @@ function mount(value = session, location = '/rd') {
   return { view, api, user: userEvent.setup() };
 }
 
-const galleryPath = '/platform/design-system';
+const galleryPath = '/design';
+const galleryMenus = [
+  { key: 'record', label: '记录详情', path: '/design?page=record', icon: 'file' },
+  { key: 'collection', label: '数据视图', path: '/design?page=collection', icon: 'grid' },
+  { key: 'feed', label: '信息流', path: '/design?page=feed', icon: 'newspaper' },
+  { key: 'metrics', label: '指标与对比', path: '/design?page=metrics', icon: 'bar-chart' },
+  { key: 'foundation', label: '基础控件', path: '/design?page=foundation', icon: 'blocks' },
+  { key: 'standards', label: '规范与能力', path: '/design?page=standards', icon: 'book' },
+];
 const gallerySession: ShellBootstrap = {
   ...session, roles: ['design_system_viewer', 'root'], defaultLandingPath: galleryPath,
   domains: [...session.domains, {
     id: 'platform', shortName: 'Platform', group: 'enabling', basePath: '/platform',
-    menus: [{ key: 'entities', label: 'Entities', path: '/platform' },
-      { key: 'components', label: '设计系统', path: galleryPath }],
+    menus: [{ key: 'entities', label: 'Entities', path: '/platform' }],
+  }, {
+    id: 'design', shortName: '设计', displayTitle: '设计工作台', layoutMode: 'inset', group: 'enabling',
+    basePath: galleryPath, legacyPaths: ['/platform/design-system', '/platform/components'],
+    menus: galleryMenus,
   }],
 };
 
-it('shows only the gallery in navigation and the switcher and keeps sign-out available', async () => {
+it('shows only the standalone design workbench in navigation and the switcher and keeps sign-out available', async () => {
   const { user, api } = mount(gallerySession, galleryPath);
   expect(el('main article').textContent).toBe('Content');
-  expect(Array.from(document.querySelectorAll('aside a'), a => a.getAttribute('href'))).toEqual([galleryPath]);
+  expect(Array.from(document.querySelectorAll('aside a'), a => a.getAttribute('href')))
+    .toEqual(galleryMenus.map(menu => menu.path));
   expect(document.querySelector('.sw-search-trigger, .sw-inbox-trigger')).toBeNull();
   await user.keyboard('{Control>}k{/Control}');
   expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -41,18 +53,22 @@ it('shows only the gallery in navigation and the switcher and keeps sign-out ava
   await user.click(el('.sw-team-switcher'));
   expect(document.querySelectorAll('.sw-domain-link')).toHaveLength(1);
   expect(el('.sw-domain-link').getAttribute('href')).toBe(galleryPath);
-  expect(el('.sw-domain-link').textContent).toContain('设计系统');
+  expect(el('.sw-domain-link').textContent).toContain('设计');
   await user.keyboard('{Escape}');
   await user.click(el('.sw-nav-user'));
   expect(document.querySelector('.sw-user-menu [data-slot="settings-group"]')).toBeNull();
   expect(el('.sw-signout')).toBeTruthy();
 });
 
-it('accepts the compatibility route and never mounts business or nested routes', () => {
+it('accepts design and compatibility routes and never mounts platform or business routes', () => {
   const { view, api } = mount(gallerySession, '/platform/components?tab=ui');
   expect(el('main article').textContent).toBe('Content');
+  for (const location of ['/design', '/design?page=record', '/design/tokens', '/platform/design-system']) {
+    view.rerender(<WorkbenchShell session={gallerySession} api={api} location={location}><article>Content</article></WorkbenchShell>);
+    expect(el('main article').textContent).toBe('Content');
+  }
   for (const location of ['/platform', '/platform/entities', '/platform/audit', '/platform/components/item',
-    galleryPath + '/other', '/rd', '/hub', '/blueprint/platform']) {
+    '/design-other', '/rd', '/hub', '/blueprint/platform']) {
     view.rerender(<WorkbenchShell session={gallerySession} api={api} location={location}><article>Content</article></WorkbenchShell>);
     expect(document.querySelector('main article')).toBeNull();
     expect(el('main .sw-access-denied')).toBeTruthy();

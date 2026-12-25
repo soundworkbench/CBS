@@ -39,6 +39,7 @@ export const KNOWN_DOMAIN_ROUTE_ALIASES: Readonly<Record<string, string>> = Obje
   rd: 'rd',
   plm: 'rd',
   'rd-workbench': 'rd',
+  design: 'design',
   platform: 'platform',
   'ontology-workbench': 'platform',
   planning: 'planning',
@@ -52,9 +53,15 @@ export const KNOWN_DOMAIN_ROUTE_ALIASES: Readonly<Record<string, string>> = Obje
 });
 
 export function workbenchScope(location: string, registrations: readonly WorkbenchDomain[]) {
-  const registered = registrations.find(domain => [domain.basePath, ...domain.legacyPaths ?? []]
-    .some(base => pathWithin(location, base)));
-  if (registered) return registered.id;
+  let best: { id: string; length: number } | undefined;
+  for (const domain of registrations) {
+    for (const base of [domain.basePath, ...domain.legacyPaths ?? []]) {
+      if (pathWithin(location, base) && (!best || base.length > best.length)) {
+        best = { id: domain.id, length: base.length };
+      }
+    }
+  }
+  if (best) return best.id;
   const segment = /^\/([^/?#]+)(?:[/?#]|$)/.exec(location)?.[1];
   return segment && Object.prototype.hasOwnProperty.call(KNOWN_DOMAIN_ROUTE_ALIASES, segment)
     ? KNOWN_DOMAIN_ROUTE_ALIASES[segment]

@@ -3,6 +3,7 @@ import { parseBootstrap } from '../src/client/recovery';
 import { workbenchRegistry } from '../src/shared/browser-registry';
 import { personalWorkbench } from './legacy';
 import { KNOWN_DOMAIN_ROUTE_ALIASES, canonicalLocation, shellDestination, workbenchScope } from '../src/shared/catalog';
+import { createDesignSystemDomain, DESIGN_SYSTEM_PATH, isDesignSystemPath } from '../src/shared/design-system';
 import { shellSearchResultSchema, workbenchDomainSchema, workbenchRegistrationSchema, type ShellBootstrap, type WorkbenchRegistration } from '../src/shared/registration';
 import { workbenchDomainSchema as liteWorkbenchDomainSchema } from '../src/shared/validation-lite';
 import { serverBlueprintRegistry } from '../src/shared/server-registry';
@@ -24,33 +25,48 @@ const next = async () => undefined;
 
 describe('design system viewer', () => {
   const role = 'design_system_viewer';
-  const path = '/platform/design-system';
-  const gallery = { key: 'components', label: '设计系统', path, icon: 'layers' };
-  const registered: WorkbenchRegistration = {
+  const path = DESIGN_SYSTEM_PATH;
+  const designDomain = createDesignSystemDomain(true);
+  const registeredDesign: WorkbenchRegistration = {
+    ...designDomain,
+    menus: designDomain.menus.map((item, index) => index === 0
+      ? { ...item, badge: 5, children: [{ key: 'other', label: 'Other', path: '/design/other' }] }
+      : item),
+    settings: [{ key: 'audit', label: 'Audit', path: '/design/audit' }],
+    systemBlueprint: { route: '/blueprint/design' },
+  };
+  const registeredPlatform: WorkbenchRegistration = {
     ...platform, requiredRoles: [...platform.requiredRoles!, role],
     menus: [...['entities', 'conflicts', 'crosswalk', 'drafts', 'knowledge', 'metrics'].map(key => ({
       key, label: key, path: key === 'entities' ? '/platform' : '/platform/' + key,
-    })), { ...gallery, badge: 5, children: [{ key: 'other', label: 'Other', path: '/platform/other' }] }],
+    })), { key: 'components', label: '设计系统', path: '/platform/design-system', icon: 'layers' }],
     settings: [{ key: 'audit', label: 'Audit', path: '/platform/audit' }],
     systemBlueprint: { route: '/blueprint/platform' },
   };
 
-  it('projects only the gallery, even for mixed roles and unrestricted workbenches', () => {
+  it('projects only the standalone design domain, never platform or business workbenches', () => {
     const open = ['rd', 'qms', 'crm', 'planning', 'insights', 'hub'].map(id => ({
       ...research, id, basePath: '/' + id, requiredRoles: [],
     }));
     const roles = [role, 'root', 'ontology_reader'];
-    const domains = visibleDomains([...open, registered], roles);
-    expect(domains).toEqual([{
-      id: 'platform', group: 'enabling', basePath: path, legacyPaths: ['/platform/components'],
-      shortName: '设计系统', displayTitle: '设计系统', menus: [gallery],
-    }]);
-    expect(landingPath([...open, registered], roles, { theme: 'light', favorites: [], defaultHome: '/hub' })).toBe(path);
-    expect(visibleDomains([...open, platform], [role])).toEqual([]);
-    expect(visibleDomains([registered], ['ontology_reader'])[0]?.menus).toHaveLength(7);
+    const domains = visibleDomains([...open, registeredPlatform, registeredDesign], roles);
+    expect(domains).toEqual([designDomain]);
+    expect(domains.some(domain => domain.id === 'platform')).toBe(false);
+    expect(landingPath([...open, registeredPlatform, registeredDesign], roles, { theme: 'light', favorites: [], defaultHome: '/hub' })).toBe(path);
+    expect(visibleDomains([...open, registeredPlatform], [role])).toEqual([]);
+    expect(visibleDomains([registeredPlatform, registeredDesign], ['ontology_reader']).map(domain => domain.id))
+      .toEqual(['platform', 'design']);
+    expect(isDesignSystemPath('/design')).toBe(true);
+    expect(isDesignSystemPath('/design?page=record')).toBe(true);
+    expect(isDesignSystemPath('/design/tokens')).toBe(true);
+    expect(isDesignSystemPath('/platform/design-system')).toBe(true);
+    expect(isDesignSystemPath('/platform/components?tab=ui')).toBe(true);
+    expect(isDesignSystemPath('/design-other')).toBe(false);
+    expect(isDesignSystemPath('/platform')).toBe(false);
+    expect(isDesignSystemPath('/platform/components/item')).toBe(false);
   });
 
-  it('boots directly into the gallery without business reads, stored business links or writes', async () => {
+  it('boots directly into the standalone design workbench without business reads, platform exposure, stored business links or writes', async () => {
     const query = vi.fn(async () => []);
     const upsert = vi.fn();
     const roles = [role, 'root', 'ontology_reader'];
@@ -64,7 +80,7 @@ describe('design system viewer', () => {
     const app = { acl: { allow: vi.fn() }, resourceManager: { define, use: vi.fn() } };
     const adapter = vi.fn(async () => []);
     const pendingCountAdapter = vi.fn(async () => ({ count: 7, items: [] }));
-    serverWorkbenchRegistry(app).register({ ...registered, resolveMenus: adapter, searchAdapter: adapter, pendingCountAdapter });
+    serverWorkbenchRegistry(app).register({ ...registeredPlatform, resolveMenus: adapter, searchAdapter: adapter, pendingCountAdapter });
     const shell = Object.assign(new WorkbenchShellPlugin(), { app, db });
     await shell.load();
     const actions = define.mock.calls[0]![0].actions;
@@ -80,11 +96,18 @@ describe('design system viewer', () => {
     }
     const session = parseBootstrap(JSON.parse(JSON.stringify(await request('bootstrap'))));
     expect(session).toMatchObject({
-      roles: [role], domains: [{ menus: [gallery] }], defaultLandingPath: path, roleLandingPath: path,
-      pending: { count: 0, items: [] }, preferences: { defaultHome: null, favorites: [], theme: 'dark' },
+      roles: [role],
+      domains: [{ id: 'design', group: 'enabling', basePath: path, legacyPaths: ['/platform/design-system', '/platform/components'] }],
+      defaultLandingPath: path,
+      roleLandingPath: path,
+      pending: { count: 0, items: [] },
+      preferences: { defaultHome: null, favorites: [], theme: 'dark' },
     });
+    expect(session.domains).toHaveLength(1);
     expect(session.domains[0]?.systemBlueprint).toBeUndefined();
+    expect(session.domains[0]?.menus).toHaveLength(6);
     expect(shellDestination('/', session)).toBe(path);
+    expect(shellDestination('/platform/design-system?page=record#top', session)).toBe(path + '?page=record#top');
     expect(shellDestination('/platform/components?tab=ui#example', session)).toBe(path + '?tab=ui#example');
     expect(await request('pending')).toEqual({ count: 0, items: [] });
     expect(await request('search')).toEqual([]);
@@ -138,6 +161,7 @@ describe('default landing', () => {
       rd: 'rd',
       plm: 'rd',
       'rd-workbench': 'rd',
+      design: 'design',
       platform: 'platform',
       'ontology-workbench': 'platform',
       planning: 'planning',
@@ -158,6 +182,8 @@ describe('default landing', () => {
     expect(workbenchScope('/plm', [])).toBe('rd');
     expect(workbenchScope('/rd', [])).toBe('rd');
     expect(workbenchScope('/rd-workbench/x', [])).toBe('rd');
+    expect(workbenchScope('/design', [])).toBe('design');
+    expect(workbenchScope('/design?page=record', [])).toBe('design');
     expect(workbenchScope('/platform', [])).toBe('platform');
     expect(workbenchScope('/ontology-workbench', [])).toBe('platform');
     expect(workbenchScope('/ontology-workbench/entities', [])).toBe('platform');
@@ -317,12 +343,12 @@ describe('shell resource authorization', () => {
       });
       return (ctx.body as { data: ShellBootstrap }).data.domains.map(({ id }) => id).sort();
     };
-    await expect(accessibleDomains('member')).resolves.toEqual(['platform']);
+    await expect(accessibleDomains('member')).resolves.toEqual(['design', 'platform']);
     expect(find).toHaveBeenCalledWith({ filter: { userId: 1 }, fields: ['roleName', 'default'], raw: true });
-    await expect(accessibleDomains('planning_admin')).resolves.toEqual(['rd']);
-    await expect(accessibleDomains('member', {}, true)).resolves.toEqual(['platform', 'rd']);
+    await expect(accessibleDomains('planning_admin')).resolves.toEqual(['design', 'rd']);
+    await expect(accessibleDomains('member', {}, true)).resolves.toEqual(['design', 'platform', 'rd']);
     await expect(accessibleDomains('member', { authTokenRole: 'member' })).rejects.toThrow('401');
-    await expect(accessibleDomains('member', { authTokenRole: 'mcp_readonly' }, true)).resolves.toEqual([]);
+    await expect(accessibleDomains('member', { authTokenRole: 'mcp_readonly' }, true)).resolves.toEqual(['design']);
     await expect(accessibleDomains('root', { isApiKey: true })).rejects.toThrow('403');
     find.mockResolvedValue([]);
     await expect(accessibleDomains('__union__', {}, true)).rejects.toThrow('403');
@@ -452,7 +478,10 @@ describe('shell resource authorization', () => {
     expect(inbox.body).toMatchObject({ data: { count: 3, items: [{ id: 'ontology-conflicts' }] } });
     await actions.bootstrap!(bootstrap, next);
     expect(bootstrap.body).toMatchObject({
-      data: { roles: ['ontology_reader'], domains: [{ id: 'platform', layoutMode: 'inset', displayTitle: 'Ontology Workbench' }],
+      data: { roles: ['ontology_reader'], domains: [
+        { id: 'platform', layoutMode: 'inset', displayTitle: 'Ontology Workbench' },
+        { id: 'design', layoutMode: 'inset', basePath: '/design' },
+      ],
         defaultLandingPath: '/platform', pending: { count: 3 } },
     });
     await expect(actions.preferences!(request('POST', { favorites: ['/rd/plm'] }), next)).rejects.toThrow('403');
@@ -491,7 +520,7 @@ describe('shell resource authorization', () => {
     }
     expect(read.mock.calls.every(([id]) => id === '7')).toBe(true);
     expect(upsert.mock.calls.every(([row]) => row.user_id === '7')).toBe(true);
-    expect(serverWorkbenchRegistry(app).getSnapshot().map(({ id }) => id)).toEqual(['rd', 'platform']);
+    expect(serverWorkbenchRegistry(app).getSnapshot().map(({ id }) => id)).toEqual(['rd', 'platform', 'design']);
   });
 
   it('excludes contact data from typed search results, including links', () => {

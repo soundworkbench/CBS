@@ -191,7 +191,7 @@ export function sanitizeBrandLogoUrl(url?: string): string | undefined {
 function TeamSwitcherMenu({ domains, current, prefetch, words, brandName }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; prefetch: Prefetch; words: ShellWords; brandName?: string;
 }) {
-  const order = ['hub', 'insights', 'planning', 'rd', 'isc', 'm2c', 'itr', 'ifs', 'hrm', 'capability', 'platform'];
+  const order = ['hub', 'insights', 'planning', 'rd', 'isc', 'm2c', 'itr', 'ifs', 'hrm', 'capability', 'design', 'platform'];
   const rank = (domain: WorkbenchDomain) => {
     const index = order.indexOf(domain.id);
     return index === -1 ? order.length : index;

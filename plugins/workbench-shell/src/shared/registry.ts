@@ -15,15 +15,22 @@ export function createWorkbenchRegistry(): WorkbenchRegistry {
     registrations = next;
     for (const listener of listeners) listener();
   };
-  const routes = (domain: WorkbenchRegistration) => [domain.basePath, ...(domain.legacyPaths ?? [])];
+  const overlaps = (a: string, b: string) => pathWithin(a, b) || pathWithin(b, a);
+  const legacyConflictsWithBase = (legacy: string, base: string) => legacy === base || pathWithin(base, legacy);
+  const conflicts = (existing: WorkbenchRegistration, domain: WorkbenchRegistration) => {
+    if (existing.id === domain.id || overlaps(existing.basePath, domain.basePath)) return true;
+    const existingLegacy = existing.legacyPaths ?? [];
+    const domainLegacy = domain.legacyPaths ?? [];
+    return existingLegacy.some((legacy) => legacyConflictsWithBase(legacy, domain.basePath)) ||
+      domainLegacy.some((legacy) => legacyConflictsWithBase(legacy, existing.basePath)) ||
+      existingLegacy.some((a) => domainLegacy.some((b) => overlaps(a, b)));
+  };
 
   return {
     supportsPrefetch: true,
     register(registration) {
       const domain = workbenchRegistrationSchema.parse(registration);
-      if (registrations.some((existing) => existing.id === domain.id ||
-        routes(existing).some((base) => routes(domain).some((path) =>
-          pathWithin(path, base) || pathWithin(base, path))))) {
+      if (registrations.some((existing) => conflicts(existing, domain))) {
         throw new Error('Conflicting workbench registration: ' + domain.id);
       }
       publish([...registrations, domain]);

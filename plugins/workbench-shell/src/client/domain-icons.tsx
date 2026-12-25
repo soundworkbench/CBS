@@ -6,6 +6,7 @@ export const DOMAIN_ICON_IDS = [
   'insights',
   'planning',
   'rd',
+  'design',
   'platform',
   'isc',
   'm2c',
@@ -93,6 +94,21 @@ function renderDomainShapes(id: DomainIconId): React.ReactNode {
           <rect x="12.2" y="5.8" width="7.6" height="7.6" rx="2" fill="currentColor" />
           <rect x="12.2" y="18.6" width="7.6" height="7.6" rx="2" fill="currentColor" opacity="0.88" />
           <rect x="11.4" y="14.9" width="9.2" height="2.2" rx="1.1" fill="currentColor" opacity="0.48" />
+        </>
+      );
+    case 'design':
+      return (
+        <>
+          <rect x="5.8" y="5.8" width="8.4" height="8.4" rx="2.2" fill="currentColor" />
+          <rect x="5.8" y="17.2" width="3.2" height="9" rx="1.6" fill="currentColor" opacity="0.58" />
+          <rect x="11" y="16.2" width="3.2" height="10" rx="1.6" fill="currentColor" opacity="0.82" />
+          <circle cx="21.8" cy="10" r="4.2" fill="currentColor" opacity="0.72" />
+          <path
+            d="M17.4 24.4C19.6 18.6 23.4 18.6 25.8 24.4"
+            stroke="currentColor"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+          />
         </>
       );
     case 'platform':

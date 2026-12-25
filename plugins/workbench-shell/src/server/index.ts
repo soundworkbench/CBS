@@ -17,7 +17,13 @@ import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './m
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { canonicalLocation, isBusinessDomain, shellOrganization } from '../shared/catalog';
-import { designSystemDomains, DESIGN_SYSTEM_PATH, isDesignSystemViewer } from '../shared/design-system';
+import {
+  createDesignSystemDomain,
+  DESIGN_SYSTEM_DOMAIN_ID,
+  designSystemDomains,
+  DESIGN_SYSTEM_PATH,
+  isDesignSystemViewer,
+} from '../shared/design-system';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, workbenchDomainSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchMenu, type WorkbenchRegistration } from '../shared/registration';
@@ -229,6 +235,7 @@ export function landingPath(domains: readonly WorkbenchDomain[], roles: string[]
     .map(([, id]) => domains.find((domain) => domain.id === id)?.basePath)
     .find(Boolean);
   return roleLanding ?? domains.find(({ id }) => id === 'hub')?.basePath ??
+    domains.find(({ id }) => id !== DESIGN_SYSTEM_DOMAIN_ID)?.basePath ??
     domains[0]?.basePath ?? '/';
 }
 
@@ -306,6 +313,9 @@ export class WorkbenchShellPlugin extends Plugin {
   async load() {
     applyTrustedProxy(this.app);
     const registry = serverWorkbenchRegistry(this.app);
+    if (!registry.getSnapshot().some((domain) => domain.id === DESIGN_SYSTEM_DOMAIN_ID)) {
+      registry.register(createDesignSystemDomain());
+    }
     const preferences = this.db.collection({
       name: PREFS, tableName: PREFS, autoGenId: false, timestamps: false,
       createdAt: false, updatedAt: false,

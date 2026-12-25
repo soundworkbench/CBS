@@ -179,7 +179,7 @@ describe('admin center', () => {
       { name: 'workflow', kind: 'native', enabled: false },
     ]);
     expect(JSON.stringify(result)).not.toContain('omitted');
-    expect(result.metrics).toEqual({ nativeActive: 1, nativeUnused: 1, workbenches: 1 });
+    expect(result.metrics).toEqual({ nativeActive: 1, nativeUnused: 1, workbenches: 2 });
     expect(result.tables).toEqual({ native: 2, business: 2, total: 4 });
     expect(result.capabilities).toHaveLength(9);
     expect(result.capabilities.every(c => c.title && c.titleEn && c.module && c.description && c.descriptionEn)).toBe(true);
@@ -192,7 +192,7 @@ describe('admin center', () => {
   it('falls back to loaded modules and distinguishes missing host metadata from zero counts', async () => {
     const { app, call } = await fixture();
     expect(await call('adminPlatformOverview')).toMatchObject({
-      plugins: [], metrics: { nativeActive: null, nativeUnused: null, workbenches: 1 }, tables: null,
+      plugins: [], metrics: { nativeActive: null, nativeUnused: null, workbenches: 2 }, tables: null,
     });
     Object.assign(app, { pm: { getPlugins: () => new Map([
       ['files', { options: { packageName: '@nocobase/plugin-file-manager', internalMeta: 'omitted' } }],
@@ -416,7 +416,7 @@ describe('admin center', () => {
     const { token } = await call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'rd_viewer');
     expect(await rpc(token, 'shell_list_members')).toMatchObject({ status: 403 });
     sql.exec("INSERT INTO sw_governance_audit_logs VALUES(50,2,'test','shell','','null','null','error','2000-01-01')");
-    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 14 };
+    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 2, mcpTools: 14 };
     expect(await call('adminAuditOverview', { limit: 1, offset: 1 })).toMatchObject({ total: 5, metrics, items: [expect.anything()] });
     expect(await call('adminAuditOverview', { category: 'mcp', status: 'denied' })).toMatchObject({
       total: 1, metrics, items: [{ category: 'mcp', action: 'shell_list_members' }],
@@ -558,7 +558,7 @@ describe('role drift', () => {
       ],
     });
     const visible = visibleDomains(serverWorkbenchRegistry(app).getSnapshot(), ['crm_global_viewer']);
-    expect(visible.map(domain => domain.id)).toEqual(['hub', 'crm']);
+    expect(visible.map(domain => domain.id)).toEqual(['design', 'hub', 'crm']);
     expect(visible.find(domain => domain.id === 'crm')?.menus.map(menu => menu.key)).toEqual(['crm-home']);
 
     sql.exec(`
