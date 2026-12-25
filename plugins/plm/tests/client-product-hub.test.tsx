@@ -786,19 +786,23 @@ describe('Track 2C Product Hub: ProductsDirectoryView', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-products-view="list"]')).toBeTruthy();
     });
-    const hierarchyTree = document.querySelector('[data-slot="hierarchy-tree-table"]');
+    const hierarchyTree = document.querySelector('[data-slot="collection-grid-tree"]');
     expect(hierarchyTree).toBeTruthy();
-    const treeGrid = hierarchyTree!.querySelector('[role="treegrid"]');
+    expect(hierarchyTree!.getAttribute('data-density')).toBe('compact');
+    expect(hierarchyTree!.getAttribute('data-sticky-first-column')).toBe('true');
+    const treeGrid = hierarchyTree!.querySelector('[role="grid"], [role="treegrid"]');
     expect(treeGrid).toBeTruthy();
-    const headers = Array.from(treeGrid!.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    const headers = Array.from(hierarchyTree!.querySelectorAll('[role="columnheader"]')).map((th) =>
+      th.textContent?.trim(),
+    );
     expect(headers).toEqual(['产品目录', '分类层级', '状态与成熟度', '版本与项目', '质量与操作']);
-    expect(hierarchyTree!.querySelector('.sw-tree-cell')).toBeTruthy();
+    expect(hierarchyTree!.querySelector('[data-slot="grid-tree-cell"]')).toBeTruthy();
 
-    // Switch to flat mode via HierarchyTreeTable built-in toggle
+    // Switch to flat mode via CollectionView grid tree built-in toggle
     fireEvent.click(screen.getByRole('button', { name: '平铺' }));
-    expect(hierarchyTree!.querySelector('[role="grid"]')).toBeTruthy();
+    expect(hierarchyTree!.getAttribute('data-view-mode')).toBe('flat');
     fireEvent.click(screen.getByRole('button', { name: '层级' }));
-    expect(hierarchyTree!.querySelector('[role="treegrid"]')).toBeTruthy();
+    expect(hierarchyTree!.getAttribute('data-view-mode')).toBe('tree');
 
     // Switch to Lifecycle view (includes retired/EOL product)
     const lifecycleTab = screen.getByRole('tab', { name: '生命周期' });
