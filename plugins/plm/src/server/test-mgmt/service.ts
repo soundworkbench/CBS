@@ -1,3 +1,9 @@
+import { buildTestCasesXlsx } from './excel-codec';
+import { resolvePerson } from '../ipd-ops/responsible-person';
+import {
+  computePlanSummary, isIssueOpen, planVersions, readPlan, roundPct, selectedRound, startRound, newRun,
+} from './rounds-service';
+export { computePlanSummary, createTestPlanRound, listTestPlanRounds } from './rounds-service';
 import { coverageStatusFor } from '../../shared/testCoverage';
 import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
@@ -6,7 +12,10 @@ import { createIpdIssue } from '../ipd-ops/issues-service';
 import { listProjectReviewGates, type ProjectReviewGate } from '../ipd-ops/reviews-service';
 import { matchesReviewGate } from './hooks';
 import {
+  activeRuns,
   assertCasUpdated,
+  assertTestMgmtWriteAccess,
+  auditTestWrite,
   assertTestMgmtZeroPii,
   isUniqueConstraintError,
   nextSeqNumber,
@@ -24,7 +33,6 @@ import {
 export { markLinkedTestRunsRetestNeeded } from './hooks';
 import {
   buildTestCoverageCsv,
-  CLOSED_ISSUE_RETEST_STATUSES,
   TEST_CASE_PRIORITIES,
   TEST_CASE_STATUSES,
   TEST_CASE_TYPES,
@@ -33,6 +41,10 @@ import {
   TestCaseCreateSchema,
   TestCaseUpdateSchema,
   TestPlanAddCasesSchema,
+  TestPlanArchiveSchema,
+  TestCasesBatchDeleteSchema,
+  TestCasesBatchMoveSchema,
+  TestCasesExportSchema,
   TestPlanCreateSchema,
   TestPlanRunCreateIssueSchema,
   TestPlanRunRecordSchema,
@@ -76,11 +88,6 @@ const RESULT_SEVERITY_ORDER: Record<TestRunResult, number> = {
   pass: 1,
 };
 
-function roundPct(numerator: number, denominator: number): number {
-  if (denominator <= 0) return 0;
-  return Math.round((numerator / denominator) * 1000) / 10;
-}
-
 function normalizeSteps(raw: unknown): TestCaseStep[] {
   if (!Array.isArray(raw)) return [];
   const out: TestCaseStep[] = [];
@@ -110,12 +117,6 @@ function normalizeLinkedReqIds(raw: unknown): string[] {
   return out;
 }
 
-function isIssueOpen(issueStatus: string | null | undefined): boolean {
-  const s = String(issueStatus ?? '').trim().toLowerCase();
-  if (!s) return true;
-  return !CLOSED_ISSUE_RETEST_STATUSES.has(s);
-}
-
 function mapSuiteRow(raw: Record<string, any>, caseCount = 0): TestSuiteRecord {
   return {
     id: Number(raw.id ?? 0),
@@ -139,6 +140,8 @@ function mapCaseRow(
 ): TestCaseRecord {
   return {
     id: Number(raw.id ?? 0),
+    source: String(raw.source ?? 'manual'),
+    projectId: raw.project_id ? String(raw.project_id) : null,
     caseCode: String(raw.case_code ?? ''),
     suiteId: raw.suite_id !== null && raw.suite_id !== undefined ? Number(raw.suite_id) : null,
     suiteName,
@@ -155,54 +158,6 @@ function mapCaseRow(
     latestResult,
     createdAt: toIso(raw.created_at ?? raw.createdAt),
     updatedAt: toIso(raw.updated_at ?? raw.updatedAt),
-  };
-}
-
-export function computePlanSummary(
-  runs: ReadonlyArray<Record<string, any>>,
-  issuesById: ReadonlyMap<number, Record<string, any>>,
-): TestPlanSummaryCounts {
-  let passCount = 0;
-  let failCount = 0;
-  let blockedCount = 0;
-  let retestCount = 0;
-  let untestedCount = 0;
-  const openIssueIds = new Set<number>();
-
-  for (const r of runs) {
-    const res = String(r.result ?? 'untested') as TestRunResult;
-    if (res === 'pass') passCount += 1;
-    else if (res === 'fail') failCount += 1;
-    else if (res === 'blocked') blockedCount += 1;
-    else if (res === 'retest_needed') retestCount += 1;
-    else untestedCount += 1;
-
-    const issueId =
-      r.linked_issue_id !== null && r.linked_issue_id !== undefined
-        ? Number(r.linked_issue_id)
-        : null;
-    if (issueId && Number.isFinite(issueId)) {
-      const issueRow = issuesById.get(issueId);
-      if (issueRow) {
-        if (isIssueOpen(issueRow.status)) {
-          openIssueIds.add(issueId);
-        }
-      } else if (res === 'fail' || res === 'blocked') {
-        openIssueIds.add(issueId);
-      }
-    }
-  }
-
-  const totalCases = runs.length;
-  return {
-    totalCases,
-    passCount,
-    failCount,
-    blockedCount,
-    retestCount,
-    untestedCount,
-    passRate: roundPct(passCount, totalCases),
-    openDefectCount: openIssueIds.size,
   };
 }
 
@@ -277,6 +232,14 @@ function mapPlanRow(
     name: String(raw.name ?? ''),
     status: (raw.status || 'draft') as TestPlanStatus,
     ownerRole: String(raw.owner_role ?? '测试负责人'),
+    ownerUserId: raw.owner_user_id ? String(raw.owner_user_id) : null,
+    ownerName: raw.owner_name ?? null,
+    hwVersion: raw.hw_version ?? '',
+    fwVersion: raw.fw_version ?? '',
+    swVersion: raw.sw_version ?? '',
+    currentRound: selectedRound(raw),
+    archivedAt: toNullableIso(raw.archived_at),
+    archivedPrevStatus: raw.archived_prev_status ?? null,
     plannedStart: raw.planned_start ? String(raw.planned_start) : null,
     plannedEnd: raw.planned_end ? String(raw.planned_end) : null,
     reviewGateKey: raw.review_gate_key ? String(raw.review_gate_key) : null,
@@ -301,6 +264,9 @@ function mapRunRow(
       : null;
   return {
     id: Number(raw.id ?? 0),
+    roundNo: Number(raw.round_no ?? 1),
+    stepResultsJson: raw.step_results_json ?? [],
+    evidenceAttachmentIds: raw.evidence_attachment_ids ?? [],
     planId: Number(raw.plan_id ?? 0),
     caseId: Number(raw.case_id ?? 0),
     caseCode: String(raw.case_code ?? ''),
@@ -715,7 +681,7 @@ export async function createTestCase(
       data.caseCode ??
       `TC-${String(
         nextSeqNumber(
-          existing.map((r: any) => String(r.case_code ?? '')),
+          projectScope(db) ? await allocationCodes(db, 'rd_test_cases', 'case_code') : existing.map((r: any) => String(r.case_code ?? '')),
           /^TC-(\d+)$/,
         ),
       ).padStart(4, '0')}`;
@@ -784,7 +750,7 @@ export async function updateTestCase(
   const expectedLockVersion = data.lockVersion ?? data.expectedLockVersion!;
   const model = requireModel(db, 'rd_test_cases');
 
-  const row = await model.findOne({ where: { id } });
+  const row = await model.findOne({ where: { id, deleted_at: null } });
   if (!row) {
     throw new TestMgmtError('TEST_CASE_NOT_FOUND', 404, `未找到测试用例 #${id}`);
   }
@@ -846,11 +812,11 @@ export async function updateTestCase(
   };
 
   const updateRes = await model.update(updates, {
-    where: { id, lock_version: expectedLockVersion },
+    where: { id, deleted_at: null, lock_version: expectedLockVersion },
   });
   assertCasUpdated(updateRes, `测试用例 ${existing.case_code}`, expectedLockVersion);
 
-  const refreshed = await model.findOne({ where: { id } });
+  const refreshed = await model.findOne({ where: { id, deleted_at: null } });
   return {
     ok: true,
     testCase: mapCaseRow(refreshed ? toPlainRow(refreshed) : { ...existing, ...updates }, suiteName),
@@ -865,7 +831,7 @@ export async function getTestCaseHistory(
     throw new TestMgmtError('INVALID_CASE_ID', 400, '测试用例 ID 无效');
   }
   const caseModel = requireModel(db, 'rd_test_cases');
-  const caseRow = await caseModel.findOne({ where: { id: caseId } });
+  const caseRow = await caseModel.findOne({ where: { id: caseId, deleted_at: null } });
   if (!caseRow) {
     throw new TestMgmtError('TEST_CASE_NOT_FOUND', 404, `未找到测试用例 #${caseId}`);
   }
@@ -883,6 +849,7 @@ export async function getTestCaseHistory(
     .map((r) => {
       const plan = planById.get(Number(r.plan_id ?? 0));
       return {
+        roundNo: Number(r.round_no ?? 1),
         runId: Number(r.id ?? 0),
         planId: Number(r.plan_id ?? 0),
         planCode: String(plan?.plan_code ?? ''),
@@ -936,7 +903,7 @@ export async function listTestPlans(
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
 
   const runsByPlan = new Map<number, Array<Record<string, any>>>();
-  for (const r of runRows) {
+  for (const r of await activeRuns(db, runRows)) {
     const pid = Number(r.plan_id ?? 0);
     const list = runsByPlan.get(pid) ?? [];
     list.push(r);
@@ -952,12 +919,13 @@ export async function listTestPlans(
   const allPlans = planRows
     .map((p) => {
       const pid = Number(p.id ?? 0);
-      const summary = computePlanSummary(runsByPlan.get(pid) ?? [], issuesById);
+      const summary = computePlanSummary((runsByPlan.get(pid) ?? []).filter(r => Number(r.round_no ?? 1) === selectedRound(p)), issuesById);
       return mapPlanRow(p, summary, gates);
     })
     .sort((a, b) => b.id - a.id);
 
   const baseScoped = allPlans.filter((plan) => {
+    if (!filter.includeArchived && status !== 'archived' && plan.status === 'archived') return false;
     if (projectId && plan.projectId !== projectId) return false;
     if (testType && testType !== 'all' && plan.testType.toLowerCase() !== testType) return false;
     if (search) {
@@ -1003,12 +971,27 @@ export async function listTestPlans(
   };
 }
 
+async function planOwner(db: Database, data: { ownerName?: string | null; ownerUserId?: string | null }) {
+  const { ownerName, ownerUserId, ...fields } = data;
+  // Scan the value separately. Only a verified directory binding may populate the reserved name field.
+  assertTestMgmtZeroPii([fields, ownerName, ownerUserId], '测试计划');
+  if (ownerName === undefined && ownerUserId === undefined) return {};
+  if (!ownerName && !ownerUserId) return { owner_user_id: null, owner_name: null };
+  const person = await resolvePerson(db, undefined, ownerName ?? undefined, ownerUserId);
+  if (!person.userId) throw new TestMgmtError('INVALID_RESPONSIBLE_PERSON', 400, '请选择绑定账号的员工');
+  return { owner_user_id: person.userId, owner_name: person.name };
+}
+
+function checkPlanDates(start?: string | null, end?: string | null) {
+  if (start && end && start > end) throw new TestMgmtError('INVALID_PLAN_DATES', 400, '计划结束日期不能早于开始日期');
+}
+
 export async function createTestPlan(
   db: Database,
   input: unknown,
   actor: TestMgmtActor,
 ): Promise<{ ok: true; plan: TestPlanRecord }> {
-  assertTestMgmtZeroPii(input, '测试计划');
+  assertTestMgmtWriteAccess(actor, '创建测试计划');
   const parsed = TestPlanCreateSchema.safeParse(input);
   if (!parsed.success) {
     throw new TestMgmtError('INVALID_TEST_PLAN', 400, '测试计划参数校验失败', {
@@ -1017,6 +1000,8 @@ export async function createTestPlan(
   }
   const data = parsed.data;
   const model = requireModel(db, 'rd_test_plans');
+  const owner = await planOwner(db, data);
+  checkPlanDates(data.plannedStart, data.plannedEnd);
   const gate = data.reviewGateKey
     ? await requireReviewGate(db, data.projectId, data.reviewGateKey)
     : null;
@@ -1043,21 +1028,32 @@ export async function createTestPlan(
 
     try {
       const now = new Date();
-      const created = await model.create({
-        plan_code: planCode,
-        project_id: data.projectId,
-        stage: data.stage,
-        test_type: data.testType,
-        name: data.name,
-        status: data.status,
-        owner_role: data.ownerRole,
-        planned_start: data.plannedStart,
-        planned_end: data.plannedEnd,
-        review_gate_key: gate?.nodeKey ?? null,
-        lock_version: 1,
-        created_by: actor.userId,
-        created_at: now,
-        updated_at: now,
+      const created = await runInTestTx(db, async tx => {
+        const row = await model.create({
+          plan_code: planCode,
+          project_id: data.projectId,
+          stage: data.stage,
+          test_type: data.testType,
+          name: data.name,
+          status: data.status,
+          owner_role: data.ownerRole,
+          ...owner,
+          ...planVersions(data),
+          current_round: 1,
+          archived_at: data.status === 'archived' ? now : null,
+          archived_prev_status: data.status === 'archived' ? 'draft' : null,
+          planned_start: data.plannedStart,
+          planned_end: data.plannedEnd,
+          review_gate_key: gate?.nodeKey ?? null,
+          lock_version: 1,
+          created_by: actor.userId,
+          created_at: now,
+          updated_at: now,
+        }, txOpts(tx));
+        const plan = toPlainRow(row);
+        await startRound(db, tx, plan, actor);
+        await auditTestWrite(db, tx, actor, 'testPlanCreate', { planId: plan.id });
+        return plan;
       });
       const zeroSummary: TestPlanSummaryCounts = {
         totalCases: 0,
@@ -1090,12 +1086,12 @@ export async function updateTestPlan(
   db: Database,
   id: number,
   input: unknown,
-  _actor: TestMgmtActor,
+  actor: TestMgmtActor,
 ): Promise<{ ok: true; plan: TestPlanRecord }> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new TestMgmtError('INVALID_PLAN_ID', 400, '测试计划 ID 无效');
   }
-  assertTestMgmtZeroPii(input, '测试计划更新');
+  assertTestMgmtWriteAccess(actor, '更新测试计划');
   const parsed = TestPlanUpdateSchema.safeParse(input);
   if (!parsed.success) {
     throw new TestMgmtError('INVALID_TEST_PLAN_UPDATE', 400, '更新测试计划参数校验失败', {
@@ -1132,12 +1128,19 @@ export async function updateTestPlan(
     reviewGateKey = (await requireReviewGate(db, projectId, reviewGateKey)).nodeKey;
   }
 
+  const status = data.status ?? existing.status ?? 'draft';
+  const archive = status === 'archived' && existing.status !== 'archived';
+  const restore = status !== 'archived' && existing.status === 'archived';
   const updates = {
+    ...await planOwner(db, data),
+    ...planVersions(data, existing),
+    ...(archive && { archived_at: new Date(), archived_prev_status: existing.status ?? 'draft' }),
+    ...(restore && { archived_at: null, archived_prev_status: null }),
     project_id: projectId,
     stage: data.stage ?? existing.stage ?? 'DVT',
     test_type: data.testType ?? existing.test_type ?? 'functional',
     name: data.name ?? existing.name,
-    status: data.status ?? existing.status ?? 'draft',
+    status,
     owner_role: data.ownerRole ?? existing.owner_role ?? '测试负责人',
     planned_start: data.plannedStart !== undefined ? data.plannedStart : existing.planned_start ?? null,
     planned_end: data.plannedEnd !== undefined ? data.plannedEnd : existing.planned_end ?? null,
@@ -1146,8 +1149,19 @@ export async function updateTestPlan(
     updated_at: new Date(),
   };
 
-  const updateRes = await model.update(updates, { where: { id, lock_version: casVersion } });
-  assertCasUpdated(updateRes, `测试计划 ${existing.plan_code}`, casVersion);
+  checkPlanDates(updates.planned_start, updates.planned_end);
+  await runInTestTx(db, async tx => {
+    const updateRes = await model.update(updates, { where: { id, lock_version: casVersion }, ...txOpts(tx) });
+    assertCasUpdated(updateRes, `测试计划 ${existing.plan_code}`, casVersion);
+    if (data.hwVersion !== undefined || data.fwVersion !== undefined || data.swVersion !== undefined) {
+      await requireModel(db, 'rd_test_plan_rounds').update({
+        ...planVersions(data, existing), updated_at: updates.updated_at,
+      }, { where: { plan_id: id, round_no: selectedRound(existing) }, ...txOpts(tx) });
+    }
+    await auditTestWrite(db, tx, actor, archive || restore ? 'testPlanArchive' : 'testPlanUpdate', {
+      planId: id, status, version: updates.lock_version,
+    });
+  });
 
   const [refreshed, planRuns, issueRows] = await Promise.all([
     model.findOne({ where: { id } }),
@@ -1156,7 +1170,8 @@ export async function updateTestPlan(
   ]);
   const issuesById = new Map<number, Record<string, any>>();
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
-  const summary = computePlanSummary(planRuns, issuesById);
+  const current = planRuns.filter(r => Number(r.round_no ?? 1) === selectedRound(existing));
+  const summary = computePlanSummary(await activeRuns(db, current), issuesById);
   const saved = refreshed ? toPlainRow(refreshed) : { ...existing, ...updates };
 
   return {
@@ -1165,143 +1180,81 @@ export async function updateTestPlan(
   };
 }
 
+export async function archiveOrRestoreTestPlan(db: Database, input: unknown, actor: TestMgmtActor) {
+  assertTestMgmtWriteAccess(actor, '归档或恢复测试计划');
+  const parsed = TestPlanArchiveSchema.safeParse(input);
+  if (!parsed.success) throw new TestMgmtError('INVALID_ARCHIVE', 400, '归档或恢复参数无效');
+  const { planId, restore, lockVersion, expectedLockVersion } = parsed.data;
+  const plan = await readPlan(db, planId);
+  if (restore !== (plan.status === 'archived')) {
+    throw new TestMgmtError('INVALID_PLAN_STATUS', 409, '计划状态已变化，请刷新后重试');
+  }
+  return updateTestPlan(db, planId, {
+    status: restore ? plan.archived_prev_status || 'draft' : 'archived',
+    lockVersion: lockVersion ?? expectedLockVersion ?? Number(plan.lock_version ?? 1),
+  }, actor);
+}
+
 // ==================== 4. Test Plan Runs & Inline Execution ====================
 
-export async function addCasesToTestPlan(
-  db: Database,
-  input: unknown,
-  _actor: TestMgmtActor,
-): Promise<{
-  ok: true;
-  planId: number;
-  addedCount: number;
-  skippedCount: number;
-  addedRuns: TestPlanRunRecord[];
-  summary: TestPlanSummaryCounts;
-}> {
+export async function addCasesToTestPlan(db: Database, input: unknown, actor: TestMgmtActor) {
+  assertTestMgmtWriteAccess(actor, '批量添加测试用例');
   const parsed = TestPlanAddCasesSchema.safeParse(input);
   if (!parsed.success) {
     throw new TestMgmtError('INVALID_ADD_CASES', 400, '批量关联用例参数校验失败', {
       issues: parsed.error.issues.slice(0, 8),
     });
   }
-  const { planId } = parsed.data;
-  const uniqueCaseIds = Array.from(new Set(parsed.data.caseIds));
-
-  const planModel = requireModel(db, 'rd_test_plans');
-  const caseModel = requireModel(db, 'rd_test_cases');
-  const runModel = requireModel(db, 'rd_test_plan_runs');
-
-  const planRow = await planModel.findOne({ where: { id: planId } });
-  if (!planRow) {
-    throw new TestMgmtError('TEST_PLAN_NOT_FOUND', 404, `未找到测试计划 #${planId}`);
-  }
-
-  const [allCases, allSuites] = await Promise.all([
-    readCollectionRowsSafe(db, 'rd_test_cases'),
-    readCollectionRowsSafe(db, 'rd_test_suites'),
-  ]);
-  const caseById = new Map<number, Record<string, any>>();
-  for (const c of allCases) caseById.set(Number(c.id ?? 0), c);
-  const suiteNameById = new Map<number, string>();
-  for (const s of allSuites) suiteNameById.set(Number(s.id ?? 0), String(s.name ?? ''));
-
-  const missingCaseIds = uniqueCaseIds.filter((cid) => !caseById.has(cid));
-  if (missingCaseIds.length > 0) {
-    throw new TestMgmtError(
-      'TEST_CASE_NOT_FOUND',
-      404,
-      `部分测试用例不存在：${missingCaseIds.join(', ')}`,
-      { missingCaseIds },
-    );
-  }
-
-  const addedRuns: TestPlanRunRecord[] = [];
-  let skippedCount = 0;
-
-  await runInTestTx(db, async (tx) => {
-    const existingRuns = await readCollectionRowsSafe(db, 'rd_test_plan_runs', { plan_id: planId }, tx);
-    const existingCaseIds = new Set<number>(existingRuns.map((r) => Number(r.case_id ?? 0)));
-
-    for (const cid of uniqueCaseIds) {
-      if (existingCaseIds.has(cid)) {
-        skippedCount += 1;
-        continue;
+  const { planId, caseIds } = parsed.data;
+  return runInTestTx(db, async tx => {
+    // Serialize attachment and round creation on the same plan before selecting the default round.
+    const plan = await readPlan(db, planId, tx);
+    if (plan.status === 'archived') throw new TestMgmtError('INACTIVE_PLAN', 409, '请先恢复计划');
+    const roundNo = selectedRound(plan, parsed.data.roundNo);
+    const runModel = requireModel(db, 'rd_test_plan_runs');
+    const [cases, suites, runs, issues] = await Promise.all([
+      selectedCases(db, caseIds, tx),
+      readCollectionRowsSafe(db, 'rd_test_suites', undefined, tx),
+      runModel.findAll({ where: { plan_id: planId, round_no: roundNo }, ...txOpts(tx) }),
+      readCollectionRowsSafe(db, 'rd_ipd_issues', undefined, tx),
+    ]);
+    const existing = await activeRuns(db, runs.map(toPlainRow), tx);
+    const linked = new Set(existing.map(r => Number(r.case_id)));
+    const suiteNames = new Map(suites.map(s => [Number(s.id), String(s.name)]));
+    const addedRuns: TestPlanRunRecord[] = [];
+    for (const c of cases) {
+      if (c.project_id && c.project_id !== plan.project_id) {
+        throw new TestMgmtError('CASE_PROJECT_MISMATCH', 400, '项目用例只能加入所属项目的计划');
       }
-      const c = caseById.get(cid)!;
-      const sid = c.suite_id !== null && c.suite_id !== undefined ? Number(c.suite_id) : null;
-      const suiteName = sid !== null ? suiteNameById.get(sid) ?? '' : '';
-      const now = new Date();
-      try {
-        const created = await runModel.create(
-          {
-            plan_id: planId,
-            case_id: cid,
-            case_code: String(c.case_code ?? ''),
-            case_title: String(c.title ?? ''),
-            suite_name: suiteName,
-            result: 'untested',
-            actual_note: '',
-            linked_issue_id: null,
-            linked_issue_code: null,
-            executed_by: null,
-            executed_at: null,
-            lock_version: 1,
-            created_at: now,
-            updated_at: now,
-          },
-          txOpts(tx),
-        );
-        existingCaseIds.add(cid);
-        addedRuns.push(mapRunRow(toPlainRow(created), c));
-      } catch (err) {
-        if (isUniqueConstraintError(err)) {
-          skippedCount += 1;
-          continue;
-        }
-        throw err;
-      }
+      if (linked.has(Number(c.id))) continue;
+      const snapshot = newRun(planId, roundNo, c, suiteNames.get(Number(c.suite_id)) ?? '');
+      const created = toPlainRow(await runModel.create(snapshot, txOpts(tx)));
+      existing.push(created);
+      addedRuns.push(mapRunRow(created, c));
     }
+    if (addedRuns.length) {
+      await auditTestWrite(db, tx, actor, 'testPlanAddCases', {
+        planId, roundNo, caseIds: addedRuns.map(r => r.caseId),
+      });
+    }
+    return {
+      ok: true, planId, roundNo, addedRuns, addedCount: addedRuns.length, skippedCount: caseIds.length - addedRuns.length,
+      summary: computePlanSummary(existing, new Map(issues.map(i => [Number(i.id), i]))),
+    };
   });
-
-  // Ensure caseModel touched only after check (keep linter happy)
-  void caseModel;
-
-  const [allPlanRuns, issueRows] = await Promise.all([
-    readCollectionRowsSafe(db, 'rd_test_plan_runs', { plan_id: planId }),
-    readCollectionRowsSafe(db, 'rd_ipd_issues'),
-  ]);
-  const issuesById = new Map<number, Record<string, any>>();
-  for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
-  const summary = computePlanSummary(allPlanRuns, issuesById);
-
-  return {
-    ok: true,
-    planId,
-    addedCount: addedRuns.length,
-    skippedCount,
-    addedRuns,
-    summary,
-  };
 }
 
 export async function listTestPlanRuns(
   db: Database,
   filter: TestPlanRunsListFilter,
 ): Promise<TestPlanRunsListResponse> {
-  if (!Number.isInteger(filter.planId) || filter.planId <= 0) {
-    throw new TestMgmtError('INVALID_PLAN_ID', 400, '必须提供有效的测试计划 planId');
-  }
-  const planModel = requireModel(db, 'rd_test_plans');
-  const planRow = await planModel.findOne({ where: { id: filter.planId } });
-  if (!planRow) {
-    throw new TestMgmtError('TEST_PLAN_NOT_FOUND', 404, `未找到测试计划 #${filter.planId}`);
-  }
-
-  const [runRows, caseRows, issueRows] = await Promise.all([
-    readCollectionRowsSafe(db, 'rd_test_plan_runs', { plan_id: filter.planId }),
+  const plainPlan = await readPlan(db, filter.planId);
+  const roundNo = selectedRound(plainPlan, filter.roundNo);
+  const [runs, caseRows, issueRows, metadata] = await Promise.all([
+    readCollectionRowsSafe(db, 'rd_test_plan_runs', { plan_id: filter.planId, round_no: roundNo }),
     readCollectionRowsSafe(db, 'rd_test_cases'),
     readCollectionRowsSafe(db, 'rd_ipd_issues'),
+    readCollectionRowsSafe(db, 'rd_test_plan_rounds', { plan_id: filter.planId, round_no: roundNo }),
   ]);
 
   const caseById = new Map<number, Record<string, any>>();
@@ -1309,11 +1262,12 @@ export async function listTestPlanRuns(
   const issuesById = new Map<number, Record<string, any>>();
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
 
+  const runRows = runs.filter(run => caseById.has(Number(run.case_id)));
   const summary = computePlanSummary(runRows, issuesById);
-  const plainPlan = toPlainRow(planRow);
-  const plan = mapPlanRow(plainPlan, summary, await gatesForPlans(db, [plainPlan]));
+  const plan = mapPlanRow({ ...plainPlan, ...planVersions({}, metadata[0] ?? plainPlan) },
+    summary, await gatesForPlans(db, [plainPlan]));
 
-  // Module / suite counts across ALL runs of the plan
+  // Module counts for the selected round before search filters.
   const moduleMap = new Map<string, TestPlanModuleCount>();
   for (const r of runRows) {
     const key = String(r.suite_name ?? '').trim() || '未分组';
@@ -1376,6 +1330,7 @@ export async function listTestPlanRuns(
 
   return {
     plan,
+    roundNo,
     summary,
     moduleCounts,
     total: items.length,
@@ -1384,11 +1339,22 @@ export async function listTestPlanRuns(
   };
 }
 
+async function requireActiveRun(db: Database, run: Record<string, any>, tx?: unknown) {
+  if (!(await activeRuns(db, [run], tx)).length) {
+    throw new TestMgmtError('TEST_CASE_NOT_FOUND', 404, '测试用例不存在');
+  }
+  const plan = await readPlan(db, Number(run.plan_id), tx);
+  if (plan.status === 'archived' || plan.status === 'cancelled' || selectedRound(plan) !== Number(run.round_no ?? 1)) {
+    throw new TestMgmtError('INACTIVE_RUN', 409, '该轮次已结束或计划已停用');
+  }
+}
+
 export async function recordTestPlanRun(
   db: Database,
   input: unknown,
   actor: TestMgmtActor,
   nowMs = Date.now(),
+  outerTx?: unknown,
 ): Promise<{ ok: true; run: TestPlanRunRecord; summary: TestPlanSummaryCounts }> {
   assertTestMgmtZeroPii(input, '测试执行结果');
   const parsed = TestPlanRunRecordSchema.safeParse(input);
@@ -1427,10 +1393,19 @@ export async function recordTestPlanRun(
     updated_at: now,
   };
 
-  const updateRes = await runModel.update(updates, {
-    where: { id: data.runId, lock_version: casVersion },
-  });
-  assertCasUpdated(updateRes, `执行记录 #${data.runId}`, casVersion);
+  const write = async (tx: unknown) => {
+    await requireActiveRun(db, existing, tx);
+    const updateRes = await runModel.update(updates, {
+      where: { id: data.runId, lock_version: casVersion }, ...txOpts(tx),
+    });
+    assertCasUpdated(updateRes, `执行记录 #${data.runId}`, casVersion);
+    if (!outerTx) {
+      await auditTestWrite(db, tx, actor, 'testPlanRunRecord', { runId: data.runId, result: data.result });
+    }
+  };
+  // The MCP write tool already owns the transaction and the audit entry.
+  if (outerTx) await write(outerTx);
+  else await runInTestTx(db, write);
 
   const planId = Number(existing.plan_id ?? 0);
   const [refreshed, planRuns, caseRows, issueRows] = await Promise.all([
@@ -1441,7 +1416,8 @@ export async function recordTestPlanRun(
   ]);
   const issuesById = new Map<number, Record<string, any>>();
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
-  const summary = computePlanSummary(planRuns, issuesById);
+  const summary = computePlanSummary(await activeRuns(db,
+    planRuns.filter(r => Number(r.round_no ?? 1) === Number(existing.round_no ?? 1))), issuesById);
 
   const finalPlain = refreshed ? toPlainRow(refreshed) : { ...existing, ...updates };
   const linkedIssueId =
@@ -1490,6 +1466,7 @@ export async function createIssueFromTestPlanRun(
       throw new TestMgmtError('TEST_RUN_NOT_FOUND', 404, `未找到测试执行记录 #${data.runId}`);
     }
     const existingRun = toPlainRow(runRow);
+    await requireActiveRun(db, existingRun, tx);
     if (existingRun.linked_issue_id !== null && existingRun.linked_issue_id !== undefined) {
       throw new TestMgmtError(
         'RUN_ALREADY_LINKED_ISSUE',
@@ -1587,7 +1564,8 @@ export async function createIssueFromTestPlanRun(
   ]);
   const issuesById = new Map<number, Record<string, any>>();
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
-  const summary = computePlanSummary(planRuns, issuesById);
+  const summary = computePlanSummary(await activeRuns(db,
+    planRuns.filter(r => Number(r.round_no ?? 1) === Number(result.runPlain.round_no ?? 1))), issuesById);
 
   return {
     ok: true,
@@ -1631,15 +1609,15 @@ export async function getTestCoverageReport(
   const scopedPlans = projectId
     ? planRows.filter((p) => String(p.project_id ?? '').trim() === projectId)
     : planRows;
-  const nonArchivedPlans = scopedPlans.filter((p) => String(p.status ?? '') !== 'archived');
+  const nonArchivedPlans = scopedPlans.filter(p => !['archived', 'cancelled'].includes(p.status));
   const activePlans = scopedPlans.filter(
     (p) => String(p.status ?? '') === 'running' || String(p.status ?? '') === 'draft',
   ).length;
 
-  const scopedPlanIds = new Set<number>(nonArchivedPlans.map((p) => Number(p.id ?? 0)));
-  const scopedRuns = projectId
-    ? runRows.filter((r) => scopedPlanIds.has(Number(r.plan_id ?? 0)))
-    : runRows.filter((r) => scopedPlanIds.size === 0 || scopedPlanIds.has(Number(r.plan_id ?? 0)));
+  const current = new Map(nonArchivedPlans.map(p => [Number(p.id), selectedRound(p)]));
+  const liveCases = new Set(caseRows.map(c => Number(c.id)));
+  const scopedRuns = runRows.filter(r => current.get(Number(r.plan_id)) === Number(r.round_no ?? 1)
+    && liveCases.has(Number(r.case_id)));
 
   const issuesById = new Map<number, Record<string, any>>();
   for (const iss of issueRows) issuesById.set(Number(iss.id ?? 0), iss);
@@ -1793,4 +1771,78 @@ export async function getTestCoverageReport(
   }
 
   return report;
+}
+
+type CaseRow = Record<string, any>;
+
+async function selectedCases(db: Database, ids: number[], tx?: unknown): Promise<CaseRow[]> {
+  const rows: CaseRow[] = await requireModel(db, 'rd_test_cases').findAll({
+    where: { id: ids, deleted_at: null }, order: [['id', 'ASC']], ...txOpts(tx), lock: !!tx,
+  });
+  const byId = new Map(rows.map(toPlainRow).map(row => [Number(row.id), row]));
+  const missingCaseIds = ids.filter(id => !byId.has(id));
+  if (missingCaseIds.length) {
+    throw new TestMgmtError('TEST_CASE_NOT_FOUND', 404, '部分测试用例不存在', { missingCaseIds });
+  }
+  return ids.map(id => byId.get(id)!);
+}
+
+async function changeCases(db: Database, actor: TestMgmtActor, caseIds: number[], targetSuiteId?: number | null) {
+  return runInTestTx(db, async tx => {
+    if (targetSuiteId != null && !await requireModel(db, 'rd_test_suites').findOne({
+      where: { id: targetSuiteId }, ...txOpts(tx),
+    })) throw new TestMgmtError('TEST_SUITE_NOT_FOUND', 404, '目标测试目录不存在');
+    const cases = await selectedCases(db, caseIds, tx);
+    const model = requireModel(db, 'rd_test_cases');
+    const now = new Date();
+    const deleting = targetSuiteId === undefined;
+    const patch = deleting
+      ? { deleted_at: now, deleted_by_user_id: actor.userId }
+      : { suite_id: targetSuiteId };
+    for (const row of cases) {
+      const version = Number(row.lock_version ?? 1);
+      const result = await model.update({ ...patch, lock_version: version + 1, updated_at: now }, {
+        where: { id: row.id, lock_version: version, deleted_at: null }, ...txOpts(tx),
+      });
+      assertCasUpdated(result, '测试用例', version);
+    }
+    await auditTestWrite(db, tx, actor, deleting ? 'testCasesBatchDelete' : 'testCasesBatchMove', {
+      caseIds, targetSuiteId, previousSuiteIds: cases.map(c => c.suite_id),
+    });
+    return cases.length;
+  });
+}
+
+export async function batchMoveTestCases(db: Database, input: unknown, actor: TestMgmtActor) {
+  assertTestMgmtWriteAccess(actor, '批量移动测试用例');
+  const parsed = TestCasesBatchMoveSchema.safeParse(input);
+  if (!parsed.success) throw new TestMgmtError('INVALID_MOVE', 400, '批量移动参数无效');
+  const { caseIds, targetSuiteId } = parsed.data;
+  return { ok: true, movedCount: await changeCases(db, actor, caseIds, targetSuiteId) };
+}
+
+export async function batchDeleteTestCases(db: Database, input: unknown, actor: TestMgmtActor) {
+  assertTestMgmtWriteAccess(actor, '批量删除测试用例');
+  const parsed = TestCasesBatchDeleteSchema.safeParse(input);
+  if (!parsed.success) throw new TestMgmtError('INVALID_DELETE', 400, '批量删除参数无效');
+  return { ok: true, deletedCount: await changeCases(db, actor, parsed.data.caseIds) };
+}
+
+export async function exportTestCases(db: Database, input: unknown) {
+  const parsed = TestCasesExportSchema.safeParse(input);
+  if (!parsed.success) throw new TestMgmtError('INVALID_EXPORT', 400, '请选择一个目录或勾选用例');
+  const suites: CaseRow[] = (await requireModel(db, 'rd_test_suites').findAll()).map(toPlainRow);
+  const names = new Map(suites.map(s => [Number(s.id), String(s.name)]));
+  let cases: CaseRow[];
+  if ('caseIds' in parsed.data) {
+    cases = await selectedCases(db, parsed.data.caseIds);
+  } else {
+    const { suiteId } = parsed.data;
+    if (!names.has(suiteId)) throw new TestMgmtError('TEST_SUITE_NOT_FOUND', 404, '测试目录不存在');
+    cases = (await requireModel(db, 'rd_test_cases').findAll({
+      where: { suite_id: [...collectDescendantSuiteIds(suiteId, suites)], deleted_at: null },
+      order: [['id', 'ASC']],
+    })).map(toPlainRow);
+  }
+  return buildTestCasesXlsx(cases.map(c => mapCaseRow(c, names.get(Number(c.suite_id)))));
 }

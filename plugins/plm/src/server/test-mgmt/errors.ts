@@ -166,10 +166,14 @@ export async function readCollectionRowsSafe(
   if (!col?.model || typeof col.model.findAll !== 'function') return [];
   try {
     const opts: Record<string, unknown> = {};
-    if (where) opts.where = where;
+    const isTestCase = collectionName === 'rd_test_cases';
+    // Keep SQL filtering on Sequelize. In-memory rows can omit the nullable column.
+    if (isTestCase && col.model.rawAttributes?.deleted_at) opts.where = { ...where, deleted_at: null };
+    else if (where) opts.where = where;
     if (tx) opts.transaction = tx;
     const rows = await col.model.findAll(opts);
-    return Array.isArray(rows) ? rows.map((r: unknown) => toPlainRow(r)) : [];
+    const records = Array.isArray(rows) ? rows.map(toPlainRow) : [];
+    return isTestCase ? records.filter(row => !row.deleted_at) : records;
   } catch {
     return [];
   }
@@ -212,4 +216,23 @@ export function assertCasUpdated(
       { expectedLockVersion },
     );
   }
+}
+
+export async function auditTestWrite(
+  db: Database, tx: unknown, actor: TestMgmtActor, action: string, detail: Record<string, unknown>,
+) {
+  if (!tx) throw new TestMgmtError('TRANSACTION_UNAVAILABLE', 500, '测试管理写入需要事务');
+  await requireModel(db, 'rd_workbox_audit_logs').create({
+    action, actor_user_id: actor.userId, actor_name: '工作台成员', detail_json: detail, created_at: new Date(),
+  }, txOpts(tx));
+}
+
+export async function activeRuns(db: Database, runs: Record<string, any>[], tx?: unknown) {
+  const ids = [...new Set(runs.map(r => r.case_id).filter(id => id != null))];
+  if (!ids.length) return runs;
+  const cases = await requireModel(db, 'rd_test_cases').findAll({
+    attributes: ['id'], where: { id: ids, deleted_at: null }, ...txOpts(tx),
+  });
+  const visible = new Set(cases.map((row: unknown) => String(toPlainRow(row).id)));
+  return runs.filter(r => visible.has(String(r.case_id)));
 }

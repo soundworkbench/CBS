@@ -121,7 +121,7 @@ export const LOGGED_IN_ACTIONS = [
   ...TECH_TREE_ACTION_NAMES,
   // Personal MCP Self-Service & Team Governance (7 loggedIn browser actions; ZERO public key actions)
   ...MCP_LOGGED_IN_ACTION_NAMES,
-  // Native Test Management (15 actions; ZERO public actions, ZERO hard-delete actions)
+  // Native Test Management (21 actions; ZERO public actions, ZERO hard-delete actions)
   ...TEST_MGMT_ACTION_NAMES,
   // QMS Bridge actions (strict RBAC + policy gate + audit; ZERO public actions)
   ...QMS_BRIDGE_ACTION_NAMES,
@@ -251,11 +251,18 @@ export function registerReadAccess(plugin: Plugin) {
       if (!ctx.state.currentUser?.id || ctx.state.currentUser.isGuest) {
         return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
       }
-      if (['rd_projects', 'rd_workflow_nodes', 'rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_risks'].includes(table)) {
+      if (['rd_projects', 'rd_workflow_nodes', 'rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_risks', 'rd_test_cases'].includes(table)) {
         const params = ctx.action.params;
         params.filter = { $and: [params.filter ?? {}, { deleted_at: { $is: null } }] };
       }
       const db = await viewerDatabase(ctx, plugin.db);
+      if (table === 'rd_test_plan_runs') {
+        const cases = await db.getCollection('rd_test_cases')!.model.findAll({
+          attributes: ['id'], where: { deleted_at: null }, raw: true,
+        });
+        const params = ctx.action.params;
+        params.filter = { $and: [params.filter ?? {}, { case_id: { $in: cases.map(c => c.id) } }] };
+      }
       if (projectScope(db)) {
         const rows = await db.getCollection(table)!.model.findAll({ attributes: ['id'], raw: true });
         const ids = rows.map(row => row.id);

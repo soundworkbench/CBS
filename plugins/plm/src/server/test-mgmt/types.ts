@@ -8,6 +8,7 @@ import { IPD_ISSUE_SEVERITIES, isValidCalendarDate } from '../../shared/ipd-ops/
 export const TEST_CASE_TYPES = [
   'functional',
   'regression',
+  'firmware_regression',
   'hardware',
   'emc',
   'exproof',
@@ -24,7 +25,7 @@ export type TestCaseStatus = (typeof TEST_CASE_STATUSES)[number];
 export const TEST_PLAN_STAGES = ['EVT', 'DVT', 'PVT', '回归', '认证', '其他'] as const;
 export type TestPlanStage = (typeof TEST_PLAN_STAGES)[number];
 
-export const TEST_PLAN_STATUSES = ['draft', 'running', 'completed', 'archived'] as const;
+export const TEST_PLAN_STATUSES = ['draft', 'running', 'completed', 'cancelled', 'archived'] as const;
 export type TestPlanStatus = (typeof TEST_PLAN_STATUSES)[number];
 
 export const TEST_RUN_RESULTS = [
@@ -148,6 +149,36 @@ export const TestCaseUpdateSchema = z
 
 export type TestCaseUpdateInput = z.input<typeof TestCaseUpdateSchema>;
 
+const positiveId = z.number().int().positive().safe();
+const caseIds = z.array(positiveId).min(1).max(500).transform(ids => [...new Set(ids)]);
+const versions = {
+  hwVersion: z.string().trim().max(64).optional(),
+  fwVersion: z.string().trim().max(64).optional(),
+  swVersion: z.string().trim().max(64).optional(),
+};
+const planFields = {
+  ...versions,
+  ownerUserId: PartialNullableTrimmedString(128),
+  ownerName: PartialNullableTrimmedString(128),
+};
+const locks = { expectedLockVersion: positiveId.optional(), lockVersion: positiveId.optional() };
+
+export const TestCasesBatchMoveSchema = z.object({ caseIds, targetSuiteId: positiveId.nullable() }).strict();
+export const TestCasesBatchDeleteSchema = z.object({ caseIds }).strict();
+export const TestCasesExportSchema = z.union([
+  z.object({ suiteId: positiveId }).strict(),
+  z.object({ caseIds }).strict(),
+]);
+export const TestPlanRoundCreateSchema = z.object({
+  planId: positiveId, ...versions, ...locks,
+  name: z.string().trim().min(1).max(64).optional(),
+  scope: z.enum(['failed_blocked', 'all']).default('failed_blocked'),
+  changeNote: z.string().trim().max(4000).default(''),
+}).strict();
+export const TestPlanArchiveSchema = z.object({
+  planId: positiveId, ...locks, restore: z.boolean().default(false),
+}).strict();
+
 export const TestPlanCreateSchema = z
   .object({
     planCode: z.string().trim().min(2).max(64).optional(),
@@ -157,6 +188,7 @@ export const TestPlanCreateSchema = z
     name: z.string().trim().min(1).max(255),
     status: z.enum(TEST_PLAN_STATUSES).default('draft'),
     ownerRole: z.string().trim().max(128).default('测试负责人'),
+    ...planFields,
     plannedStart: OptionalDateSchema,
     plannedEnd: OptionalDateSchema,
     reviewGateKey: OptionalNullableTrimmedString(128),
@@ -174,6 +206,7 @@ export const TestPlanUpdateSchema = z
     name: z.string().trim().min(1).max(255).optional(),
     status: z.enum(TEST_PLAN_STATUSES).optional(),
     ownerRole: z.string().trim().max(128).optional(),
+    ...planFields,
     plannedStart: PartialDateSchema,
     plannedEnd: PartialDateSchema,
     reviewGateKey: PartialNullableTrimmedString(128),
@@ -187,7 +220,8 @@ export type TestPlanUpdateInput = z.input<typeof TestPlanUpdateSchema>;
 export const TestPlanAddCasesSchema = z
   .object({
     planId: z.number().int().positive(),
-    caseIds: z.array(z.number().int().positive()).min(1).max(500),
+    caseIds,
+    roundNo: positiveId.optional(),
   })
   .strict();
 
@@ -255,6 +289,8 @@ export interface TestSuitesListResponse {
 }
 
 export interface TestCaseRecord {
+  source: string;
+  projectId: string | null;
   id: number;
   caseCode: string;
   suiteId: number | null;
@@ -300,6 +336,7 @@ export interface TestCasesListResponse {
 }
 
 export interface TestCaseHistoryEntry {
+  roundNo: number;
   runId: number;
   planId: number;
   planCode: string;
@@ -344,6 +381,14 @@ export interface TestPlanRecord extends TestPlanSummaryCounts {
   name: string;
   status: TestPlanStatus;
   ownerRole: string;
+  ownerUserId: string | null;
+  ownerName: string | null;
+  hwVersion: string;
+  fwVersion: string;
+  swVersion: string;
+  archivedAt: string | null;
+  archivedPrevStatus: TestPlanStatus | null;
+  currentRound: number;
   plannedStart: string | null;
   plannedEnd: string | null;
   reviewGateKey: string | null;
@@ -357,6 +402,7 @@ export interface TestPlanRecord extends TestPlanSummaryCounts {
 }
 
 export interface TestPlansListFilter {
+  includeArchived?: boolean;
   projectId?: string;
   testType?: string;
   stage?: string;
@@ -379,6 +425,9 @@ export interface TestPlansListResponse {
 }
 
 export interface TestPlanRunRecord {
+  roundNo: number;
+  stepResultsJson: unknown[];
+  evidenceAttachmentIds: (number | string)[];
   id: number;
   planId: number;
   caseId: number;
@@ -414,6 +463,7 @@ export interface TestPlanModuleCount {
 }
 
 export interface TestPlanRunsListFilter {
+  roundNo?: number;
   planId: number;
   suiteName?: string;
   result?: string;
@@ -421,6 +471,7 @@ export interface TestPlanRunsListFilter {
 }
 
 export interface TestPlanRunsListResponse {
+  roundNo: number;
   plan: TestPlanRecord;
   summary: TestPlanSummaryCounts;
   moduleCounts: TestPlanModuleCount[];

@@ -30,11 +30,13 @@ const projectKeys = new Map<string, string>([
 ]);
 const internalKeys = new Set(['rd_project_schedule_baselines', 'rd_ai_prereview_runs',
   'rd_pilot_batches', 'rd_plm_dfmea_items', 'rd_plm_lab_test_metrics']);
-const related = new Set(['rd_test_plan_runs', 'rd_defect_bridge_links', 'rd_comments',
+const related = new Set(['rd_test_plan_runs', 'rd_test_plan_rounds', 'rd_test_cases', 'rd_defect_bridge_links', 'rd_comments',
   'rd_escalation_logs', 'rd_feishu_approval_cards', 'rd_roadmap_dependencies']);
 
 const scopeFields = new Map<string, string[]>([
   ['rd_test_plan_runs', ['plan_id']],
+  ['rd_test_plan_rounds', ['plan_id']],
+  ['rd_test_cases', ['project_id', 'deleted_at']],
   ['rd_feishu_approval_cards', ['target_id', 'target_type']],
   ['rd_ipd_issues', ['source_type', 'owner_user_id', 'owner_name', 'owner_department_name', 'collaborators']],
   ['rd_ipd_tasks', ['deleted_at', 'assignee_user_id', 'assignee_name', 'assignee_department_name']],
@@ -160,7 +162,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     // Template-generated nodes copy the role label into owner_name before assignment.
     const assigned = row.owner_role && row.owner_name === row.owner_role ? { ...row, owner_name: '' } : row;
     if (participates(assigned, viewer) || (!row.owner_name && participates(row.legacy_identity ?? row.raw_json ?? {}, viewer))
-        || (row.plan_code && row.owner_role !== '测试负责人' && participates({ owner: row.owner_role }, viewer))) {
+        || (row.plan_code && !row.owner_user_id && !row.owner_name && row.owner_role !== '测试负责人' && participates({ owner: row.owner_role }, viewer))) {
       codes.add(str(row.project_id ?? row.project_work_item_id));
     }
   }
@@ -220,6 +222,7 @@ export class ProjectScope {
   private membership?: ReturnType<typeof readMembership>;
   // Uncommitted inserts belong only to this request and the transaction that made them.
   private readonly txCreatedProjectCodes = new WeakMap<object, Set<string>>();
+  private readonly txCreatedPlans = new WeakMap<object, Set<string>>();
   private references = new Map<string, Promise<Set<string>>>();
   denied = false;
   constructor(readonly source: Database, private viewer: ProjectViewer) {}
@@ -303,7 +306,11 @@ export class ProjectScope {
     if (table === 'rd_roadmap_dependencies') {
       return internal.has(str(row.upstream_project_id)) && internal.has(str(row.downstream_project_id));
     }
-    if (table === 'rd_test_plan_runs') return codes.has(plans.get(str(row.plan_id)) ?? '');
+    if (table === 'rd_test_cases') return !str(row.project_id) || codes.has(str(row.project_id));
+    if (table === 'rd_test_plan_runs' || table === 'rd_test_plan_rounds') {
+      return !!(transaction && this.txCreatedPlans.get(transaction)?.has(str(row.plan_id)))
+        || codes.has(plans.get(str(row.plan_id)) ?? '');
+    }
     if (table === 'rd_defect_bridge_links') {
       return (row.ipd_issue_id == null || await this.linked('rd_ipd_issues', row.ipd_issue_id))
         && (row.plm_defect_id == null || await this.linked('rd_plm_quality_issues', row.plm_defect_id));
@@ -430,7 +437,14 @@ export class ProjectScope {
               return created;
             }
             await this.assertWrite(table, row, true, options?.transaction);
-            return model.create(row, options);
+            const created = await model.create(row, options);
+            const tx = options?.transaction;
+            if (table === 'rd_test_plans' && tx) {
+              let ids = this.txCreatedPlans.get(tx);
+              if (!ids) this.txCreatedPlans.set(tx, ids = new Set());
+              ids.add(str(toPlain(created).id));
+            }
+            return created;
           };
           case 'bulkCreate': return async (rows: Row[], options: Row) => {
             for (const row of rows) await this.assertWrite(table, row, true, options?.transaction);

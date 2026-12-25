@@ -541,6 +541,20 @@ describe('IPD 节点 MCP', () => {
     expect(pending).toMatchObject({ linked_count: 3, covered_count: 0, coverage_rate: 0, uncovered: [] });
   });
 
+  it('counts legacy runs as round one and excludes deleted cases and previous rounds', async () => {
+    const { model, call } = await setup();
+    const project_id = 'A';
+    await model('rd_ipd_requirements').create({ project_id, req_code: 'R1', external_work_item_id: 'R1' });
+    const plan = await model('rd_test_plans').create({ project_id, plan_code: 'TP', current_round: undefined });
+    const tc = await model('rd_test_cases').create({ case_code: 'T1', linked_req_ids: ['R1'], deleted_at: null });
+    await model('rd_test_cases').create({ case_code: 'T2', linked_req_ids: ['R1'], deleted_at: new Date() });
+    await model('rd_test_plan_runs').create({ case_id: tc.id, plan_id: plan.id, result: 'pass', round_no: undefined });
+    const report = () => call('ipd_rtm_and_complaints_get', { project_id });
+    expect(await report()).toMatchObject({ coverage_rate: 100, rtm: [{ case_count: 1, status: 'covered' }] });
+    await model('rd_test_plans').update({ current_round: 2 }, { where: { id: plan.id } });
+    expect(await report()).toMatchObject({ coverage_rate: 0, rtm: [{ case_count: 1, status: 'untested' }] });
+  });
+
   it('reports zero-case requirements and same-line corrective actions within the viewer scope', async () => {
     const { call, model } = await setup();
     for (const req_code of ['R1', 'R2']) {

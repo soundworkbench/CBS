@@ -1,3 +1,4 @@
+import { activeRuns } from '../test-mgmt/errors';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
 import { shanghaiDay } from '../../shared/ipd/calendarDay';
@@ -111,7 +112,7 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
       {}, 'project_work_item_id'),
     related(wants('reviews'), 'rd_ipd_formal_review_rounds', 'node_key round_no started_at status snapshot_json'),
     related(wants('reviews'), 'rd_ipd_formal_review_items', 'node_key round_no reviewer_id verdict', { verdict: 'pending' }),
-    related(testing, 'rd_test_plans', 'id plan_code status stage planned_end review_gate_key'),
+    related(testing, 'rd_test_plans', 'id plan_code status stage planned_end review_gate_key current_round'),
     related(wants('timesheets'), 'rd_ipd_project_team_members', 'user_id'),
     related(wants('timesheets'), 'rd_ipd_timesheets', 'submitted_by_user_id entry_date total_hours hours transit_hours',
       { entry_date: reportingWindow(today).dates, ...(owner && { submitted_by_user_id: owner }) }),
@@ -121,7 +122,7 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
     projectPlans(db, planRows, nodes, now),
     related(needIssues && issues.length > 0, 'rd_node_audit_logs', 'node_key action after_json createdAt created_at',
       { action: 'work_item_status', node_key: issues.map(i => 'work_item:issue:' + i.id) }, 'project_work_item_id'),
-    planIds.size ? read(db, 'rd_test_plan_runs', 'plan_id result linked_issue_id', { plan_id: [...planIds] }) : [],
+    planIds.size ? read(db, 'rd_test_plan_runs', 'plan_id case_id round_no result linked_issue_id', { plan_id: [...planIds] }) : [],
   ]);
   const issueData = needIssues ? issueMetrics(ctx, issues, history) : undefined;
   return {
@@ -131,7 +132,7 @@ export async function getRdDashboard(source: Database, input: unknown, viewer: P
     ...(wants('tasks') && { tasks: taskMetrics(ctx, tasks) }),
     ...(wants('risks') && { risks: riskMetrics(ctx, risks) }),
     ...(wants('reviews') && { reviews: reviewMetrics(ctx, nodes, rounds, items) }),
-    ...(testing && { testing: testingMetrics(ctx, plans, runs.filter(r => planIds.has(String(r.plan_id))), issues, nodes) }),
+    ...(testing && { testing: testingMetrics(ctx, plans, await activeRuns(db, runs.filter(r => planIds.has(String(r.plan_id)))), issues, nodes) }),
     ...(wants('capacity') && { capacity: capacityMetrics(ctx, tasks) }),
     ...(wants('timesheets') && { timesheets: timesheetMetrics(ctx, tasks, team, entries, owner) }),
   };

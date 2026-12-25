@@ -95,7 +95,7 @@ export function testingMetrics(ctx: Dashboard, plans: Row[], runs: Row[], issues
     byPlan.set(key, group);
   }
   const results = plans.map(plan => {
-    const cases = byPlan.get(String(plan.id)) ?? [];
+    const cases = (byPlan.get(String(plan.id)) ?? []).filter(r => Number(r.round_no ?? 1) === Number(plan.current_round ?? 1));
     const blockers = new Set<Row>();
     for (const run of cases) {
       const issue = byId.get(String(run.linked_issue_id));
@@ -117,7 +117,7 @@ export function testingMetrics(ctx: Dashboard, plans: Row[], runs: Row[], issues
     summary: { total: results.length, running: results.filter(r => r.status === 'running').length,
       passed: results.filter(r => r.status === 'completed' && r.meetsExit).length, detectedDefects: defects.size,
       defectClosureRate: percent([...defects].filter(d => d.status === 'closed').length, defects.size) },
-    notReady: results.filter(r => r.nearReview && !r.meetsExit && r.status !== 'archived'),
+    notReady: results.filter(r => r.nearReview && !r.meetsExit && !['cancelled', 'archived'].includes(r.status)),
     stages: ['EVT', 'DVT', 'PVT'].map(stage => {
       const subset = results.filter(r => r.stage === stage);
       return { stage, passRate: percent(subset.reduce((sum, r) => sum + r.passedCases, 0),
