@@ -1160,5 +1160,6 @@ export { AccountFullDetailPanel } from './components/AccountFullDetailPanel';
 export { PoolPage } from './PoolPage';
 export { ReturnToPoolDialog } from './components/ReturnToPoolDialog';
 export { TodayFocusPage } from './modules/today-focus/TodayFocusPage';
+export { QuotesWorkspace } from './modules/quotes/QuotesWorkspace';
 
 export default DealsPage;

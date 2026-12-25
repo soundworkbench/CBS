@@ -26,6 +26,7 @@ const DeferredPoolPage = deferPanel<DealsPageProps>(
   '正在加载增量公海…',
 );
 const DeferredTodayFocusPage = deferPanel<DealsPageProps>(() => loadPluginChunk<typeof import('./DealsPage')>('deals').then(m => m.TodayFocusPage), '正在加载今日聚焦…');
+const DeferredQuotesPage = deferPanel<DealsPageProps>(() => loadPluginChunk<typeof import('./DealsPage')>('deals').then(m => m.QuotesWorkspace), '正在加载报价与渠道报备…');
 
 function BlueprintRedirect({ redirect }: { redirect: () => void }) {
   useEffect(redirect, [redirect]);
@@ -88,6 +89,7 @@ export default class CrmClient extends Plugin {
         </div>
       ),
     });
+    router.add('crm-quotes', { path: '/crm/quotes', Component: () => <div className="sw-crm-root"><style>{styles}</style><DeferredQuotesPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} /></div> });
     this.unregister?.();
     this.unregister = workbenchRegistry.register(CRM_WORKBENCH_REGISTRATION);
   }
