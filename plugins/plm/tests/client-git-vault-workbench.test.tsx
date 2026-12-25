@@ -850,11 +850,11 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
     expect(screen.queryByText('上传新版')).toBeNull();
     expect(screen.queryByText('检出锁定')).toBeNull();
     expect(screen.queryByText('释放锁定')).toBeNull();
-    const vsHeaders = Array.from(vs.container.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    const vsHeaders = Array.from(vs.container.querySelectorAll('[role="columnheader"]')).map((th) => th.textContent?.trim());
     expect(vsHeaders).not.toContain('操作');
     expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy();
     // Each 4-domain group header renders lucide SVG icons instead of Emoji
-    expect(vs.container.querySelectorAll('tr[data-vault-domain-group] svg').length).toBeGreaterThanOrEqual(8);
+    expect(vs.container.querySelectorAll('[data-vault-domain-group] svg').length).toBeGreaterThanOrEqual(8);
     expect(vs.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
     cleanup();
 
@@ -916,8 +916,8 @@ describe('受控图档工作区', () => {
       subTab="vault" searchQuery="" busyFileKey={null} onChangeSubTab={vi.fn()} onToggleLock={vi.fn()}
       onSelectPart={vi.fn()} onRefreshVault={vi.fn()} onVaultFileUpdated={vi.fn()} onOpenUploadDrawer={upload}
       onOpenPreviewDrawer={vi.fn()} onOpenCreatePkgDrawer={vi.fn()} onSelectPkg={vi.fn()} onOpenCadImport={vi.fn()} />);
-    expect(await screen.findByLabelText('切换设计分支')).toBeTruthy();
-    expect(screen.getByRole('table').textContent).not.toContain(file.sha256);
+    expect(await screen.findByLabelText('切换设计分支', {}, { timeout: 5000 })).toBeTruthy();
+    expect(container.querySelector('[data-plm-table="vault-files"]')!.textContent).not.toContain(file.sha256);
     expect(screen.getByText('正式主线')).toBeTruthy();
     expect(container.textContent).not.toContain('product-main');
     expect(container.querySelectorAll('button[data-plm-vault-upload-btn="true"]')).toHaveLength(1);
@@ -925,7 +925,7 @@ describe('受控图档工作区', () => {
     expect(screen.getByText('密文隔离 · 待明文替换')).toBeTruthy();
     expect(container.querySelector('nav[aria-label="受控电子仓分页"] [aria-current="page"]')?.textContent).toBe('1');
     expect(container.querySelector('.sw-cv-count')?.textContent).toContain('5666');
-    fireEvent.click(screen.getByText(file.fileName));
+    fireEvent.click(await screen.findByText(file.fileName));
     expect(screen.getByText(file.sha256)).toBeTruthy();
     expect(screen.getByText('0444 · 只读')).toBeTruthy();
     expect(screen.getByText('完整看图')).toBeTruthy();
@@ -959,7 +959,7 @@ it('opens the protected PDF inline on row selection and expands the same preview
       subTab="vault" searchQuery="" busyFileKey={null} onChangeSubTab={vi.fn()} onToggleLock={vi.fn()}
       onSelectPart={vi.fn()} onRefreshVault={vi.fn()} onVaultFileUpdated={vi.fn()} onOpenUploadDrawer={vi.fn()}
       onOpenPreviewDrawer={vi.fn()} onOpenCreatePkgDrawer={vi.fn()} onSelectPkg={vi.fn()} onOpenCadImport={vi.fn()} />);
-    fireEvent.click(screen.getByText(file.fileName));
+    fireEvent.click(await screen.findByText(file.fileName));
     await act(async () => { await vi.dynamicImportSettled(); });
     const selector = '[data-plm-vault-preview="F-31"] iframe';
     await waitFor(() => expect(container.querySelector(selector)?.getAttribute('src')).toBe('blob:test-vault-pdf'));

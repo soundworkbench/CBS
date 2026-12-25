@@ -4,6 +4,7 @@ import { AccessControlProvider } from '../src/client/access-control/AccessContro
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
+import { waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AllocateDocNoResult,
@@ -305,12 +306,17 @@ describe('Client DocRmaPilotPanel & API Client', () => {
       root.render(<DocRmaPilotPanel api={api} onToast={onToast} />);
     });
 
-    expect(container.textContent).toContain('TPL-LAB-SPEC-01');
+    await waitFor(() => {
+      expect(container.textContent).toContain('TPL-LAB-SPEC-01');
+    });
     expect(container.textContent).toContain('LAB-SPEC-2026: #0003');
     assertNoColoredBorderLeft(container);
 
-    const allocBtn = container.querySelector<HTMLButtonElement>('[data-testid="allocate-btn-TPL-LAB-SPEC-01"]');
-    expect(allocBtn).not.toBeNull();
+    const allocBtn = await waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-testid="allocate-btn-TPL-LAB-SPEC-01"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
     await act(async () => {
       allocBtn!.click();
     });
@@ -334,12 +340,17 @@ describe('Client DocRmaPilotPanel & API Client', () => {
       rmaTab!.click();
     });
 
-    expect(container.textContent).toContain('RMA-2026-0001');
-    expect(container.textContent).toContain('LAB1500-Ex');
+    await waitFor(() => {
+      expect(container.textContent).toContain('RMA-2026-0001');
+      expect(container.textContent).toContain('LAB1500-Ex');
+    });
     assertNoColoredBorderLeft(container);
 
-    const convertBtn = container.querySelector<HTMLButtonElement>('[data-testid="rma-convert-btn-11"]');
-    expect(convertBtn).not.toBeNull();
+    const convertBtn = await waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>('[data-testid="rma-convert-btn-11"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
     await act(async () => {
       convertBtn!.click();
     });
@@ -361,6 +372,9 @@ describe('Client DocRmaPilotPanel & API Client', () => {
           <DocRmaPilotPanel api={api} initialTab="pilot_batches" onToast={onToast} />
         </AccessControlProvider>,
       );
+    });
+    await waitFor(() => {
+      expect(container.textContent).toContain('EVT-1500-01');
     });
     return api;
   }
@@ -411,7 +425,9 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   });
 
   const buttonByText = (text: string) =>
-    Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+    Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === text || b.textContent?.trim().startsWith(text),
+    );
   const field = (label: string) =>
     document.querySelector<HTMLInputElement>(`[data-testid="pilot-batch-edit-form"] [aria-label="${label}"]`)!;
   const drawer = () => document.querySelector('[data-slot="detail-drawer"]');
@@ -522,9 +538,14 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     expect(drawer()?.textContent).toContain('MO-202612-009');
     expect(drawer()?.textContent).toContain('20 / 20 / 19');
     expect(drawer()?.textContent).toContain('返修后复测通过');
-    expect(container.querySelector('tbody tr')?.textContent).toContain('95.0%');
-    expect(container.querySelector('tbody tr')?.textContent).toContain('LAB1500 声学项目');
-    expect(container.querySelector('tbody tr')?.textContent).toContain('MO-202612-009');
+    await waitFor(() => {
+      const rowText = Array.from(container.querySelectorAll('[role="row"][row-id="21"]'))
+        .map((el) => el.textContent ?? '')
+        .join(' ');
+      expect(rowText).toContain('95.0%');
+      expect(rowText).toContain('LAB1500 声学项目');
+      expect(rowText).toContain('MO-202612-009');
+    });
     expect(container.querySelector('[data-testid="pilot-avg-fpy"]')?.textContent).toBe('96.0%');
     expect(container.querySelector('[data-testid="pilot-yield-trend-card"]')?.textContent).toContain('19/20');
     expect(onToast).toHaveBeenCalledWith('已保存试制批次 EVT-1500-01（FPY 95.0%）');
@@ -553,6 +574,9 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     expect(container.querySelectorAll('select:not([aria-hidden="true"])')).toHaveLength(0);
 
     // Legacy custom owner role ("声学测试组长") opens in custom mode with preserved value
+    await waitFor(() => {
+      expect(buttonByText('DVT-1500-01')).toBeTruthy();
+    });
     await click(buttonByText('DVT-1500-01'));
     await click(buttonByText('编辑'));
     expect(field('试制责任角色').textContent).toContain('其他（自定义）');

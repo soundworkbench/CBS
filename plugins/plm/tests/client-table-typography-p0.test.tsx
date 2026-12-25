@@ -221,7 +221,7 @@ describe('RD P0 table typography unification (item:1118)', () => {
     assertNoSub12pxInlineFont(wuWrap);
   });
 
-  it('VaultFilesTable removes .plm-code/.plm-rev/.cs-badge and enforces single-line ellipsis without break-all', () => {
+  it('VaultFilesTable removes .plm-code/.plm-rev/.cs-badge and enforces single-line ellipsis without break-all', async () => {
     const file: PlmVaultFile = {
       fileId: 'VF-1',
       docMasterId: 'DM-1',
@@ -258,7 +258,8 @@ describe('RD P0 table typography unification (item:1118)', () => {
     };
 
     const { container } = render(<VaultFilesTable {...props} />);
-    const table = container.querySelector<HTMLElement>('table')!;
+    await screen.findByText('acoustic-array-housing-rev02.step');
+    const table = container.querySelector<HTMLElement>('[data-plm-table="vault-files"]')!;
     expect(table.querySelector('.plm-code')).toBeNull();
     expect(table.querySelector('.plm-rev')).toBeNull();
     expect(table.querySelector('.cs-badge')).toBeNull();
