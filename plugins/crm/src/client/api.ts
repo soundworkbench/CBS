@@ -1347,6 +1347,8 @@ export interface DealListQuery {
   productLine?: string;
   region?: string;
   keyword?: string;
+  reachedStage?: DealStage;
+  period?: string;
   page?: number;
   pageSize?: number;
 }
@@ -1471,6 +1473,8 @@ export function fetchDealList(query: DealListQuery, signal?: AbortSignal): Promi
       productLine: query.productLine,
       region: query.region,
       keyword: query.keyword,
+      reachedStage: query.reachedStage,
+      period: query.period,
       page: query.page,
       pageSize: query.pageSize,
     })}`,
@@ -1496,6 +1500,8 @@ export function fetchDealBoard(
       productLine: query.productLine,
       region: query.region,
       keyword: query.keyword,
+      reachedStage: query.reachedStage,
+      period: query.period,
     })}`,
     { signal },
   );
