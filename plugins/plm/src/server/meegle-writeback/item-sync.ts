@@ -60,11 +60,15 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
       const input = key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
       if (dirty.has(key) || wire[input] === undefined) delete values[key];
     }
-    if (['owner_name', 'owner_user_id', 'owner_department_name'].some(key => dirty.has(key))) {
-      delete values.owner_name;
-      delete values.owner_user_id;
-      delete values.owner_department_name;
-    }
+  }
+  if (
+    ['risk', 'issue', 'defect', 'complaint'].includes(kind) &&
+    (existing.local_override === true ||
+      ['owner_name', 'owner_user_id', 'owner_department_name'].some(key => dirty.has(key)))
+  ) {
+    delete values.owner_name;
+    delete values.owner_user_id;
+    delete values.owner_department_name;
   }
   if (kind === 'requirement') {
     if (dirty.has('status') || existing.status === pendingAcceptance) delete values.status;
@@ -88,11 +92,15 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
     delete values.repro_steps;
     delete values.root_cause;
   }
+  const hasIssueOwnerWire = [
+    'ownerName', 'ownerNames', 'currentStatusOperator', 'current_status_operator',
+    'currentOwners', 'current_owners', 'owner', 'ownerMemberKey', 'ownerMemberKeys',
+  ].some((field) => Object.hasOwn(wire, field) && wire[field] !== undefined);
   for (const [key, input] of Object.entries({
     req_layer: 'reqLayer', source: 'source', status: 'status', severity: 'severity', target_version: 'targetVersion',
     owner_name: 'ownerName', due_date: 'dueDate', product_code: 'productCode', description: 'description',
   })) {
-    if (key === 'owner_name' && Object.hasOwn(values, 'owner_user_id')) continue;
+    if (key === 'owner_name' && (Object.hasOwn(values, 'owner_user_id') || hasIssueOwnerWire)) continue;
     if (!Object.hasOwn(wire, input) || wire[input] === undefined) delete values[key];
   }
   if (kind !== 'timesheet' && wire.projectId === undefined) delete values.project_id;

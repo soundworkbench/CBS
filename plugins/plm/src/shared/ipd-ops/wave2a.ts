@@ -583,6 +583,22 @@ export const MeegleTaskSyncItemSchema = z
   .strict()
   .refine(item => item.externalItemType === '04' || item.priority !== 'P3', { path: ['priority'] });
 
+const OptionalOwnerInputSchema = z
+  .union([
+    z.string().trim().max(240),
+    z.array(z.string().trim().max(80)).max(20),
+    z.null(),
+  ])
+  .optional();
+
+const OptionalMemberKeyListSchema = z
+  .union([
+    z.string().trim().regex(/^[a-f0-9]{64}$/),
+    z.array(z.string().trim().regex(/^[a-f0-9]{64}$/)).max(20),
+    z.null(),
+  ])
+  .optional();
+
 export const MeegleIssueSyncItemSchema = z
   .object({
     externalWorkItemId: z.string().trim().min(1).max(128),
@@ -598,7 +614,15 @@ export const MeegleIssueSyncItemSchema = z
     rootCause: z.string().trim().max(4000).default(''),
     status: z.enum(IPD_ISSUE_STATUSES).default('open'),
     ownerUserId: PartialNullableString(64),
-    ownerName: PartialNullableString(80),
+    ownerName: PartialNullableString(240),
+    ownerNames: OptionalOwnerInputSchema,
+    currentStatusOperator: OptionalOwnerInputSchema,
+    current_status_operator: OptionalOwnerInputSchema,
+    currentOwners: OptionalOwnerInputSchema,
+    current_owners: OptionalOwnerInputSchema,
+    owner: OptionalOwnerInputSchema,
+    ownerMemberKey: OptionalMemberKeyListSchema,
+    ownerMemberKeys: OptionalMemberKeyListSchema,
   })
   .strict();
 
