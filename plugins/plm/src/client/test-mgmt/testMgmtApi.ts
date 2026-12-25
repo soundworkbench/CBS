@@ -77,6 +77,157 @@ export interface TestCaseStep {
   no: number;
   action: string;
   expected: string;
+  minValue?: number;
+  maxValue?: number;
+  unit?: string;
+}
+
+export type TestCaseSource = 'manual' | 'excel_import' | 'ai_adopted' | string;
+
+export interface StepReadingInput {
+  stepIndex: number;
+  measuredValue?: number | null;
+  minValue?: number;
+  maxValue?: number;
+  unit?: string;
+  note?: string;
+}
+
+export interface StepResultRecord extends StepReadingInput {
+  autoVerdict: 'pass' | 'fail' | 'na';
+  deviation: number | null;
+}
+
+export interface TestRunEvidenceItem {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  url?: string;
+  createdAt?: string;
+}
+
+export interface TestRequirementOption {
+  id: number | string;
+  reqCode: string;
+  title: string;
+  priority?: string;
+  status?: string;
+  projectId?: string;
+}
+
+export interface TestCaseImportInput {
+  filename: string;
+  contentBase64: string;
+  defaultSuiteId?: number | string | null;
+  projectId?: string | null;
+  dryRun: boolean;
+}
+
+export interface TestCaseImportErrorItem {
+  rowNumber: number;
+  reason: string;
+}
+
+export interface TestCaseImportPreviewRow {
+  rowNumber: number;
+  valid: boolean;
+  title?: string;
+  path?: string;
+  suiteId?: number | null;
+  createSuite?: boolean;
+  reason?: string;
+}
+
+export interface TestCaseImportResponse {
+  dryRun: boolean;
+  total: number;
+  validCount: number;
+  importedCount: number;
+  createdSuiteCount?: number;
+  errors: TestCaseImportErrorItem[];
+  rows: TestCaseImportPreviewRow[];
+}
+
+export interface TestCaseAiDraft {
+  title: string;
+  projectId?: string | null;
+  suiteId?: number | null;
+  caseType: TestCaseTypeCode;
+  priority: TestPriority;
+  ownerRole?: string;
+  preconditions?: string;
+  linkedReqIds: string[];
+  steps: Array<{ step: string; expected: string; minValue?: number; maxValue?: number; unit?: string }>;
+}
+
+export interface TestCaseAiFinding {
+  kind: 'coverage' | 'boundary' | 'recovery' | 'firmware' | 'preconditions' | 'expected' | string;
+  severity: 'high' | 'medium' | 'low';
+  message: string;
+  draft: TestCaseAiDraft;
+}
+
+export interface TestCaseAiReviewResponse {
+  score: number;
+  coverageRate: number;
+  summary: {
+    requirements: number;
+    covered: number;
+    cases: number;
+    findings: number;
+  };
+  findings: TestCaseAiFinding[];
+}
+
+export interface TestCaseAiAdoptResponse {
+  ok: boolean;
+  createdCount: number;
+  skippedCount: number;
+  caseIds: number[];
+}
+
+export interface TestPlanFullReportRound {
+  id: number | string;
+  roundNo: number;
+  name: string;
+  scope: string;
+  changeNote: string;
+  hwVersion: string;
+  fwVersion: string;
+  swVersion: string;
+  startedAt: string | null;
+  summary: TestPlanStats;
+  passRateDelta: number | null;
+}
+
+export interface TestPlanFullReportIssue {
+  id: number | string;
+  issueCode: string;
+  title: string;
+  status: string;
+  severity: string;
+}
+
+export interface TestPlanFullReportDeviation extends StepResultRecord {
+  runId: number | string;
+  caseCode: string;
+  roundNo: number;
+}
+
+export interface TestPlanFullReportResponse {
+  plan: TestPlanRecord;
+  rounds: TestPlanFullReportRound[];
+  openIssues: TestPlanFullReportIssue[];
+  releaseRecommendation: {
+    eligible: boolean;
+    blockingCount: number;
+    unresolvedCount: number;
+    threshold: number;
+    advice: string;
+  };
+  deviations: TestPlanFullReportDeviation[];
+  signOff: Array<{ role: string; signature: string | null; signedAt: string | null }>;
 }
 
 export interface TestSuiteRecord {
@@ -100,6 +251,7 @@ export interface TestSuiteListResponse {
 export interface TestCaseRecord {
   id: number | string;
   caseCode: string;
+  source?: TestCaseSource;
   suiteId: number | string | null;
   suiteName: string;
   title: string;
@@ -255,6 +407,8 @@ export interface TestPlanRunRecord {
   linkedReqCodes: string[];
   precondition: string;
   steps: TestCaseStep[];
+  stepResults?: StepResultRecord[];
+  evidenceAttachmentIds?: string[];
   result: TestRunResult;
   retestRequired: boolean;
   actualNote: string;
@@ -324,6 +478,7 @@ export interface TestSuiteUpdateInput {
 }
 
 export interface TestCaseCreateInput {
+  projectId?: string | null;
   suiteId?: number | string | null;
   suiteName?: string;
   title: string;
@@ -337,6 +492,7 @@ export interface TestCaseCreateInput {
 
 export interface TestCaseUpdateInput {
   id: number | string;
+  projectId?: string | null;
   suiteId?: number | string | null;
   title?: string;
   priority?: TestPriority;
@@ -388,6 +544,8 @@ export interface TestPlanRunRecordInput {
   runId: number | string;
   result: TestRunResult;
   actualNote?: string;
+  stepResults?: StepReadingInput[];
+  evidenceAttachmentIds?: string[];
   expectedLockVersion?: number;
 }
 
@@ -398,6 +556,7 @@ export interface TestPlanRunCreateIssueInput {
   description?: string;
   reproSteps?: string;
   assigneeRole?: string;
+  evidenceAttachmentIds?: string[];
 }
 
 export interface TestPlanRunCreateIssueResponse {
@@ -468,6 +627,27 @@ export interface TestMgmtApiClient {
   recordPlanRun(input: TestPlanRunRecordInput): Promise<TestPlanRunRecord>;
   createIssueFromRun(input: TestPlanRunCreateIssueInput): Promise<TestPlanRunCreateIssueResponse>;
   getCoverageReport(filter?: { projectId?: string }): Promise<TestCoverageReportResponse>;
+  downloadTestCaseImportTemplate(filename?: string): Promise<void>;
+  importTestCases(input: TestCaseImportInput): Promise<TestCaseImportResponse>;
+  searchProjectRequirements(params: { projectId?: string; search?: string }): Promise<TestRequirementOption[]>;
+  uploadTestRunEvidence(input: {
+    runId: number | string;
+    filename: string;
+    contentBase64: string;
+    mimeType?: string;
+  }): Promise<TestRunEvidenceItem>;
+  listTestRunEvidence(runId: number | string, offset?: number): Promise<TestRunEvidenceItem[]>;
+  getTestPlanFullReport(planId: number | string): Promise<TestPlanFullReportResponse>;
+  runTestCaseAiReview(input: {
+    projectId?: string | null;
+    suiteId?: number | string | null;
+    planId?: number | string;
+  }): Promise<TestCaseAiReviewResponse>;
+  adoptTestCaseAiFindings(input: {
+    projectId?: string | null;
+    suiteId?: number | string | null;
+    items: Array<TestCaseAiFinding | TestCaseAiDraft>;
+  }): Promise<TestCaseAiAdoptResponse>;
 }
 
 // ==================== Labels & Enum Mapping ====================
@@ -579,6 +759,34 @@ export const PRIORITY_TONE: Record<TestPriority, 'danger' | 'warn' | 'quiet'> = 
   P3: 'quiet',
 };
 
+export const TEST_CASE_SOURCE_LABELS: Record<string, { label: string; tone: 'neutral' | 'info' | 'ok' }> = {
+  manual: { label: '手工', tone: 'neutral' },
+  excel_import: { label: 'Excel导入', tone: 'info' },
+  ai_adopted: { label: 'AI采纳', tone: 'ok' },
+};
+
+export function formatTestCaseSource(source?: string | null): { label: string; tone: 'neutral' | 'info' | 'ok' } {
+  const key = String(source ?? 'manual').trim().toLowerCase();
+  return TEST_CASE_SOURCE_LABELS[key] ?? TEST_CASE_SOURCE_LABELS.manual;
+}
+
+export function evaluateStepReading(
+  step: { minValue?: number; maxValue?: number; unit?: string },
+  measuredValue: number | null | undefined,
+): { autoVerdict: 'pass' | 'fail' | 'na'; deviation: number | null } {
+  const { minValue, maxValue } = step;
+  if (measuredValue == null || !Number.isFinite(measuredValue) || (minValue == null && maxValue == null)) {
+    return { autoVerdict: 'na', deviation: null };
+  }
+  const deviation =
+    minValue != null && measuredValue < minValue
+      ? Number((measuredValue - minValue).toFixed(4))
+      : maxValue != null && measuredValue > maxValue
+        ? Number((measuredValue - maxValue).toFixed(4))
+        : 0;
+  return { autoVerdict: deviation === 0 ? 'pass' : 'fail', deviation };
+}
+
 export const DEFAULT_TEST_TYPES = [
   '硬件型式试验',
   '量产准出',
@@ -684,6 +892,12 @@ export function normalizePlanStatus(raw: unknown, blockedCount = 0): TestPlanSta
   return 'in_progress';
 }
 
+function asOptionalNumber(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 export function normalizeSteps(raw: unknown): TestCaseStep[] {
   let list: unknown[] = [];
   if (Array.isArray(raw)) {
@@ -702,12 +916,58 @@ export function normalizeSteps(raw: unknown): TestCaseStep[] {
   }
   return list.map((item, idx) => {
     const rec = asRecord(item);
+    const minValue = asOptionalNumber(rec.minValue ?? rec.min_value);
+    const maxValue = asOptionalNumber(rec.maxValue ?? rec.max_value);
+    const unit = asString(rec.unit, '').trim() || undefined;
     return {
       no: asNumber(rec.no ?? rec.stepNo ?? rec.step_no, idx + 1),
       action: asString(rec.step ?? rec.action ?? rec.description, ''),
       expected: asString(rec.expected ?? rec.expectedResult ?? rec.expected_result, ''),
+      ...(minValue !== undefined ? { minValue } : {}),
+      ...(maxValue !== undefined ? { maxValue } : {}),
+      ...(unit ? { unit } : {}),
     };
   });
+}
+
+function normalizeStepResults(raw: unknown): StepResultRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item, idx) => {
+    const rec = asRecord(item);
+    const minValue = asOptionalNumber(rec.minValue ?? rec.min_value);
+    const maxValue = asOptionalNumber(rec.maxValue ?? rec.max_value);
+    const measuredRaw = rec.measuredValue ?? rec.measured_value;
+    const measuredValue = measuredRaw === null || measuredRaw === undefined || measuredRaw === '' ? null : asOptionalNumber(measuredRaw) ?? null;
+    const unit = asString(rec.unit, '').trim() || undefined;
+    const verdictRaw = String(rec.autoVerdict ?? rec.auto_verdict ?? '').trim().toLowerCase();
+    const computed = evaluateStepReading({ minValue, maxValue, unit }, measuredValue);
+    const autoVerdict: 'pass' | 'fail' | 'na' =
+      verdictRaw === 'pass' || verdictRaw === 'fail' || verdictRaw === 'na' ? verdictRaw : computed.autoVerdict;
+    const deviation =
+      rec.deviation === null || rec.deviation === undefined ? computed.deviation : asOptionalNumber(rec.deviation) ?? computed.deviation;
+    return {
+      stepIndex: asNumber(rec.stepIndex ?? rec.step_index, idx),
+      measuredValue,
+      ...(minValue !== undefined ? { minValue } : {}),
+      ...(maxValue !== undefined ? { maxValue } : {}),
+      ...(unit ? { unit } : {}),
+      ...(asString(rec.note, '').trim() ? { note: asString(rec.note, '').trim() } : {}),
+      autoVerdict,
+      deviation,
+    };
+  });
+}
+
+function normalizeEvidenceItem(raw: unknown): TestRunEvidenceItem {
+  const r = asRecord(raw);
+  return {
+    id: String(r.id ?? r.attachmentId ?? r.attachment_id ?? ''),
+    filename: asString(r.filename ?? r.name ?? r.originalName, '未命名附件'),
+    mimeType: asString(r.mimeType ?? r.mime_type, 'application/octet-stream'),
+    sizeBytes: asNumber(r.sizeBytes ?? r.size_bytes ?? r.size, 0),
+    url: asString(r.url ?? r.downloadUrl ?? r.download_url, '') || undefined,
+    createdAt: asString(r.createdAt ?? r.created_at, '').slice(0, 19) || undefined,
+  };
 }
 
 function normalizeStringArray(raw: unknown): string[] {
@@ -779,6 +1039,7 @@ function normalizeCase(raw: unknown): TestCaseRecord {
   return {
     id: r.id ?? r.caseId ?? r.case_id ?? '',
     caseCode: asString(r.caseCode ?? r.case_code ?? r.code, String(r.id ?? '')),
+    source: asString(r.source, 'manual'),
     suiteId: r.suiteId ?? r.suite_id ?? null,
     suiteName: asString(r.suiteName ?? r.suite_name ?? r.dir ?? r.module, '未分组'),
     title: asString(r.title ?? r.name, ''),
@@ -909,6 +1170,8 @@ function normalizeRun(raw: unknown): TestPlanRunRecord {
     ),
     precondition: asString(r.preconditions ?? r.precondition, ''),
     steps: normalizeSteps(r.steps ?? r.stepsJson),
+    stepResults: normalizeStepResults(r.stepResultsJson ?? r.step_results_json ?? r.stepResults),
+    evidenceAttachmentIds: normalizeStringArray(r.evidenceAttachmentIds ?? r.evidence_attachment_ids),
     result: normalizeRunResult(resultRaw),
     retestRequired,
     actualNote: asString(r.actualNote ?? r.actual_note ?? r.actual, ''),
@@ -1229,7 +1492,13 @@ export function createTestMgmtApi(
 
     createCase: async (input) => {
       const steps = (input.steps ?? [])
-        .map((s) => ({ step: s.action.trim(), expected: s.expected.trim() }))
+        .map((s) => ({
+          step: s.action.trim(),
+          expected: s.expected.trim(),
+          ...(s.minValue !== undefined && Number.isFinite(s.minValue) ? { minValue: s.minValue } : {}),
+          ...(s.maxValue !== undefined && Number.isFinite(s.maxValue) ? { maxValue: s.maxValue } : {}),
+          ...(s.unit?.trim() ? { unit: s.unit.trim() } : {}),
+        }))
         .filter((s) => s.step.length > 0);
       const payload: Record<string, unknown> = {
         suiteId: toPositiveIntOrNull(input.suiteId),
@@ -1240,6 +1509,7 @@ export function createTestMgmtApi(
         steps,
         linkedReqIds: (input.linkedReqCodes ?? []).map((x) => x.trim()).filter(Boolean),
       };
+      if (input.projectId !== undefined) payload.projectId = input.projectId?.trim() || null;
       if (input.ownerRole?.trim()) payload.ownerRole = input.ownerRole.trim();
       const raw = await request<unknown>({ action: 'testCaseCreate', method: 'POST', data: payload });
       const rec = asRecord(raw);
@@ -1251,6 +1521,7 @@ export function createTestMgmtApi(
         id: toPositiveIntOrNull(input.id) ?? input.id,
         expectedLockVersion: input.expectedLockVersion ?? 1,
       };
+      if (input.projectId !== undefined) payload.projectId = input.projectId?.trim() || null;
       if (input.suiteId !== undefined) payload.suiteId = toPositiveIntOrNull(input.suiteId);
       if (input.title !== undefined) payload.title = input.title.trim();
       if (input.caseType !== undefined) payload.caseType = normalizeCaseTypeCode(input.caseType);
@@ -1258,7 +1529,13 @@ export function createTestMgmtApi(
       if (input.precondition !== undefined) payload.preconditions = input.precondition.trim();
       if (input.steps !== undefined) {
         payload.steps = input.steps
-          .map((s) => ({ step: s.action.trim(), expected: s.expected.trim() }))
+          .map((s) => ({
+            step: s.action.trim(),
+            expected: s.expected.trim(),
+            ...(s.minValue !== undefined && Number.isFinite(s.minValue) ? { minValue: s.minValue } : {}),
+            ...(s.maxValue !== undefined && Number.isFinite(s.maxValue) ? { maxValue: s.maxValue } : {}),
+            ...(s.unit?.trim() ? { unit: s.unit.trim() } : {}),
+          }))
           .filter((s) => s.step.length > 0);
       }
       if (input.linkedReqCodes !== undefined) {
@@ -1546,6 +1823,8 @@ export function createTestMgmtApi(
         result: toServerRunResult(input.result),
       };
       if (input.actualNote !== undefined) payload.actualNote = input.actualNote;
+      if (input.stepResults !== undefined) payload.stepResults = input.stepResults;
+      if (input.evidenceAttachmentIds !== undefined) payload.evidenceAttachmentIds = input.evidenceAttachmentIds;
       if (input.expectedLockVersion !== undefined) payload.expectedLockVersion = input.expectedLockVersion;
       const raw = await request<unknown>({ action: 'testPlanRunRecord', method: 'POST', data: payload });
       const rec = asRecord(raw);
@@ -1561,6 +1840,9 @@ export function createTestMgmtApi(
       if (input.description?.trim()) payload.description = input.description.trim();
       if (input.reproSteps?.trim()) payload.reproSteps = input.reproSteps.trim();
       if (input.assigneeRole?.trim()) payload.assigneeRole = input.assigneeRole.trim();
+      if (input.evidenceAttachmentIds && input.evidenceAttachmentIds.length > 0) {
+        payload.evidenceAttachmentIds = input.evidenceAttachmentIds;
+      }
       const raw = await request<unknown>({ action: 'testPlanRunCreateIssue', method: 'POST', data: payload });
       const rec = asRecord(raw);
       const issue = asRecord(rec.issue);
@@ -1579,6 +1861,276 @@ export function createTestMgmtApi(
     getCoverageReport: async (filter = {}) => {
       const raw = await request<unknown>({ action: 'testCoverageReport', method: 'GET', params: filter });
       return normalizeCoverageReport(raw);
+    },
+
+    downloadTestCaseImportTemplate: async (filename = 'test-cases-import-template.xlsx') => {
+      const client = hostClient ?? activeHostClient;
+      let blob: Blob;
+      if (client?.request) {
+        const response = await client.request<Blob>({
+          url: 'plmWorkbench:testCasesImportTemplate',
+          method: 'get',
+          responseType: 'blob',
+        });
+        const data = response?.data;
+        blob = data instanceof Blob
+          ? data
+          : new Blob([data as BlobPart], {
+              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            });
+      } else {
+        const res = await fetch('/api/plmWorkbench:testCasesImportTemplate', {
+          method: 'GET',
+          credentials: 'include',
+          headers: buildAuthHeaders(client, { authenticator: true, role: 'client-and-storage' }),
+        });
+        if (!res.ok) throw new TestMgmtApiError(res.status, 'TEST_MGMT_TEMPLATE_FAILED', '下载导入模板失败');
+        blob = await res.blob();
+      }
+      if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+
+    importTestCases: async (input) => {
+      const payload: Record<string, unknown> = {
+        filename: input.filename,
+        contentBase64: input.contentBase64,
+        dryRun: Boolean(input.dryRun),
+      };
+      const suiteId = toPositiveIntOrNull(input.defaultSuiteId);
+      if (suiteId !== null) payload.defaultSuiteId = suiteId;
+      if (input.projectId?.trim()) payload.projectId = input.projectId.trim();
+      const raw = await request<unknown>({ action: 'testCasesBatchImport', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      return {
+        dryRun: Boolean(rec.dryRun ?? input.dryRun),
+        total: asNumber(rec.total, 0),
+        validCount: asNumber(rec.validCount ?? rec.valid_count, 0),
+        importedCount: asNumber(rec.importedCount ?? rec.imported_count, 0),
+        createdSuiteCount: asNumber(rec.createdSuiteCount ?? rec.created_suite_count, 0),
+        errors: Array.isArray(rec.errors)
+          ? rec.errors.map((e) => {
+              const item = asRecord(e);
+              return { rowNumber: asNumber(item.rowNumber ?? item.row_number, 0), reason: asString(item.reason, '') };
+            })
+          : [],
+        rows: Array.isArray(rec.rows)
+          ? rec.rows.map((r) => {
+              const item = asRecord(r);
+              return {
+                rowNumber: asNumber(item.rowNumber ?? item.row_number, 0),
+                valid: Boolean(item.valid),
+                title: asString(item.title, '') || undefined,
+                path: asString(item.path, '') || undefined,
+                suiteId: item.suiteId ?? null,
+                createSuite: Boolean(item.createSuite),
+                reason: asString(item.reason, '') || undefined,
+              };
+            })
+          : [],
+      };
+    },
+
+    searchProjectRequirements: async (params = {}) => {
+      const query: Record<string, unknown> = {};
+      if (params.projectId?.trim()) query.projectId = params.projectId.trim();
+      if (params.search?.trim()) query.search = params.search.trim();
+      const raw = await request<unknown>({ action: 'ipdRequirementsList', method: 'GET', params: query });
+      const rec = asRecord(raw);
+      const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(rec.items)
+          ? rec.items
+          : Array.isArray(rec.rows)
+            ? rec.rows
+            : [];
+      return list
+        .map(asRecord)
+        .filter((item) => Boolean(asString(item.reqCode ?? item.req_code ?? item.code ?? item.id).trim()))
+        .map((item) => ({
+          id: item.id ?? item.reqId ?? item.req_id ?? '',
+          reqCode: asString(item.reqCode ?? item.req_code ?? item.code, String(item.id ?? '')),
+          title: asString(item.title ?? item.reqTitle ?? item.req_title ?? item.name, ''),
+          priority: asString(item.priority, '') || undefined,
+          status: asString(item.status, '') || undefined,
+          projectId: asString(item.projectId ?? item.project_id, '') || undefined,
+        }));
+    },
+
+    uploadTestRunEvidence: async (input) => {
+      const payload: Record<string, unknown> = {
+        runId: toPositiveIntOrNull(input.runId) ?? Number(input.runId),
+        filename: input.filename,
+        contentBase64: input.contentBase64,
+      };
+      if (input.mimeType) payload.mimeType = input.mimeType;
+      const raw = await request<unknown>({ action: 'testPlanRunEvidenceUpload', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      return normalizeEvidenceItem(rec.attachment ?? rec.item ?? raw);
+    },
+
+    listTestRunEvidence: async (runId, offset = 0) => {
+      const raw = await request<unknown>({
+        action: 'testPlanRunEvidenceList',
+        method: 'GET',
+        params: { runId: toPositiveIntOrNull(runId) ?? runId, offset },
+      });
+      const rec = asRecord(raw);
+      const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : [];
+      return list.map(normalizeEvidenceItem);
+    },
+
+    getTestPlanFullReport: async (planId) => {
+      const raw = await request<unknown>({
+        action: 'testPlanReportGet',
+        method: 'GET',
+        params: { planId: toPositiveIntOrNull(planId) ?? planId },
+      });
+      const rec = asRecord(raw);
+      const rel = asRecord(rec.releaseRecommendation ?? rec.release_recommendation);
+      const roundsRaw = Array.isArray(rec.rounds) ? rec.rounds : [];
+      const issuesRaw = Array.isArray(rec.openIssues ?? rec.open_issues) ? (rec.openIssues ?? rec.open_issues) : [];
+      const devsRaw = Array.isArray(rec.deviations) ? rec.deviations : [];
+      const signRaw = Array.isArray(rec.signOff ?? rec.sign_off) ? (rec.signOff ?? rec.sign_off) : [];
+      return {
+        plan: normalizePlan(rec.plan ?? {}),
+        rounds: roundsRaw.map((entry: unknown) => {
+          const item = asRecord(entry);
+          const roundNo = Math.max(1, asNumber(item.roundNo ?? item.round_no, 1));
+          return {
+            id: item.id ?? roundNo,
+            roundNo,
+            name: asString(item.name, `第 ${roundNo} 轮`),
+            scope: asString(item.scope, 'all'),
+            changeNote: asString(item.changeNote ?? item.change_note, ''),
+            hwVersion: asString(item.hwVersion ?? item.hw_version, ''),
+            fwVersion: asString(item.fwVersion ?? item.fw_version, ''),
+            swVersion: asString(item.swVersion ?? item.sw_version, ''),
+            startedAt: item.startedAt ?? item.started_at ? String(item.startedAt ?? item.started_at).slice(0, 10) : null,
+            summary: item.summary ? normalizePlan({ stats: item.summary }).stats : computeRunsStats([]),
+            passRateDelta: item.passRateDelta === null || item.passRateDelta === undefined
+              ? null
+              : asNumber(item.passRateDelta, 0),
+          };
+        }),
+        openIssues: issuesRaw.map((entry: unknown) => {
+          const item = asRecord(entry);
+          return {
+            id: item.id ?? '',
+            issueCode: asString(item.issueCode ?? item.issue_code, ''),
+            title: asString(item.title, ''),
+            status: asString(item.status, 'open'),
+            severity: asString(item.severity, 'S1'),
+          };
+        }),
+        releaseRecommendation: {
+          eligible: Boolean(rel.eligible),
+          blockingCount: asNumber(rel.blockingCount ?? rel.blocking_count, 0),
+          unresolvedCount: asNumber(rel.unresolvedCount ?? rel.unresolved_count, 0),
+          threshold: asNumber(rel.threshold, 95),
+          advice: asString(rel.advice, rel.eligible ? '建议发布' : '暂缓发布'),
+        },
+        deviations: devsRaw.map((entry: unknown) => {
+          const item = asRecord(entry);
+          const [normalized] = normalizeStepResults([item]);
+          return {
+            ...(normalized ?? { stepIndex: 0, measuredValue: null, autoVerdict: 'fail' as const, deviation: null }),
+            runId: item.runId ?? item.run_id ?? '',
+            caseCode: asString(item.caseCode ?? item.case_code, ''),
+            roundNo: Math.max(1, asNumber(item.roundNo ?? item.round_no, 1)),
+          };
+        }),
+        signOff: signRaw.map((entry: unknown) => {
+          const item = asRecord(entry);
+          return {
+            role: asString(item.role, ''),
+            signature: item.signature ? String(item.signature) : null,
+            signedAt: item.signedAt ? String(item.signedAt) : null,
+          };
+        }),
+      };
+    },
+
+    runTestCaseAiReview: async (input = {}) => {
+      const payload: Record<string, unknown> = {};
+      if (input.projectId?.trim()) payload.projectId = input.projectId.trim();
+      const suiteId = toPositiveIntOrNull(input.suiteId);
+      if (suiteId !== null) payload.suiteId = suiteId;
+      const planId = toPositiveIntOrNull(input.planId);
+      if (planId !== null) payload.planId = planId;
+      const raw = await request<unknown>({ action: 'testCaseAiReviewRun', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      const sum = asRecord(rec.summary);
+      const findingsRaw = Array.isArray(rec.findings) ? rec.findings : [];
+      return {
+        score: asNumber(rec.score, 0),
+        coverageRate: asNumber(rec.coverageRate ?? rec.coverage_rate, 0),
+        summary: {
+          requirements: asNumber(sum.requirements, 0),
+          covered: asNumber(sum.covered, 0),
+          cases: asNumber(sum.cases, 0),
+          findings: asNumber(sum.findings, findingsRaw.length),
+        },
+        findings: findingsRaw.map((entry: unknown) => {
+          const item = asRecord(entry);
+          const draft = asRecord(item.draft);
+          const sevRaw = String(item.severity ?? 'medium').toLowerCase();
+          const severity: 'high' | 'medium' | 'low' =
+            sevRaw === 'high' || sevRaw === 'low' ? sevRaw : 'medium';
+          const stepsRaw = Array.isArray(draft.steps) ? draft.steps : [];
+          return {
+            kind: asString(item.kind, 'coverage'),
+            severity,
+            message: asString(item.message, ''),
+            draft: {
+              title: asString(draft.title, ''),
+              projectId: draft.projectId ?? null,
+              suiteId: toPositiveIntOrNull(draft.suiteId),
+              caseType: normalizeCaseTypeCode(draft.caseType),
+              priority: normalizePriority(draft.priority),
+              ownerRole: asString(draft.ownerRole, '测试工程师'),
+              preconditions: asString(draft.preconditions, ''),
+              linkedReqIds: normalizeStringArray(draft.linkedReqIds),
+              steps: stepsRaw.map((s: unknown) => {
+                const sr = asRecord(s);
+                return {
+                  step: asString(sr.step ?? sr.action, ''),
+                  expected: asString(sr.expected, ''),
+                  ...(asOptionalNumber(sr.minValue) !== undefined ? { minValue: asOptionalNumber(sr.minValue) } : {}),
+                  ...(asOptionalNumber(sr.maxValue) !== undefined ? { maxValue: asOptionalNumber(sr.maxValue) } : {}),
+                  ...(asString(sr.unit, '').trim() ? { unit: asString(sr.unit, '').trim() } : {}),
+                };
+              }),
+            },
+          };
+        }),
+      };
+    },
+
+    adoptTestCaseAiFindings: async (input) => {
+      const payload: Record<string, unknown> = {
+        items: input.items,
+      };
+      if (input.projectId?.trim()) payload.projectId = input.projectId.trim();
+      const suiteId = toPositiveIntOrNull(input.suiteId);
+      if (suiteId !== null) payload.suiteId = suiteId;
+      const raw = await request<unknown>({ action: 'testCaseAiReviewAdopt', method: 'POST', data: payload });
+      const rec = asRecord(raw);
+      return {
+        ok: Boolean(rec.ok ?? true),
+        createdCount: asNumber(rec.createdCount ?? rec.created_count, 0),
+        skippedCount: asNumber(rec.skippedCount ?? rec.skipped_count, 0),
+        caseIds: Array.isArray(rec.caseIds) ? rec.caseIds.map((v) => asNumber(v, 0)).filter((v) => v > 0) : [],
+      };
     },
   };
 }
