@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseBootstrap } from '../src/client/recovery';
 import { WorkbenchShellPlugin, serverWorkbenchRegistry, type Handler, type HostApp, type HostDatabase } from '../src/server';
 import * as studio from '../src/server/design-studio';
+import { allowlistTable } from '../src/server/admin-allowlist';
 import { DESIGN_SYSTEM_VIEWER, isDesignSystemPath } from '../src/shared/design-system';
 
 const origin = 'https://studio.example.com';
@@ -40,7 +41,10 @@ async function fixture(config: NodeJS.ProcessEnv = env) {
   });
   const db = {
     collection: () => ({ model: { findByPk: async () => ({ favorites: ['/hub'], defaultHome: '/hub' }) } }),
-    getCollection: () => ({ model: { rawAttributes: { status: {}, isActive: {}, disabled: {}, banned: {} } } }),
+    getCollection: () => ({ model: { rawAttributes: {
+      status: {}, isActive: {}, disabled: {}, banned: {}, email: {}, username: {},
+      employeeNo: {}, feishuOpenId: {}, tokenVersion: {}, sessionsRevokedAt: {},
+    } } }),
     getRepository: (name: string) => name === 'users' ? { findOne } : {
       find: async ({ filter }: { filter: { userId: string } }) =>
         grants.get(filter.userId)?.map(roleName => ({ roleName })) ?? [],
@@ -49,7 +53,7 @@ async function fixture(config: NodeJS.ProcessEnv = env) {
       getDialect: () => 'sqlite',
       query: async (query: string, { bind }: { bind: string[] }) => {
         const statement = sql.prepare(query);
-        return bind.length ? statement.all({ $1: bind[0]! }) : statement.all();
+        return bind.length ? statement.all(Object.fromEntries(bind.map((value, i) => ['$' + (i + 1), value]))) : statement.all();
       },
     },
   } as unknown as HostDatabase;
@@ -98,7 +102,18 @@ async function fixture(config: NodeJS.ProcessEnv = env) {
   const authorize = (sessionId: string, extra: Record<string, unknown> = {}) => call('studioAuthorize', 'GET', undefined, {
     ...internal, 'x-studio-session': sessionId, 'x-original-method': 'GET', 'x-original-uri': '/assets/icon.svg', ...extra,
   });
-  return { sql, users, grants, allow, resolveMenus, findOne, call, bootstrap, issue, exchange, authorize };
+  async function signOut(state: Context['state'] = member, status = 204) {
+    const ctx: Context = {
+      state, request: { method: 'POST' }, action: { resourceName: 'auth', actionName: 'signOut' },
+      body: undefined, set: vi.fn(), throw(code): never { throw new Error(String(code)); },
+    };
+    return guard(ctx, async () => {
+      ctx.state = undefined;
+      ctx.status = status;
+      return 'host response';
+    });
+  }
+  return { sql, users, grants, allow, resolveMenus, findOne, call, bootstrap, issue, exchange, authorize, signOut };
 }
 
 describe('studio configuration and shell isolation', () => {
@@ -110,8 +125,9 @@ describe('studio configuration and shell isolation', () => {
   ])('disables all endpoints for missing or invalid settings (%#)', async config => {
     const { bootstrap, call, findOne } = await fixture(config);
     expect((await bootstrap()).designStudio).toEqual({ enabled: false, origin: null });
-    for (const action of ['studioTicket', 'studioExchange', 'studioAuthorize']) {
-      expect(await call(action, action === 'studioAuthorize' ? 'GET' : 'POST', {}, {}, action === 'studioTicket' ? member : undefined))
+    for (const action of ['studioTicket', 'studioExchange', 'studioAuthorize', 'studioLogout']) {
+      const state = ['studioTicket', 'studioLogout'].includes(action) ? member : undefined;
+      expect(await call(action, action === 'studioAuthorize' ? 'GET' : 'POST', {}, {}, state))
         .toMatchObject({ status: 503, body: { code: 'STUDIO_DISABLED' } });
     }
     expect(findOne).not.toHaveBeenCalled();
@@ -141,12 +157,16 @@ describe('studio configuration and shell isolation', () => {
       .toEqual({ enabled: false, origin: null });
   });
 
-  it('requires a host session only for tickets and verifies the internal secret before reading any token', async () => {
+  it('requires a host session for tickets and logout and verifies the internal secret before reading any token', async () => {
     const { allow, call, findOne } = await fixture();
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['studioTicket'], 'loggedIn');
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['studioLogout'], 'loggedIn');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['studioExchange', 'studioAuthorize'], 'public');
     expect(allow.mock.calls.some(([, actions, access]) => access === 'public' && actions.includes('studioTicket'))).toBe(false);
     await expect(call('studioTicket', 'POST')).rejects.toThrow('401');
+    await expect(call('studioLogout', 'POST')).rejects.toThrow('401');
+    await expect(call('studioLogout', 'GET', {}, {}, member)).rejects.toThrow('405');
+    await expect(call('studioLogout', 'POST', {}, {}, { ...member, isApiKey: true })).rejects.toThrow('403');
     for (const name of ['studioExchange', 'studioAuthorize']) {
       for (const value of [undefined, 'bad', 'x'.repeat(secret.length), [secret], secret + '\r\n']) {
         await expect(call(name, name === 'studioExchange' ? 'POST' : 'GET', {}, { 'x-studio-internal-secret': value }))
@@ -255,6 +275,125 @@ describe('studio ticket and session lifecycle', () => {
     sql.exec('UPDATE rd_org_directory_members SET active=0');
     await expect(authorize(sessionId)).rejects.toThrow('403');
     await expect(issue()).rejects.toThrow('403');
+  });
+
+  it.each(['disabled', 'inactive', 'revoked'])('rejects %s entries even for an isolated viewer or another active match', async status => {
+    const { sql, users, issue, exchange, authorize } = await fixture();
+    sql.exec(`CREATE TABLE rd_access_allowlist(identifier_type TEXT, identifier_value TEXT, status TEXT);
+      INSERT INTO rd_access_allowlist VALUES ('email', 'member@example.com', 'active'),
+        ('email', 'viewer@example.com', 'active'), ('department', 'design', 'active');
+      CREATE TABLE rd_org_directory_members(linked_user_id TEXT, department_name TEXT, active INTEGER);
+      INSERT INTO rd_org_directory_members VALUES ('1', 'Design', 1), ('2', 'Design', 1)`);
+    users.get('1')!.email = 'Member@example.com';
+    users.get('2')!.username = 'viewer@example.com';
+    const first = await exchange(await issue());
+    const second = await exchange(await issue(viewer));
+    expect((await authorize(first.sessionId)).status).toBe(204);
+    expect((await authorize(second.sessionId)).headers['X-Studio-Role']).toBe(DESIGN_SYSTEM_VIEWER);
+    sql.prepare("UPDATE rd_access_allowlist SET status=? WHERE identifier_type='email'").run(status);
+    await expect(issue()).rejects.toThrow('403');
+    await expect(issue(viewer)).rejects.toThrow('403');
+    await expect(authorize(first.sessionId)).rejects.toThrow('403');
+    await expect(authorize(second.sessionId)).rejects.toThrow('403');
+  });
+
+  it('requires an active member entry, but only explicit denials block isolated viewers', async () => {
+    const { sql, issue, exchange, authorize } = await fixture();
+    sql.exec(`CREATE TABLE rd_access_allowlist(user_id INTEGER, status TEXT);
+      INSERT INTO rd_access_allowlist VALUES (1, 'active'), (3, 'disabled')`);
+    const regular = await exchange(await issue());
+    const design = await exchange(await issue(viewer));
+    expect((await authorize(regular.sessionId)).status).toBe(204);
+    expect((await authorize(design.sessionId)).headers['X-Studio-Role']).toBe(DESIGN_SYSTEM_VIEWER);
+    sql.exec("DELETE FROM rd_access_allowlist WHERE user_id=1; INSERT INTO rd_access_allowlist VALUES (2, 'revoked')");
+    await expect(issue()).rejects.toThrow('403');
+    await expect(authorize(regular.sessionId)).rejects.toThrow('403');
+    await expect(issue(viewer)).rejects.toThrow('403');
+    await expect(authorize(design.sessionId)).rejects.toThrow('403');
+  });
+
+  it('also enforces the configured allowlist on hosts using the shell table name', async () => {
+    const { sql, issue, exchange, authorize } = await fixture();
+    const table = allowlistTable();
+    sql.exec(`CREATE TABLE "${table}" (user_id TEXT, status TEXT);
+      INSERT INTO "${table}" VALUES ('1', 'active')`);
+    const { sessionId } = await exchange(await issue());
+    sql.exec(`UPDATE "${table}" SET status='disabled'`);
+    await expect(authorize(sessionId)).rejects.toThrow('403');
+    await expect(issue()).rejects.toThrow('403');
+  });
+
+  it('matches only live, typed identifiers and linked departments', async () => {
+    const { sql, users, issue, exchange, authorize } = await fixture();
+    sql.exec(`CREATE TABLE rd_access_allowlist(identifier_type TEXT, identifier_value TEXT, status TEXT);
+      CREATE TABLE rd_org_directory_members(linked_user_id TEXT, department_name TEXT, active INTEGER);
+      INSERT INTO rd_org_directory_members VALUES ('1', 'Design', 1)`);
+    Object.assign(users.get('1')!, { employeeNo: 'abc', feishuOpenId: 'MixedCase' });
+    const insert = sql.prepare("INSERT INTO rd_access_allowlist VALUES (?, ?, 'active')");
+    for (const [kind, value] of [['employee_no', 'ABC'], ['feishu_open_id', 'MixedCase'], ['department', 'design']] as const) {
+      insert.run(kind, value);
+      const session = await exchange(await issue());
+      expect((await authorize(session.sessionId)).status).toBe(204);
+      sql.exec('DELETE FROM rd_access_allowlist');
+      await expect(authorize(session.sessionId)).rejects.toThrow('403');
+      await expect(issue()).rejects.toThrow('403');
+    }
+    insert.run('feishu_open_id', 'mixedcase');
+    await expect(issue()).rejects.toThrow('403');
+  });
+
+  it.each(['signOut', 'studioLogout'])('revokes all and only the caller’s sessions and unused tickets on %s', async action => {
+    const { call, signOut, issue, exchange, authorize } = await fixture();
+    const first = await exchange(await issue(member, 'alpha'));
+    const second = await exchange(await issue(member, 'beta'));
+    const unused = [await issue(), await issue()];
+    const other = await exchange(await issue(viewer));
+    const otherTicket = await issue(viewer);
+    expect((await authorize(first.sessionId)).status).toBe(204);
+    if (action === 'signOut') {
+      expect(await signOut({ currentUser: { id: 1 } })).toBe('host response');
+    } else {
+      await expect(call(action, 'POST', { userId: '2' }, {}, member)).rejects.toThrow('400');
+      expect((await call(action, 'POST', {}, {}, member)).status).toBe(204);
+    }
+    await expect(authorize(first.sessionId)).rejects.toThrow('401');
+    await expect(authorize(second.sessionId)).rejects.toThrow('401');
+    for (const ticket of unused) await expect(exchange(ticket)).rejects.toThrow('401');
+    expect((await authorize(other.sessionId)).status).toBe(204);
+    expect(await exchange(otherTicket)).toMatchObject({ userId: '2' });
+    expect((await authorize((await exchange(await issue())).sessionId)).status).toBe(204);
+  });
+
+  it('does not invalidate the current session if host sign-out fails', async () => {
+    const { signOut, issue, exchange, authorize } = await fixture();
+    const { sessionId } = await exchange(await issue());
+    await signOut(member, 500);
+    expect((await authorize(sessionId)).status).toBe(204);
+  });
+
+  it('cannot finish a pending ticket or authorization after logout', async () => {
+    const { findOne, signOut, issue, exchange, authorize } = await fixture();
+    const { sessionId } = await exchange(await issue());
+    let resume!: () => void;
+    const wait = new Promise<void>(resolve => { resume = resolve; });
+    const delayed = async () => { await wait; return { id: 1 }; };
+    findOne.mockClear().mockImplementationOnce(delayed).mockImplementationOnce(delayed);
+    const results = Promise.allSettled([issue(), authorize(sessionId)]);
+    await vi.waitFor(() => expect(findOne).toHaveBeenCalledTimes(2));
+    await signOut();
+    resume();
+    expect(await results).toEqual(Array(2).fill({ status: 'rejected', reason: new Error('401') }));
+  });
+
+  it.each(['tokenVersion', 'sessionsRevokedAt'])('invalidates prior grants when the host changes %s', async field => {
+    const { users, issue, exchange, authorize } = await fixture();
+    const user = users.get('1')!;
+    user[field] = field === 'tokenVersion' ? 1 : null;
+    const { sessionId } = await exchange(await issue());
+    expect((await authorize(sessionId)).status).toBe(204);
+    user[field] = field === 'tokenVersion' ? 2 : new Date();
+    await expect(authorize(sessionId)).rejects.toThrow('401');
+    expect((await authorize((await exchange(await issue())).sessionId)).status).toBe(204);
   });
 
   it('validates original request headers and encodes live names for the response', async () => {

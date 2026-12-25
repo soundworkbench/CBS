@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { studioOrigin } from '../shared/validation-lite';
 import { id } from './admin-members';
+import { directoryMembership, identityFields, studioAllowed } from './design-studio-access';
 import type { Handler, HostApp } from './index';
 import type { McpDatabase } from './mcp-keys';
 import { activeRoleScope, resolveGrantedRoles, type RoleState } from './roles';
@@ -11,12 +12,14 @@ const sessionSeconds = 8 * 60 * 60;
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 const artifact = z.string().max(128).regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/).refine(value => !value.includes('..'));
 const ticketInput = z.object({ artifactId: artifact.nullish() }).strict();
+const logoutInput = z.object({}).strict();
 const exchangeInput = z.object({ ticket: token, studioOrigin: z.string() }).strict();
 const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 export const internalStudioActions = ['studioExchange', 'studioAuthorize'];
 
 interface Grant {
   userId: string;
+  sessionVersion: string;
   role: string;
   displayName: string;
   artifactId: string | null;
@@ -43,19 +46,8 @@ function safeUri(value: unknown) {
   return false;
 }
 
-// Some installations also track employment in the optional directory used by the drift audit.
-async function directoryActive(db: McpDatabase, userId: string) {
-  const sql = db.sequelize;
-  const [table] = await sql.query(sql.getDialect() === 'postgres'
-    ? "SELECT to_regclass('rd_org_directory_members') AS present"
-    : "SELECT name AS present FROM sqlite_master WHERE type='table' AND name='rd_org_directory_members'",
-  { type: 'SELECT', bind: [] });
-  if (!table?.present) return true;
-  const rows = await sql.query('SELECT active FROM rd_org_directory_members WHERE linked_user_id=$1',
-    { type: 'SELECT', bind: [userId] });
-  return rows.every(row => row.active === true || row.active === 1);
-}
-
+const sessionFields = ['tokenVersion', 'token_version', 'sessionRevokedAt', 'session_revoked_at',
+  'sessionsRevokedAt', 'sessions_revoked_at', 'tokensRevokedAt', 'tokens_revoked_at'];
 const activeFlags = ['isActive', 'is_active', 'active', 'enabled'];
 const denyFlags = ['disabled', 'locked', 'banned', 'blocked'];
 const inactive = new Set(['disabled', 'locked', 'inactive', 'departed', 'terminated', 'resigned', 'left', 'banned', 'blocked', 'suspended']);
@@ -64,13 +56,14 @@ async function liveActor(db: McpDatabase, userId: string, state: RoleState) {
   const { activeRole, activeRoles, isApiKey } = activeRoleScope(state);
   if (isApiKey) return null;
   const model = db.getCollection('users').model as { rawAttributes?: Record<string, unknown> };
-  const optional = ['status', ...activeFlags, ...denyFlags].filter(field => model.rawAttributes?.[field]);
-  const [user, grants, employed] = await Promise.all([
+  const optional = ['status', ...activeFlags, ...denyFlags, ...identityFields, ...sessionFields]
+    .filter(field => model.rawAttributes?.[field]);
+  const [user, grants, directory] = await Promise.all([
     db.getRepository('users').findOne({ filterByTk: userId, fields: ['id', 'nickname', ...optional], raw: true }),
     db.getRepository('rolesUsers').find({ filter: { userId }, fields: ['roleName'], raw: true }),
-    directoryActive(db, userId),
+    directoryMembership(db, userId),
   ]);
-  if (!user || String(user.id) !== userId || !employed) return null;
+  if (!user || String(user.id) !== userId || directory.some(row => row.active !== true && row.active !== 1)) return null;
   const flags = user as Record<string, unknown>;
   if (inactive.has(String(flags.status).trim().toLowerCase()) ||
     denyFlags.some(key => flags[key] === true || flags[key] === 1) ||
@@ -78,8 +71,10 @@ async function liveActor(db: McpDatabase, userId: string, state: RoleState) {
   const assigned = grants.map(grant => grant.roleName).filter(name =>
     /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(name) && !/^(guest|anonymous|__union__)$/i.test(name));
   const [role] = resolveGrantedRoles(activeRole, activeRoles, assigned);
-  if (!role) return null;
-  return { userId, role, displayName: user.nickname || 'User ' + userId };
+  if (!role || !await studioAllowed(db, user, role, directory)) return null;
+  const sessionVersion = JSON.stringify(sessionFields.map(key => flags[key]),
+    (_, value) => typeof value === 'bigint' ? String(value) : value);
+  return { userId, role, sessionVersion, displayName: user.nickname || 'User ' + userId };
 }
 
 export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.ProcessEnv = process.env) {
@@ -90,7 +85,19 @@ export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.
   const permits = (value: string) => !allowed.size || allowed.has(value);
   const tickets = new Map<string, Grant>();
   const sessions = new Map<string, Grant>();
+  const pending = new Set<{ userId: string }>();
   let cleanup: NodeJS.Timeout | undefined;
+
+  function revokeUserSessions(userId: string) {
+    for (const request of pending) {
+      if (request.userId === userId) pending.delete(request);
+    }
+    for (const store of [tickets, sessions]) {
+      for (const [key, grant] of store) {
+        if (grant.userId === userId) store.delete(key);
+      }
+    }
+  }
 
   function issue(store: Map<string, Grant>, grant: Omit<Grant, 'expiresAt'>, seconds: number) {
     const key = randomBytes(32).toString('hex');
@@ -142,11 +149,29 @@ export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.
     if (!input.success) return ctx.throw(400, 'Invalid artifact');
     const artifactId = input.data.artifactId ?? null;
     if (artifactId && !permits(artifactId)) return ctx.throw(403, 'Forbidden');
-    const actor = await liveActor(db, userId.data, state);
-    if (!actor) return ctx.throw(403, 'Forbidden');
-    const ticket = issue(tickets, { ...actor, artifactId, studioOrigin }, ticketSeconds);
-    ctx.body = { ticket, exchangeUrl: studioOrigin + '/session/exchange', studioOrigin, expiresIn: ticketSeconds, artifactId };
-    ctx.status = 200;
+    const request = { userId: userId.data };
+    pending.add(request);
+    try {
+      const actor = await liveActor(db, userId.data, state);
+      if (!pending.has(request)) return ctx.throw(401, 'Signed out');
+      if (!actor) return ctx.throw(403, 'Forbidden');
+      const ticket = issue(tickets, { ...actor, artifactId, studioOrigin }, ticketSeconds);
+      ctx.body = { ticket, exchangeUrl: studioOrigin + '/session/exchange', studioOrigin, expiresIn: ticketSeconds, artifactId };
+      ctx.status = 200;
+    } finally {
+      pending.delete(request);
+    }
+  });
+
+  const studioLogout = action('POST', false, async ctx => {
+    const userId = id.safeParse(ctx.state?.currentUser?.id);
+    if (!userId.success) return ctx.throw(401, 'Sign in to continue');
+    if (activeRoleScope(ctx.state).isApiKey) return ctx.throw(403, 'Forbidden');
+    if (!logoutInput.safeParse(ctx.request.body ?? ctx.action?.params?.values ?? {}).success) {
+      return ctx.throw(400, 'Invalid logout request');
+    }
+    revokeUserSessions(userId.data);
+    ctx.status = 204;
   });
 
   const studioExchange = action('POST', true, async ctx => {
@@ -166,7 +191,8 @@ export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.
   const studioAuthorize = action('GET', true, async ctx => {
     const headers = ctx.headers!;
     const session = token.safeParse(headers['x-studio-session']);
-    const grant = session.success && sessions.get(session.data);
+    if (!session.success) return ctx.throw(401, 'Invalid session');
+    const grant = sessions.get(session.data);
     if (!grant || grant.expiresAt <= Date.now()) return ctx.throw(401, 'Invalid session');
     const method = headers['x-original-method'];
     const target = headers['x-studio-artifact'];
@@ -174,6 +200,10 @@ export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.
       (target !== undefined && (typeof target !== 'string' || !artifact.safeParse(target).success ||
         !permits(target) || (grant.artifactId !== null && grant.artifactId !== target)))) return ctx.throw(403, 'Forbidden');
     const actor = await liveActor(db, grant.userId, { currentRole: grant.role });
+    if (!sessions.has(session.data) || grant.expiresAt <= Date.now() || (actor && actor.sessionVersion !== grant.sessionVersion)) {
+      sessions.delete(session.data);
+      return ctx.throw(401, 'Invalid session');
+    }
     if (!actor) return ctx.throw(403, 'Forbidden');
     ctx.set('X-Studio-User-Id', actor.userId);
     ctx.set('X-Studio-Role', actor.role);
@@ -182,6 +212,10 @@ export function registerDesignStudio(app: HostApp, db: McpDatabase, env: NodeJS.
   });
 
   app.acl.allow('workbenchShell', ['studioTicket'], 'loggedIn');
+  app.acl.allow('workbenchShell', ['studioLogout'], 'loggedIn');
   app.acl.allow('workbenchShell', internalStudioActions, 'public');
-  return { bootstrap: { enabled: origin !== null, origin }, actions: { studioTicket, studioExchange, studioAuthorize } };
+  return {
+    bootstrap: { enabled: origin !== null, origin }, revokeUserSessions,
+    actions: { studioTicket, studioExchange, studioAuthorize, studioLogout },
+  };
 }
