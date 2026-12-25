@@ -232,8 +232,8 @@ describe('MCP coverage and access guard', () => {
     expect(Object.keys(domains)).toHaveLength(25);
     expect(Object.keys(domains).sort()).toEqual([...keys, 'pre-research'].sort());
     expect(Object.values(domains).flat().sort()).toEqual(MCP_TOOLS.map(tool => tool.name).sort());
-    expect(MCP_TOOLS).toHaveLength(72);
-    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(72);
+    expect(MCP_TOOLS).toHaveLength(73);
+    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(73);
     for (const name of Object.values(modules)) expect(getMcpToolByName(name)?.actionKind).toBe('read');
     for (const tool of MCP_TOOLS) {
       expect(tool.name).not.toMatch(/delete|drop|remove|purge|destroy|access|role|permission|allowlist|whitelist|acl|config|sunset|key|secret|baseline|freeze|download/i);
@@ -334,6 +334,9 @@ describe('MCP coverage and access guard', () => {
     const attempt = () => call(name, {}, { nowMs: () => now });
     for (let i = 0; i < 20; i++) expect((await attempt()).status).toBe(400);
     auth.mockResolvedValue(actor('rd_member', 'key-b'));
+    expect(await call('ipd_node_attachment_upload_init', {}, { nowMs: () => now })).toMatchObject({
+      status: 429, body: { error: { data: { code: 'RATE_LIMITED' } } },
+    });
     expect(await attempt()).toMatchObject({ status: 429, body: { error: { data: { code: 'RATE_LIMITED' } } } });
     expect(tables.rd_mcp_audit_logs.at(-1)).toMatchObject({ tool_name: name, action_kind: 'write', status: 'denied',
       denied_reason: 'RATE_LIMITED', key_id: 'key-b' });

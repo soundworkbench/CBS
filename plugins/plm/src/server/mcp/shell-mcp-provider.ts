@@ -1,3 +1,4 @@
+import { admitCall, isAttachmentUpload } from './rate-limit';
 import { withPlmPolicy } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type {
@@ -34,6 +35,9 @@ export function createRdMcpProvider(db: Database, readCache: RdReadCache, app?: 
         tier: tool.actionKind === 'read' ? 'read' : 'controlled_write',
         canAccess: actor => isToolAllowedForContext(tool, fromShellActor(actor)).allowed,
         async execute(args, { actor, signal }) {
+          if (isAttachmentUpload(tool.name) && !admitCall(db, 'attachment-upload:' + actor.userId, 'write', Date.now(), { write: 20 })) {
+            throw new McpServiceError('RATE_LIMITED', 429, '工具调用频率超限，请稍后重试');
+          }
           await assertUserActiveIfUsersTableAvailable(db, actor.userId);
           // Shell discovery is synchronous. Re-evaluate live policy at execution, before accessing project data.
           return withPlmPolicy(db, async () => {

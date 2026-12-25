@@ -104,6 +104,7 @@ import { createMcpActions, ensureMcpTables, MCP_ALL_ACTION_NAMES } from './mcp';
 import { serverMcpRegistry } from '../../../workbench-shell/src/shared/mcp-registry';
 import { serverBlueprintRegistry } from '../../../workbench-shell/src/shared/server-registry';
 import { buildRdBlueprintSpec } from './blueprint/rd-blueprint-spec';
+import { signedAttachmentMiddleware } from './mcp/signed-attachments';
 import { createRdMcpProvider } from './mcp/shell-mcp-provider';
 import { createTestMgmtActions } from './test-mgmt/actions';
 import {
@@ -246,6 +247,9 @@ export class PluginRdWorkbenchServer extends Plugin {
     for (const collectionDef of RD_WORKBENCH_COLLECTIONS) {
       this.db.collection(collectionDef);
     }
+    this.app.use?.(signedAttachmentMiddleware(this.db, this.readCache, () => !this.disabled), {
+      tag: 'plm-signed-upload', before: ['logger', 'bodyParser', 'dataWrapping'],
+    });
     registerIpdCollections(this.db);
     installActiveScopes(this.db);
     registerDrawingPkgCollections(this.db);

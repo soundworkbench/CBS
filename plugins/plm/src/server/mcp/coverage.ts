@@ -13,7 +13,7 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     projects: [
       'ipd_projects_list', 'ipd_project_detail', 'ipd_project_update', 'ipd_node_update',
       'ipd_plan_changes_list', 'ipd_plan_change_detail', 'ipd_plan_change_draft_create',
-      'ipd_deliverables_list', 'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_project_context_get', 'ipd_project_context_upsert',
+      'ipd_deliverables_list', 'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_node_attachment_upload_init', 'ipd_project_context_get', 'ipd_project_context_upsert',
       'ipd_node_skills_list', 'ipd_node_skill_upsert', 'ipd_node_task_pack_get',
       'ipd_events_poll', 'ipd_event_ack',
     ],

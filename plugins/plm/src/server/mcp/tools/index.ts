@@ -1,3 +1,4 @@
+import { isAttachmentUpload } from '../rate-limit';
 import { createDraft, detailQuery, listQuery } from '../../plan-change/approval';
 import { getPlanChange, listPlanChanges, savePlanDraft } from '../../plan-change/service';
 import { projectPlans } from '../../ipd/stage-baseline-service';
@@ -10,7 +11,7 @@ import { plmTools } from './plm-tools';
 import { extendedDomainTools } from './extended-domain-tools';
 import type { McpRolePolicy } from '../../../shared/adminConfig';
 import {
-  DeliverableDownload,
+  DeliverableDownload, SignedNodeRead,
   evaluateMcpRolePolicyAccess,
   ipdAgentTools,
   ipdReviewEventTools,
@@ -1351,6 +1352,9 @@ export function sanitizeMcpRead(value: unknown, fileRecord = false): unknown {
     return value;
   }
   if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  if (value instanceof SignedNodeRead) {
+    return { ...sanitizeMcpRead(value.data) as object, download_url: value.download_url, sha256: value.sha256 };
+  }
   if (value instanceof DeliverableDownload) return { ...value };
   const row = value as Record<string, unknown>;
   if (fileRecord || ['fileName', 'file_name', 'fileId', 'file_id', 'docMasterId', 'doc_master_id'].some(key => key in row)) {
@@ -1436,7 +1440,7 @@ export function isToolAllowedForContext(
     return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
   }
   const agent = roles.includes(IPD_AGENT_ROLE);
-  if (tool.name === 'ipd_node_attachment_upload' &&
+  if (isAttachmentUpload(tool.name) &&
       (agent || !auth.canRead || !roles.some(role => !plmConstraints.neverWrite.has(role) && allowedRoles?.includes(role)))) {
     return { allowed: false, code: 'FORBIDDEN_WRITE_ROLE', message: '仅允许具备交付件写权限的个人密钥上传' };
   }

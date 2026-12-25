@@ -1,4 +1,5 @@
 import { plmConstraints } from '../rbac-policy';
+import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ import { IpdServiceError, parseJsonArray, parseJsonObject, toPlainRow } from './
 
 import { decodeDeliverable, decodedSize, matchesDeliverable } from './deliverable-validation';
 import {
-  domain, entityType, largeType, partType, partGrant, assembling, largeFileSizes, writeParts, deleteParts, readAttachment,
+  domain, entityType, largeType, partType, partGrant, assembling, largeFileSizes, writeParts, deleteParts, readAttachment, openAttachment, type AttachmentSource,
 } from './deliverable-parts';
 
 const services = new WeakMap<Database, ReturnType<typeof serverAttachments>>();
@@ -173,7 +174,7 @@ export function readDeliverableFileForMcp(
   if (!ctx || !service || !/^[1-9]\d*$/.test(entityId)) {
     throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
   }
-  return mutation.run({ userId, entityId, readId }, () => readAttachment(db, service, ctx, readId));
+  return mutation.run({ userId, entityId, readId }, () => openAttachment(db, service, ctx, readId));
 }
 
 export async function removeFile(db: Database, ctx: AttachmentContext | undefined, userId: string,
@@ -238,24 +239,33 @@ export async function syncMarkdownAttachment(
 
 export async function attachFile(db: Database, ctx: AttachmentContext | undefined, userId: string,
   entityId: string, file: z.infer<typeof fileInput>) {
-  const service = services.get(projectScope(db)?.source ?? db);
-  if (!ctx || !service || !/^[1-9]\d*$/.test(entityId)) {
-    throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
-  }
   const mimeType = deliverableMime(file.filename);
   const bytes = decodeDeliverable(file.contentBase64);
   if (!mimeType || !bytes || !matchesDeliverable(file.filename, bytes)) {
     throw new IpdServiceError('INVALID_INPUT', 400, '附件格式与文件名不符');
   }
-  const large = bytes.length > MAX_ATTACHMENT_BYTES;
+  return attachSource(db, ctx, userId, entityId, file.filename, {
+    size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
+    read: async (offset, length) => bytes.subarray(offset, offset + length),
+  });
+}
+
+export async function attachSource(db: Database, ctx: AttachmentContext | undefined, userId: string,
+  entityId: string, name: string, source: AttachmentSource) {
+  const service = services.get(projectScope(db)?.source ?? db);
+  if (!ctx || !service || !/^[1-9]\d*$/.test(entityId)) {
+    throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
+  }
+  const large = source.size > MAX_ATTACHMENT_BYTES;
+  const first = await source.read(0, Math.min(source.size, MAX_ATTACHMENT_BYTES));
   const { id, filename } = await mutation.run({ userId, entityId }, () => service.register(ctx, {
-    ...file, domain, entityType, entityId, mimeType, visibility: 'domain',
-    ...(large && { entityType: largeType, mimeType: 'application/octet-stream',
-      contentBase64: bytes.toString('base64', 0, MAX_ATTACHMENT_BYTES) }),
+    filename: name, domain, entityType: large ? largeType : entityType, entityId, visibility: 'domain',
+    mimeType: large ? 'application/octet-stream' : deliverableMime(name)!,
+    contentBase64: first.toString('base64'),
   }));
   const rollback = () => removeFile(db, ctx, userId, entityId, id);
   try {
-    if (large) await writeParts(service, ctx, userId, id, bytes);
+    if (large) await writeParts(service, ctx, userId, id, source);
     return { file: { id, filename, ...(large && { large }) }, rollback };
   } catch (error) {
     await rollback();
@@ -287,7 +297,7 @@ function meaningfulText(text: string) {
 }
 
 export function runQuickDeliverablePrecheck(input: {
-  file?: z.infer<typeof fileInput>;
+  file?: z.infer<typeof fileInput> | { filename: string; validatedSample: Buffer };
   contentMarkdown?: string;
   allowedExtensions?: string[];
 }): QuickPrecheck {
@@ -299,9 +309,10 @@ export function runQuickDeliverablePrecheck(input: {
     issues.push('交付件格式不符，请使用 ' + formats.join('、'));
   }
   if (file) {
-    const data = decodeDeliverable(file.contentBase64);
+    const staged = 'validatedSample' in file;
+    const data = staged ? file.validatedSample : decodeDeliverable(file.contentBase64);
     if (!data) issues.push('附件为空或编码无效');
-    else if (!matchesDeliverable(file.filename, data) ||
+    else if ((!staged && !matchesDeliverable(file.filename, data)) ||
         (file.filename.match(/\.(?:zip|pptx|xlsx|docx)$/i) && data.toString('hex', 0, 4) !== '504b0304')) {
       issues.push('附件格式与文件名不符');
     } else if (deliverableMime(file.filename) === 'text/plain' && !meaningfulText(data.toString('utf8', 0, 200_000))) {

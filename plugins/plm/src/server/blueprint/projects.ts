@@ -78,7 +78,7 @@ export function projects() {
               'ipd_project_detail', 'ipd_node_update',
               'ipd_plan_changes_list', 'ipd_plan_change_detail', 'ipd_plan_change_draft_create',
               'ipd_deliverables_list',
-              'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_project_context_get', 'ipd_project_context_upsert',
+              'ipd_deliverable_upsert', 'ipd_node_attachment_upload', 'ipd_node_attachment_upload_init', 'ipd_project_context_get', 'ipd_project_context_upsert',
             ]),
         ),
         area('projects-ai-orchestration', '智能流程编排与阶段档案',
