@@ -174,7 +174,8 @@ export function directPlanningReferences(
         const projection = [...new Set([...searchable, ...fields])].map(quote).join(', ');
         const orderColumns = fields.filter((name) => ['lock_version', 'seq_id', 'item_no', 'node_key', 'urn', 'source_system', 'source_sku'].includes(name));
         const order = (orderColumns.length ? orderColumns : searchable).map(quote).join(', ');
-        const predicate = searchable.map((name) => `${quote(name)} = $1`).join(' OR ');
+        const match = searchable.map((name) => `${quote(name)} = $1`).join(' OR ');
+        const predicate = table === 'rd_projects' ? `(${match}) AND deleted_at IS NULL` : match;
         const rows = await query<Partial<Shapes[T]>>(
           `SELECT ${projection} FROM ${quote(schema)}.${quote(table)} WHERE ${predicate} ORDER BY ${order} LIMIT 100`, [normalized],
         );
