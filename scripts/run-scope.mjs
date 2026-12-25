@@ -129,7 +129,9 @@ export function runScope([mode, ...args], env = process.env, exec = execFileSync
       if (step === 'test' && count === 7 && selected.includes(plm)) {
         const cwd = resolve(root, plm);
         if (shard === 3) run(process.execPath, ['scripts/verify-suite.mjs'], cwd);
-        run(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', '--maxWorkers=2',
+        const workers = env.VITEST_MAX_WORKERS;
+        const maxWorkers = /^[1-8]$/.test(workers) ? workers : '2';
+        run(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', '--maxWorkers=' + maxWorkers,
           '--shard=' + (shard - 2) + '/3'], cwd);
         continue;
       }

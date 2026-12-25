@@ -211,6 +211,18 @@ test('seven shards retain platform coverage, split PLM in its workspace and part
   assert.deepEqual(incremental(7), [...buildTest(['plugins/crm', 'plugins/hub', 'plugins/qms']), guard]);
 });
 
+test('PLM shards accept VITEST_MAX_WORKERS from 1 to 8 and otherwise default to 2', () => {
+  const workerFlags = env => simulate(['unit-test', '--shard=4/7'], env).commands
+    .flat().filter(arg => arg.startsWith('--maxWorkers='));
+  assert.deepEqual(workerFlags({}), ['--maxWorkers=2']);
+  for (const value of ['1', '2', '3', '4', '5', '6', '7', '8']) {
+    assert.deepEqual(workerFlags({ VITEST_MAX_WORKERS: value }), ['--maxWorkers=' + value]);
+  }
+  for (const value of ['', '0', '9', '10', '-1', '1.5', '04', ' 4', '4x']) {
+    assert.deepEqual(workerFlags({ VITEST_MAX_WORKERS: value }), ['--maxWorkers=2'], value);
+  }
+});
+
 test('invalid shard options and command failures fail the job', () => {
   for (const arg of ['--shard=0/4', '--shard=5/4', '--shard=0/7', '--shard=8/7', '--shard=1/3', '--shard=1', '--other']) {
     assert.throws(() => simulate(['unit-test', arg], {}), /Invalid scope option/);
