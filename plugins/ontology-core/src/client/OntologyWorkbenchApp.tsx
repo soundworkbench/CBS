@@ -20,7 +20,8 @@ import { available, conflictWriter, type Session } from './conflict-action';
 import { DirectDecision, type Decision } from './DirectDecision';
 import { propertyViews, type PropertyView } from './property-views';
 import { initialWalk, walkReducer } from './walk-reducer';
-import { designSystemPath, type OntologyTab as Tab } from './route';
+import { designSystemPath, isDesignSystemViewer, type OntologyTab as Tab } from './route';
+import { DesignSystem } from './DesignSystem';
 import { isRequestCancellation } from '@soundworkbench/workbench-kit/viewer';
 import {
   actionLabels,
@@ -122,16 +123,18 @@ type WorkbenchProps = {
 
 const noSubscription = () => () => {};
 const noViewer = () => null;
+const readRegistryViewer = () => workbenchRegistry.viewerV1?.getSnapshot() ?? null;
 const notSignedOut = () => false;
 const scopes = new WeakMap<object, number>();
 let nextScope = 0;
 
 export function OntologyWorkbenchApp(props: WorkbenchProps) {
   const viewer = React.useSyncExternalStore(workbenchRegistry.viewerV1?.subscribe ?? noSubscription,
-    props.api.viewer ?? noViewer, noViewer);
+    props.api.viewer ?? readRegistryViewer, noViewer);
   const signedOut = React.useSyncExternalStore(props.api.subscribeSignOut ?? noSubscription,
     props.api.signedOut ?? notSignedOut, notSignedOut);
-  if (signedOut) return null;
+  if (signedOut || (!viewer && workbenchRegistry.viewerV1)) return null;
+  if (isDesignSystemViewer(viewer)) return <DesignSystem chinese={resolveChinese(props.locale)} />;
   if (props.initialTab === 'components') {
     const chinese = resolveChinese(props.locale);
     const words = ontologyWords(chinese);

@@ -1,8 +1,21 @@
+import type { ViewerScope } from '@soundworkbench/workbench-kit/viewer';
+import type { WorkbenchViewer } from '../../../workbench-shell/src/shared/browser-registry';
+import { DESIGN_SYSTEM_VIEWER } from '../roles';
+
 export type OntologyTab = 'entities' | 'conflicts' | 'crosswalk' | 'drafts' | 'knowledge' | 'metrics' | 'audit' | 'components';
 
 export const designSystemPath = '/platform/design-system';
 export const legacyComponentsPath = '/platform/components';
 export const componentsPath = designSystemPath;
+
+export function isDesignSystemViewer(scope: ViewerScope | null | undefined) {
+  const viewer = scope as Partial<WorkbenchViewer> | null | undefined;
+  if (viewer?.roles?.includes(DESIGN_SYSTEM_VIEWER) || viewer?.bootstrap?.roles?.includes(DESIGN_SYSTEM_VIEWER)) return true;
+  // Older shells can publish granted paths without role names.
+  if (viewer?.roles?.length || viewer?.bootstrap?.roles?.length) return false;
+  const paths = viewer?.permissions?.filter(path => path === '/platform' || path.startsWith('/platform/'));
+  return !!paths?.length && paths.every(path => path === designSystemPath || path === legacyComponentsPath);
+}
 
 export type OntologyRootTab = 'entities' | 'conflicts';
 

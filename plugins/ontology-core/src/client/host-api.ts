@@ -18,6 +18,7 @@ import type {
   UpsertMetricViewInput,
 } from '../contracts';
 import { listKey } from './queries';
+import { isDesignSystemViewer } from './route';
 
 interface ApiClient {
   request(config: { url: string; method: 'post'; data: object; signal?: AbortSignal; skipNotify?: boolean }):
@@ -142,14 +143,14 @@ export function usingHost(client: ApiClient, viewer: () => ViewerScope | null = 
     },
     peek<T>(action: string, input: string) {
       const scope = viewer();
-      if (!scope || !host.owns(scope)) return;
+      if (!scope || isDesignSystemViewer(scope) || !host.owns(scope)) return;
       const key = listKey(action, JSON.parse(input));
       return key ? cache.get(scope, key)?.value as T | undefined : undefined;
     },
     async call<T>(action: string, input: object = {}) {
       const scope = viewer();
       host.select(scope);
-      const current = () => viewer() === scope && host.owns(scope);
+      const current = () => viewer() === scope && host.owns(scope) && !isDesignSystemViewer(scope);
       if (!current()) throw new DOMException('请求已取消', 'AbortError');
       const read = async () => {
         if (!current()) throw new DOMException('请求已取消', 'AbortError');

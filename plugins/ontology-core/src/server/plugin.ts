@@ -18,7 +18,7 @@ import { MetricQueryRegistry, MetricService } from './metrics';
 import { PolicyGateRegistry } from './policy-gate';
 import { RdReadonlyBridge } from './rd-readonly-bridge';
 import { previewReconciliation } from './reconciliation';
-import { listEntitiesPage, OntologyService } from './service';
+import { OntologyService } from './service';
 import { isNativeOntologyResource, NativeStore } from './store';
 import { mutations, type Mutation } from './validation';
 
@@ -154,7 +154,9 @@ export class PluginOntologyCoreServer extends Plugin {
       ctx.set('Cache-Control', 'no-store');
       try {
         ctx.withoutDataWrapping = true;
-        ctx.body = { data: await fn(await this.actor(ctx), ctx.action?.params?.values ?? {}) };
+        const actor = await this.actor(ctx);
+        requireRole(actor, ...READ_ROLES);
+        ctx.body = { data: await fn(actor, ctx.action?.params?.values ?? {}) };
       } catch (error) {
         if (error instanceof ActionError) ctx.throw(error.status, error.message);
         throw error;
@@ -175,10 +177,7 @@ export class PluginOntologyCoreServer extends Plugin {
       listMetrics: action((actor, input) => metrics.listMetrics(actor, input)),
       upsertMetricView: action((actor, input) => metrics.upsertMetricView(actor, input)),
       queryMetric: action((actor, input) => metrics.queryMetric(actor, input)),
-      session: action((actor) => {
-        requireRole(actor, ...READ_ROLES);
-        return { actor, confirmationRequired: config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION };
-      }),
+      session: action(actor => ({ actor, confirmationRequired: config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION })),
       listConflicts: action((actor, input) => service.listConflicts(actor, input)),
       listCrosswalk: action((actor, input) => service.listCrosswalk(actor, input)),
       listEntities: action((actor, input) => service.listEntities(actor, input)),
@@ -188,10 +187,7 @@ export class PluginOntologyCoreServer extends Plugin {
       listAudit: action((actor, input) => service.listAudit(actor, input)),
       ingestBatch: action((actor, input) => service.ingestBatch(actor, input)),
       issueConfirmation: action((actor, input) => service.issue(actor, input)),
-      getRdEvidence: action((actor, input) => {
-        requireRole(actor, ...READ_ROLES);
-        return bridge.lookup(input);
-      }),
+      getRdEvidence: action((_actor, input) => bridge.lookup(input)),
       previewReconciliation: action((actor, input) => {
         requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
         return previewReconciliation(config, input);
@@ -209,7 +205,11 @@ export class PluginOntologyCoreServer extends Plugin {
 
     this.onDisableWorkbench = serverWorkbenchRegistry(this.app).register({
       ...platformRegistration(locale),
-      searchAdapter: query => searchEntities(query, locale.toLowerCase().startsWith('zh'), input => listEntitiesPage(store, input)),
+      async searchAdapter(query, _signal, context) {
+        const actor = { id: context?.userId ?? '', roles: [...(context?.roles ?? [])] };
+        requireRole(actor, ...READ_ROLES);
+        return searchEntities(query, locale.toLowerCase().startsWith('zh'), input => service.listEntities(actor, input));
+      },
     });
     try {
       this.onDisableMcp = serverMcpRegistry(this.app).register(createOntologyMcpProvider(service, knowledge, metrics));

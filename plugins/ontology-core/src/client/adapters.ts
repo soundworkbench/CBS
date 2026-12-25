@@ -1,11 +1,12 @@
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
 import type { WorkbenchRegistration } from '../../../workbench-shell/src/shared/registration';
 import type { Page } from '../contracts';
+import { DESIGN_SYSTEM_VIEWER } from '../roles';
 import { platformRegistration } from '../shell-registration';
 import type { WorkbenchApi } from './host-api';
 import { ontologyWords } from './i18n';
 import { searchEntities } from '../search';
-import { rootTabForViewer } from './route';
+import { isDesignSystemViewer, rootTabForViewer } from './route';
 import { countQuery, directoryQuery, latestSyncQuery, lockedEntitiesQuery, pendingQueries } from './queries';
 
 function sumPending(pages: Page<unknown>[]) {
@@ -24,12 +25,19 @@ export function peekPending(api: WorkbenchApi) {
 export function browserRegistration(api: WorkbenchApi, locale: string): WorkbenchRegistration {
   const chinese = locale.trim().toLowerCase().startsWith('zh');
   const words = ontologyWords(chinese);
+  function skipBusinessRequests(roles?: readonly string[]) {
+    const viewer = workbenchRegistry.viewerV1?.getSnapshot();
+    return roles?.includes(DESIGN_SYSTEM_VIEWER) || isDesignSystemViewer(viewer) ||
+      isDesignSystemViewer(api.viewer?.()) || (workbenchRegistry.viewerV1 && !viewer);
+  }
   return {
     ...platformRegistration(locale),
-    async searchAdapter(query) {
+    async searchAdapter(query, _signal, context) {
+      if (skipBusinessRequests(context?.roles)) return [];
       return searchEntities(query, chinese, input => api.call('listEntities', input));
     },
-    async pendingCountAdapter() {
+    async pendingCountAdapter(actor) {
+      if (skipBusinessRequests(actor?.roles)) return { count: 0, items: [] };
       // The native shell already sums its bootstrap entry with every browser adapter.
       const viewer = workbenchRegistry.viewerV1?.getSnapshot();
       const path = '/platform/conflicts';
@@ -40,7 +48,7 @@ export function browserRegistration(api: WorkbenchApi, locale: string): Workbenc
     ...(workbenchRegistry.supportsPrefetch && {
       async prefetch(path: string) {
         const viewer = workbenchRegistry.viewerV1?.getSnapshot();
-        if (!viewer?.permissions.includes(path) || viewer.signal.aborted || !viewer.isCurrent() ||
+        if (skipBusinessRequests() || !viewer?.permissions.includes(path) || viewer.signal.aborted || !viewer.isCurrent() ||
             (api.viewer && api.viewer() !== viewer)) return;
         if (path === '/platform/conflicts' || (path === '/platform' && rootTabForViewer(viewer) === 'conflicts')) {
           await api.call('listConflicts', { offset: 0 });

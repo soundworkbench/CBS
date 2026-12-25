@@ -1,11 +1,11 @@
 import React from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { OntologyWorkbenchApp } from './OntologyWorkbenchApp';
 import type { WorkbenchApi } from './host-api';
 import organization from '../../../../org/default/organization.json';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
 import { registerPlatform } from './adapters';
-import { entityIdForPathname, entityPath, ontologyPathnameForTab, ontologyTabForPathname, rootTabForViewer } from './route';
+import { designSystemPath, entityIdForPathname, entityPath, isDesignSystemViewer, ontologyPathnameForTab, ontologyTabForPathname, rootTabForViewer } from './route';
 
 const noSubscription = () => () => {};
 const noViewer = () => null;
@@ -20,14 +20,12 @@ export function OntologyRoute({ api, locale }: { api: WorkbenchApi; locale?: str
     noViewer,
   );
   React.useEffect(() => registerPlatform(api, locale || organization.locale), [api, locale]);
-  // The shell publishes its initial viewer in a parent layout effect. Wait for
-  // that commit before choosing the root menu, but allow viewer-less embeds.
-  const [committed, setCommitted] = React.useState(false);
-  React.useEffect(() => { setCommitted(true); }, []);
-  if (!viewer && workbenchRegistry.viewerV1 && !committed) return null;
+  // During login and role changes the shell briefly has no confirmed viewer.
+  if (!viewer && workbenchRegistry.viewerV1) return null;
   const defaultTab = rootTabForViewer(viewer);
-  const entityId = entityIdForPathname(location.pathname);
   const tab = ontologyTabForPathname(location.pathname, defaultTab);
+  if (isDesignSystemViewer(viewer) && tab !== 'components') return <Navigate replace to={designSystemPath} />;
+  const entityId = entityIdForPathname(location.pathname);
   const params = new URLSearchParams(location.search);
   const urn = params.get('urn') ?? '';
   const entity = params.get('entity') ?? '';

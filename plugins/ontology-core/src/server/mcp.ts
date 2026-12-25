@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { version } from '../../package.json';
+import { canReadOntology } from '../roles';
 import type { McpToolProvider, McpToolTier } from '../../../workbench-shell/src/shared/server-registry';
 import { ActionError, READ_ROLES, requireRole, type Actor } from './authorization';
 import type { KnowledgeService } from './knowledge';
@@ -70,7 +71,7 @@ export function createOntologyMcpProvider(
   return {
     domainId: 'platform',
     namespacePrefixes: ['ontology_'],
-    canAccess: actor => READ_ROLES.some(role => actor.roles.includes(role)),
+    canAccess: actor => canReadOntology(actor.roles),
     tools: ontologyTools(service, knowledge, metrics).map(({ run, ...definition }) => ({
       ...definition,
       execute: (args, { actor }) => run({ id: actor.userId, roles: [...actor.roles] }, args),
