@@ -221,7 +221,9 @@ describe('CommercialLoopPanel 3-Segment Interactive UI', () => {
     });
 
     expect(container.textContent).toContain('规划 × 研发商业闭环中心');
-    expect(container.textContent).toContain('DEMO5103 基准商业论证');
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('DEMO5103 基准商业论证');
+    }, { timeout: 5000 });
     expect(container.textContent).toContain('多情景敏感性对比（DEMO-G3-01）');
     expect(container.textContent).toContain('不可篡改');
     assertNoColoredBorderLeft(container);
@@ -285,7 +287,9 @@ describe('CommercialLoopPanel 3-Segment Interactive UI', () => {
     });
 
     expect(container.querySelector('svg[aria-label="多代路标跨项目依赖拓扑图"]')).not.toBeNull();
-    expect(container.textContent).toContain('红线延期 +14 天');
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('红线延期 +14 天');
+    }, { timeout: 5000 });
     expect(container.textContent).toContain('测量阵列平台 Gen1');
     assertNoColoredBorderLeft(container);
 
@@ -684,8 +688,10 @@ describe('CommercialLoopPanel 3-Segment Interactive UI', () => {
     expect(document.querySelector('[data-slot="confirm-danger-dialog"]')).toBeNull();
 
     // Re-open & confirm -> exactly 1 delete call
+    const delBtnAgain = container.querySelector<HTMLButtonElement>('button[aria-label="移除依赖 11"]')!;
+    expect(delBtnAgain).toBeTruthy();
     await act(async () => {
-      delBtn.click();
+      delBtnAgain.click();
     });
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-slot="confirm-danger-action"]')!.click();

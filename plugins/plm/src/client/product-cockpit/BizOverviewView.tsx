@@ -2,17 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Button,
+  CollectionView,
   Skeleton,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchPage,
   WorkbenchPageHeader,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import {
   Activity,
   ArrowUpRight,
@@ -452,56 +448,96 @@ const LINE_METRIC_LABELS: Record<string, string> = {
   gross_margin_pct: '毛利率（%）', actual_gross_margin_pct: '实际毛利率（%）',
 };
 
-const LINE_TEXT_COL_STYLE = { textAlign: 'left' } as const;
-const LINE_NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
+const LIST_ONLY_MODES = ['list'] as const;
+
+interface LineActualDisplayRow {
+  key: string;
+  label: string;
+  row?: PlanningLineFinancialSnapshot;
+}
+
+const getLineActualRowId = (item: LineActualDisplayRow) => item.key;
 
 function LineActuals({ rows }: { rows: PlanningLineFinancialSnapshot[] }) {
-  const groups = rows.filter((row) => row.isCombinedGroup === true);
-  const covered = new Set(groups.flatMap((row) => row.coveredLineCodes));
-  const byCode = new Map(rows.filter((row) => !row.isCombinedGroup).map((row) => [row.lineCode, row]));
-  const displayRows = [
-    ...CANONICAL_LINES.filter(({ lineCode }) => byCode.has(lineCode) || !covered.has(lineCode))
-      .map(({ lineCode, lineName }) => ({ key: lineCode, label: `${lineName}产品线`, row: byCode.get(lineCode) })),
-    ...groups.map((row) => ({ key: `group:${row.lineName}`, label: row.lineName, row })),
-  ];
-  const columns = [...new Set(rows.flatMap((row) => Object.keys(row.metrics).filter((key) => !key.endsWith('日'))))];
+  const { displayRows, metricKeys } = useMemo(() => {
+    const groups = rows.filter((row) => row.isCombinedGroup === true);
+    const covered = new Set(groups.flatMap((row) => row.coveredLineCodes));
+    const byCode = new Map(rows.filter((row) => !row.isCombinedGroup).map((row) => [row.lineCode, row]));
+    const nextRows: LineActualDisplayRow[] = [
+      ...CANONICAL_LINES.filter(({ lineCode }) => byCode.has(lineCode) || !covered.has(lineCode))
+        .map(({ lineCode, lineName }) => ({ key: lineCode, label: `${lineName}产品线`, row: byCode.get(lineCode) })),
+      ...groups.map((row) => ({ key: `group:${row.lineName}`, label: row.lineName, row })),
+    ];
+    const nextMetricKeys = [...new Set(rows.flatMap((row) => Object.keys(row.metrics).filter((key) => !key.endsWith('日'))))];
+    return { displayRows: nextRows, metricKeys: nextMetricKeys };
+  }, [rows]);
+
+  const gridColumns = useMemo<readonly CollectionColumnOption<LineActualDisplayRow>[]>(() => [
+    {
+      key: 'line',
+      label: '产品线',
+      primary: true,
+      minWidth: 200,
+      filter: true,
+      filterValueGetter: ({ label, row }) =>
+        row?.isCombinedGroup ? `${label} 合并口径 包含${row.coveredLineNames.join('、')}` : label,
+      render: ({ label, row }) =>
+        row?.isCombinedGroup ? (
+          <div>
+            <div className="ck-v"><span>{label}</span>{pill('info', '合并口径')}</div>
+            <div className="ck-m">包含{row.coveredLineNames.join('、')}</div>
+          </div>
+        ) : (
+          <span>{label}</span>
+        ),
+    },
+    {
+      key: 'period',
+      label: '期间',
+      width: 112,
+      minWidth: 96,
+      filter: true,
+      filterValueGetter: ({ row }) => (row ? `${row.fiscalYear ?? ''}${row.month ? `/${row.month}` : ''}` : ''),
+      render: ({ row }) => (
+        <span className="ck-num">{row?.fiscalYear ?? '—'}{row?.month ? `/${row.month}` : ''}</span>
+      ),
+    },
+    ...metricKeys.map((key): CollectionColumnOption<LineActualDisplayRow> => ({
+      key,
+      label: LINE_METRIC_LABELS[key] ?? key,
+      align: 'right',
+      minWidth: 136,
+      filter: 'number',
+      filterValueGetter: ({ row }) => row?.metrics[key] ?? null,
+      render: ({ row }) => (
+        <span className="ck-num">
+          {row?.metrics[key]?.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) ?? '—'}
+        </span>
+      ),
+    })),
+  ], [metricKeys]);
+
   return (
-    <section className="ck-card ck-line-actuals" aria-label="产品线实绩同步">
-      <h2 className="ck-t">产品线级实绩（规划底座只读同步）</h2>
-      <div className="ck-m">上游合并记账组按原始口径如实列示，不拆分也不虚填</div>
-      <Table aria-label="产品线级实绩表">
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col" style={LINE_TEXT_COL_STYLE}>产品线</TableHead>
-            <TableHead scope="col" style={LINE_TEXT_COL_STYLE}>期间</TableHead>
-            {columns.map((key) => (
-              <TableHead scope="col" key={key} style={LINE_NUM_COL_STYLE}>
-                {LINE_METRIC_LABELS[key] ?? key}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {displayRows.map(({ key: rowKey, label, row }) => (
-            <TableRow key={rowKey}>
-              <TableCell style={LINE_TEXT_COL_STYLE}>
-                {row?.isCombinedGroup ? (
-                  <>
-                    <div className="ck-v"><span>{label}</span>{pill('info', '合并口径')}</div>
-                    <div className="ck-m">包含{row.coveredLineNames.join('、')}</div>
-                  </>
-                ) : label}
-              </TableCell>
-              <TableCell className="ck-num" style={LINE_TEXT_COL_STYLE}>{row?.fiscalYear ?? '—'}{row?.month ? `/${row.month}` : ''}</TableCell>
-              {columns.map((key) => (
-                <TableCell key={key} className="ck-num" style={LINE_NUM_COL_STYLE}>
-                  {row?.metrics[key]?.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) ?? '—'}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+    <section className="ck-line-actuals" data-testid="ck-line-actuals" aria-label="产品线实绩同步">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+        <h2 className="ck-t">产品线级实绩（规划底座只读同步）</h2>
+        <div className="ck-m">上游合并记账组按原始口径如实列示，不拆分也不虚填</div>
+      </div>
+      <CollectionView<LineActualDisplayRow>
+        label="产品线级实绩表"
+        manual
+        items={displayRows}
+        getItemId={getLineActualRowId}
+        totalCount={displayRows.length}
+        columns={gridColumns}
+        modes={LIST_ONLY_MODES}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable={{ fileName: '产品线级实绩.csv' }}
+        emptyTitle="暂无产品线级实绩数据"
+      />
     </section>
   );
 }
