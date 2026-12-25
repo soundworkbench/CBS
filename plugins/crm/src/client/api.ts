@@ -288,6 +288,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   ASSIGNEE_NOT_ELIGIBLE: '所选处理人不具备卡点处理权限',
   DUE_DATE_REQUIRED: '请填写卡点约定解决日期',
   DUE_DATE_PAST: '卡点约定解决日期不能早于今天',
+  RESOLUTION_REQUIRED: '请填写卡点解决结论',
   SPEC_REQUIRED: '非标产品必须填写规格说明',
   INVALID_ITEM: '产品明细数量或单价格式不正确',
   INVALID_AMOUNT: '金额格式不正确，请填写有效的正数金额',
@@ -367,6 +368,7 @@ function buildQuery(params?: Record<string, string | number | boolean | undefine
 
 // Keeps a preview session in preview on the way to the customer.
 export const accountDetailPath = (accountId: string | number) => `/crm/accounts/${accountId}${buildQuery()}`;
+export const dealDetailPath = (dealId: string | number) => `/crm/deals/${dealId}${buildQuery()}`;
 
 async function parseErrorResponse(response: Response): Promise<CrmApiError> {
   try {
@@ -1237,6 +1239,7 @@ export interface DealRecord {
   name: string;
   accountId: string;
   account?: DealAccountSummary;
+  terminalAccount?: DealAccountSummary | null;
   sourceLeadId: string | null;
   ownerId: string;
   ownerName?: string | null;
@@ -1614,6 +1617,17 @@ export function nudgeBlocker(payload: {
   blockerId: string;
 }): Promise<{ blocker: DealBlocker; notice: { status: string; deliverAt?: string } }> {
   return requestJson(`/api/crmWorkbench:nudgeBlocker${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function resolveBlocker(payload: {
+  blockerId: string;
+  version: number;
+  resolution: string;
+}): Promise<{ blocker: DealBlocker; notice: { status: string; deliverAt?: string } }> {
+  return requestJson(`/api/crmWorkbench:resolveBlocker${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });

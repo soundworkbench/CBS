@@ -10,6 +10,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  ConfirmDangerDialog,
   Input,
   Select,
   Textarea,
@@ -52,6 +53,7 @@ export function DealCloseModal({
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [contractAmount, setContractAmount] = useState('');
   const [orderNo, setOrderNo] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,6 +65,7 @@ export function DealCloseModal({
     setReviewConfirmed(false);
     setContractAmount(deal.amount > 0 ? String(deal.amount) : '');
     setOrderNo(deal.orderNo ?? '');
+    setConfirmOpen(false);
     setError(null);
     setBusy(false);
   }, [open, deal, targetStage, settings]);
@@ -75,7 +78,7 @@ export function DealCloseModal({
     label: item,
   }));
 
-  async function handleSubmit(event: React.FormEvent) {
+  function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!deal || !targetStage) return;
     if (!reason) {
@@ -90,6 +93,12 @@ export function DealCloseModal({
       setError('赢单结单必须填写签约金额与订单号');
       return;
     }
+    setError(null);
+    setConfirmOpen(true);
+  }
+
+  async function executeClose() {
+    if (!deal || !targetStage) return;
     setBusy(true);
     setError(null);
     try {
@@ -102,9 +111,11 @@ export function DealCloseModal({
         reviewConfirmed: true,
         ...(isWon ? { contractAmount: contractAmount.trim(), orderNo: orderNo.trim() } : {}),
       });
+      setConfirmOpen(false);
       onSuccess(res.deal);
       onClose();
     } catch (err) {
+      setConfirmOpen(false);
       if (err instanceof CrmApiError && err.status === 409 && err.code === 'VERSION_CONFLICT') {
         onVersionConflict?.(err.message);
         onClose();
@@ -117,82 +128,96 @@ export function DealCloseModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={next => { if (!next && !busy) onClose(); }}>
-      <DialogContent aria-label={isWon ? '赢单结单确认' : '输单结单确认'}>
-        <DialogHeader>
-          <DialogTitle>{isWon ? '赢单结单确认' : '输单结单确认'}</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="sw-crm-stack">
-          <p className="sw-crm-summary-text">
-            商机：{deal.name}（结单后将锁定阶段与金额，如需调整须走特批重启）
-          </p>
-          {error && <Alert variant="destructive">{error}</Alert>}
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">{isWon ? '赢单原因 *' : '输单原因 *'}</span>
-            <Select
-              label={isWon ? '赢单原因' : '输单原因'}
-              value={reason}
-              onValueChange={setReason}
-              options={reasonOptions}
-              disabled={busy}
-            />
-          </label>
-          {isWon && (
-            <div className="sw-crm-deal-two-col">
-              <label className="sw-crm-field">
-                <span className="sw-crm-field-label">签约金额（元）*</span>
-                <Input
-                  aria-label="签约金额"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={contractAmount}
-                  onChange={e => setContractAmount(e.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <label className="sw-crm-field">
-                <span className="sw-crm-field-label">合同 / 订单号 *</span>
-                <Input
-                  aria-label="订单号"
-                  value={orderNo}
-                  onChange={e => setOrderNo(e.target.value)}
-                  placeholder="如 SO-2026-001"
-                  disabled={busy}
-                />
-              </label>
-            </div>
-          )}
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">结单复盘总结 *</span>
-            <Textarea
-              aria-label="结单复盘总结"
-              rows={3}
-              value={reviewSummary}
-              onChange={e => setReviewSummary(e.target.value)}
-              placeholder="请记录关键胜负原因、价格与技术决策要点"
-              disabled={busy}
-            />
-          </label>
-          <label className="sw-crm-checkbox-inline">
-            <Checkbox
-              checked={reviewConfirmed}
-              onCheckedChange={checked => setReviewConfirmed(checked === true)}
-              disabled={busy}
-            />
-            <span>已确认复盘信息真实完整</span>
-          </label>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-              取消
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? '提交中…' : isWon ? '确认赢单' : '确认输单'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={open} onOpenChange={next => { if (!next && !busy) onClose(); }}>
+        <DialogContent aria-label={isWon ? '赢单结单确认' : '输单结单确认'}>
+          <DialogHeader>
+            <DialogTitle>{isWon ? '赢单结单确认' : '输单结单确认'}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="sw-crm-stack">
+            <p className="sw-crm-summary-text">
+              商机：{deal.name}（结单后将锁定阶段与金额，如需调整须走特批重启）
+            </p>
+            {error && <Alert variant="destructive">{error}</Alert>}
+            <label className="sw-crm-field">
+              <span className="sw-crm-field-label">{isWon ? '赢单原因 *' : '输单原因 *'}</span>
+              <Select
+                label={isWon ? '赢单原因' : '输单原因'}
+                value={reason}
+                onValueChange={setReason}
+                options={reasonOptions}
+                disabled={busy}
+              />
+            </label>
+            {isWon && (
+              <div className="sw-crm-deal-two-col">
+                <label className="sw-crm-field">
+                  <span className="sw-crm-field-label">签约金额（元）*</span>
+                  <Input
+                    aria-label="签约金额"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={contractAmount}
+                    onChange={e => setContractAmount(e.target.value)}
+                    disabled={busy}
+                  />
+                </label>
+                <label className="sw-crm-field">
+                  <span className="sw-crm-field-label">合同 / 订单号 *</span>
+                  <Input
+                    aria-label="订单号"
+                    value={orderNo}
+                    onChange={e => setOrderNo(e.target.value)}
+                    placeholder="如 SO-2026-001"
+                    disabled={busy}
+                  />
+                </label>
+              </div>
+            )}
+            <label className="sw-crm-field">
+              <span className="sw-crm-field-label">结单复盘总结 *</span>
+              <Textarea
+                aria-label="结单复盘总结"
+                rows={3}
+                value={reviewSummary}
+                onChange={e => setReviewSummary(e.target.value)}
+                placeholder="请记录关键胜负原因、价格与技术决策要点"
+                disabled={busy}
+              />
+            </label>
+            <label className="sw-crm-checkbox-inline">
+              <Checkbox
+                checked={reviewConfirmed}
+                onCheckedChange={checked => setReviewConfirmed(checked === true)}
+                disabled={busy}
+              />
+              <span>已确认复盘信息真实完整</span>
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+                取消
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? '提交中…' : isWon ? '确认赢单' : '确认输单'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDangerDialog
+        open={confirmOpen}
+        onOpenChange={next => {
+          if (!next && !busy) setConfirmOpen(false);
+        }}
+        title={isWon ? '确认赢单并锁定商机？' : '确认输单并锁定商机？'}
+        impactSummary={`提交后商机「${deal.name}」将锁定阶段与金额（原因：${reason}），后续如需修改必须通过特批重启并留存审计。`}
+        confirmLabel={isWon ? '确认锁定赢单' : '确认锁定输单'}
+        cancelLabel="返回修改"
+        loading={busy}
+        onConfirm={() => void executeClose()}
+      />
+    </>
   );
 }
 

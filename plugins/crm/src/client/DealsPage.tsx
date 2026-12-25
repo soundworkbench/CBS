@@ -127,6 +127,31 @@ const TABLE_COLUMNS = [
 
 type TableColumnId = (typeof TABLE_COLUMNS)[number]['id'];
 
+const DEAL_LEDGER_PATH = /\/crm\/deals\/?$/;
+const DEAL_DETAIL_PATH = /(\/crm\/deals)\/([1-9]\d{0,18})\/?$/;
+
+function readLinkedDealId(): string | null {
+  if (typeof window === 'undefined') return null;
+  return DEAL_DETAIL_PATH.exec(window.location?.pathname ?? '')?.[2] ?? null;
+}
+
+function clearLinkedDealId() {
+  if (!readLinkedDealId()) return;
+  const { pathname, search, hash } = window.location;
+  window.history.replaceState(window.history.state, '', pathname.replace(DEAL_DETAIL_PATH, '$1') + search + hash);
+}
+
+function pushLinkedDealId(dealId: string) {
+  if (typeof window === 'undefined') return;
+  const { pathname, search, hash } = window.location;
+  if (DEAL_DETAIL_PATH.test(pathname)) {
+    window.history.pushState(window.history.state, '', pathname.replace(DEAL_DETAIL_PATH, `$1/${dealId}`) + search + hash);
+    return;
+  }
+  if (!DEAL_LEDGER_PATH.test(pathname)) return;
+  window.history.pushState(window.history.state, '', pathname.replace(/\/?$/, `/${dealId}`) + search + hash);
+}
+
 export interface DealsPageProps {
   onOpenBlueprint(): void;
   onOpenAccount?(path: string): void;
@@ -190,7 +215,8 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
   // Selection, Drawer, Full Detail & Modals
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [drawerDealId, setDrawerDealId] = useState<string | null>(null);
-  const [fullDetailDealId, setFullDetailDealId] = useState<string | null>(null);
+  const [fullDetailDealId, setFullDetailDealId] = useState<string | null>(readLinkedDealId);
+  const [detailRefreshTick, setDetailRefreshTick] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [closeModalState, setCloseModalState] = useState<{
     deal: DealRecord;
@@ -204,6 +230,21 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
 
   const listSeqRef = useRef(0);
   const boardSeqRef = useRef(0);
+
+  useEffect(() => {
+    const follow = () => {
+      setDrawerDealId(null);
+      setFullDetailDealId(readLinkedDealId());
+    };
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
+  }, []);
+
+  function openFullDetail(dealId: string) {
+    setDrawerDealId(null);
+    pushLinkedDealId(dealId);
+    setFullDetailDealId(dealId);
+  }
 
   const handleAuthFailure = useCallback((error: CrmApiError) => {
     setAuthError(error.message);
@@ -514,8 +555,13 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
         <DealFullDetailPanel
           dealId={fullDetailDealId}
           metadata={metadata}
+          access={access}
           readOnly={readOnly}
-          onBack={() => setFullDetailDealId(null)}
+          refreshTick={detailRefreshTick}
+          onBack={() => {
+            clearLinkedDealId();
+            setFullDetailDealId(null);
+          }}
           onOpenAccount={onOpenAccount}
           onRequestStageChange={(deal, toStage) => void handleStageChange(deal, toStage)}
           onRequestReopen={deal => setReopenTarget(deal)}
@@ -533,10 +579,12 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
           onSuccess={updated => {
             patchDealInState(updated);
             setRefreshTick(t => t + 1);
+            setDetailRefreshTick(t => t + 1);
           }}
           onVersionConflict={msg => {
             setPageError(msg);
             setRefreshTick(t => t + 1);
+            setDetailRefreshTick(t => t + 1);
           }}
         />
         <DealReopenModal
@@ -546,6 +594,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
           onSuccess={updated => {
             patchDealInState(updated);
             setRefreshTick(t => t + 1);
+            setDetailRefreshTick(t => t + 1);
           }}
         />
       </WorkbenchPage>
@@ -884,7 +933,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
                                 className="sw-crm-name-link"
                                 onClick={event => {
                                   event.stopPropagation();
-                                  setFullDetailDealId(deal.id);
+                                  openFullDetail(deal.id);
                                 }}
                               >
                                 {deal.name}
@@ -1092,8 +1141,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
             : undefined
         }
         onOpenFullDetail={id => {
-          setDrawerDealId(null);
-          setFullDetailDealId(id);
+          openFullDetail(id);
         }}
         onRequestStageChange={(deal, toStage) => void handleStageChange(deal, toStage)}
         onRequestReopen={deal => setReopenTarget(deal)}

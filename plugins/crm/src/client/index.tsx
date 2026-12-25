@@ -86,6 +86,16 @@ export default class CrmClient extends Plugin {
         </div>
       ),
     });
+    // A direct link to one deal. Reuses the lazy deals chunk so the public entry stays zero-growth.
+    router.add('crm-deal-detail', {
+      path: '/crm/deals/:dealId',
+      Component: () => (
+        <div className="sw-crm-root">
+          <style>{styles}</style>
+          <DeferredDealsPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
+        </div>
+      ),
+    });
     this.unregister?.();
     this.unregister = workbenchRegistry.register(CRM_WORKBENCH_REGISTRATION);
   }

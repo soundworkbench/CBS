@@ -1706,3 +1706,131 @@
   flex: 1 1 auto;
   overflow-wrap: anywhere;
 }
+
+/* 3-column Deal Detail Cockpit (RecordDetailLayout v2) */
+.sw-crm-deal-cockpit .sw-rc-activity > .sw-rc-lifecycle-slot {
+  order: -3;
+}
+
+.sw-crm-deal-cockpit .sw-rc-activity > .sw-rc-focus-slot {
+  order: -2;
+}
+
+.sw-crm-deal-cockpit .sw-rc-activity > .sw-crm-followup-box {
+  order: -1;
+}
+
+.sw-crm-deal-cockpit .sw-rc-activity > .sw-tabs {
+  order: 0;
+  position: static;
+  padding-block-start: 0;
+}
+
+.sw-crm-deal-cockpit .sw-rc-activity > [data-slot="tabs-content"] {
+  order: 1;
+}
+
+.sw-crm-deal-subtitle {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-crm-closed-lock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sw-crm-industrial-rail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sw-crm-industrial-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-inline-start: 28px;
+  padding-block: 4px;
+}
+
+.sw-crm-industrial-step::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 9px;
+  top: 22px;
+  bottom: -10px;
+  width: 1px;
+  background: var(--sw-border, var(--border));
+}
+
+.sw-crm-industrial-step:last-child::before {
+  display: none;
+}
+
+.sw-crm-industrial-step[data-done="true"]::before {
+  background: var(--sw-accent, var(--primary));
+}
+
+.sw-crm-industrial-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-crm-industrial-dot {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border, var(--border));
+  background: var(--background, var(--sw-surface));
+  color: var(--muted-foreground, var(--sw-muted-text));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sw-crm-industrial-step[data-done="true"] .sw-crm-industrial-dot {
+  border-color: var(--sw-accent, var(--primary));
+  background: var(--sw-accent, var(--primary));
+  color: var(--primary-foreground, var(--sw-surface));
+}
+
+.sw-crm-industrial-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground, var(--sw-text));
+}
+
+.sw-crm-industrial-note {
+  margin: 0;
+}
+
+.sw-crm-industrial-note-edit {
+  margin-top: 4px;
+}
+
+.sw-crm-contact-card[data-highlighted="true"] {
+  border-color: var(--sw-accent, var(--primary));
+  background: var(--sw-accent-soft, var(--sw-muted-surface, var(--muted)));
+}
+
+.sw-crm-deal-timeline .sw-rc-event-status:empty {
+  display: none;
+}

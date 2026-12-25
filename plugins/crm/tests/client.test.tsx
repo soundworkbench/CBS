@@ -22,9 +22,11 @@ it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals and /crm/pool w
   client.app = { router: { add: (_, { path, Component }) => { routes.set(path, Component); } } };
   await client.load();
   try {
-    expect(routes.size).toBe(7);
+    expect(routes.size).toBe(8);
     const AccountRoute = routes.get('/crm/accounts/:accountId')!;
     expect(renderToStaticMarkup(<AccountRoute />)).not.toContain('尚未开放');
+    const DealDetailRoute = routes.get('/crm/deals/:dealId')!;
+    expect(renderToStaticMarkup(<DealDetailRoute />)).toContain('正在加载商机工作台');
     const LeadsRoute = routes.get('/crm/leads')!;
     const leadsHtml = renderToStaticMarkup(<LeadsRoute />);
     expect(leadsHtml).toMatch(/<button[^>]*>系统蓝图<\/button>/);

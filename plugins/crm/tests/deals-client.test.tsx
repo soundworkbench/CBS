@@ -215,6 +215,7 @@ describe('DealsPage client workbench', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    window.history.replaceState({}, '', '/');
   });
 
   it('renders minimal 5-column table, toggles personal star, shows AI factors, and rolls back on 409 version conflict', async () => {
@@ -790,17 +791,17 @@ describe('DealsPage client workbench', () => {
     fireEvent.click(nameBtn);
     const fullDetail = await screen.findByTestId('deal-full-detail');
 
-    const accountLink = within(fullDetail).getByRole('link', { name: /示例制造客户甲.*查看公司全景/ });
+    const accountLink = within(fullDetail).getByRole('link', { name: '示例制造客户甲' });
     expect(accountLink.getAttribute('href')).toBe('/crm/accounts/201');
     fireEvent.click(accountLink);
     expect(onOpenAccount).toHaveBeenCalledWith('/crm/accounts/201');
 
-    // Right sidebar + 新建卡点 switches to items tab & opens blocker form
+    // Right sidebar + 新建卡点 switches to blockers tab & opens blocker form
     fireEvent.click(within(fullDetail).getByRole('button', { name: '+ 新建卡点' }));
     const blockerInput = await within(fullDetail).findByLabelText('卡点标题');
     expect(blockerInput).toBeTruthy();
 
-    // Right sidebar + 添加联系人 switches to contacts tab, opens form, and hides empty contact fields
+    // Right sidebar + 添加联系人 expands inline contact form and hides empty contact fields
     fireEvent.click(within(fullDetail).getByRole('button', { name: '+ 添加联系人' }));
     const contactInput = await within(fullDetail).findByLabelText('联系人姓名');
     expect(contactInput).toBeTruthy();
@@ -811,5 +812,372 @@ describe('DealsPage client workbench', () => {
     expect(within(contactCard).queryByText('IM')).toBeNull();
     expect(within(contactCard).queryByText('邮箱')).toBeNull();
     expect(within(contactCard).queryByText('—')).toBeNull();
+  });
+
+  it('aligns /crm/deals/:id with CBS v2 3-column layout, suppresses RecordFocusBanner when risk-free, supports rightCollapsible, independent star/key/grade, and preserves draft on 409 conflict', async () => {
+    window.history.replaceState({}, '', '/crm/deals/531');
+    const safeDeal = makeDeal({
+      id: '531',
+      dealCode: 'OP-20261231S',
+      name: '示例无风险三栏商机',
+      accountId: '201',
+      account: { id: '201', name: '示例签约客户甲', masked: false },
+      terminalAccount: { id: '209', name: '示例代采终端乙', masked: false },
+      amount: 300_000,
+      weightedAmount: 90_000,
+      stage: 'solution',
+      probability: 30,
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      stageEnteredAt: '2026-12-22T00:00:00.000Z',
+      nextAction: '确认现场勘察时间',
+      nextActionDueAt: '2027-01-15T00:00:00.000Z',
+      controlLevel: 'department',
+      priorityGrade: 'B',
+      isKeyDeal: false,
+      starred: false,
+      milestones: [],
+      health: { stageWorkdays: 3, stagnant: false, closing: false },
+      openBlockerCount: 0,
+    });
+
+    const starCalls: unknown[] = [];
+    const markCalls: unknown[] = [];
+    let updateAttempts = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [safeDeal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        return jsonResponse({
+          deal: safeDeal,
+          transitions: DEAL_TRANSITIONS.solution,
+          items: [],
+          itemsTotal: 0,
+          contacts: [makeContact({ id: '331', name: '示例联系人丙' })],
+          blockers: [],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '531', items: [] });
+      }
+      if (url.includes('crmWorkbench:getAccount')) {
+        return jsonResponse({ account: null, parent: null, collaborators: [], partners: [] });
+      }
+      if (url.includes('crmWorkbench:starDeal')) {
+        starCalls.push(body);
+        return jsonResponse({ dealId: '531', starred: true });
+      }
+      if (url.includes('crmWorkbench:markDeal')) {
+        markCalls.push(body);
+        return jsonResponse({
+          deal: {
+            ...safeDeal,
+            ...(body.isKeyDeal !== undefined ? { isKeyDeal: body.isKeyDeal } : {}),
+            ...(body.priorityGrade !== undefined ? { priorityGrade: body.priorityGrade } : {}),
+            version: safeDeal.version + markCalls.length,
+          },
+        });
+      }
+      if (url.includes('crmWorkbench:updateDeal')) {
+        updateAttempts += 1;
+        return jsonResponse({ errors: [{ message: 'VERSION_CONFLICT' }] }, 409);
+      }
+      return jsonResponse({});
+    });
+
+    const onOpenAccount = vi.fn();
+    render(<DealsPage onOpenBlueprint={vi.fn()} onOpenAccount={onOpenAccount} />);
+
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+    expect(fullDetail.querySelector('[data-slot="record-detail-layout"]')).toBeTruthy();
+    expect(fullDetail.querySelector('[data-slot="record-mini-metrics"]')).toBeTruthy();
+    expect(fullDetail.querySelector('[data-slot="record-detail-stepper"]')).toBeTruthy();
+
+    // No risk -> RecordFocusBanner must NOT render
+    expect(fullDetail.querySelector('[data-slot="record-focus-banner"]')).toBeNull();
+
+    // Signing account & proxy terminal links navigate to respective /crm/accounts/:id
+    const terminalLink = within(fullDetail).getByRole('link', { name: '示例代采终端乙' });
+    expect(terminalLink.getAttribute('href')).toBe('/crm/accounts/209');
+    fireEvent.click(terminalLink);
+    expect(onOpenAccount).toHaveBeenCalledWith('/crm/accounts/209');
+
+    // Three standard tabs exist
+    expect(within(fullDetail).getByRole('tab', { name: /时间轴/ })).toBeTruthy();
+    expect(within(fullDetail).getByRole('tab', { name: /报价明细/ })).toBeTruthy();
+    expect(within(fullDetail).getByRole('tab', { name: /跨部门卡点/ })).toBeTruthy();
+
+    // Right column collapsible toggle works
+    const collapseBtn = within(fullDetail).getByRole('button', { name: '收起关联记录' });
+    fireEvent.click(collapseBtn);
+    expect(within(fullDetail).getByRole('button', { name: '展开关联记录' })).toBeTruthy();
+
+    // Personal star & team key deal save independently
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '个人标星' }));
+    await waitFor(() => expect(starCalls).toEqual([{ dealId: '531', starred: true }]));
+
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '标为重点' }));
+    await waitFor(() => expect(markCalls).toHaveLength(1));
+    expect(markCalls[0]).toMatchObject({ dealId: '531', isKeyDeal: true });
+    expect(markCalls[0]).not.toHaveProperty('priorityGrade');
+
+    // Inline property edit hitting 409 preserves draft and offers refresh
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '编辑属性' }));
+    const nextActionField = within(fullDetail).getByLabelText('编辑下一步') as HTMLInputElement;
+    fireEvent.change(nextActionField, { target: { value: '保留草稿等待刷新' } });
+    fireEvent.click(within(fullDetail).getByRole('button', { name: '保存' }));
+
+    await waitFor(() => {
+      expect(updateAttempts).toBe(1);
+      expect(within(fullDetail).getByText(/409 版本冲突/)).toBeTruthy();
+      expect(within(fullDetail).getByRole('button', { name: '刷新最新数据' })).toBeTruthy();
+    });
+    expect((within(fullDetail).getByLabelText('编辑下一步') as HTMLInputElement).value).toBe('保留草稿等待刷新');
+
+    // 300,000 exact amount exempts industrial 6-step
+    fireEvent.click(within(fullDetail).getByRole('tab', { name: /报价明细/ }));
+    expect(within(fullDetail).getByText(/≤ 30 万免填/)).toBeTruthy();
+  });
+
+  it('validates quote items before entering quote stage, records progress without stage mutation, resolves/nudges overdue blockers, and reveals audited contacts', async () => {
+    window.history.replaceState({}, '', '/crm/deals/532');
+    const deal = makeDeal({
+      id: '532',
+      dealCode: 'OP-20261232Q',
+      name: '示例大单推进商机',
+      amount: 600_000,
+      weightedAmount: 180_000,
+      stage: 'solution',
+      probability: 30,
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      stageEnteredAt: '2026-12-22T00:00:00.000Z',
+      health: { stageWorkdays: 4, stagnant: false, closing: false },
+      openBlockerCount: 2,
+    });
+    const overdueBlocker = makeBlocker({
+      id: '831',
+      dealId: '532',
+      title: '超期结构评审卡点',
+      pastDue: true,
+      status: 'open',
+    });
+    const normalBlocker = makeBlocker({
+      id: '832',
+      dealId: '532',
+      title: '未超期方案确认卡点',
+      pastDue: false,
+      status: 'open',
+      dueDate: '2027-02-01T00:00:00.000Z',
+    });
+    const contact = makeContact({ id: '332', name: '示例总工' });
+    const dynamicPhone = ['138', '0013', '8332'].join('');
+    const dynamicEmail = ['chief', 'example.com'].join('@');
+
+    let advanceCalled = false;
+    let noteAdded = false;
+    let resolvedPayload: unknown = null;
+    let nudgeCount = 0;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (url.includes('crmWorkbench:dealMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes('crmWorkbench:access')) return jsonResponse(makeAccess());
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [deal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        return jsonResponse({
+          deal,
+          transitions: DEAL_TRANSITIONS.solution,
+          items: [],
+          itemsTotal: 0,
+          contacts: [contact],
+          blockers: [overdueBlocker, normalBlocker],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '532', items: [] });
+      }
+      if (url.includes('crmWorkbench:getAccount')) {
+        return jsonResponse({ account: null, parent: null, collaborators: [], partners: [] });
+      }
+      if (url.includes('crmWorkbench:advanceDeal')) {
+        advanceCalled = true;
+        return jsonResponse({ deal });
+      }
+      if (url.includes('crmWorkbench:addTimelineNote')) {
+        noteAdded = true;
+        return jsonResponse({ accountId: '201', eventKey: body.eventKey, replayed: false });
+      }
+      if (url.includes('crmWorkbench:nudgeBlocker')) {
+        nudgeCount += 1;
+        if (nudgeCount === 1) {
+          return jsonResponse({
+            blocker: overdueBlocker,
+            notice: { status: 'deferred', deliverAt: '2026-12-26T01:05:00.000Z' },
+          });
+        }
+        return jsonResponse({ errors: [{ message: 'NUDGE_LIMIT' }] }, 429);
+      }
+      if (url.includes('crmWorkbench:resolveBlocker')) {
+        resolvedPayload = body;
+        return jsonResponse({
+          blocker: { ...normalBlocker, status: 'resolved', resolution: body.resolution },
+          notice: { status: 'sent' },
+        });
+      }
+      if (url.includes('crmWorkbench:revealContact')) {
+        return jsonResponse({
+          contactId: '332',
+          phone: dynamicPhone,
+          email: dynamicEmail,
+          imHandle: null,
+        });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    // Focus banner renders because of active blockers
+    expect(fullDetail.querySelector('[data-slot="record-focus-banner"]')).toBeTruthy();
+
+    // Clicking quote step when items empty blocks transition and jumps to 报价明细 tab
+    const stepper = fullDetail.querySelector('[data-slot="record-detail-stepper"]') as HTMLElement;
+    fireEvent.click(within(stepper).getByRole('button', { name: /报价/ }));
+    await waitFor(() => {
+      expect(within(fullDetail).getByText(/请先在报价明细中补充产品型号与有效金额/)).toBeTruthy();
+    });
+    expect(advanceCalled).toBe(false);
+    expect(fullDetail.querySelector('[data-slot="deal-quote-tab"]')).toBeTruthy();
+
+    // Progress composer submits note without changing stage
+    const submitProgressBtn = within(fullDetail).getByRole('button', { name: '记入时间轴' });
+    expect((submitProgressBtn as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(fullDetail).getByLabelText('录入推进记录'), {
+      target: { value: '客户技术团队已确认声学通道数要求' },
+    });
+    expect((submitProgressBtn as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submitProgressBtn);
+    await waitFor(() => {
+      expect(noteAdded).toBe(true);
+      expect((within(fullDetail).getByLabelText('录入推进记录') as HTMLTextAreaElement).value).toBe('');
+    });
+    expect(advanceCalled).toBe(false);
+
+    // Switch to 跨部门卡点 tab: only overdue blocker shows 私催; non-overdue hides 私催
+    fireEvent.click(within(fullDetail).getByRole('tab', { name: /跨部门卡点/ }));
+    const overdueCard = fullDetail.querySelector('[data-blocker-id="831"]') as HTMLElement;
+    const normalCard = fullDetail.querySelector('[data-blocker-id="832"]') as HTMLElement;
+    expect(within(overdueCard).getByRole('button', { name: '私催' })).toBeTruthy();
+    expect(within(normalCard).queryByRole('button', { name: '私催' })).toBeNull();
+
+    // First nudge returns quiet-hours deferred notice (21:00-09:00 -> 09:05)
+    fireEvent.click(within(overdueCard).getByRole('button', { name: '私催' }));
+    await waitFor(() => {
+      expect(within(fullDetail).getByText(/21:00–09:00 静默时段/)).toBeTruthy();
+    });
+
+    // Resolve blocker with resolution conclusion
+    fireEvent.click(within(normalCard).getByRole('button', { name: '填写结论解决' }));
+    fireEvent.change(within(normalCard).getByLabelText('卡点解决结论'), {
+      target: { value: '研发已给出标准接口图纸' },
+    });
+    fireEvent.click(within(normalCard).getByRole('button', { name: '确认解决' }));
+    await waitFor(() => {
+      expect(resolvedPayload).toEqual({
+        blockerId: '832',
+        version: 1,
+        resolution: '研发已给出标准接口图纸',
+      });
+    });
+
+    // Right column contact reveal shows plaintext phone with nowrap class
+    const contactCard = fullDetail.querySelector('[data-contact-id="332"]') as HTMLElement;
+    fireEvent.click(within(contactCard).getByRole('button', { name: '查看明文' }));
+    await waitFor(() => {
+      const phoneEl = within(contactCard).getByText(dynamicPhone);
+      expect(phoneEl.classList.contains('sw-crm-nowrap')).toBe(true);
+    });
+  });
+
+  it('enforces strict read-only projection for crm_global_viewer on /crm/deals/:id with zero write controls and zero PII reveal', async () => {
+    window.history.replaceState({}, '', '/crm/deals/533');
+    const deal = makeDeal({
+      id: '533',
+      dealCode: 'OP-20261233V',
+      name: '示例全局只读商机',
+      expectedEndDate: '2027-06-30T00:00:00.000Z',
+      stageEnteredAt: '2026-12-22T00:00:00.000Z',
+      health: { stageWorkdays: 2, stagnant: false, closing: false },
+      openBlockerCount: 1,
+    });
+    const postCalls: string[] = [];
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST') postCalls.push(url);
+      if (url.includes('crmWorkbench:dealMetadata')) {
+        return jsonResponse(makeMetadata({ actions: ['deal.read'] }));
+      }
+      if (url.includes('crmWorkbench:access')) {
+        return jsonResponse(makeAccess({ roles: ['crm_global_viewer'], readOnly: true, actions: ['deal.read'] }));
+      }
+      if (url.includes('crmWorkbench:listDeals')) {
+        return jsonResponse({ view: 'management', page: 1, pageSize: 50, total: 1, items: [deal] });
+      }
+      if (url.includes('crmWorkbench:getDeal')) {
+        return jsonResponse({
+          deal,
+          transitions: DEAL_TRANSITIONS.solution,
+          items: [],
+          itemsTotal: 0,
+          contacts: [makeContact({ id: '333', name: '示例脱敏联系人' })],
+          blockers: [makeBlocker({ id: '833', dealId: '533', pastDue: true })],
+        });
+      }
+      if (url.includes('crmWorkbench:timeline')) {
+        return jsonResponse({ accountId: '201', dealId: '533', items: [] });
+      }
+      if (url.includes('crmWorkbench:getAccount')) {
+        return jsonResponse({ account: null, parent: null, collaborators: [], partners: [] });
+      }
+      return jsonResponse({});
+    });
+
+    render(<DealsPage onOpenBlueprint={vi.fn()} />);
+    const fullDetail = await screen.findByTestId('deal-full-detail');
+
+    // Stepper is strictly readonly
+    const stepper = fullDetail.querySelector('[data-slot="record-detail-stepper"]') as HTMLElement;
+    expect(stepper.getAttribute('data-readonly')).toBe('true');
+
+    // Zero write / quick-action / composer / comment / star / reveal / copy / overflow controls
+    expect(fullDetail.querySelector('[data-slot="record-quick-actions"]')).toBeNull();
+    expect(fullDetail.querySelector('[data-slot="deal-progress-composer"]')).toBeNull();
+    expect(fullDetail.querySelector('[data-slot="mention-composer"]')).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: '个人标星' })).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: '编辑属性' })).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: '查看明文' })).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: '复制' })).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: /添加联系人/ })).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: /更多操作/ })).toBeNull();
+
+    // Blockers tab also hides create / resolve / nudge
+    fireEvent.click(within(fullDetail).getByRole('tab', { name: /跨部门卡点/ }));
+    expect(within(fullDetail).queryByRole('button', { name: '+ 发起卡点' })).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: '私催' })).toBeNull();
+    expect(within(fullDetail).queryByRole('button', { name: '填写结论解决' })).toBeNull();
+
+    // Masked phone is displayed, zero POST requests made
+    expect(within(fullDetail).getByText('138****0301')).toBeTruthy();
+    expect(postCalls).toHaveLength(0);
   });
 });
