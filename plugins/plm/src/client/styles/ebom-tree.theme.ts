@@ -14,7 +14,7 @@ export const EBOM_TREE_CSS = `
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 .cry-rd-root .rd-ebom-bar {
   flex-wrap: wrap;
