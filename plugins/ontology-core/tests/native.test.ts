@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import vm from 'node:vm';
 import React from 'react';
 import * as kit from '@soundworkbench/workbench-kit';
@@ -111,7 +112,7 @@ it('enforces read-only SAP configuration and binds input parameters to an allowl
 it('uses parameterized SELECTs for SQLite schema discovery and evidence lookup', async () => {
   expect(readConfig({ ONTOLOGY_READONLY_RD_SCHEMA: 'RdEvidence' }).ONTOLOGY_READONLY_RD_SCHEMA).toBe('RdEvidence');
   expect(() => readConfig({ ONTOLOGY_READONLY_RD_SCHEMA: 'r'.repeat(64) })).toThrow('ONTOLOGY_READONLY_RD_SCHEMA');
-  const query = vi.fn().mockResolvedValueOnce([{ name: 'id' }]).mockResolvedValueOnce([{ id: 'fixture' }])
+  const query = vi.fn().mockResolvedValueOnce([{ name: 'id' }, { name: 'deleted_at' }]).mockResolvedValueOnce([{ id: 'fixture' }])
     .mockResolvedValueOnce([]);
   const sql = { getDialect: () => 'sqlite', query, transaction: vi.fn() };
   expect(() => new RdReadonlyBridge(sql, 'invalid.schema')).toThrow('Invalid read-only RD schema');
@@ -123,6 +124,32 @@ it('uses parameterized SELECTs for SQLite schema discovery and evidence lookup',
   expect(query.mock.calls[1]?.[0]).toMatch(/^SELECT "id" FROM "RdEvidence"\."rd_projects" .* = :value/);
   expect(query.mock.calls[1]?.[1]).toEqual({ type: 'SELECT', replacements: { value: 'fixture' } });
   await expect(bridge.lookup({ table: 'rd_plm_parts', key: 'id', value: 'fixture' })).resolves.toEqual([]);
+});
+
+it('excludes deleted projects from both project code matches and direct ID lookups', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE rd_projects (id INTEGER PRIMARY KEY, project_code TEXT, work_item_id TEXT, name TEXT, deleted_at TEXT);
+      INSERT INTO rd_projects VALUES
+        (1, 'P-1', 'W-1', 'Deleted by code', '2026-01-01'),
+        (2, 'P-2', 'P-1', 'Deleted by work item', '2026-01-02'),
+        (3, 'P-1', 'W-3', 'Active', NULL);
+    `);
+    const bridge = new RdReadonlyBridge({
+      getDialect: () => 'sqlite',
+      transaction: vi.fn(),
+      query: async (sql, options) => db.prepare(sql).all(options?.replacements as Record<string, string>),
+    }, 'public');
+    const active = { id: 3, project_code: 'P-1', work_item_id: 'W-3', name: 'Active' };
+    const lookup = (key: string, value: string) => bridge.lookup({ table: 'rd_projects', key, value });
+    await expect(lookup('project_code', 'P-1')).resolves.toEqual([active]);
+    await expect(lookup('project_code', 'W-3')).resolves.toEqual([active]);
+    await expect(lookup('id', '1')).resolves.toEqual([]);
+    await expect(lookup('id', '3')).resolves.toEqual([active]);
+  } finally {
+    db.close();
+  }
 });
 
 it('calls the configured reconciliation worker with a bounded timeout and a dry-run response', async () => {

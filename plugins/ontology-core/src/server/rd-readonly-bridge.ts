@@ -81,7 +81,8 @@ export class RdReadonlyBridge {
       if (!searchable.length) return [];
       const fields = [...new Set([...definition.keys, ...definition.fields])].filter((column) => present.has(column));
       const projection = fields.map(identifier).join(', ');
-      const predicate = searchable.map((column) => 'CAST(' + identifier(column) + ' AS TEXT) = :value').join(' OR ');
+      const match = searchable.map((column) => 'CAST(' + identifier(column) + ' AS TEXT) = :value').join(' OR ');
+      const predicate = table === 'rd_projects' ? '(' + match + ') AND deleted_at IS NULL' : match;
       const order = (present.has('id') ? ['id'] : searchable).map(identifier).join(', ');
       return await this.sql.query('SELECT ' + projection + ' FROM ' + target +
         ' WHERE ' + predicate + ' ORDER BY ' + order + ' LIMIT 100', { type: 'SELECT', replacements: { value } });
