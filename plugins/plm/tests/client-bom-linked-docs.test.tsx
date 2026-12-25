@@ -187,25 +187,40 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
       />,
     );
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+        expect(container.querySelector('[data-plm-bom-docs-cell="SAP-0001"] [data-plm-docs-status="verified"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     // 1050 unique SAPs -> 3 chunks: 500 + 500 + 50
     expect(receivedChunks.map((c) => c.length)).toEqual([500, 500, 50]);
     expect(new Set(receivedChunks.flat()).size).toBe(1050);
 
-    // Row beyond 500 (chunk 2) has its Ex-lock rendered
-    const cell501 = container.querySelector('[data-plm-bom-docs-cell="SAP-0501"]');
-    expect(cell501?.querySelector('[data-plm-ex-lock="true"]')?.textContent).toContain('防爆禁替锁定');
-
-    // Row beyond 1000 (chunk 3) has its STEP file badge rendered
-    const cell1050 = container.querySelector('[data-plm-bom-docs-cell="SAP-1050"]');
-    expect(cell1050?.querySelector('[data-plm-linked-docs="SAP-1050"]')?.textContent).toContain('STEP 1');
-
     // Confirmed 0-lock / 0-doc row renders normally with verified status
     const cell0001 = container.querySelector('[data-plm-bom-docs-cell="SAP-0001"]');
     expect(cell0001?.querySelector('[data-plm-docs-status="verified"]')?.textContent?.trim()).toBe('—');
+
+    // Filter to row beyond 500 (chunk 2) so virtualized AG Grid renders it in jsdom
+    const bomSearch = container.querySelector<HTMLInputElement>('#plmBomSearch')!;
+    fireEvent.change(bomSearch, { target: { value: 'SAP-0501' } });
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-bom-docs-cell="SAP-0501"] [data-plm-ex-lock="true"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    const cell501 = container.querySelector('[data-plm-bom-docs-cell="SAP-0501"]');
+    expect(cell501?.querySelector('[data-plm-ex-lock="true"]')?.textContent).toContain('防爆禁替锁定');
+
+    // Filter to row beyond 1000 (chunk 3) so virtualized AG Grid renders it in jsdom
+    fireEvent.change(bomSearch, { target: { value: 'SAP-1050' } });
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-bom-docs-cell="SAP-1050"] [data-plm-linked-docs="SAP-1050"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    const cell1050 = container.querySelector('[data-plm-bom-docs-cell="SAP-1050"]');
+    expect(cell1050?.querySelector('[data-plm-linked-docs="SAP-1050"]')?.textContent).toContain('STEP 1');
   });
 
   it('preserves succeeded chunk entries on partial chunk failure, marks failed rows 未核实 with retry, and recovers on retry', async () => {
@@ -253,15 +268,27 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
       />,
     );
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
+        expect(container.querySelector('[data-plm-bom-docs-cell="PART-0001"] [data-plm-ex-lock="true"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     // Chunk 1 succeeded entries MUST be preserved (never wiped to {})
     const cell0001 = container.querySelector('[data-plm-bom-docs-cell="PART-0001"]');
     expect(cell0001?.querySelector('[data-plm-ex-lock="true"]')?.textContent).toContain('防爆禁替锁定');
     const cell0002 = container.querySelector('[data-plm-bom-docs-cell="PART-0002"]');
     expect(cell0002?.querySelector('[data-plm-docs-status="verified"]')?.textContent?.trim()).toBe('—');
+
+    // Filter to PART-0501 so virtualized AG Grid renders it in jsdom
+    const bomSearch = container.querySelector<HTMLInputElement>('#plmBomSearch')!;
+    fireEvent.change(bomSearch, { target: { value: 'PART-0501' } });
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-bom-docs-cell="PART-0501"] [data-plm-docs-retry="PART-0501"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
 
     // Chunk 2 failed rows MUST show 未核实 + retry trigger, NEVER silently render —
     const cell0501 = container.querySelector('[data-plm-bom-docs-cell="PART-0501"]');
@@ -273,9 +300,13 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     failSecondChunk = false;
     fireEvent.click(retryBtn!);
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+        expect(container.querySelector('[data-plm-bom-docs-cell="PART-0501"] [data-plm-ex-lock="true"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     // 3rd call should only request the 50 unverified SAPs
     expect(requestedBatches).toHaveLength(3);
@@ -312,9 +343,13 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
       />,
     );
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+        expect(container.querySelector('[data-plm-bom-docs-cell="FERT-403"] [data-plm-docs-status="forbidden"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     for (const sap of ['FERT-403', 'ROH-403']) {
       const cell = container.querySelector(`[data-plm-bom-docs-cell="${sap}"]`);
@@ -356,9 +391,13 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
       />,
     );
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
+        expect(container.querySelector('[data-plm-bom-docs-cell="SAP-CLEAN"] [data-plm-docs-status="verified"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     const cleanCell = container.querySelector('[data-plm-bom-docs-cell="SAP-CLEAN"]');
     expect(cleanCell?.querySelector('[data-plm-docs-status="verified"]')?.textContent?.trim()).toBe('—');
@@ -425,9 +464,12 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
       />,
     );
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+      },
+      { timeout: 5000 },
+    );
 
     // Late stale response from BOM-A arrives with an Ex-lock — MUST be ignored
     resolveBomA({
@@ -497,9 +539,13 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
 
     const { container, rerender } = render(<PlmBomTree {...commonProps} viewMode="tree" />);
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+        expect(container.querySelector('[data-plm-bom-docs-cell="SAP-LOCKED"] [data-plm-ex-lock="true"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
     expect(container.querySelector('[data-plm-bom-docs-cell="SAP-LOCKED"] [data-plm-ex-lock="true"]')).toBeTruthy();
     expect(container.querySelector('[data-plm-bom-docs-cell="SAP-STEP"] [data-plm-linked-docs="SAP-STEP"]')).toBeTruthy();
 
@@ -508,9 +554,13 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     revokeAccess = true;
     rerender(<PlmBomTree {...commonProps} viewMode="tree" />);
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+        expect(container.querySelector('[data-plm-bom-docs-cell="SAP-LOCKED"] [data-plm-docs-status="forbidden"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     for (const sap of ['SAP-LOCKED', 'SAP-STEP']) {
       const cell = container.querySelector(`[data-plm-bom-docs-cell="${sap}"]`);
@@ -564,19 +614,34 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
       />,
     );
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
+        expect(container.querySelector('[data-plm-bom-docs-cell="REV-0001"] [data-plm-ex-lock="true"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
     expect(container.querySelector('[data-plm-bom-docs-cell="REV-0001"] [data-plm-ex-lock="true"]')).toBeTruthy();
+
+    const bomSearch = container.querySelector<HTMLInputElement>('#plmBomSearch')!;
+    fireEvent.change(bomSearch, { target: { value: 'REV-0501' } });
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-docs-retry="REV-0501"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
 
     mode = 'forbidden';
     const retryBtn = container.querySelector<HTMLButtonElement>('[data-plm-docs-retry="REV-0501"]');
     expect(retryBtn).toBeTruthy();
     fireEvent.click(retryBtn!);
 
-    await waitFor(() => {
-      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
-    });
+    await waitFor(
+      () => {
+        expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+        expect(container.querySelector('[data-plm-bom-docs-cell="REV-0001"] [data-plm-docs-status="forbidden"]')).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
 
     const cell0001 = container.querySelector('[data-plm-bom-docs-cell="REV-0001"]');
     expect(cell0001?.querySelector('[data-plm-ex-lock="true"]')).toBeNull();

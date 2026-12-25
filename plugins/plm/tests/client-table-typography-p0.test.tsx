@@ -45,7 +45,7 @@ describe('RD P0 table typography unification (item:1118)', () => {
     expect(css).not.toContain('span.sw-status-pill[data-tone="quiet"]:not(.rd-review)');
   });
 
-  it('PlmBomTree removes .rd-ebom-sap, .rd-ebom-qty-unit and text-xs shrinking in cells', () => {
+  it('PlmBomTree removes .rd-ebom-sap, .rd-ebom-qty-unit and text-xs shrinking in cells', async () => {
     const bomResponse: PlmBomResponse = {
       bom: {
         productId: '100-0001-01',
@@ -96,16 +96,16 @@ describe('RD P0 table typography unification (item:1118)', () => {
 
     const treeWrap = container.querySelector<HTMLElement>('[data-plm-table="ebom"]')!;
     expect(treeWrap).toBeTruthy();
+    const specEl = await screen.findByTitle('IP66 防爆声学成像仪', {}, { timeout: 5000 });
     expect(treeWrap.querySelector('.rd-ebom-sap')).toBeNull();
     expect(treeWrap.querySelector('.rd-ebom-qty-unit')).toBeNull();
-    const specEl = screen.getByTitle('IP66 防爆声学成像仪');
     expect(specEl.className).not.toContain('text-xs');
     expect(specEl.style.whiteSpace).toBe('nowrap');
     expect(specEl.style.textOverflow).toBe('ellipsis');
     assertNoSub12pxInlineFont(treeWrap);
   });
 
-  it('DraftEbomTreeTable uses tabular-nums standard typography and shared StatusPill instead of font-mono text-xs or Badge', () => {
+  it('DraftEbomTreeTable uses tabular-nums standard typography and shared StatusPill instead of font-mono text-xs or Badge', async () => {
     const nodes: DraftBomTreeNode[] = [
       {
         id: 1,
@@ -147,7 +147,15 @@ describe('RD P0 table typography unification (item:1118)', () => {
       />,
     );
 
-    const table = container.querySelector<HTMLElement>('table')!;
+    await waitFor(
+      () => expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    await waitFor(
+      () => expect(container.querySelector('[data-unregistered-sap="true"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    const table = container.querySelector<HTMLElement>('[data-slot="collection-grid-tree"]')!;
     expect(table).toBeTruthy();
     expect(table.querySelector('.font-mono.text-xs')).toBeNull();
     const unregistered = table.querySelector<HTMLElement>('[data-unregistered-sap="true"]')!;

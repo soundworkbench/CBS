@@ -206,29 +206,48 @@ describe('EBOM request ownership', () => {
     for (const fetcher of [api.fetchPlmParts, api.fetchPlmEcns, api.fetchPlmEcrs, api.fetchPlmSapSyncQueue]) {
       expect(fetcher).not.toHaveBeenCalled();
     }
-    const keys = () => Array.from(container.querySelectorAll('[data-plm-bom-row]'), (el) => el.getAttribute('data-plm-bom-row'));
+    const keys = () =>
+      Array.from(container.querySelectorAll('[data-plm-bom-row]'))
+        .sort((a, b) => {
+          const ai = Number(a.closest('[role="row"][row-index]')?.getAttribute('row-index') ?? 0);
+          const bi = Number(b.closest('[role="row"][row-index]')?.getAttribute('row-index') ?? 0);
+          return ai - bi;
+        })
+        .map((el) => el.getAttribute('data-plm-bom-row'));
+    await waitFor(() => expect(keys()).toEqual(['ASM-A', 'TARGET', 'ASM-B', 'TARGET']));
     fireEvent.click(screen.getByRole('button', { name: '收至一级' }));
-    expect(keys()).toEqual(['ASM-A', 'ASM-B']);
+    await waitFor(() => expect(keys()).toEqual(['ASM-A', 'ASM-B']));
     const searchInput = screen.getByRole('searchbox', { name: '筛选当前 EBOM 节点' });
     fireEvent.change(searchInput, { target: { value: 'TARGET' } });
-    expect(keys()).toEqual(['ASM-A', 'TARGET', 'ASM-B', 'TARGET']);
+    await waitFor(() => expect(keys()).toEqual(['ASM-A', 'TARGET', 'ASM-B', 'TARGET']));
     expect(container.querySelectorAll('[data-plm-bom-match="true"]')).toHaveLength(2);
     fireEvent.change(searchInput, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
-    expect(keys()).toEqual(['ASM-A', 'TARGET', 'ASM-B', 'TARGET']);
+    await waitFor(() => expect(keys()).toEqual(['ASM-A', 'TARGET', 'ASM-B', 'TARGET']));
     fireEvent.change(searchInput, { target: { value: part.name } });
-    expect(keys()).toEqual(['ASM-A', 'TARGET']);
-    expect(container.querySelector('[data-plm-bom-match="true"]')?.closest('tr')?.textContent).toContain('A.1');
+    await waitFor(() => expect(keys()).toEqual(['ASM-A', 'TARGET']));
+    expect(
+      container.querySelector('[data-plm-bom-match="true"]')?.closest('[role="row"][row-id]')?.textContent,
+    ).toContain('A.1');
     fireEvent.change(searchInput, { target: { value: '' } });
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-cad-filter="true"] button')!);
     fireEvent.click(screen.getByText('OrCAD'));
-    expect(keys()).toEqual(['ASM-A', 'TARGET']);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() =>
+      expect(container.querySelector('[data-plm-cad-filter="true"] [aria-expanded="true"]')).toBeNull(),
+    );
+    await waitFor(() => expect(keys()).toEqual(['ASM-A', 'TARGET']));
     fireEvent.click(screen.getByRole('button', { name: /红线/ }));
-    expect(keys()).toEqual(['ASM-A', 'TARGET']);
-    const targetRow = container.querySelector('[data-plm-bom-row="TARGET"]')!.closest('tr')!;
-    expect(targetRow.getAttribute('data-diff')).toBe('changed');
-    fireEvent.click(targetRow);
-    expect(closeDrawer).toHaveBeenCalledWith(expect.objectContaining({ title: part.name }));
+    await waitFor(() => expect(keys()).toEqual(['ASM-A', 'TARGET']));
+    const targetRow = container.querySelector('[data-plm-bom-row="TARGET"]')!.closest('[role="row"][row-id]')!;
+    expect(targetRow.querySelector('[data-diff="changed"]')).toBeTruthy();
+    fireEvent.click(targetRow.querySelector('[data-plm-bom-row="TARGET"]')!);
+    await waitFor(() =>
+      expect(closeDrawer).toHaveBeenCalledWith(expect.objectContaining({ title: part.name })),
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
     const quickView = targetRow.querySelector<HTMLButtonElement>('[data-plm-part-link="sap"]')!;
     quickView.focus();
     expect(document.activeElement).toBe(quickView);
