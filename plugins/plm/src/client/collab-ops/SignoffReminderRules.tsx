@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { Button, Switch, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Button, CollectionView, Switch, type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
 import { requestAction } from '../api/workbenchApi';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { cardContainerStyle, COLLAB_BORDER } from './collabStyles';
 
 interface Rule {
@@ -71,6 +74,58 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
       if (!signal?.aborted) setBusy(false);
     }
   }
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
+  const logColumns = useMemo<readonly CollectionColumnOption<Log>[]>(() => [
+    {
+      key: 'time',
+      label: '时间',
+      width: 168,
+      minWidth: 152,
+      filter: true,
+      filterValueGetter: (log) => new Date(log.time).toLocaleString('zh-CN'),
+      render: (log) => new Date(log.time).toLocaleString('zh-CN'),
+    },
+    {
+      key: 'operator',
+      label: '操作人',
+      width: 132,
+      minWidth: 112,
+      filter: true,
+      filterValueGetter: (log) => log.operator,
+      render: (log) => log.operator,
+    },
+    {
+      key: 'trigger',
+      label: '来源',
+      width: 112,
+      minWidth: 96,
+      filter: true,
+      filterValueGetter: (log) => (log.trigger ? triggers[log.trigger] : '配置更新'),
+      render: (log) => (log.trigger ? triggers[log.trigger] : '配置更新'),
+    },
+    {
+      key: 'mode',
+      label: '模式',
+      width: 100,
+      minWidth: 88,
+      filter: true,
+      filterValueGetter: (log) => (log.dry_run ? '预演' : '受控发送'),
+      render: (log) => (log.dry_run ? '预演' : '受控发送'),
+    },
+    {
+      key: 'summary',
+      label: '配置或执行结果',
+      primary: true,
+      minWidth: 220,
+      filter: true,
+      filterValueGetter: (log) => logSummary(log),
+      render: (log) => logSummary(log),
+    },
+  ], []);
+
   useEffect(() => {
     const controller = new AbortController();
     void load('read', controller.signal);
@@ -134,20 +189,19 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
     {message && <p role="status" style={{ margin: 0 }}>{message}</p>}
     {state && <>
       <h3 style={heading}>催办审计记录</h3>
-      <div style={{ minWidth: 0, maxHeight: 320, overflow: 'auto' }}>
-        <Table aria-label="催办审计记录"><TableHeader><TableRow>
-          {['时间', '操作人', '来源', '模式', '配置或执行结果'].map(title => <TableHead key={title}>{title}</TableHead>)}
-        </TableRow></TableHeader><TableBody>
-          {logs.map(log => <TableRow key={log.id}>
-            <TableCell>{new Date(log.time).toLocaleString('zh-CN')}</TableCell>
-            <TableCell>{log.operator}</TableCell>
-            <TableCell>{log.trigger ? triggers[log.trigger] : '配置更新'}</TableCell>
-            <TableCell>{log.dry_run ? '预演' : '受控发送'}</TableCell>
-            <TableCell>{logSummary(log)}</TableCell>
-          </TableRow>)}
-        </TableBody></Table>
-      </div>
-      {!logs.length && <p style={{ margin: 0 }}>暂无记录</p>}
+      <CollectionView<Log>
+        label="催办审计记录"
+        items={logs}
+        getItemId={(log) => log.id}
+        columns={logColumns}
+        modes={['list']}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+        emptyTitle="暂无记录"
+      />
     </>}
   </section>;
 }

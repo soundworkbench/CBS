@@ -83,9 +83,9 @@ it('keeps reminder controls spaced and the audit heading aligned outside the scr
   }
   expect(ui.getByRole('group', { name: '催办频率' }).style.padding).toBe('12px');
   expect(audit.parentElement).toBe(card);
-  const scrollArea = audit.nextElementSibling as HTMLElement;
-  expect(scrollArea.style.overflow).toBe('auto');
-  expect(scrollArea.contains(ui.getByRole('table', { name: '催办审计记录' }))).toBe(true);
+  const collectionView = audit.nextElementSibling as HTMLElement;
+  expect(collectionView.getAttribute('data-slot')).toBe('collection-view');
+  expect(collectionView.textContent).toContain('暂无记录');
 });
 
 it('defaults legacy rules to workdays and saves both frequency choices', async () => {

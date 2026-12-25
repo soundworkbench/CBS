@@ -1,16 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
-  AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+  Alert, AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+  Button, CollectionView, Input, StatusPill, type CollectionColumnOption,
 } from '@soundworkbench/workbench-kit';
-import {
-  Alert, Button, Input, StatusPill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@soundworkbench/workbench-kit/patterns';
 import type { FeishuSunsetReadinessReport } from '../../shared/wave4-readiness';
 import { sunsetLabels, type SunsetKey, type SunsetState } from '../../shared/wave4-readiness/sunset';
 import { errorText } from '../api/feedback';
 import { requestAction } from '../api/workbenchApi';
 import { pages } from '../api/routeCache';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useViewer } from '../viewer';
 import { CARD_STYLE, formatShortDateTime } from './wave4ReadinessStyles';
 
@@ -133,16 +132,91 @@ const status = {
   not_started: ['未开始', 'quiet'], unverified: ['待核实', 'danger'],
 } as const;
 
+interface SunsetScenarioRow {
+  key: string;
+  label: string;
+  target: string;
+  statusText: string;
+  tone: 'ok' | 'warn' | 'quiet' | 'danger';
+  attainmentText: string;
+  evidenceText: string;
+}
+
 export function FeishuSunsetTab({ report, loading, error, onRefresh, children }: FeishuSunsetTabProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const breakdown = report?.projectBreakdown;
   const review = report?.reviewProject ? '?project=' + encodeURIComponent(report.reviewProject) : '';
-  const scenarios = [
-    ['native_project_creation', '研发项目', 'projects'],
-    ['stage_gate_review', '阶段评审', 'projects' + review],
-    ['wbs_tasks', '研发任务', 'tasks'],
-    ['unified_issues', '问题与缺陷', 'issues'],
-    ['daily_timesheets', '每日工时', 'timesheet'],
-  ] as const;
+  const scenarioRows = useMemo<readonly SunsetScenarioRow[]>(() => {
+    if (!report) return [];
+    const scenarios = [
+      ['native_project_creation', '研发项目', 'projects'],
+      ['stage_gate_review', '阶段评审', 'projects' + review],
+      ['wbs_tasks', '研发任务', 'tasks'],
+      ['unified_issues', '问题与缺陷', 'issues'],
+      ['daily_timesheets', '每日工时', 'timesheet'],
+    ] as const;
+    return scenarios.map(([key, label, target]) => {
+      const item = report.checks.find(c => c.key === key);
+      const [statusText, tone] = status[item?.status ?? 'unverified'];
+      return {
+        key,
+        label,
+        target,
+        statusText,
+        tone,
+        attainmentText: item?.dataVerified ? item.attainmentRate + '%' : '—',
+        evidenceText: item?.evidenceText ?? '暂无证据',
+      };
+    });
+  }, [report, review]);
+
+  const scenarioColumns = useMemo<readonly CollectionColumnOption<SunsetScenarioRow>[]>(() => [
+    {
+      key: 'label',
+      label: '场景',
+      primary: true,
+      width: 140,
+      minWidth: 120,
+      filter: true,
+      filterValueGetter: (row) => row.label,
+      render: (row) => (
+        <span data-testid={'sunset-check-' + row.key}>
+          <a className="underline" href={'/plm/ipd/' + row.target}>{row.label}</a>
+        </span>
+      ),
+    },
+    {
+      key: 'statusText',
+      label: '状态',
+      width: 110,
+      minWidth: 96,
+      filter: true,
+      filterValueGetter: (row) => row.statusText,
+      render: (row) => <StatusPill tone={row.tone}>{row.statusText}</StatusPill>,
+    },
+    {
+      key: 'attainmentText',
+      label: '达成率',
+      align: 'right',
+      width: 100,
+      minWidth: 88,
+      filter: true,
+      filterValueGetter: (row) => row.attainmentText,
+      render: (row) => <span className="tabular-nums">{row.attainmentText}</span>,
+    },
+    {
+      key: 'evidenceText',
+      label: '核验依据',
+      minWidth: 240,
+      filter: true,
+      filterValueGetter: (row) => row.evidenceText,
+      render: (row) => row.evidenceText,
+    },
+  ], []);
+
   const metrics = [
     ['综合就绪度', report ? report.overallScore + '%' : '—'],
     ['新项目原生占比', report?.nativeShare == null ? '—' : report.nativeShare + '%'],
@@ -175,22 +249,20 @@ export function FeishuSunsetTab({ report, loading, error, onRefresh, children }:
           </div>)}
         <small className="text-muted-foreground">依次核验成员与工时记录、在研项目原生占比、五个场景就绪占比和存量结项比例。</small>
       </section>
-      <section style={CARD_STYLE}>
+      <section className="grid gap-2">
         <h3>高频场景替代状态</h3>
-        <Table>
-          <TableHeader><TableRow>{['场景', '状态', '达成率', '核验依据'].map(label =>
-            <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
-          <TableBody>{scenarios.map(([key, label, target]) => {
-            const item = report.checks.find(c => c.key === key);
-            const [text, tone] = status[item?.status ?? 'unverified'];
-            return <TableRow key={key} data-testid={'sunset-check-' + key}>
-              <TableCell><a className="underline" href={'/plm/ipd/' + target}>{label}</a></TableCell>
-              <TableCell><StatusPill tone={tone}>{text}</StatusPill></TableCell>
-              <TableCell>{item?.dataVerified ? item.attainmentRate + '%' : '—'}</TableCell>
-              <TableCell>{item?.evidenceText ?? '暂无证据'}</TableCell>
-            </TableRow>;
-          })}</TableBody>
-        </Table>
+        <CollectionView<SunsetScenarioRow>
+          label="高频场景替代状态"
+          items={scenarioRows}
+          getItemId={(row) => row.key}
+          columns={scenarioColumns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable
+        />
       </section>
       <section className="grid gap-3" style={CARD_STYLE}>
         <h3>退场核验 · {formatShortDateTime(report.computedAt)}</h3>

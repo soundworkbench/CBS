@@ -1,10 +1,11 @@
 import { ReviewReferenceEditor } from './ReviewReferenceEditor';
 import { configParam, setConfigParam } from './configQuery';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
-  Button, Input, StatusPill, Switch,
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@soundworkbench/workbench-kit/patterns';
+  Button, CollectionView, Input, StatusPill, Switch,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import type {
   EscalationDays, EscalationPolicy, IpdAiPrereviewPolicy, PolicySettings,
 } from '../../shared/adminConfig';
@@ -109,6 +110,7 @@ export function IpdGovernanceConfigPanel({
   const [newCritVeto, setNewCritVeto] = useState(false);
   const [newCritMode, setNewCritMode] = useState<IpdPreReviewCheckMode>('ai_doc');
 
+  useLayoutEffect(() => { ensureKitRecordsStyles(); }, []);
   useEffect(() => { setAiDraft(aiPolicy); }, [aiPolicy]);
   useEffect(() => { setEscDraft(escalationPolicy); }, [escalationPolicy]);
 
@@ -201,10 +203,171 @@ export function IpdGovernanceConfigPanel({
     setNewCritVeto(false);
   }
 
-  function updateCriterion(index: number, patch: Partial<IpdPreReviewCriterionTemplate>) {
-    if (!tplDraft) return;
-    setTplDraft({ ...tplDraft, criteria: tplDraft.criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
-  }
+  const phaseColumns = useMemo<readonly CollectionColumnOption<IpdTemplate['phases'][number]>[]>(() => [
+    {
+      key: 'key',
+      label: '阶段标识',
+      primary: true,
+      minWidth: 140,
+      filter: true,
+      filterValueGetter: (phase) => phase.key,
+      render: (phase) => <span className="text-muted-foreground">{phase.key}</span>,
+    },
+    {
+      key: 'label',
+      label: '阶段名称',
+      minWidth: 200,
+      filter: true,
+      filterValueGetter: (phase) => phase.label,
+      render: (phase) => (
+        <Input aria-label={`阶段名称 ${phase.key}`} value={phase.label}
+          onChange={e => setTplDraft(prev => !prev ? prev : {
+            ...prev,
+            phases: prev.phases.map(p => (p.key === phase.key ? { ...p, label: e.target.value } : p)),
+          })} />
+      ),
+    },
+    {
+      key: 'actions',
+      label: '操作',
+      width: 100,
+      minWidth: 92,
+      render: (phase) => (
+        <Button size="sm" variant="outline"
+          disabled={!tplDraft || tplDraft.phases.length <= 1 || tplDraft.nodes.some(n => n.phaseKey === phase.key)}
+          onClick={() => removePhase(phase.key)}>移除</Button>
+      ),
+    },
+  ], [tplDraft]);
+
+  const criteriaColumns = useMemo<readonly CollectionColumnOption<IpdPreReviewCriterionTemplate>[]>(() => [
+    {
+      key: 'stage',
+      label: '阶段',
+      width: 136,
+      minWidth: 120,
+      filter: true,
+      filterValueGetter: (item) => item.stage,
+      render: (item) => (
+        <RdSelect aria-label={`要素阶段 ${item.itemKey}`} value={item.stage} options={[...STAGES]}
+          onValueChange={v => setTplDraft(prev => !prev ? prev : {
+            ...prev,
+            criteria: prev.criteria.map(c => (c.itemKey === item.itemKey ? { ...c, stage: v as IpdPreReviewStage } : c)),
+          })} />
+      ),
+    },
+    {
+      key: 'title',
+      label: '评审要素',
+      primary: true,
+      minWidth: 220,
+      filter: true,
+      filterValueGetter: (item) => item.title,
+      render: (item) => (
+        <Input aria-label={`要素标题 ${item.itemKey}`} value={item.title}
+          onChange={e => setTplDraft(prev => !prev ? prev : {
+            ...prev,
+            criteria: prev.criteria.map(c => (c.itemKey === item.itemKey ? { ...c, title: e.target.value } : c)),
+          })} />
+      ),
+    },
+    {
+      key: 'isVeto',
+      label: '一票否决',
+      width: 100,
+      minWidth: 92,
+      filter: true,
+      filterValueGetter: (item) => (item.isVeto ? '是' : '否'),
+      render: (item) => (
+        <Switch aria-label={`一票否决 ${item.itemKey}`} checked={item.isVeto}
+          onCheckedChange={checked => setTplDraft(prev => !prev ? prev : {
+            ...prev,
+            criteria: prev.criteria.map(c => (c.itemKey === item.itemKey ? { ...c, isVeto: checked } : c)),
+          })} />
+      ),
+    },
+    {
+      key: 'checkMode',
+      label: '检查方式',
+      width: 160,
+      minWidth: 140,
+      filter: true,
+      filterValueGetter: (item) => CHECK_MODES.find(m => m.value === item.checkMode)?.label ?? item.checkMode,
+      render: (item) => (
+        <RdSelect aria-label={`检查方式 ${item.itemKey}`} value={item.checkMode} options={[...CHECK_MODES]}
+          onValueChange={v => setTplDraft(prev => !prev ? prev : {
+            ...prev,
+            criteria: prev.criteria.map(c => (c.itemKey === item.itemKey ? { ...c, checkMode: v as IpdPreReviewCheckMode } : c)),
+          })} />
+      ),
+    },
+    {
+      key: 'actions',
+      label: '操作',
+      width: 100,
+      minWidth: 92,
+      render: (item) => (
+        <Button size="sm" variant="outline"
+          onClick={() => setTplDraft(prev => !prev ? prev : {
+            ...prev,
+            criteria: prev.criteria.filter(c => c.itemKey !== item.itemKey),
+          })}>
+          移除
+        </Button>
+      ),
+    },
+  ], []);
+
+  const escalationColumns = useMemo<readonly CollectionColumnOption<(typeof ESCALATION_ENTITIES)[number]>[]>(() => [
+    {
+      key: 'entity',
+      label: '业务对象',
+      primary: true,
+      minWidth: 140,
+      filter: true,
+      filterValueGetter: (row) => row.label,
+      render: (row) => <span className="font-medium">{row.label}</span>,
+    },
+    {
+      key: 'warningDays',
+      label: '预警天数',
+      width: 140,
+      minWidth: 120,
+      filter: 'number',
+      filterValueGetter: (row) => escDraft[row.key].warningDays,
+      render: (row) => (
+        <Input aria-label={`${row.label}预警天数`} type="number" min={1} max={365}
+          value={escDraft[row.key].warningDays} disabled={busy}
+          onChange={e => updateEsc(row.key, 'warningDays', e.target.value)} />
+      ),
+    },
+    {
+      key: 'overdueDays',
+      label: '超期天数',
+      width: 140,
+      minWidth: 120,
+      filter: 'number',
+      filterValueGetter: (row) => escDraft[row.key].overdueDays,
+      render: (row) => (
+        <Input aria-label={`${row.label}超期天数`} type="number" min={1} max={365}
+          value={escDraft[row.key].overdueDays} disabled={busy}
+          onChange={e => updateEsc(row.key, 'overdueDays', e.target.value)} />
+      ),
+    },
+    {
+      key: 'escalationDays',
+      label: '升级天数',
+      width: 140,
+      minWidth: 120,
+      filter: 'number',
+      filterValueGetter: (row) => escDraft[row.key].escalationDays,
+      render: (row) => (
+        <Input aria-label={`${row.label}升级天数`} type="number" min={1} max={365}
+          value={escDraft[row.key].escalationDays} disabled={busy}
+          onChange={e => updateEsc(row.key, 'escalationDays', e.target.value)} />
+      ),
+    },
+  ], [busy, escDraft]);
 
   async function saveTemplate() {
     if (!tplDraft || tplSaving || uploading) return;
@@ -367,36 +530,19 @@ export function IpdGovernanceConfigPanel({
             )}
             <div className="grid gap-2">
               <h4 className="text-[13px] font-medium">阶段配置（{tplDraft.phases.length}）</h4>
-              <div className="rd-config-scroll">
-                <Table className="w-full text-left text-[13px]">
-                  <TableHeader className="bg-muted">
-                    <TableRow>
-                      <TableHead className="p-2 font-medium">阶段标识</TableHead>
-                      <TableHead className="p-2 font-medium">阶段名称</TableHead>
-                      <TableHead className="p-2 font-medium">操作</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {tplDraft.phases.map((phase, idx) => (
-                      <TableRow key={phase.key} className="border-t border-border">
-                        <TableCell className="p-2 text-muted-foreground">{phase.key}</TableCell>
-                        <TableCell className="p-2">
-                          <Input aria-label={`阶段名称 ${phase.key}`} value={phase.label}
-                            onChange={e => setTplDraft({
-                              ...tplDraft,
-                              phases: tplDraft.phases.map((p, i) => (i === idx ? { ...p, label: e.target.value } : p)),
-                            })} />
-                        </TableCell>
-                        <TableCell className="p-2">
-                          <Button size="sm" variant="outline"
-                            disabled={tplDraft.phases.length <= 1 || tplDraft.nodes.some(n => n.phaseKey === phase.key)}
-                            onClick={() => removePhase(phase.key)}>移除</Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+              <CollectionView<IpdTemplate['phases'][number]>
+                label="阶段配置"
+                items={tplDraft.phases}
+                getItemId={(phase) => phase.key}
+                columns={phaseColumns}
+                modes={['list']}
+                defaultDisplayMode="list"
+                tableEngine="grid"
+                density="compact"
+                searchable={false}
+                exportable
+                emptyTitle="暂无阶段配置"
+              />
               {unusedPhases.length > 0 && (
                 <div className="rd-config-row">
                   <RdSelect aria-label="新增阶段标识" value={effectivePhaseKey ?? ''} options={[...unusedPhases]}
@@ -410,47 +556,19 @@ export function IpdGovernanceConfigPanel({
 
             <div className="grid gap-2">
               <h4 className="text-[13px] font-medium">评审要素（{tplDraft.criteria.length}）</h4>
-              <div className="rd-config-scroll">
-                <Table className="w-full text-left text-[13px]">
-                  <TableHeader className="bg-muted">
-                    <TableRow>
-                      <TableHead className="p-2 font-medium">阶段</TableHead>
-                      <TableHead className="p-2 font-medium">评审要素</TableHead>
-                      <TableHead className="p-2 font-medium">一票否决</TableHead>
-                      <TableHead className="p-2 font-medium">检查方式</TableHead>
-                      <TableHead className="p-2 font-medium">操作</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {tplDraft.criteria.map((item, idx) => (
-                      <TableRow key={item.itemKey} className="border-t border-border">
-                        <TableCell className="p-2">
-                          <RdSelect aria-label={`要素阶段 ${item.itemKey}`} value={item.stage} options={[...STAGES]}
-                            onValueChange={v => updateCriterion(idx, { stage: v as IpdPreReviewStage })} />
-                        </TableCell>
-                        <TableCell className="p-2">
-                          <Input aria-label={`要素标题 ${item.itemKey}`} value={item.title}
-                            onChange={e => updateCriterion(idx, { title: e.target.value })} />
-                        </TableCell>
-                        <TableCell className="p-2">
-                          <Switch aria-label={`一票否决 ${item.itemKey}`} checked={item.isVeto}
-                            onCheckedChange={checked => updateCriterion(idx, { isVeto: checked })} />
-                        </TableCell>
-                        <TableCell className="p-2">
-                          <RdSelect aria-label={`检查方式 ${item.itemKey}`} value={item.checkMode} options={[...CHECK_MODES]}
-                            onValueChange={v => updateCriterion(idx, { checkMode: v as IpdPreReviewCheckMode })} />
-                        </TableCell>
-                        <TableCell className="p-2">
-                          <Button size="sm" variant="outline"
-                            onClick={() => setTplDraft({ ...tplDraft, criteria: tplDraft.criteria.filter((_, i) => i !== idx) })}>
-                            移除
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+              <CollectionView<IpdPreReviewCriterionTemplate>
+                label="评审要素"
+                items={tplDraft.criteria}
+                getItemId={(item) => item.itemKey}
+                columns={criteriaColumns}
+                modes={['list']}
+                defaultDisplayMode="list"
+                tableEngine="grid"
+                density="compact"
+                searchable={false}
+                exportable
+                emptyTitle="暂无评审要素"
+              />
               <div className="rd-config-row">
                 <RdSelect aria-label="新增要素阶段" value={newCritStage} options={[...STAGES]}
                   onValueChange={v => setNewCritStage(v as IpdPreReviewStage)} />
@@ -479,40 +597,18 @@ export function IpdGovernanceConfigPanel({
             保存催办策略
           </Button>
         </div>
-        <div className="rd-config-scroll">
-          <Table className="w-full text-left text-[13px]">
-            <TableHeader className="bg-muted">
-              <TableRow>
-                <TableHead className="p-2 font-medium">业务对象</TableHead>
-                <TableHead className="p-2 font-medium">预警天数</TableHead>
-                <TableHead className="p-2 font-medium">超期天数</TableHead>
-                <TableHead className="p-2 font-medium">升级天数</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {ESCALATION_ENTITIES.map(({ key, label }) => (
-                <TableRow key={key} className="border-t border-border">
-                  <TableCell className="p-2 font-medium">{label}</TableCell>
-                  <TableCell className="p-2">
-                    <Input aria-label={`${label}预警天数`} type="number" min={1} max={365}
-                      value={escDraft[key].warningDays} disabled={busy}
-                      onChange={e => updateEsc(key, 'warningDays', e.target.value)} />
-                  </TableCell>
-                  <TableCell className="p-2">
-                    <Input aria-label={`${label}超期天数`} type="number" min={1} max={365}
-                      value={escDraft[key].overdueDays} disabled={busy}
-                      onChange={e => updateEsc(key, 'overdueDays', e.target.value)} />
-                  </TableCell>
-                  <TableCell className="p-2">
-                    <Input aria-label={`${label}升级天数`} type="number" min={1} max={365}
-                      value={escDraft[key].escalationDays} disabled={busy}
-                      onChange={e => updateEsc(key, 'escalationDays', e.target.value)} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <CollectionView<(typeof ESCALATION_ENTITIES)[number]>
+          label="催办分级提前期列表"
+          items={ESCALATION_ENTITIES}
+          getItemId={(row) => row.key}
+          columns={escalationColumns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable
+        />
       </section>
 
       <ReviewRolePolicyConfigSection

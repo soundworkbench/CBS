@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
 import { deferPanel } from '../deferPanel';
-import { numericCell } from '../ui/WorkbenchDensity';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { requestAccessControlAction } from './accessControlApi';
 import {
-  AC_TOKENS, bannerStyle, cardStyle, secondaryBtnStyle, tdStyle, thStyle,
+  AC_TOKENS, bannerStyle, cardStyle, secondaryBtnStyle,
 } from './accessControlStyles';
 import { formatAccessRoles } from './MembersRolesView';
 import type { getVaultPosture } from '../../server/git-vault/posture';
@@ -76,67 +76,157 @@ function InventoryOverview({ inventory }: { inventory: Inventory }) {
 }
 
 function ProductLedger({ inventory }: { inventory: Inventory }) {
+  const columns = useMemo<readonly CollectionColumnOption<Inventory['byProduct'][number]>[]>(() => [
+    {
+      key: 'productName',
+      label: '产品空间',
+      primary: true,
+      minWidth: 180,
+      filter: true,
+      filterValueGetter: (row) => row.productKey && row.productKey !== row.productName
+        ? `${row.productName} · ${row.productKey}` : row.productName,
+      render: (row) => (
+        <>
+          {row.productName}
+          {row.productKey && row.productKey !== row.productName && (
+            <span className="text-muted-foreground"> · {row.productKey}</span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'totalCount',
+      label: '存量',
+      align: 'right',
+      width: 96,
+      minWidth: 84,
+      filter: 'number',
+      filterValueGetter: (row) => row.totalCount,
+      render: (row) => <span className="rd-align-right rd-col-nowrap tabular-nums">{row.totalCount}</span>,
+    },
+    {
+      key: 'plaintextCount',
+      label: '明文',
+      align: 'right',
+      width: 96,
+      minWidth: 84,
+      filter: 'number',
+      filterValueGetter: (row) => row.plaintextCount,
+      render: (row) => <span className="rd-align-right rd-col-nowrap tabular-nums">{row.plaintextCount}</span>,
+    },
+    {
+      key: 'pendingEncryptedCount',
+      label: '待替换',
+      align: 'right',
+      width: 96,
+      minWidth: 84,
+      filter: 'number',
+      filterValueGetter: (row) => row.pendingEncryptedCount,
+      render: (row) => <span className="rd-align-right rd-col-nowrap tabular-nums">{row.pendingEncryptedCount}</span>,
+    },
+    {
+      key: 'unverifiedCount',
+      label: '待核验',
+      align: 'right',
+      width: 96,
+      minWidth: 84,
+      filter: 'number',
+      filterValueGetter: (row) => row.unverifiedCount,
+      render: (row) => <span className="rd-align-right rd-col-nowrap tabular-nums">{row.unverifiedCount}</span>,
+    },
+    {
+      key: 'plaintextRate',
+      label: '明文占比',
+      align: 'right',
+      width: 110,
+      minWidth: 96,
+      filter: true,
+      filterValueGetter: (row) => percent(row.plaintextCount, row.totalCount),
+      render: (row) => (
+        <span className="rd-align-right rd-col-nowrap tabular-nums">
+          {percent(row.plaintextCount, row.totalCount)}
+        </span>
+      ),
+    },
+  ], []);
+
   if (!inventory.totalFiles) return null;
-  const numericThStyle: React.CSSProperties = { ...thStyle, ...numericCell, whiteSpace: 'nowrap' };
-  const numericTdStyle: React.CSSProperties = { ...tdStyle, ...numericCell, whiteSpace: 'nowrap' };
   return (
-    <section style={{ ...cardStyle, minWidth: 0 }}>
+    <section className="grid min-w-0 gap-2">
       <h3 className="text-sm font-semibold">产品空间 · 加密件清零台账</h3>
-      <div role="region" aria-label="按产品空间统计图档" style={{ overflowX: 'auto' }}>
-        <Table aria-label="按产品空间统计图档" style={{ width: '100%' }}>
-          <TableHeader><TableRow>
-            <TableHead scope="col" style={thStyle}>产品空间</TableHead>
-            {['存量', '明文', '待替换', '待核验', '明文占比'].map(label => (
-              <TableHead scope="col" key={label} style={numericThStyle}>
-                <span className="rd-align-right rd-col-nowrap">{label}</span>
-              </TableHead>
-            ))}
-          </TableRow></TableHeader>
-          <TableBody>
-            {inventory.byProduct.map(row => (
-              <TableRow key={row.productKey}>
-                <TableCell style={tdStyle}>{row.productName}
-                  {row.productKey && row.productKey !== row.productName && (
-                    <span className="text-muted-foreground"> · {row.productKey}</span>
-                  )}
-                </TableCell>
-                {[row.totalCount, row.plaintextCount, row.pendingEncryptedCount, row.unverifiedCount,
-                  percent(row.plaintextCount, row.totalCount)].map((value, index) => (
-                  <TableCell key={index} style={numericTdStyle}>
-                    <span className="rd-align-right rd-col-nowrap">{value}</span>
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <CollectionView<Inventory['byProduct'][number]>
+        label="按产品空间统计图档"
+        items={inventory.byProduct}
+        getItemId={(row) => row.productKey}
+        columns={columns}
+        modes={['list']}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+      />
     </section>
   );
 }
 
 function SecurityLedger({ events }: { events: Posture['recentSecurityEvents'] }) {
+  const columns = useMemo<readonly CollectionColumnOption<Posture['recentSecurityEvents'][number]>[]>(() => [
+    {
+      key: 'createdAt',
+      label: '发生时间',
+      width: 180,
+      minWidth: 160,
+      filter: true,
+      filterValueGetter: (event) => new Date(event.createdAt).toLocaleString('zh-CN', { hour12: false }),
+      render: (event) => (
+        <span className="rd-col-nowrap tabular-nums">
+          <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('zh-CN', { hour12: false })}</time>
+        </span>
+      ),
+    },
+    {
+      key: 'actorRoleLabel',
+      label: '操作角色',
+      width: 140,
+      minWidth: 120,
+      filter: true,
+      filterValueGetter: (event) => {
+        const role = formatAccessRoles(event.actorRoleLabel);
+        return /[\u4e00-\u9fff]/.test(role) ? role : '其他角色';
+      },
+      render: (event) => {
+        const role = formatAccessRoles(event.actorRoleLabel);
+        return <span className="rd-col-nowrap">{/[\u4e00-\u9fff]/.test(role) ? role : '其他角色'}</span>;
+      },
+    },
+    {
+      key: 'reason',
+      label: '拦截原因',
+      primary: true,
+      minWidth: 200,
+      filter: true,
+      filterValueGetter: (event) => reasons[event.reason] ?? '图档访问受限',
+      render: (event) => reasons[event.reason] ?? '图档访问受限',
+    },
+  ], []);
+
   return (
-    <section style={{ ...cardStyle, minWidth: 0 }}>
+    <section className="grid min-w-0 gap-2">
       <h3 className="text-sm font-semibold">近期拦截与越权审计</h3>
       {events.length === 0 ? <p className="text-[13px] text-muted-foreground">暂无拦截与越权记录</p> : (
-        <div role="region" aria-label="最近 20 条安全事件">
-          <Table aria-label="最近 20 条安全事件">
-            <TableHeader><TableRow>{['发生时间', '操作角色', '拦截原因'].map(label => <TableHead key={label} style={thStyle}>{label}</TableHead>)}</TableRow></TableHeader>
-            <TableBody>{events.map(event => {
-              const role = formatAccessRoles(event.actorRoleLabel);
-              return (
-                <TableRow key={event.id}>
-                  <TableCell className="rd-col-nowrap" style={tdStyle}>
-                    <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('zh-CN', { hour12: false })}</time>
-                  </TableCell>
-                  <TableCell className="rd-col-nowrap" style={tdStyle}>{/[\u4e00-\u9fff]/.test(role) ? role : '其他角色'}</TableCell>
-                  <TableCell style={tdStyle}>{reasons[event.reason] ?? '图档访问受限'}</TableCell>
-                </TableRow>
-              );
-            })}</TableBody>
-          </Table>
-        </div>
+        <CollectionView<Posture['recentSecurityEvents'][number]>
+          label="最近 20 条安全事件"
+          items={events}
+          getItemId={(event) => event.id}
+          columns={columns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable
+        />
       )}
     </section>
   );
@@ -146,6 +236,9 @@ function SecurityLedger({ events }: { events: Posture['recentSecurityEvents'] })
 // only when an authorized viewer opens this tab.
 export const VaultSecurityGovernancePanel = deferPanel(async () => {
   return function VaultSecurityGovernancePanel() {
+    useLayoutEffect(() => {
+      ensureKitRecordsStyles();
+    }, []);
     const [data, setData] = useState<Posture>();
     const [failed, setFailed] = useState(false);
     const [loading, setLoading] = useState(true);

@@ -1,15 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Button,
+  CollectionView,
   Input,
   Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@soundworkbench/workbench-kit/patterns';
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import type {
   GtmPolicy,
   McpRolePolicy,
@@ -79,6 +76,10 @@ export function PolicyMatrixConfigPanel({
   const [sapDraft, setSapDraft] = useState<SapMaterialType[]>(sapTypes);
   const [gtmDraft, setGtmDraft] = useState<GtmPolicy>(gtmPolicy);
 
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   useEffect(() => {
     setMcpDraft(mcpPolicy);
   }, [mcpPolicy]);
@@ -109,9 +110,153 @@ export function PolicyMatrixConfigPanel({
     });
   }
 
-  function updateSapRow(index: number, patch: Partial<SapMaterialType>) {
-    setSapDraft(prev => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  function updateSapRow(code: string, patch: Partial<SapMaterialType>) {
+    setSapDraft(prev => prev.map(row => (row.code === code ? { ...row, ...patch } : row)));
   }
+
+  const mcpColumns = useMemo<readonly CollectionColumnOption<(typeof TOOL_GROUPS)[number]>[]>(() => [
+    {
+      key: 'label',
+      label: '工具组',
+      primary: true,
+      width: 120,
+      minWidth: 110,
+      filter: true,
+      filterValueGetter: (group) => group.label,
+      render: (group) => <span className="font-medium">{group.label}</span>,
+    },
+    ...MATRIX_ROLES.map<CollectionColumnOption<(typeof TOOL_GROUPS)[number]>>((role) => ({
+      key: role.code,
+      label: role.label,
+      align: 'center',
+      minWidth: 100,
+      filter: true,
+      filterValueGetter: (group) => {
+        const forbidden = group.isWrite && role.code === 'rd_viewer';
+        const checked = !forbidden && (mcpDraft.toolGroupRoles[group.key] ?? []).includes(role.code);
+        return checked ? '允许' : '禁止';
+      },
+      render: (group) => {
+        const forbidden = group.isWrite && role.code === 'rd_viewer';
+        const checked = !forbidden && (mcpDraft.toolGroupRoles[group.key] ?? []).includes(role.code);
+        return (
+          <input
+            type="checkbox"
+            aria-label={`${group.label} ${role.code}`}
+            checked={checked}
+            disabled={busy || forbidden}
+            onChange={() => toggleMcpRole(group.key, role.code, group.isWrite)}
+          />
+        );
+      },
+    })),
+  ], [busy, mcpDraft.toolGroupRoles]);
+
+  const sapColumns = useMemo<readonly CollectionColumnOption<SapMaterialType>[]>(() => [
+    {
+      key: 'code',
+      label: '编码',
+      primary: true,
+      width: 96,
+      minWidth: 88,
+      filter: true,
+      filterValueGetter: (row) => row.code,
+      render: (row) => <span className="font-mono">{row.code}</span>,
+    },
+    {
+      key: 'label',
+      label: '名称',
+      minWidth: 170,
+      filter: true,
+      filterValueGetter: (row) => row.label,
+      render: (row) => (
+        <Input
+          aria-label={`${row.code} 名称`}
+          value={row.label}
+          disabled={busy}
+          onChange={e => updateSapRow(row.code, { label: e.target.value })}
+        />
+      ),
+    },
+    {
+      key: 'isFinishedProduct',
+      label: '整机',
+      width: 84,
+      minWidth: 76,
+      filter: true,
+      filterValueGetter: (row) => (row.isFinishedProduct ? '是' : '否'),
+      render: (row) => (
+        <Switch
+          aria-label={`${row.code} 整机`}
+          checked={row.isFinishedProduct}
+          disabled={busy}
+          onCheckedChange={checked => updateSapRow(row.code, { isFinishedProduct: checked })}
+        />
+      ),
+    },
+    {
+      key: 'cleansable',
+      label: '可清洗',
+      width: 90,
+      minWidth: 80,
+      filter: true,
+      filterValueGetter: (row) => (row.cleansable ? '是' : '否'),
+      render: (row) => (
+        <Switch
+          aria-label={`${row.code} 可清洗`}
+          checked={row.cleansable}
+          disabled={busy}
+          onCheckedChange={checked => updateSapRow(row.code, { cleansable: checked })}
+        />
+      ),
+    },
+    {
+      key: 'bomGroup',
+      label: 'BOM分组',
+      minWidth: 150,
+      filter: true,
+      filterValueGetter: (row) => row.bomGroup,
+      render: (row) => (
+        <Input
+          aria-label={`${row.code} BOM分组`}
+          value={row.bomGroup}
+          disabled={busy}
+          onChange={e => updateSapRow(row.code, { bomGroup: e.target.value })}
+        />
+      ),
+    },
+    {
+      key: 'precodePrefix',
+      label: '预编码前缀',
+      minWidth: 140,
+      filter: true,
+      filterValueGetter: (row) => row.precodePrefix,
+      render: (row) => (
+        <Input
+          aria-label={`${row.code} 预编码前缀`}
+          value={row.precodePrefix}
+          disabled={busy}
+          onChange={e => updateSapRow(row.code, { precodePrefix: e.target.value })}
+        />
+      ),
+    },
+    {
+      key: 'enabled',
+      label: '启用',
+      width: 84,
+      minWidth: 76,
+      filter: true,
+      filterValueGetter: (row) => (row.enabled ? '启用' : '停用'),
+      render: (row) => (
+        <Switch
+          aria-label={`${row.code} 启用`}
+          checked={row.enabled}
+          disabled={busy}
+          onCheckedChange={checked => updateSapRow(row.code, { enabled: checked })}
+        />
+      ),
+    },
+  ], [busy]);
 
   function updateAppealsLabel(dim: GtmAppealsDimension, value: string) {
     setGtmDraft(prev => ({
@@ -156,42 +301,18 @@ export function PolicyMatrixConfigPanel({
           <span>允许个人密钥直提写操作</span>
         </label>
 
-        <div className="rd-config-scroll">
-          <Table className="w-full text-left text-[13px]">
-            <TableHeader className="bg-muted">
-              <TableRow>
-                <TableHead className="p-2 font-medium">工具组</TableHead>
-                {MATRIX_ROLES.map(role => (
-                  <TableHead key={role.code} className="p-2 font-medium">
-                    {role.label}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {TOOL_GROUPS.map(group => (
-                <TableRow key={group.key} className="border-t border-border">
-                  <TableCell className="p-2 font-medium">{group.label}</TableCell>
-                  {MATRIX_ROLES.map(role => {
-                    const forbidden = group.isWrite && role.code === 'rd_viewer';
-                    const checked = !forbidden && (mcpDraft.toolGroupRoles[group.key] ?? []).includes(role.code);
-                    return (
-                      <TableCell key={role.code} className="p-2">
-                        <input
-                          type="checkbox"
-                          aria-label={`${group.label} ${role.code}`}
-                          checked={checked}
-                          disabled={busy || forbidden}
-                          onChange={() => toggleMcpRole(group.key, role.code, group.isWrite)}
-                        />
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <CollectionView<(typeof TOOL_GROUPS)[number]>
+          label="MCP 工具与角色权限列表"
+          items={TOOL_GROUPS}
+          getItemId={(group) => group.key}
+          columns={mcpColumns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable
+        />
       </section>
 
       <section className="rd-config-panel grid gap-3" aria-label="SAP 物料类型 9001–9012 统一配置">
@@ -213,76 +334,18 @@ export function PolicyMatrixConfigPanel({
           </Button>
         </div>
 
-        <div className="rd-config-scroll">
-          <Table className="w-full text-left text-[13px]">
-            <TableHeader className="bg-muted">
-              <TableRow>
-                <TableHead className="p-2 font-medium">编码</TableHead>
-                <TableHead className="p-2 font-medium">名称</TableHead>
-                <TableHead className="p-2 font-medium">整机</TableHead>
-                <TableHead className="p-2 font-medium">可清洗</TableHead>
-                <TableHead className="p-2 font-medium">BOM分组</TableHead>
-                <TableHead className="p-2 font-medium">预编码前缀</TableHead>
-                <TableHead className="p-2 font-medium">启用</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sapDraft.map((row, idx) => (
-                <TableRow key={row.code} className="border-t border-border">
-                  <TableCell className="p-2 font-mono">{row.code}</TableCell>
-                  <TableCell className="p-2">
-                    <Input
-                      aria-label={`${row.code} 名称`}
-                      value={row.label}
-                      disabled={busy}
-                      onChange={e => updateSapRow(idx, { label: e.target.value })}
-                    />
-                  </TableCell>
-                  <TableCell className="p-2">
-                    <Switch
-                      aria-label={`${row.code} 整机`}
-                      checked={row.isFinishedProduct}
-                      disabled={busy}
-                      onCheckedChange={checked => updateSapRow(idx, { isFinishedProduct: checked })}
-                    />
-                  </TableCell>
-                  <TableCell className="p-2">
-                    <Switch
-                      aria-label={`${row.code} 可清洗`}
-                      checked={row.cleansable}
-                      disabled={busy}
-                      onCheckedChange={checked => updateSapRow(idx, { cleansable: checked })}
-                    />
-                  </TableCell>
-                  <TableCell className="p-2">
-                    <Input
-                      aria-label={`${row.code} BOM分组`}
-                      value={row.bomGroup}
-                      disabled={busy}
-                      onChange={e => updateSapRow(idx, { bomGroup: e.target.value })}
-                    />
-                  </TableCell>
-                  <TableCell className="p-2">
-                    <Input
-                      aria-label={`${row.code} 预编码前缀`}
-                      value={row.precodePrefix}
-                      disabled={busy}
-                      onChange={e => updateSapRow(idx, { precodePrefix: e.target.value })}
-                    />
-                  </TableCell>
-                  <TableCell className="p-2">
-                    <Switch
-                      aria-label={`${row.code} 启用`}
-                      checked={row.enabled}
-                      disabled={busy}
-                      onCheckedChange={checked => updateSapRow(idx, { enabled: checked })}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <CollectionView<SapMaterialType>
+          label="SAP 物料类型 9001–9012 列表"
+          items={sapDraft}
+          getItemId={(row) => row.code}
+          columns={sapColumns}
+          modes={['list']}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable
+        />
       </section>
 
       <section className="rd-config-panel grid gap-3" aria-label="上市增长与 $APPEALS 配置">

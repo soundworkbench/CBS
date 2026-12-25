@@ -1,16 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Switch } from '@soundworkbench/workbench-kit';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
   Button,
+  CollectionView,
   Input,
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@soundworkbench/workbench-kit/patterns';
+  Switch,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import type { ReviewNodeKey } from '../../shared/ai-prereview/index';
 import type { IpdReviewerConflictPolicy, IpdReviewRolePolicy } from '../../shared/ipd/reviewRoles';
 import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
@@ -206,10 +202,12 @@ export function ReviewRolePolicyConfigSection({
   const [error, setError] = useState('');
   const [newRoleKey, setNewRoleKey] = useState('');
   const [newRoleName, setNewRoleName] = useState('');
-  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
-  const [hoveredColKey, setHoveredColKey] = useState<ReviewNodeKey | null>(null);
   const [localAutoComplete, setLocalAutoComplete] = useState<boolean>(autoCompleteNonGateNode ?? true);
   const [savingAutoComplete, setSavingAutoComplete] = useState(false);
+
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
 
   useEffect(() => {
     if (autoCompleteNonGateNode !== undefined) {
@@ -376,6 +374,107 @@ export function ReviewRolePolicyConfigSection({
 
   const totalSelections = CORE_REVIEW_NODES.reduce((sum, n) => sum + (colCounts[n.code] ?? 0), 0);
 
+  const matrixColumns = useMemo<readonly CollectionColumnOption<IpdReviewRolePolicy['roles'][number]>[]>(() => {
+    if (!policy) return [];
+    return [
+      {
+        key: 'roleName',
+        label: '评审角色',
+        primary: true,
+        width: 152,
+        minWidth: 140,
+        filter: true,
+        filterValueGetter: (role) => role.roleName,
+        render: (role) => (
+          <span
+            data-testid={`policy-matrix-row-${role.roleKey}`}
+            title={`${role.roleName}（${role.roleKey}）`}
+            className={role.enabled ? 'font-medium' : 'text-muted-foreground'}
+          >
+            {role.roleName}
+            {!role.enabled ? '（停用）' : ''}
+          </span>
+        ),
+      },
+      ...CORE_REVIEW_NODES.map<CollectionColumnOption<IpdReviewRolePolicy['roles'][number]>>((node) => ({
+        key: node.code,
+        label: `${node.nodeNo} ${node.shortLabel}`,
+        align: 'center',
+        width: 108,
+        minWidth: 96,
+        filter: true,
+        filterValueGetter: (role) =>
+          (policy.nodePolicies[node.code] ?? []).includes(role.roleKey) ? '参与' : '不参与',
+        render: (role) => {
+          const checked = (policy.nodePolicies[node.code] ?? []).includes(role.roleKey);
+          return (
+            <span
+              className="rd-role-matrix-cell-inner"
+              data-testid={`policy-matrix-cell-${node.code}-${role.roleKey}`}
+              data-disabled={isDisabled ? 'true' : undefined}
+              onClick={() => toggleNodeRole(node.code, role.roleKey)}
+            >
+              <input
+                type="checkbox"
+                className="rd-role-matrix-checkbox"
+                checked={checked}
+                disabled={isDisabled}
+                aria-label={`${node.fullLabel} - ${role.roleName}`}
+                data-testid={`policy-node-${node.code}-role-${role.roleKey}`}
+                onClick={(e) => e.stopPropagation()}
+                onChange={() => toggleNodeRole(node.code, role.roleKey)}
+              />
+            </span>
+          );
+        },
+      })),
+      {
+        key: 'summary',
+        label: '参与节点数',
+        align: 'right',
+        width: 120,
+        minWidth: 112,
+        filter: 'number',
+        filterValueGetter: (role) =>
+          CORE_REVIEW_NODES.reduce(
+            (sum, node) => sum + ((policy.nodePolicies[node.code] ?? []).includes(role.roleKey) ? 1 : 0),
+            0,
+          ),
+        render: (role) => {
+          const rowCount = CORE_REVIEW_NODES.reduce(
+            (sum, node) => sum + ((policy.nodePolicies[node.code] ?? []).includes(role.roleKey) ? 1 : 0),
+            0,
+          );
+          const rowAllSelected = rowCount === CORE_REVIEW_NODES.length;
+          return (
+            <span className="inline-flex items-center justify-end gap-2">
+              <span
+                className="text-xs tabular-nums text-muted-foreground"
+                data-testid={`policy-matrix-row-count-${role.roleKey}`}
+              >
+                {rowCount}/8
+              </span>
+              <button
+                type="button"
+                className="rd-role-matrix-row-action"
+                disabled={isDisabled}
+                aria-label={
+                  rowAllSelected
+                    ? `清空 ${role.roleName} 全部节点`
+                    : `全选 ${role.roleName} 全部节点`
+                }
+                data-testid={`policy-matrix-row-toggle-${role.roleKey}`}
+                onClick={() => toggleRow(role.roleKey)}
+              >
+                {rowAllSelected ? '清空' : '全选'}
+              </button>
+            </span>
+          );
+        },
+      },
+    ];
+  }, [isDisabled, policy]);
+
   return (
     <section
       className="rd-config-panel grid gap-3"
@@ -495,167 +594,56 @@ export function ReviewRolePolicyConfigSection({
       ) : !policy ? (
         <p className="text-[13px] text-muted-foreground">暂无评审角色配置数据。</p>
       ) : (
-        <div className="rd-role-matrix-wrap">
-          <Table
-            className="rd-role-matrix"
-            data-testid="review-role-policy-matrix"
-            onMouseLeave={() => {
-              setHoveredRowKey(null);
-              setHoveredColKey(null);
-            }}
-          >
-            <TableHeader>
-              <TableRow>
-                <TableHead className="rd-role-matrix-col-role">评审角色</TableHead>
-                {CORE_REVIEW_NODES.map((node) => {
-                  const count = colCounts[node.code] ?? 0;
-                  const allSelected = policy.roles.length > 0 && count === policy.roles.length;
-                  return (
-                    <TableHead
-                      key={node.code}
-                      className="rd-role-matrix-th text-center"
-                      data-col-hover={hoveredColKey === node.code ? 'true' : undefined}
-                      onMouseEnter={() => {
-                        setHoveredRowKey(null);
-                        setHoveredColKey(node.code);
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="rd-role-matrix-col-btn"
-                        disabled={isDisabled || policy.roles.length === 0}
-                        title={`${node.fullLabel}（点击${allSelected ? '取消整列' : '整列全选'}）`}
-                        aria-label={`${node.fullLabel} 整列${allSelected ? '取消' : '全选'}`}
-                        data-testid={`policy-matrix-col-toggle-${node.code}`}
-                        onClick={() => toggleColumn(node.code)}
-                      >
-                        <span className="text-xs font-semibold tabular-nums">
-                          {node.nodeNo}{' '}
-                          <span className="font-normal text-muted-foreground">({count})</span>
-                        </span>
-                        <span className="text-xs font-normal text-muted-foreground">
-                          {node.shortLabel}
-                        </span>
-                      </button>
-                    </TableHead>
-                  );
-                })}
-                <TableHead className="rd-role-matrix-col-summary">参与节点数</TableHead>
-              </TableRow>
-            </TableHeader>
-
-            <TableBody>
-              {policy.roles.map((role) => {
-                const rowCount = CORE_REVIEW_NODES.reduce(
-                  (sum, node) => sum + ((policy.nodePolicies[node.code] ?? []).includes(role.roleKey) ? 1 : 0),
-                  0,
-                );
-                const rowAllSelected = rowCount === CORE_REVIEW_NODES.length;
-                const isRowHovered = hoveredRowKey === role.roleKey;
-                return (
-                  <TableRow
-                    key={role.roleKey}
-                    data-testid={`policy-matrix-row-${role.roleKey}`}
-                    onMouseEnter={() => setHoveredRowKey(role.roleKey)}
-                  >
-                    <TableCell
-                      className="rd-role-matrix-col-role truncate"
-                      data-row-hover={isRowHovered ? 'true' : undefined}
-                      title={`${role.roleName}（${role.roleKey}）`}
-                    >
-                      <span className={role.enabled ? 'font-medium' : 'text-muted-foreground'}>
-                        {role.roleName}
-                        {!role.enabled ? '（停用）' : ''}
-                      </span>
-                    </TableCell>
-
-                    {CORE_REVIEW_NODES.map((node) => {
-                      const checked = (policy.nodePolicies[node.code] ?? []).includes(role.roleKey);
-                      return (
-                        <TableCell
-                          key={node.code}
-                          className="rd-role-matrix-cell"
-                          data-testid={`policy-matrix-cell-${node.code}-${role.roleKey}`}
-                          data-disabled={isDisabled ? 'true' : undefined}
-                          data-row-hover={isRowHovered ? 'true' : undefined}
-                          data-col-hover={hoveredColKey === node.code ? 'true' : undefined}
-                          onMouseEnter={() => {
-                            setHoveredRowKey(role.roleKey);
-                            setHoveredColKey(node.code);
-                          }}
-                          onClick={() => toggleNodeRole(node.code, role.roleKey)}
-                        >
-                          <span className="rd-role-matrix-cell-inner">
-                            <input
-                              type="checkbox"
-                              className="rd-role-matrix-checkbox"
-                              checked={checked}
-                              disabled={isDisabled}
-                              aria-label={`${node.fullLabel} - ${role.roleName}`}
-                              data-testid={`policy-node-${node.code}-role-${role.roleKey}`}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={() => toggleNodeRole(node.code, role.roleKey)}
-                            />
-                          </span>
-                        </TableCell>
-                      );
-                    })}
-
-                    <TableCell
-                      className="rd-role-matrix-col-summary"
-                      data-row-hover={isRowHovered ? 'true' : undefined}
-                    >
-                      <span className="inline-flex items-center justify-end gap-2">
-                        <span
-                          className="text-xs tabular-nums text-muted-foreground"
-                          data-testid={`policy-matrix-row-count-${role.roleKey}`}
-                        >
-                          {rowCount}/8
-                        </span>
-                        <button
-                          type="button"
-                          className="rd-role-matrix-row-action"
-                          disabled={isDisabled}
-                          aria-label={
-                            rowAllSelected
-                              ? `清空 ${role.roleName} 全部节点`
-                              : `全选 ${role.roleName} 全部节点`
-                          }
-                          data-testid={`policy-matrix-row-toggle-${role.roleKey}`}
-                          onClick={() => toggleRow(role.roleKey)}
-                        >
-                          {rowAllSelected ? '清空' : '全选'}
-                        </button>
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-
-            <TableFooter>
-              <TableRow data-testid="policy-matrix-footer-row">
-                <TableCell className="rd-role-matrix-col-role text-xs text-muted-foreground">
-                  合计（已选角色数）
-                </TableCell>
-                {CORE_REVIEW_NODES.map((node) => (
-                  <TableCell
-                    key={node.code}
-                    className="rd-role-matrix-col-total text-center text-xs tabular-nums"
-                    data-testid={`policy-matrix-col-total-${node.code}`}
-                  >
-                    <span className="rd-role-matrix-col-total-inner">{colCounts[node.code] ?? 0}</span>
-                  </TableCell>
-                ))}
-                <TableCell
-                  className="rd-role-matrix-col-summary text-xs tabular-nums text-muted-foreground"
-                  data-testid="policy-matrix-grand-total"
+        <div className="grid gap-2" data-testid="review-role-policy-matrix">
+          <div className="rd-config-row">
+            <span className="text-xs text-muted-foreground">整列快捷切换：</span>
+            {CORE_REVIEW_NODES.map((node) => {
+              const count = colCounts[node.code] ?? 0;
+              const allSelected = policy.roles.length > 0 && count === policy.roles.length;
+              return (
+                <button
+                  key={node.code}
+                  type="button"
+                  className="rd-role-matrix-row-action"
+                  disabled={isDisabled || policy.roles.length === 0}
+                  title={`${node.fullLabel}（点击${allSelected ? '取消整列' : '整列全选'}）`}
+                  aria-label={`${node.fullLabel} 整列${allSelected ? '取消' : '全选'}`}
+                  data-testid={`policy-matrix-col-toggle-${node.code}`}
+                  onClick={() => toggleColumn(node.code)}
                 >
-                  共 {totalSelections} 项
-                </TableCell>
-              </TableRow>
-            </TableFooter>
-          </Table>
+                  {node.nodeNo} {node.shortLabel} ({count})
+                </button>
+              );
+            })}
+          </div>
+          <CollectionView<IpdReviewRolePolicy['roles'][number]>
+            label="评审角色与节点默认评委矩阵"
+            items={policy.roles}
+            getItemId={(role) => role.roleKey}
+            columns={matrixColumns}
+            modes={['list']}
+            defaultDisplayMode="list"
+            tableEngine="grid"
+            density="compact"
+            searchable={false}
+            exportable
+            footer={
+              <div
+                data-testid="policy-matrix-footer-row"
+                className="rd-config-row px-3 py-2 text-xs text-muted-foreground tabular-nums"
+              >
+                <span>合计（已选角色数）：</span>
+                {CORE_REVIEW_NODES.map((node) => (
+                  <span key={node.code} className="inline-flex items-center gap-1">
+                    <span>{node.nodeNo}</span>
+                    <strong data-testid={`policy-matrix-col-total-${node.code}`}>{colCounts[node.code] ?? 0}</strong>
+                  </span>
+                ))}
+                <span className="flex-1" />
+                <span data-testid="policy-matrix-grand-total">共 {totalSelections} 项</span>
+              </div>
+            }
+          />
         </div>
       )}
     </section>

@@ -129,7 +129,7 @@ describe('ConfigCenter governance and policy matrix tabs', () => {
 
     // Save escalation policy with default compliance_cert 90/30/7
     const escSection = screen.getByLabelText('催办分级提前期配置');
-    expect((within(escSection).getByLabelText('合规认证预警天数') as HTMLInputElement).value).toBe('90');
+    expect((await within(escSection).findByLabelText('合规认证预警天数') as HTMLInputElement).value).toBe('90');
     expect((within(escSection).getByLabelText('合规认证超期天数') as HTMLInputElement).value).toBe('30');
     expect((within(escSection).getByLabelText('合规认证升级天数') as HTMLInputElement).value).toBe('7');
     fireEvent.change(within(escSection).getByLabelText('研发任务预警天数'), { target: { value: '5' } });
@@ -154,7 +154,7 @@ describe('ConfigCenter governance and policy matrix tabs', () => {
     const mcpSection = await screen.findByLabelText('MCP 工具与角色权限矩阵');
 
     // rd_viewer is enabled on read_tools, strictly disabled on 3 write/governance groups
-    expect((within(mcpSection).getByLabelText('只读查询 rd_viewer') as HTMLInputElement).disabled).toBe(false);
+    expect((await within(mcpSection).findByLabelText('只读查询 rd_viewer') as HTMLInputElement).disabled).toBe(false);
     expect((within(mcpSection).getByLabelText('起草写入 rd_viewer') as HTMLInputElement).disabled).toBe(true);
     expect((within(mcpSection).getByLabelText('预审回写 rd_viewer') as HTMLInputElement).disabled).toBe(true);
     expect((within(mcpSection).getByLabelText('系统治理 rd_viewer') as HTMLInputElement).disabled).toBe(true);
@@ -182,7 +182,7 @@ describe('ConfigCenter governance and policy matrix tabs', () => {
 
     // Verify SAP 9001-9012 pure single-value headers (no slash) and save
     const sapSection = screen.getByLabelText('SAP 物料类型 9001–9012 统一配置');
-    const sapHeaders = within(sapSection).getAllByRole('columnheader').map(h => h.textContent);
+    const sapHeaders = (await within(sapSection).findAllByRole('columnheader')).map(h => h.textContent?.trim());
     expect(sapHeaders).toEqual(['编码', '名称', '整机', '可清洗', 'BOM分组', '预编码前缀', '启用']);
     expect(sapHeaders.every(h => !h?.includes('/'))).toBe(true);
     fireEvent.click(within(sapSection).getByRole('button', { name: '保存物料类型' }));

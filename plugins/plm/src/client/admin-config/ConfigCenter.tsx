@@ -1,5 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Button, Input, StatusPill, Switch, WorkbenchTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import {
+  Button, CollectionView, Input, StatusPill, Switch, WorkbenchTabs,
+  type CollectionColumnOption,
+} from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { ArrowDown, ArrowUp, Lock } from 'lucide-react';
 import {
   dictionaries, systemDictionaries, headings, ledgers, locked, modules, PMO_MANAGEABLE_CONFIG_MODULES, tones, widths,
@@ -128,10 +132,30 @@ function Arrows({ index, length, reorder, title }: {
   </span>;
 }
 
+const PREVIEW_ROWS = [1, 2, 3] as const;
+
 function Columns({ name, draft, set }: { name: Ledger; draft: Layout; set: (next: Layout) => void }) {
+  useLayoutEffect(() => { ensureKitRecordsStyles(); }, []);
   const { columns, filters } = draft;
   const labels = headings[name];
   const shown = columns.filter(c => c.visible);
+  const previewColumns = useMemo<readonly CollectionColumnOption<number>[]>(() => shown.map((c, idx) => ({
+    key: c.key,
+    label: labels[c.key],
+    primary: idx === 0,
+    width: columnWidth(c.width),
+    minWidth: columnWidth(c.width),
+    filter: true,
+    filterValueGetter: (n) => locked[name].includes(c.key)
+      ? (['status', 'category'].includes(c.key)
+        ? (n === 2 ? '已完成' : '进行中')
+        : labels[c.key].split(' / ')[0] + ' ' + n)
+      : '',
+    render: (n) => locked[name].includes(c.key)
+      ? <StatusPill tone={n === 2 ? 'ok' : 'info'}>{['status', 'category'].includes(c.key)
+        ? n === 2 ? '已完成' : '进行中' : labels[c.key].split(' / ')[0] + ' ' + n}</StatusPill>
+      : <div className="h-2 w-2/3 rounded bg-muted" />,
+  })), [labels, name, shown]);
   function update(index: number, patch: Partial<Column>) {
     set({ filters, columns: columns.map((c, i) => i === index ? { ...c, ...patch } : c) });
   }
@@ -170,17 +194,19 @@ function Columns({ name, draft, set }: { name: Ledger; draft: Layout; set: (next
       <h3 className="font-medium">{ledgers[name]} · 实时预览</h3>
       <p className="my-3 text-[13px] text-muted-foreground">显示 {shown.length} / {columns.length} 列，个人视图优先。</p>
       {filters && <div className="mb-3 rounded-md border border-border px-3 py-2 text-[13px] text-muted-foreground">搜索与筛选</div>}
-      <div className="rd-config-scroll">
-        <Table className="w-full text-left text-[13px]">
-          <TableHeader className="bg-muted"><TableRow>{shown.map(c => <TableHead key={c.key} className="p-2 font-medium"
-            style={{ minWidth: columnWidth(c.width) }}>{labels[c.key]}</TableHead>)}</TableRow></TableHeader>
-          <TableBody>{[1, 2, 3].map(n => <TableRow key={n} className="border-t border-border">{shown.map(c =>
-            <TableCell key={c.key} className="p-2">{locked[name].includes(c.key)
-              ? <StatusPill tone={n === 2 ? 'ok' : 'info'}>{['status', 'category'].includes(c.key)
-                ? n === 2 ? '已完成' : '进行中' : labels[c.key].split(' / ')[0] + ' ' + n}</StatusPill>
-              : <div className="h-2 w-2/3 rounded bg-muted" />}</TableCell>)}</TableRow>)}</TableBody>
-        </Table>
-      </div>
+      <CollectionView<number>
+        key={shown.map(c => c.key).join(',')}
+        label={`${ledgers[name]}预览`}
+        items={PREVIEW_ROWS}
+        getItemId={(n) => String(n)}
+        columns={previewColumns}
+        modes={['list']}
+        defaultDisplayMode="list"
+        tableEngine="grid"
+        density="compact"
+        searchable={false}
+        exportable
+      />
     </section>
   </div>;
 }

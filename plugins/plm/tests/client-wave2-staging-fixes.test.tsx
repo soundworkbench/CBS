@@ -121,8 +121,12 @@ describe('Wave 2 staging fixes (#393)', () => {
     expect(container.textContent).not.toContain('示例光学设备');
   });
 
-  it('3. exposes zero raw role codes in RoleMatrixView DOM text, title, and aria-label attributes', () => {
+  it('3. exposes zero raw role codes in RoleMatrixView DOM text, title, and aria-label attributes', async () => {
     const { container } = render(<RoleMatrixView />);
+    await screen.findByRole('grid');
+    await waitFor(() => {
+      expect(container.querySelector('[role="columnheader"][col-id="rd_builder"]')).toBeTruthy();
+    });
 
     for (const code of RAW_ROLE_CODES) {
       expect(container.textContent).not.toContain(code);
@@ -142,8 +146,10 @@ describe('Wave 2 staging fixes (#393)', () => {
       }
     }
 
-    const builderCol = container.querySelector('[data-role-col="rd_builder"]');
-    expect(builderCol?.getAttribute('title')).toContain('系统管理员');
+    const builderCard = container.querySelector('[data-role-card="rd_builder"]');
+    expect(builderCard?.getAttribute('title')).toContain('系统管理员');
+    const builderCol = container.querySelector('[role="columnheader"][col-id="rd_builder"]');
+    expect(builderCol?.textContent).toContain('系统管理');
   });
 
   it('4. prevents horizontal overflow on SHA-256 container and its flex row in PlmVaultPreviewDrawer', () => {
