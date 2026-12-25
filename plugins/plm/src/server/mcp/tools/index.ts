@@ -61,7 +61,8 @@ import {
 import { scanZeroPiiStrict } from '../../pii-guard';
 import type { NotificationApp } from '../../ipd/formal-review-materials';
 import { listMembers, notifyTaskAssignee, parseTaskAssignment, resolveTaskAssignee } from '../member-directory';
-import { buildProductActor } from './domain-tool';
+import { buildProductActor, readTool } from './domain-tool';
+import { getRdDashboard, rdDashboardQuery } from '../../ipd-ops/rd-dashboard-service';
 import {
   getProductDetail,
   listProductCatalog,
@@ -270,6 +271,10 @@ const assigneeProperties = {
  * - ZERO MCP key creation/revocation tools
  */
 const definitions: readonly McpToolDefinition[] = [
+  readTool({
+    name: 'plm_get_rd_dashboard', policyAction: 'ipd.read', targetEntity: 'rd_projects',
+    description: '只读查询可见项目的研发看板。可按模块和产品线编码或名称筛选，人员编号仅在本次结果有效。',
+  }, rdDashboardQuery, (db, args, auth) => getRdDashboard(db, args, auth)),
   ...preResearchTools,
   ...plmTools,
   ...extendedDomainTools,

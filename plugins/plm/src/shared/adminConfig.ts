@@ -13,6 +13,7 @@ export const systemDictionaries = {
 export type Ledger = keyof typeof ledgers;
 export type Dictionary = keyof typeof dictionaries;
 export const policies = {
+  rd_dashboard_policy: '研发看板阈值',
   sap_material_types: 'SAP 物料类型', gtm_policy: 'GTM 策略', escalation_policy: '预警升级策略',
   ipd_ai_prereview_policy: 'IPD AI 预审策略', mcp_role_policy: 'MCP 角色策略',
 };
@@ -42,7 +43,17 @@ export type McpRolePolicy = {
   allowPersonalKeyDirectWrite: boolean;
   toolGroupRoles: Record<'read_tools' | 'draft_write_tools' | 'prereview_write_tools' | 'governance_tools', string[]>;
 };
+export type RdDashboardPolicy = {
+  planRateOnlyInProgress: boolean;
+  criticalIssueStayDays: number;
+  majorIssueStayDays: number;
+  reviewSignoffOverdueHours: number;
+  riskStaleDays: number;
+  testExitPassRatePct: number;
+  capacityIdlePct: number;
+};
 export type PolicySettings = {
+  rd_dashboard_policy: RdDashboardPolicy;
   sap_material_types: SapMaterialType[]; gtm_policy: GtmPolicy; escalation_policy: EscalationPolicy;
   ipd_ai_prereview_policy: IpdAiPrereviewPolicy; mcp_role_policy: McpRolePolicy;
 };

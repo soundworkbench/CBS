@@ -17,7 +17,7 @@ export function projects() {
               '项目计划按阶段展开，本台在列表与阶段看板中保留统一搜索范围。',
               '列表与看板共享筛选，本台从详情返回仍沿用原条件并实时核对成员资格。',
               '工作区支持切换布局，本台按明确成员名单隔离项目且排除姓名片段误匹配。',
-            ), ['ipd_projects_list']),
+            ), ['ipd_projects_list', 'plm_get_rd_dashboard']),
           leaf('projects-wizard-create', '三步向导创建原生研发项目', 'server-project-scope.test.ts',
             '通过三步向导选择模板与责任成员创建原生研发项目，更新项目属性时递增版本并保护本地修改字段。',
             '按向导完成原生项目建档，再修改项目名称并重放旧上游快照，核对保存值与版本审计。',

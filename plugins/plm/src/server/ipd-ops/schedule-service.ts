@@ -22,7 +22,7 @@ import type {
 import { toPlain } from './errors';
 
 const COMPLETED_TASK_STATUSES = new Set(['done', 'cancelled', 'closed']);
-const DEFAULT_WEEKLY_MEMBER_CAPACITY_HOURS = 40;
+export const DEFAULT_WEEKLY_MEMBER_CAPACITY_HOURS = 40;
 const WEEKS_WINDOW_COUNT = 6;
 const WEEKS_PER_MONTH = 4.2;
 
@@ -75,7 +75,7 @@ export function classifyWeeklyLoadLevel(utilizationPct: number): IpdScheduleLoad
   return 'overload';
 }
 
-function distributeTaskHoursAcrossWeeks(
+export function distributeTaskHoursAcrossWeeks(
   task: Record<string, any>,
   weeks: readonly IpdScheduleWeekBucket[],
 ): Map<string, number> {
