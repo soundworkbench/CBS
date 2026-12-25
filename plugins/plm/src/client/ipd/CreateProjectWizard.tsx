@@ -1,5 +1,6 @@
 import { catalogKey, orderedTemplates, STANDARD_IPD_TEMPLATE_KEY } from '../../shared/ipd/templateCatalog';
 import { projectLineNames } from '../../shared/product-lines';
+import { PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY } from '../../shared/projectStages';
 import { useDictionary, useEnabledDefault, usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { Checkbox, DetailDrawer, Input } from '@soundworkbench/workbench-kit/patterns';
@@ -127,6 +128,7 @@ export function CreateProjectWizard({
     [templates, templateKey],
   );
 
+  const publicTask = activeTemplate.templateKey === PUBLIC_RD_TASK_FLOW_TEMPLATE_KEY;
   const milestones = useMemo(
     () => resolveWizardMilestones(activeTemplate, enabledNodeKeys, grade),
     [activeTemplate, enabledNodeKeys, grade],
@@ -262,7 +264,9 @@ export function CreateProjectWizard({
       .filter((n) => !enabledSet.has(n.nodeKey))
       .map((n) => n.nodeKey);
     const milestoneKeySet = new Set(milestones.map((m) => m.nodeKey));
-    const scheduled = Object.entries(dates).filter(([key, date]) => milestoneKeySet.has(key) && Boolean(date));
+    // A project deadline still applies if the closing activity was tailored out.
+    const scheduled = Object.entries(dates).filter(([key, date]) =>
+      milestoneKeySet.has(key) && Boolean(date) && (!publicTask || enabledSet.has(key)));
     const plannedReleaseDate = resolvePlannedReleaseDate(activeTemplate, milestones, dates);
 
     const payload: CreateNativeProjectInput = {
@@ -290,7 +294,7 @@ export function CreateProjectWizard({
       setIsSubmitting(false);
     }
   }, [
-    step, validateStep, enabledNodeKeys, activeTemplate, grade, dates, milestones,
+    step, validateStep, enabledNodeKeys, activeTemplate, grade, dates, milestones, publicTask,
     name, lineName, planningProductCode, lpdtRoleCode, projectTier, projectCategory, onSubmit, onCreated, onClose,
   ]);
 
@@ -465,7 +469,8 @@ export function CreateProjectWizard({
 
               <div style={fieldGroupStyle}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={fieldLabelStyle}>节点裁剪清单（{grade} 级必选阶段评审已锁定，非必选节点可按需开关）</span>
+                  <span style={fieldLabelStyle}>{publicTask ? '任务节点（无需阶段评审、会签或 AI 预审）'
+                    : `节点裁剪清单（${grade} 级必选阶段评审已锁定，非必选节点可按需开关）`}</span>
                   <span data-testid="wizard-enabled-count" style={{ fontSize: '12px', fontWeight: 600 }}>
                     已启用 {enabledNodeKeys.length} / {activeTemplate.nodes.length}
                   </span>
@@ -502,7 +507,8 @@ export function CreateProjectWizard({
           {step === 3 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div style={{ fontSize: '12px', color: IPD_TOKENS.textSecondary }}>
-                日期均可选填，请按阶段先后安排。仅保存模板中对应节点的排期，发布日同时作为项目计划发布日期。
+                {publicTask ? '目标完成日选填，可留空直接创建项目。'
+                  : '日期均可选填，请按阶段先后安排。仅保存模板中对应节点的排期，发布日同时作为项目计划发布日期。'}
               </div>
               <div style={twoColGridStyle}>
                 {milestones.map(({ nodeKey, label }) => (
@@ -533,7 +539,7 @@ export function CreateProjectWizard({
                   <div>项目经理：{lpdtRoleCode.trim() || '待分配'}</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
                     <span style={mutedPillStyle}><span style={statusDotStyle(IPD_TOKENS.okDot)} />原生运行</span>
-                    <span>自动启用同库 PLM 准出核验与飞书交互卡片协同</span>
+                    <span>{publicTask ? '不计入计划完成率考核' : '自动启用同库 PLM 准出核验与飞书交互卡片协同'}</span>
                   </div>
                 </div>
               </div>

@@ -1,5 +1,9 @@
 import type { PLAN_REVIEWS } from './planCompletionRate';
 
+export const PUBLIC_RD_TASK_DEADLINE = {
+  nodeKey: 'node_pub_3', phaseKey: 'pub_close', label: '目标完成日 / 周期截止日',
+} as const;
+
 export const PROJECT_MILESTONES = {
   node_1_13: '任务书评审（立项）',
   node_2_17: '市场评审（概念）',

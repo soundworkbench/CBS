@@ -4,13 +4,15 @@ import {
   CBB_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE, PRE_RESEARCH_FLOW_TEMPLATE as research,
   PRODUCT_DEV_FLOW_TEMPLATE, PRODUCT_IMPROVEMENT_FLOW_TEMPLATE as improvement,
   SOFTWARE_FLOW_TEMPLATE, TREND_DEV_FLOW_TEMPLATE as trend, createNativeProject, evaluateTrGateReadiness,
-  mapProjectRow, mapTemplateRow, seedIpdTemplatesAndPreReview,
+  BUILTIN_IPD_TEMPLATES, PUBLIC_RD_TASK_FLOW_TEMPLATE, mapProjectRow, mapTemplateRow, seedIpdTemplatesAndPreReview,
+  updateWorkflowNode,
 } from '../src/server/ipd';
 import { assertUpstreamReviews, rounds } from '../src/server/ipd/formal-review-state';
 import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
 import { projectPlans } from '../src/server/ipd/stage-baseline-service';
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
 import { calculatePlanCompletionRate, PLAN_REVIEWS } from '../src/shared/ipd/planCompletionRate';
+import { isReviewNodeKey } from '../src/shared/ai-prereview';
 import { IpdPhaseKeySchema } from '../src/shared/ipd/types';
 import {
   getProjectStagesForTemplate, normalizeProjectStage, PRODUCT_DEV_CORE_GATE_KEYS, stageTemplateKey,
@@ -133,6 +135,54 @@ describe.each(variants)('$name', ({ template, name, key, offset, count, gates })
 });
 
 describe('预研及轻量流程', () => {
+  it('存量库仅补入公共研发任务流程，重复启动保留已有模板配置', async () => {
+    const { db, rows } = fixture();
+    const key = 'ipd_public_rd_task_v1';
+    await seedIpdTemplatesAndPreReview(db, BUILTIN_IPD_TEMPLATES.filter(t => t.templateKey !== key));
+    const templates = rows('rd_ipd_templates');
+    templates[0].name = '已配置的流程名称';
+    const previous = structuredClone(templates);
+    expect(previous).toHaveLength(8);
+    expect(await seedIpdTemplatesAndPreReview(db)).toMatchObject({ insertedTemplates: 1, skippedTemplates: 8 });
+    expect(templates.filter(t => t.template_key !== key)).toEqual(previous);
+    expect(templates.find(t => t.template_key === key)).toMatchObject({
+      name: '公共研发任务流程', deliverables_schema_json: [], criteria_schema_json: [], guardrails_json: [],
+    });
+    expect(await seedIpdTemplatesAndPreReview(db)).toMatchObject({ insertedTemplates: 0, skippedTemplates: 9 });
+    expect(templates).toHaveLength(9);
+  });
+
+  it('公共研发任务可不排期建项，三个普通节点无需交付件或评审，收尾可跳过', async () => {
+    const { db, rows } = fixture();
+    await seedIpdTemplatesAndPreReview(db);
+    const created = await createNativeProject(db, { ...input, templateKey: 'ipd_public_rd_task_v1' }, PDT_ACTOR);
+    expect(created).toMatchObject({ activeNodeCount: 3, tailoredOutNodeCount: 0, checklistItemCount: 0,
+      project: { stage: '启动', plannedReleaseDate: null, templateName: '公共研发任务流程' } });
+    expect(created.nodes.map(n => [n.nodeKey, n.code, n.name, n.stageLabel, n.status])).toEqual([
+      ['node_pub_1', '1.1', '任务范围确认', '启动', 'in_progress'],
+      ['node_pub_2', '2.1', '日常研发任务与工时归集', '执行', 'not_started'],
+      ['node_pub_3', '3.1', '总结与归档', '收尾', 'not_started'],
+    ]);
+    expect(rows('rd_projects')[0].missing_deliverables_count).toBe(0);
+    const projectId = created.project.workItemId;
+    const detail = await loadIpdProjectDetail(db, projectId);
+    expect(detail.nodes).toHaveLength(3);
+    for (const node of detail.nodes) {
+      expect(node).toMatchObject({ ownerRole: '项目经理', nodeType: 'activity', criteria: [], deliverables: [] });
+      expect(isReviewNodeKey(node.nodeKey)).toBe(false);
+      expect(node.preReviewStage).toBeFalsy();
+      expect(node.autoRules ?? []).toEqual([]);
+      const status = node.nodeKey === 'node_pub_3' ? 'skipped' : 'done';
+      const updated = await updateWorkflowNode(db, { projectId, nodeKey: node.nodeKey, status,
+        expectedLockVersion: node.lockVersion }, { userId: 'test-pm', role: '项目经理' });
+      expect(updated.node.status).toBe(status);
+    }
+    const snap = await buildSnapshotFromDb(db);
+    expect(snap.projects[0].stageSummaries?.map(s => [s.stage, s.status])).toEqual([
+      ['启动', 'passed'], ['执行', 'passed'], ['收尾', 'not_applicable'],
+    ]);
+  });
+
   it('preserves the serial graph, owners and required flags from creation through detail and snapshot', async () => {
     const { db, rows } = fixture();
     expect(research).toMatchObject({ templateKey: 'ipd_pre_research_v1', name: '预研开发流程' });
@@ -164,7 +214,7 @@ describe('预研及轻量流程', () => {
     expect(snap.workflows[project.workItemId].nodes.flatMap(n => n.dv.filter(d => d.r).map(d => d.n))).toEqual(required);
   });
 
-  it.each([research, CUSTOMER_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE, CBB_FLOW_TEMPLATE])(
+  it.each([research, CUSTOMER_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE, CBB_FLOW_TEMPLATE, PUBLIC_RD_TASK_FLOW_TEMPLATE])(
     'does not require product reviews for $name', async template => {
       const { db } = fixture();
       expect(stageTemplateKey({ tpl: template.name })).toBe(template.templateKey);
@@ -195,8 +245,8 @@ describe('预研及轻量流程', () => {
     expect(CUSTOMER_FLOW_TEMPLATE.nodes.map(n => n.nodeKey)).toEqual([
       'customer_1_1', 'customer_2_1', 'customer_2_2', 'customer_3_1', 'customer_4_1', 'customer_5_1', 'customer_6_1', 'customer_7_1',
     ]);
-    expect(await seedIpdTemplatesAndPreReview(db)).toMatchObject({ insertedTemplates: 7, skippedTemplates: 1 });
-    expect(await seedIpdTemplatesAndPreReview(db)).toMatchObject({ insertedTemplates: 0, skippedTemplates: 8 });
+    expect(await seedIpdTemplatesAndPreReview(db)).toMatchObject({ insertedTemplates: 8, skippedTemplates: 1 });
+    expect(await seedIpdTemplatesAndPreReview(db)).toMatchObject({ insertedTemplates: 0, skippedTemplates: 9 });
     expect(rows('rd_ipd_templates')[0]).toMatchObject({ template_key: key, name, version: '2.0' });
     expect(rows('rd_projects').map(p => p.template_name)).toEqual([name, '自建流程']);
   });

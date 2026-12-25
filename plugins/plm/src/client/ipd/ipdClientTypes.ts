@@ -3,6 +3,7 @@ import { CBB_FLOW_TEMPLATE } from '../../shared/ipd/cbbFlowTemplate';
 import { SOFTWARE_FLOW_TEMPLATE } from '../../shared/ipd/softwareFlowTemplate';
 import { CUSTOMER_FLOW_TEMPLATE } from '../../shared/ipd/customerFlowTemplate';
 import { PRE_RESEARCH_FLOW_TEMPLATE } from '../../shared/ipd/preResearchFlowTemplate';
+import { PUBLIC_RD_TASK_FLOW_TEMPLATE } from '../../shared/ipd/publicRdTaskFlowTemplate';
 import { DEFAULT_IPD_TEMPLATE_KEY, IPD_STANDARD_PHASES, IPD_STANDARD_LANES, IPD_STANDARD_PDP_NODES } from '../../shared/ipd/demo';
 import {
   PRODUCT_DEV_FLOW_NODES,
@@ -521,6 +522,7 @@ export const DEFAULT_IPD_TEMPLATES: readonly IpdTemplate[] = orderedTemplates<Ip
   PRE_RESEARCH_FLOW_TEMPLATE,
   SOFTWARE_FLOW_TEMPLATE,
   CBB_FLOW_TEMPLATE,
+  PUBLIC_RD_TASK_FLOW_TEMPLATE,
   {
     templateKey: STANDARD_IPD_TEMPLATE_KEY,
     name: '标准研发流程（旧7阶段）',

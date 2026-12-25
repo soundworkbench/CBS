@@ -446,6 +446,15 @@ it('keeps the same project across seven stages, filters, and standard list/board
   expect(props.onClickProjectRow).toHaveBeenCalledWith(delayed);
 });
 
+it('filters public R&D tasks into three board columns and shows the project in its own phase', () => {
+  const item = { ...project, id: 'PUB', tpl: '公共研发任务流程', templateKey: 'ipd_public_rd_task_v1', st: '执行' };
+  const { container } = render(<ProjectsView {...viewProps()} projects={[project, item]} projTab="board"
+    listFilters={{ ...DEFAULT_PROJECTS_LIST_FILTERS, flow: '公共研发任务流程' }} />);
+  const columns = Array.from(container.querySelectorAll('[data-slot="stage-kanban-column"]'));
+  expect(columns.map(el => el.getAttribute('aria-label'))).toEqual(['启动', '执行', '收尾']);
+  expect(columns.map(el => el.querySelectorAll('[data-slot="record-card"]').length)).toEqual([0, 1, 0]);
+});
+
 it('keeps the board available for pending company-level projects', () => {
   const props = viewProps();
   const pending = { ...project, rel: null };

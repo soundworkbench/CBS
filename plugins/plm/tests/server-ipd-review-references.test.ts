@@ -34,7 +34,7 @@ function setup() {
 }
 
 describe('IPD template catalog and reference files', () => {
-  it('sorts the eight flows and preserves id order for custom flows', async () => {
+  it('sorts the nine flows and preserves id order for custom flows', async () => {
     const { db, mock } = setup();
     await seedIpdTemplatesAndPreReview(db);
     const rows = mock._tables.get('rd_ipd_templates')!;
@@ -48,11 +48,12 @@ describe('IPD template catalog and reference files', () => {
       ['ipd_pre_research_v1', 5, '前沿技术探索验证'],
       ['ipd_software_v1', 6, '独立软件研发'],
       ['ipd_cbb_v1', 7, '公共模块复用开发'],
-      ['ipd_v1_standard', 8, '旧 7 阶段标准模板（立项至发布MP）'],
+      ['ipd_public_rd_task_v1', 8, '公共研发支撑、专项支援与非立项研发任务'],
+      ['ipd_v1_standard', 9, '旧 7 阶段标准模板（立项至发布MP）'],
       ['custom_z', 999, undefined], ['custom_a', 999, undefined],
     ]);
     const legacy = await createNativeProject(db, {
-      name: '标准模板验证', lineName: '数采传感', grade: 'S', templateKey: templates[7].templateKey,
+      name: '标准模板验证', lineName: '数采传感', grade: 'S', templateKey: templates[8].templateKey,
     }, PDT_ACTOR);
     expect(legacy.nodes).toHaveLength(24);
   });

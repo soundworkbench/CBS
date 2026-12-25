@@ -21,17 +21,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('orders the eight fallback and shuffled wizard cards with separate descriptions', () => {
+it('orders the nine fallback and shuffled wizard cards with separate descriptions', () => {
   const descriptions = [
     '自主创新产品开发', '市场跟随/产品仿制开发', '现有产品迭代优化', '客户需求定制开发',
-    '前沿技术探索验证', '独立软件研发', '公共模块复用开发', '旧 7 阶段标准模板（立项至发布MP）',
+    '前沿技术探索验证', '独立软件研发', '公共模块复用开发', '公共研发支撑、专项支援与非立项研发任务',
+    '旧 7 阶段标准模板（立项至发布MP）',
   ];
   expect(DEFAULT_IPD_TEMPLATES.map(t => t.description)).toEqual(descriptions);
-  expect(DEFAULT_IPD_TEMPLATES.map(t => t.sortOrder)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(DEFAULT_IPD_TEMPLATES.map(t => t.sortOrder)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   render(<CreateProjectWizard open defaultName="合成项目" onClose={vi.fn()}
     templates={[...DEFAULT_IPD_TEMPLATES].reverse()} />);
   fireEvent.click(screen.getByTestId('wizard-btn-next'));
   const cards = screen.getAllByTestId(/^wizard-template-/);
+  expect(cards[7].firstElementChild?.textContent).toBe('公共研发任务流程（3阶段·3节点）');
+  expect(cards[8].dataset.testid).toBe('wizard-template-ipd_v1_standard');
   expect(cards.map(card => card.lastElementChild?.textContent)).toEqual(descriptions);
   expect(cards[0].getAttribute('aria-pressed')).toBe('true');
   expect(cards[0].parentElement?.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
