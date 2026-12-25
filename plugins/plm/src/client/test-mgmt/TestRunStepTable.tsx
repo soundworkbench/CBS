@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Paperclip, Upload, X } from 'lucide-react';
+import { Eye, FileText, Upload, X } from 'lucide-react';
 import {
   Button,
   Input,
@@ -249,7 +249,7 @@ export function TestRunStepTable({
       <div className="rd-tm-evidence-box" data-run-evidence-section="true">
         <div className="rd-tm-section-head">
           <span className="rd-tm-field-label">
-            <Paperclip size={12} aria-hidden="true" style={{ verticalAlign: 'middle', marginRight: 4 }} />
+            <FileText size={12} aria-hidden="true" style={{ verticalAlign: 'middle', marginRight: 4 }} />
             测试证据附件（图片、日志或原始数据）
           </span>
           {canWrite && (
