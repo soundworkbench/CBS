@@ -9,6 +9,7 @@ import {
 import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
+import { configParam, setConfigParam } from './configQuery';
 import { IpdGovernanceConfigPanel } from './IpdGovernanceConfigPanel';
 import { PlmCategoryConfigPanel } from './PlmCategoryConfigPanel';
 import { PolicyMatrixConfigPanel } from './PolicyMatrixConfigPanel';
@@ -245,7 +246,10 @@ export function ConfigCenter() {
       ? ['governance']
       : [];
 
-  const [tab, setTab] = useState<keyof typeof tabs>(() => (isPmoOnly ? 'governance' : 'columns'));
+  const [tab, setTab] = useState<keyof typeof tabs>(() => {
+    const section = configParam('section');
+    return keys(tabs).find(key => key === section) ?? (isPmoOnly ? 'governance' : 'columns');
+  });
   const [ledger, setLedger] = useState<Ledger>('projects');
   const [dict, setDict] = useState<Dictionary | keyof typeof systemDictionaries>('project_category');
   const [filter, setFilter] = useState('all');
@@ -306,7 +310,12 @@ export function ConfigCenter() {
   return <div className="rd-config-center text-foreground" aria-busy={busy}>
     <style data-rd-config-center-styles="">{styles}</style>
     <WorkbenchTabs label="配置中心" items={visibleTabs.map(k => ({ key: k, label: tabs[k] }))} value={activeTab}
-      onChange={next => { if (!busy) { clear(); setTab(next); } }} />
+      onChange={next => {
+        if (busy) return;
+        clear();
+        setTab(next);
+        setConfigParam('section', next);
+      }} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {message && <p role="status">{message}</p>}
     {activeTab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>

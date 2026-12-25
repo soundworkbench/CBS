@@ -3,22 +3,96 @@ import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { setAccessControlApiClient } from '../src/client/access-control/accessControlApi';
+import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
+import { ConfigCenter } from '../src/client/admin-config/ConfigCenter';
 import { IpdGovernanceConfigPanel } from '../src/client/admin-config/IpdGovernanceConfigPanel';
+import { ReviewsView } from '../src/client/ipd-ops/ReviewsView';
 import { CreateProjectWizard } from '../src/client/ipd/CreateProjectWizard';
 import { Step1DeliverablesView } from '../src/client/ipd/FormalReviewFlowSteps';
 import { DEFAULT_IPD_TEMPLATES } from '../src/client/ipd/ipdClientTypes';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { defaults } from '../src/server/admin-config/runtime';
+import { computeWorkbenchCapabilities } from '../src/shared/access-control/types';
 import { PRODUCT_DEV_FLOW_DELIVERABLES, PRODUCT_DEV_FLOW_NODES } from '../src/shared/ipd/productDevFlowTemplate';
 import { referenceAccept } from '../src/shared/ipd/reviewReferences';
 import type { IpdTemplate } from '../src/shared/ipd/types';
+import { chooseOption } from './rd-select';
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
   setAccessControlApiClient(null);
   setIpdApiClient(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it.each(['rd_pmo', ' PMO ', 'admin', 'rd_member'])('gates the review reference shortcut for %s', role => {
+  const profile = { userId: 'test', roles: [role], ...computeWorkbenchCapabilities([role]) };
+  if (role === ' PMO ') profile.standardRoles = [];
+  const navigate = vi.fn();
+  setAccessControlApiClient({ request: vi.fn().mockResolvedValue({ data: {} }) } as any);
+  render(<AccessControlProvider initialProfile={profile}>
+    <ReviewsView onNavigatePath={navigate} initialFlows={{
+      items: [], total: 0, facets: {
+        byStage: { 概念: 0, 计划: 0, 开发: 0, 验证: 0, 试产: 0, 发布: 0 },
+        byStatus: { not_started: 0, in_progress: 0, pre_review: 0, done: 0, blocked: 0 },
+        byApprovalStatus: { none: 0, pending: 0, approved: 0, rejected: 0, expired: 0, cancelled: 0 },
+        byVetoStatus: { pass: 0, veto_blocked: 0, pending: 0 },
+      },
+    }} />
+  </AccessControlProvider>);
+  const button = screen.queryByRole('button', { name: '参考模板管理' });
+  if (role === 'rd_member') {
+    expect(button).toBeNull();
+    return;
+  }
+  expect(button?.closest('header')?.textContent).toContain('阶段评审');
+  fireEvent.click(button!);
+  expect(navigate).toHaveBeenCalledWith('/plm/admin?tab=config&section=governance&focus=review-references');
+});
+
+it('restores the saved governance template, opens configured files and focuses empty references on direct entry', async () => {
+  const base: IpdTemplate = {
+    ...DEFAULT_IPD_TEMPLATES[0], criteria: [], guardrails: [],
+    nodes: PRODUCT_DEV_FLOW_NODES.filter(n => n.nodeKey === 'node_1_13'),
+    deliverables: PRODUCT_DEV_FLOW_DELIVERABLES.filter(d => d.key === 'pdf26_1_13_1'),
+  };
+  const configured = { ...base, templateKey: 'custom', name: '合成流程',
+    deliverables: [{ ...base.deliverables[0], referenceTemplate: { attachmentId: 'sample', fileName: '示例.doc' } }] };
+  const request = vi.fn(async ({ url, data }: { url: string; data?: IpdTemplate }) => {
+    if (url === 'plmWorkbench:adminConfigList') return { data: { settings: defaults(), versions: {}, history: [] } };
+    if (url === 'plmWorkbench:ipdTemplateAdminList') return { data: [base, configured] };
+    if (url === 'plmWorkbench:ipdTemplateAdminSave') return { data: { ...data, lockVersion: 2 } };
+    throw new Error(url);
+  });
+  setAccessControlApiClient({ request } as any);
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+  window.history.replaceState({ saved: true }, '', '/plm/admin?tab=config&section=governance&focus=review-references#config');
+  const page = render(<ConfigCenter />);
+  const empty = await screen.findByText('已配置 0 份');
+  expect(empty.closest('details')?.open).toBe(true);
+  expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+  fireEvent.click(screen.getByText('变更回退'));
+  expect(new URLSearchParams(window.location.search).get('section')).toBe('history');
+  fireEvent.click(screen.getByText('研发治理'));
+  await chooseOption(await screen.findByLabelText('选择流程模板'), 'custom');
+  fireEvent.click(screen.getByText('保存流程模板'));
+  await screen.findByText('已保存流程模板：合成流程');
+  const query = new URLSearchParams(window.location.search);
+  expect(Object.fromEntries(query)).toEqual({ tab: 'config', section: 'governance', template: 'custom' });
+  expect(window.location.hash).toBe('#config');
+  expect(window.history.state).toEqual({ saved: true });
+  page.unmount();
+  render(<ConfigCenter />);
+  const badge = await screen.findByText('已配置 1 份');
+  expect(screen.getByLabelText('选择流程模板').getAttribute('data-value')).toBe('custom');
+  expect(badge.closest('summary')).toBeTruthy();
+  expect(badge.getAttribute('data-tone')).toBe('ok');
+  const details = badge.closest('details')!;
+  expect(details.open).toBe(true);
+  expect(within(details).getByText('示例.doc')).toBeTruthy();
+  expect(within(details).getByText('参考模板')).toBeTruthy();
 });
 
 it('orders the nine fallback and shuffled wizard cards with separate descriptions', () => {

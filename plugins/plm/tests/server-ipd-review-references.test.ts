@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { configCollections, HISTORY } from '../src/server/admin-config/collections';
 import { listIpdTemplates, loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
 import { loadNodeAgentDrawer } from '../src/server/ipd/node-agent-drawer-service';
+import { resolveNodeDeliverables } from '../src/server/ipd/node-deliverables';
 import { listProjectDocs } from '../src/server/ipd/project-docs-service';
 import { createNativeProject } from '../src/server/ipd/ipd-project-create';
 import { PRODUCT_DEV_FLOW_TEMPLATE, seedIpdTemplatesAndPreReview } from '../src/server/ipd/pmo-prereview-seed';
@@ -59,12 +60,34 @@ describe('IPD template catalog and reference files', () => {
   });
 
   it('binds all six gate lists to their own specs, including repeated deliverable names', () => {
+    const allRequired = { ...PRODUCT_DEV_FLOW_TEMPLATE, deliverables: PRODUCT_DEV_FLOW_TEMPLATE.deliverables.map(d =>
+      ({ ...d, deliveryTiming: 'pre_review_required' as const })) };
     for (const code of ['1.13', '2.17', '3.22', '4.17', '5.24', '6.15']) {
       const node = PRODUCT_DEV_FLOW_TEMPLATE.nodes.find(n => n.code === code)!;
-      const slots = reviewReferenceSlots(PRODUCT_DEV_FLOW_TEMPLATE, node);
+      const slots = reviewReferenceSlots(allRequired, node);
       expect(slots.map(s => s.name)).toEqual(node.deliverables);
       expect(slots.every(s => s.description?.startsWith(code + ' '))).toBe(true);
+
+      const visible = resolveNodeDeliverables(PRODUCT_DEV_FLOW_TEMPLATE.templateKey, {
+        node_key: node.nodeKey, node_type: 'gate', code, raw_json: { deliverables: node.deliverables },
+      }, [], PRODUCT_DEV_FLOW_TEMPLATE);
+      const references = reviewReferenceSlots(PRODUCT_DEV_FLOW_TEMPLATE, node);
+      expect(references.map(d => d.name)).toEqual(visible.deliverables.map(d => d.deliverableName));
+      expect(references.every(d => d.description?.startsWith(code + ' '))).toBe(true);
     }
+  });
+
+  it('excludes auto-archived decisions and retired slots from older gate configurations', () => {
+    const template = PRODUCT_DEV_FLOW_TEMPLATE;
+    const gate = template.nodes.find(n => n.code === '3.22')!;
+    const retired = { ...template.deliverables.find(d => d.key === 'pdf26_3_22_1')!,
+      key: 'retired', name: '研发 沟通要素表' };
+    const node = { ...gate, deliverables: [...gate.deliverables!, retired.name] };
+    const legacy = { ...template, deliverables: [...template.deliverables, retired] };
+    expect(legacy.deliverables.find(d => d.key === 'pdf26_3_22_7')?.deliveryTiming).toBe('post_review_auto_archive');
+    expect(reviewReferenceSlots(legacy, node).map(d => d.name)).toEqual(['研发评审报告']);
+    expect(reviewReferenceSlots(template, template.nodes.find(n => n.code === '1.13')!).map(d => d.name))
+      .toEqual(['产品开发项目任务书']);
   });
 
   it('limits reference reads to IPD and writes to governance roles, sessions and valid files', async () => {

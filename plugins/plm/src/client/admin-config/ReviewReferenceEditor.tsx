@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button, Input, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { Upload, Trash2 } from 'lucide-react';
 import type { IpdTemplate, ReviewReferenceTemplate } from '../../shared/ipd/templateTypes';
@@ -33,9 +33,10 @@ async function uploadReference(templateKey: string, file: File): Promise<ReviewR
   };
 }
 
-export function ReviewReferenceEditor({ template, disabled, onBusy, onChange }: {
+export function ReviewReferenceEditor({ template, disabled, focused, onBusy, onChange }: {
   template: IpdTemplate;
   disabled: boolean;
+  focused?: boolean;
   onBusy: (busy: boolean) => void;
   onChange: (key: string, reference?: ReviewReferenceTemplate) => void;
 }) {
@@ -44,6 +45,12 @@ export function ReviewReferenceEditor({ template, disabled, onBusy, onChange }: 
   const [error, setError] = useState('');
   const groups = template.nodes.filter(n => n.nodeType === 'gate')
     .map(node => ({ node, slots: reviewReferenceSlots(template, node) })).filter(g => g.slots.length);
+  const count = groups.reduce((total, group) => total + group.slots.filter(d => d.referenceTemplate).length, 0);
+  const details = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(() => Boolean(focused || count));
+  useEffect(() => {
+    if (focused) details.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [focused]);
   if (!groups.length) return null;
 
   async function upload(key: string, file: File) {
@@ -61,9 +68,13 @@ export function ReviewReferenceEditor({ template, disabled, onBusy, onChange }: 
   }
 
   return (
-    <details className="min-w-0 text-[13px]">
-      <summary className="cursor-pointer font-medium">评审交付件 · 参考模板</summary>
-      <p className="my-2 text-muted-foreground">支持 {referenceAccept}，单个文件上限 5 MB。保存流程模板后对所有关联项目生效。</p>
+    <details ref={details} open={open} onToggle={event => setOpen(event.currentTarget.open)} className="min-w-0 text-[13px]">
+      <summary className="cursor-pointer font-medium">
+        评审交付件 · 参考模板{' '}
+        <StatusPill tone={count ? 'ok' : 'quiet'}>已配置 {count} 份</StatusPill>
+      </summary>
+      <p className="my-2">参考模板按所选流程模板生效，保存后对应流程项目发起评审第 1 步即刻显示下载按钮。</p>
+      <p className="my-2 text-muted-foreground">支持 {referenceAccept}，单个文件上限 5 MB。</p>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <Input hidden style={{ display: 'none' }} ref={picker} type="file" aria-label="选择参考模板文件" accept={referenceAccept} disabled={disabled}
         onChange={event => {
