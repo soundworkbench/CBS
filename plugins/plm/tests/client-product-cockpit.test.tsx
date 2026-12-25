@@ -318,7 +318,9 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     // DataGapDrawer opens from header button
     fireEvent.click(screen.getByTestId('rd-cockpit-open-gaps-btn'));
     const drawer = await screen.findByTestId('rd-datagap-drawer');
-    expect(within(drawer).getByText('ERP / 财务核算系统')).toBeTruthy();
+    await waitFor(() => {
+      expect(within(drawer).getByText('ERP / 财务核算系统')).toBeTruthy();
+    }, { timeout: 5000 });
 
     // Compliance: zero --cs- tokens, zero hardcoded hex colors, zero dashed borders, zero status dots
     const styleEl = document.getElementById('swb-rd-product-cockpit-styles');
@@ -369,7 +371,7 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     expect(screen.getByTestId('ck-trend-card').querySelectorAll('circle')).toHaveLength(2);
   });
 
-  it('shows five line actuals without requiring SKU reviews and removes them on role change', () => {
+  it('shows five line actuals without requiring SKU reviews and removes them on role change', async () => {
     const summary = {
       ...EXEC_CONNECTED_SUMMARY,
       lineFinancials: ['L1', 'L2', 'L3', 'L4', 'L5'].map((lineCode, i) => ({
@@ -378,17 +380,22 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
       })),
     };
     const { rerender } = render(<BizOverviewView canViewBusinessFinancials initialSummary={summary} initialGaps={[]} />);
-    const table = screen.getByRole('table', { name: '产品线级实绩表' });
-    expect(within(table).getAllByRole('row')).toHaveLength(6);
-    expect(within(table).getByText('0')).toBeTruthy();
-    expect(within(table).getByText('9,880')).toBeTruthy();
-    expect(table.textContent).toContain('毛利率');
+    const section = screen.getByTestId('ck-line-actuals');
+    await waitFor(() => {
+      const grid = section.querySelector<HTMLElement>('[data-slot="collection-grid-list"]');
+      expect(grid).toBeTruthy();
+      expect(grid!.querySelectorAll('[role="row"][row-id]')).toHaveLength(5);
+    }, { timeout: 5000 });
+    const grid = section.querySelector<HTMLElement>('[data-slot="collection-grid-list"]')!;
+    expect(within(grid).getAllByText('0').length).toBeGreaterThanOrEqual(1);
+    expect(within(grid).getByText('9,880')).toBeTruthy();
+    expect(section.textContent).toContain('毛利率');
     expect(document.body.textContent).not.toContain('待接入');
     rerender(<BizOverviewView canViewBusinessFinancials={false} initialSummary={summary} initialGaps={[]} />);
     expect(document.body.textContent).not.toMatch(/9,880|出货额|毛利|产线有实绩/);
   });
 
-  it('shows combined actuals once, keeps real single-line zeros and hides covered placeholders', () => {
+  it('shows combined actuals once, keeps real single-line zeros and hides covered placeholders', async () => {
     const summary: BizOverviewSummaryResponse = {
       ...EXEC_CONNECTED_SUMMARY,
       lineFinancials: [{
@@ -402,17 +409,21 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     };
     const { rerender } = render(<BizOverviewView canViewBusinessFinancials initialSummary={summary} initialGaps={[]} />);
     expect(screen.getByText('上游合并记账组按原始口径如实列示，不拆分也不虚填')).toBeTruthy();
-    const table = within(screen.getByRole('table', { name: '产品线级实绩表' }));
-    const group = table.getByRole('row', { name: /示例组甲/ });
+    await waitFor(() => {
+      const grid = screen.getByTestId('ck-line-actuals').querySelector<HTMLElement>('[data-slot="collection-grid-list"]');
+      expect(grid?.querySelector('[role="row"][row-id="group:示例组甲（传感器、声学成像）"]')).toBeTruthy();
+    }, { timeout: 5000 });
+    const grid = screen.getByTestId('ck-line-actuals').querySelector<HTMLElement>('[data-slot="collection-grid-list"]')!;
+    const group = grid.querySelector<HTMLElement>('[role="row"][row-id="group:示例组甲（传感器、声学成像）"]')!;
     expect(within(group).getByText('合并口径')).toBeTruthy();
     expect(within(group).getByText('包含声像产品线、传感产品线')).toBeTruthy();
     expect(within(group).getByText('2026/12')).toBeTruthy();
-    expect(table.getByText('8,765').closest('tr')).toBe(group);
-    expect(table.queryByText('传感产品线')).toBeNull();
-    const single = within(table.getByRole('row', { name: /^声像产品线/ }));
+    expect(within(group).getByText('8,765')).toBeTruthy();
+    expect(grid.querySelector('[role="row"][row-id="L5"]')).toBeNull();
+    const single = within(grid.querySelector<HTMLElement>('[role="row"][row-id="L2"]')!);
     expect(single.getByText('2026/11')).toBeTruthy();
-    expect(single.getByText('0')).toBeTruthy();
-    expect(table.getByText('数采产品线')).toBeTruthy();
+    expect(single.getAllByText('0').length).toBeGreaterThanOrEqual(1);
+    expect(within(grid).getByText('数采产品线')).toBeTruthy();
     expect(screen.getByText('2 个核算口径有实绩')).toBeTruthy();
     rerender(<BizOverviewView canViewBusinessFinancials={false} initialSummary={summary} initialGaps={[]} />);
     expect(document.body.textContent).not.toMatch(/示例组甲|8,765|合并口径|合并记账|核算口径/);
@@ -620,9 +631,10 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     const tableWrap = screen.getByTestId('rd-datagap-table');
     expect(within(tableWrap).getByText('售后 RMA 质量反馈闭环')).toBeTruthy();
     expect(within(tableWrap).queryByText('单品净营收（SKU 级）')).toBeNull();
-    expect(within(tableWrap).getByText('共 1 / 4 项指标')).toBeTruthy();
+    expect(tableWrap.querySelector('.sw-cv-count')?.textContent).toContain('1');
+    expect(tableWrap.querySelector('.sw-cv-count')?.textContent).toContain('4');
 
     fireEvent.change(searchInput, { target: { value: 'NO_SUCH_METRIC_XYZ' } });
-    expect(within(tableWrap).getByText('暂无匹配的数据接入项')).toBeTruthy();
+    expect(within(tableWrap).getByText('没有匹配的记录')).toBeTruthy();
   });
 });

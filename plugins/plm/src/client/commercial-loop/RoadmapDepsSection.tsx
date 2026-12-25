@@ -1,7 +1,7 @@
-import { Button, ConfirmDangerDialog, StatusPill, Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
+import { Button, CollectionView, ConfirmDangerDialog, StatusPill } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, GitBranch, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, GitBranch, Plus } from 'lucide-react';
 import {
   ROADMAP_DEPENDENCY_TYPES,
   ROADMAP_RISK_LEVELS,
@@ -12,15 +12,19 @@ import {
   type RoadmapRiskLevel,
 } from '../../shared/commercial-loop/index';
 import {
+  createRoadmapDepsColumns,
+  RoadmapDepsGridContext,
+} from './RoadmapDepsGridColumns';
+import {
   CL_TOKENS,
   DEP_TYPE_LABELS,
   inputStyle,
   mutedBoxStyle,
   RISK_LABELS,
-  tableStyle,
-  tdStyle,
-  thStyle,
 } from './styles';
+
+const LIST_ONLY_MODES = ['list'] as const;
+const getDepRowId = (dep: RoadmapDependencyRecord) => String(dep.id);
 
 export type RoadmapDepSubmitResult =
   | boolean
@@ -77,6 +81,18 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
   const alertByDepId = useMemo(
     () => new Map(alerts.map((a) => [a.dependency_id, a])),
     [alerts],
+  );
+  const alertByDepIdRef = useRef(alertByDepId);
+  alertByDepIdRef.current = alertByDepId;
+
+  const columns = useMemo(
+    () => createRoadmapDepsColumns((depId) => alertByDepIdRef.current.get(depId)),
+    [],
+  );
+
+  const gridCtx = useMemo(
+    () => ({ alertByDepId, busy, onRequestDelete: setPendingDeleteDep }),
+    [alertByDepId, busy],
   );
 
   // Build compact horizontal DAG SVG coordinates for visual redline topology
@@ -163,36 +179,31 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
   const redlineAlerts = alerts.filter((a) => a.redline_alert);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <WorkbenchDataCard
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <GitBranch size={16} color={CL_TOKENS.brand} />
-            <strong style={{ fontSize: 14 }}>多代路标跨项目依赖红线图</strong>
-            {redlineAlerts.length > 0 ? (
-              <StatusPill tone="danger">
-                <AlertTriangle size={12} /> {redlineAlerts.length} 条延期传导红线告警
-              </StatusPill>
-            ) : (
-              <StatusPill tone="ok">全部依赖按期无红线告警</StatusPill>
-            )}
-          </div>
-        }
-        actions={
-          <Button
-            variant="default"
-            size="sm"
-            disabled={busy}
-            onClick={() => setFormOpen((v) => !v)}
-          >
-            <Plus size={14} />
-            {formOpen ? '收起表单' : '新增跨项目依赖'}
-          </Button>
-        }
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <GitBranch size={16} color={CL_TOKENS.brand} />
+          <strong style={{ fontSize: 14 }}>多代路标跨项目依赖红线图</strong>
+          {redlineAlerts.length > 0 ? (
+            <StatusPill tone="danger">
+              <AlertTriangle size={12} /> {redlineAlerts.length} 条延期传导红线告警
+            </StatusPill>
+          ) : (
+            <StatusPill tone="ok">全部依赖按期无红线告警</StatusPill>
+          )}
+        </div>
+        <Button
+          variant="default"
+          size="sm"
+          disabled={busy}
+          onClick={() => setFormOpen((v) => !v)}
+        >
+          <Plus size={14} />
+          {formOpen ? '收起表单' : '新增跨项目依赖'}
+        </Button>
+      </div>
 
-        {formOpen && (
+      {formOpen && (
           <form onSubmit={handleSubmit} style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
@@ -318,80 +329,23 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
           </div>
         )}
 
-        <Table style={tableStyle}>
-          <thead>
-            <tr>
-              <th style={thStyle}>上游项目 / 里程碑</th>
-              <th style={thStyle}>下游项目 / 受影响里程碑</th>
-              <th style={thStyle}>依赖类型</th>
-              <th style={thStyle}>风险等级</th>
-              <th style={thStyle}>延期传导告警</th>
-              <th style={thStyle}>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: CL_TOKENS.textSecondary, padding: 20 }}>
-                  暂无跨项目路标依赖，点击右上角「新增跨项目依赖」建立 CBB/认证/里程碑红线。
-                </td>
-              </tr>
-            ) : (
-              items.map((dep) => {
-                const alert = alertByDepId.get(dep.id);
-                const risk = RISK_LABELS[dep.risk_level];
-                const isRed = Boolean(alert?.redline_alert);
-                return (
-                  <tr
-                    key={dep.id}
-                    style={isRed ? { background: CL_TOKENS.dangerSoft } : undefined}
-                  >
-                    <td style={tdStyle}>
-                      <div style={{ fontWeight: 600 }}>{alert?.upstream_project_name ?? `项目#${dep.upstream_project_id}`}</div>
-                      <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>{dep.upstream_milestone}</div>
-                    </td>
-                    <td style={tdStyle}>
-                      <div style={{ fontWeight: 600, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textPrimary }}>
-                        {alert?.downstream_project_name ?? `项目#${dep.downstream_project_id}`}
-                      </div>
-                      <div style={{ fontSize: 12, color: isRed ? CL_TOKENS.danger : CL_TOKENS.textSecondary }}>
-                        {dep.downstream_milestone}
-                      </div>
-                    </td>
-                    <td style={tdStyle}>
-                      <StatusPill tone="neutral">{DEP_TYPE_LABELS[dep.dependency_type]}</StatusPill>
-                    </td>
-                    <td style={tdStyle}>
-                      <StatusPill tone={risk.tone}>{risk.label}</StatusPill>
-                    </td>
-                    <td style={tdStyle}>
-                      {isRed ? (
-                        <StatusPill tone="danger">
-                          红线延期 +{alert?.propagated_delay_days} 天
-                        </StatusPill>
-                      ) : (
-                        <StatusPill tone="ok">正常按期</StatusPill>
-                      )}
-                    </td>
-                    <td style={tdStyle}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => setPendingDeleteDep(dep)}
-                        aria-label={`移除依赖 ${dep.id}`}
-                      >
-                        <Trash2 size={12} /> 移除
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </Table>
-        </div>
-      </WorkbenchDataCard>
+      <RoadmapDepsGridContext.Provider value={gridCtx}>
+        <CollectionView<RoadmapDependencyRecord>
+          label="多代路标跨项目依赖红线"
+          manual
+          items={items}
+          getItemId={getDepRowId}
+          totalCount={items.length}
+          columns={columns}
+          modes={LIST_ONLY_MODES}
+          defaultDisplayMode="list"
+          tableEngine="grid"
+          density="compact"
+          searchable={false}
+          exportable={{ fileName: '多代路标依赖红线.csv' }}
+          emptyTitle="暂无跨项目路标依赖，点击右上角「新增跨项目依赖」建立 CBB/认证/里程碑红线。"
+        />
+      </RoadmapDepsGridContext.Provider>
 
       <ConfirmDangerDialog
         open={Boolean(pendingDeleteDep)}

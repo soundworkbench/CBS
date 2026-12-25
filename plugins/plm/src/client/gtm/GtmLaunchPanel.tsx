@@ -1,7 +1,11 @@
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
-import { CollectionView, type CollectionColumnOption } from '@soundworkbench/workbench-kit';
-import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
 import { RdSelect } from '../ui/RdSelect';
@@ -264,9 +268,48 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
     onSelectPlan: setSelectedPlanId,
   };
 
+  const launchFilters = useMemo<readonly CollectionFilterDef<GtmLaunchPlanRecord>[]>(() => [
+    {
+      key: 'ipd_gate_anchor',
+      label: 'IPD 评审里程碑',
+      pinned: true,
+      options: GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: g })),
+      getValue: (plan) => plan.ipd_gate_anchor,
+    },
+    {
+      key: 'status',
+      label: '计划状态',
+      pinned: true,
+      options: GTM_LAUNCH_PLAN_STATUSES.map((s) => ({ value: s, label: GTM_LAUNCH_PLAN_STATUS_LABELS[s] })),
+      getValue: (plan) => plan.status,
+    },
+  ], []);
+
+  const launchFilterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (gateFilter) next.ipd_gate_anchor = [gateFilter];
+    if (statusFilter) next.status = [statusFilter];
+    return next;
+  }, [gateFilter, statusFilter]);
+
+  const handleLaunchFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    const nextGate = next.ipd_gate_anchor?.at(-1) ?? '';
+    const nextStatus = next.status?.at(-1) ?? '';
+    setGateFilter(nextGate as GtmIpdGateAnchor | '');
+    setStatusFilter(nextStatus as GtmLaunchPlanStatus | '');
+  }, []);
+
+  const handleClearLaunchFilters = useCallback(() => {
+    setSearchQ('');
+    setGateFilter('');
+    setStatusFilter('');
+  }, []);
+
   const columns = useMemo<readonly CollectionColumnOption<GtmLaunchPlanRecord>[]>(() => [
     {
       key: 'plan_code', label: '计划编码 / 标题', primary: true, minWidth: 220,
+      filter: true,
+      filterValueGetter: (plan) => `${plan.plan_code} ${plan.title} ${GTM_LAUNCH_TIER_LABELS[plan.launch_tier]}`,
       render: (plan) => (
         <div>
           <div style={styles.wrap}><span style={styles.code}>{plan.plan_code}</span><span style={{ fontWeight: 600 }}>{plan.title}</span></div>
@@ -274,10 +317,19 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
         </div>
       ),
     },
-    { key: 'product_line', label: '产品线', width: 130, minWidth: 110, render: (plan) => <span>{plan.product_line}</span> },
-    { key: 'ipd_gate_anchor', label: 'IPD 里程碑', width: 112, minWidth: 96, render: (plan) => <span style={gtmChip('accent')}>{plan.ipd_gate_anchor}</span> },
+    {
+      key: 'product_line', label: '产品线', width: 130, minWidth: 110,
+      filter: true, filterValueGetter: (plan) => plan.product_line,
+      render: (plan) => <span>{plan.product_line}</span>,
+    },
+    {
+      key: 'ipd_gate_anchor', label: 'IPD 里程碑', width: 112, minWidth: 96,
+      filter: true, filterValueGetter: (plan) => plan.ipd_gate_anchor,
+      render: (plan) => <span style={gtmChip('accent')}>{plan.ipd_gate_anchor}</span>,
+    },
     {
       key: 'readiness_score', label: 'GA 就绪度', width: 136, minWidth: 120,
+      filter: 'number', filterValueGetter: (plan) => plan.readiness_score,
       render: (plan) => (
         <div style={{ minWidth: 100 }}>
           <div style={styles.smallSplit}><span>就绪</span><span style={styles.terms}>{plan.readiness_score}%</span></div>
@@ -285,103 +337,70 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
         </div>
       ),
     },
-    { key: 'blocking_count', label: '阻塞项', align: 'right', width: 96, minWidth: 84, render: (plan) => <span style={gtmChip(plan.blocking_count > 0 ? 'danger' : 'success')}>{plan.blocking_count} 项</span> },
-    { key: 'target_ga_date', label: '目标 GA', width: 118, minWidth: 104, render: (plan) => <span style={styles.inline}><Calendar style={styles.icon} />{plan.target_ga_date ?? '待定'}</span> },
-    { key: 'status', label: '状态', width: 110, minWidth: 96, render: (plan) => <span style={gtmChip(STATUS_BADGE_TONES[plan.status])}>{GTM_LAUNCH_PLAN_STATUS_LABELS[plan.status]}</span> },
+    {
+      key: 'blocking_count', label: '阻塞项', align: 'right', width: 96, minWidth: 84,
+      filter: 'number', filterValueGetter: (plan) => plan.blocking_count,
+      render: (plan) => <span style={gtmChip(plan.blocking_count > 0 ? 'danger' : 'success')}>{plan.blocking_count} 项</span>,
+    },
+    {
+      key: 'target_ga_date', label: '目标 GA', width: 118, minWidth: 104,
+      filter: 'date', filterValueGetter: (plan) => plan.target_ga_date ?? '',
+      render: (plan) => <span style={styles.inline}><Calendar style={styles.icon} />{plan.target_ga_date ?? '待定'}</span>,
+    },
+    {
+      key: 'status', label: '状态', width: 110, minWidth: 96,
+      filter: true, filterValueGetter: (plan) => GTM_LAUNCH_PLAN_STATUS_LABELS[plan.status],
+      render: (plan) => <span style={gtmChip(STATUS_BADGE_TONES[plan.status])}>{GTM_LAUNCH_PLAN_STATUS_LABELS[plan.status]}</span>,
+    },
     { key: 'actions', label: '操作', align: 'right', width: 210, minWidth: 180, render: (plan) => <GtmLaunchActionsCell plan={plan} /> },
   ], []);
 
   return (
     <div style={styles.stack} data-gtm-panel="gtm-launch">
-      <div style={styles.card}>
-        <div style={styles.split}>
-          <div>
-            <h2 style={styles.panelTitle}>
-              <Rocket style={styles.panelIcon} />
-              上市计划与 6 域就绪矩阵（营销二级计划）
-            </h2>
-            <p style={styles.caption}>
-              紧贴 IPD 评审里程碑（CDCP / PDCP / TR4A / TR5 / LDCP_GA），实时核验 6 域上市就绪度与阻塞护栏
-            </p>
-          </div>
-          <div style={styles.wrap}>
-            <span style={styles.pill}>
-              平均就绪度 {avgScore}%
-            </span>
-            <span style={gtmChip('warning')}>
-              未闭环阻塞项 {totalBlocking}
-            </span>
-            <button
-              type="button"
-              onClick={() => void loadPlans()}
-              style={gtmButton()}
-            >
-              <RefreshCw style={styles.icon} />
-              刷新
-            </button>
-            {canWrite && <button
-              type="button"
-              data-gtm-launch-new-btn="true"
-              onClick={() => setCreateOpen((v) => !v)}
-              style={gtmButton('primary')}
-            >
-              <Plus style={styles.icon} />
-              新建上市计划
-            </button>}
-          </div>
+      <div style={styles.split}>
+        <div>
+          <h2 style={styles.panelTitle}>
+            <Rocket style={styles.panelIcon} />
+            上市计划与 6 域就绪矩阵（营销二级计划）
+          </h2>
+          <p style={styles.caption}>
+            紧贴 IPD 评审里程碑（CDCP / PDCP / TR4A / TR5 / LDCP_GA），实时核验 6 域上市就绪度与阻塞护栏
+          </p>
         </div>
-
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索上市计划', placeholder: '搜索计划编码、标题或产品线…',
-            value: searchQ, onChange: event => setSearchQ(event.target.value),
-          }}
-          filters={<>
-            <RdSelect
-              aria-label="按 IPD 评审里程碑筛选"
-              value={gateFilter}
-              onValueChange={(nextValue) => setGateFilter(nextValue as GtmIpdGateAnchor | '')}
-              options={[
-                { value: '', label: '全部 IPD 评审里程碑' },
-                ...GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: g })),
-              ]}
-            />
-            <RdSelect
-              aria-label="按计划状态筛选"
-              value={statusFilter}
-              onValueChange={(nextValue) => setStatusFilter(nextValue as GtmLaunchPlanStatus | '')}
-              options={[
-                { value: '', label: '全部状态' },
-                ...GTM_LAUNCH_PLAN_STATUSES.map((s) => ({ value: s, label: GTM_LAUNCH_PLAN_STATUS_LABELS[s] })),
-              ]}
-            />
-          </>}
-        />
-
-        {errorMsg && (
-          <div
-            role="alert"
-            style={{ ...gtmNotice('danger'), marginTop: 12 }}
-          >
-            <AlertTriangle style={styles.alertIcon} />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {canWrite && createOpen && (
-          <form onSubmit={handleCreate} style={{ ...styles.form, ...gtmGrid(280) }}>
-            <input type="text" value={planCode} onChange={(e) => draft.update({ planCode: e.target.value })} placeholder="计划编码" style={styles.control} />
-            <input type="text" value={title} onChange={(e) => draft.update({ title: e.target.value })} placeholder="上市计划标题" style={styles.control} />
-            <input type="text" value={productLine} onChange={(e) => draft.update({ productLine: e.target.value })} placeholder="所属产品线" style={styles.control} />
-            <RdSelect aria-label="上市等级" value={launchTier} onValueChange={(nextValue) => draft.update({ launchTier: nextValue as GtmLaunchTier })} style={styles.control} options={GTM_LAUNCH_TIERS.map((t) => ({ value: t, label: GTM_LAUNCH_TIER_LABELS[t] }))} />
-            <RdSelect aria-label="对齐里程碑" value={ipdGateAnchor} onValueChange={(nextValue) => draft.update({ ipdGateAnchor: nextValue as GtmIpdGateAnchor })} style={styles.control} options={GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: `对齐里程碑：${g}` }))} />
-            <div style={styles.row}>
-              <input type="date" aria-label="目标上市日期" value={targetGaDate} onChange={(e) => draft.update({ targetGaDate: e.target.value })} style={styles.flexibleInput} />
-              <button type="submit" disabled={busyId === -1} style={gtmButton('primary', busyId === -1)}>保存计划</button>
-            </div>
-          </form>
-        )}
+        <div style={styles.wrap}>
+          <span style={styles.pill}>平均就绪度 {avgScore}%</span>
+          <span style={gtmChip('warning')}>未闭环阻塞项 {totalBlocking}</span>
+          <button type="button" onClick={() => void loadPlans()} style={gtmButton()}>
+            <RefreshCw style={styles.icon} />刷新
+          </button>
+          {canWrite && (
+            <button type="button" data-gtm-launch-new-btn="true" onClick={() => setCreateOpen((v) => !v)} style={gtmButton('primary')}>
+              <Plus style={styles.icon} />新建上市计划
+            </button>
+          )}
+        </div>
       </div>
+
+      {errorMsg && (
+        <div role="alert" style={gtmNotice('danger')}>
+          <AlertTriangle style={styles.alertIcon} />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {canWrite && createOpen && (
+        <form onSubmit={handleCreate} style={{ ...styles.form, ...gtmGrid(280) }}>
+          <input type="text" value={planCode} onChange={(e) => draft.update({ planCode: e.target.value })} placeholder="计划编码" style={styles.control} />
+          <input type="text" value={title} onChange={(e) => draft.update({ title: e.target.value })} placeholder="上市计划标题" style={styles.control} />
+          <input type="text" value={productLine} onChange={(e) => draft.update({ productLine: e.target.value })} placeholder="所属产品线" style={styles.control} />
+          <RdSelect aria-label="上市等级" value={launchTier} onValueChange={(nextValue) => draft.update({ launchTier: nextValue as GtmLaunchTier })} style={styles.control} options={GTM_LAUNCH_TIERS.map((t) => ({ value: t, label: GTM_LAUNCH_TIER_LABELS[t] }))} />
+          <RdSelect aria-label="对齐里程碑" value={ipdGateAnchor} onValueChange={(nextValue) => draft.update({ ipdGateAnchor: nextValue as GtmIpdGateAnchor })} style={styles.control} options={GTM_IPD_GATE_ANCHORS.map((g) => ({ value: g, label: `对齐里程碑：${g}` }))} />
+          <div style={styles.row}>
+            <input type="date" aria-label="目标上市日期" value={targetGaDate} onChange={(e) => draft.update({ targetGaDate: e.target.value })} style={styles.flexibleInput} />
+            <button type="submit" disabled={busyId === -1} style={gtmButton('primary', busyId === -1)}>保存计划</button>
+          </div>
+        </form>
+      )}
 
       <div onClick={handleDelegatedRowClick}>
         <GtmLaunchCellContext.Provider value={cellCtx}>
@@ -397,7 +416,15 @@ export const GtmLaunchPanel: React.FC<GtmLaunchPanelProps> = ({
             defaultDisplayMode="list"
             tableEngine="grid"
             density="compact"
-            searchable={false}
+            exportable={{ fileName: '上市计划列表.csv' }}
+            searchable
+            searchPlaceholder="搜索计划编码、标题或产品线…"
+            search={searchQ}
+            onSearchChange={setSearchQ}
+            filters={launchFilters}
+            filterValues={launchFilterValues}
+            onFilterValuesChange={handleLaunchFilterValuesChange}
+            onClearAllFilters={handleClearLaunchFilters}
             loading={loading && plans.length === 0}
             loadingMessage="正在加载上市计划与就绪数据..."
             emptyTitle="暂无上市计划记录，点击上方「新建上市计划」即可生成 6 域就绪检查矩阵。"
