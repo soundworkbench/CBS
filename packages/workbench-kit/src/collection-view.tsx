@@ -905,6 +905,20 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   }
 
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0]
+  const [externalTreeControls, setExternalTreeControls] = React.useState({ presets: false, quickFilters: false })
+  React.useLayoutEffect(() => {
+    if (mode !== 'tree' || !tree) return
+    const el = root.current
+    const parent = el?.parentElement
+    if (!el || !parent) return
+    const hasExternal = (selector: string) =>
+      Array.from(parent.querySelectorAll(selector)).some(node => !el.contains(node))
+    const presets = hasExternal('[data-slot="tree-column-presets"], [data-slot="tree-column-preset"]')
+    const quickFilters = hasExternal('[data-slot="tree-quick-filters"], [data-slot="tree-quick-filter"]')
+    setExternalTreeControls(prev =>
+      prev.presets === presets && prev.quickFilters === quickFilters ? prev : { presets, quickFilters },
+    )
+  }, [mode, tree?.columnPresets?.length, tree?.quickFilters?.length])
 
   /* Query ------------------------------------------------------------------ */
 
@@ -1116,10 +1130,19 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             selectedIds={context.selectedIds}
             onSelectedIdsChange={context.onSelectedIdsChange}
             quickFilterText={manual || getSearchText ? undefined : search}
+            floatingFilter={floatingFilter}
+            onFloatingFilterChange={setFloatingFilter}
+            exportable={exportable}
+            exportRef={gridExportRef}
+            hideColumnPresets={externalTreeControls.presets}
+            hideQuickFilters={externalTreeControls.quickFilters}
           />
         </React.Suspense>
       }
-      return <HierarchyTreeTable aria-label={label} density={density} {...tree} nodes={nodes}
+      return <HierarchyTreeTable aria-label={label} density={density} {...tree}
+        columnPresets={externalTreeControls.presets ? undefined : tree.columnPresets}
+        quickFilters={externalTreeControls.quickFilters ? undefined : tree.quickFilters}
+        nodes={nodes}
         columns={visibleTreeColumns} stickyHeader={stickyHeader ?? tree.stickyHeader}
         revealIds={constrained ? matched.map(getItemId) : tree.revealIds}
         onVisibleIdsChange={ids => { setTreeOrder(ids); tree.onVisibleIdsChange?.(ids) }}
@@ -1206,8 +1229,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     : `共 ${total} 条`
   const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
   const isGridListMode = resolvedTableEngine === 'grid' && mode === 'list' && !renderers?.list
-  const hasFilterableGridColumns = isGridListMode && columnOptions.some(column => Boolean(column.filter))
-  const canExportGrid = isGridListMode && Boolean(exportable)
+  const isGridTreeMode = resolvedTableEngine === 'grid' && mode === 'tree' && !!tree && !renderers?.tree
+  const hasFilterableGridColumns = (isGridListMode && columnOptions.some(column => Boolean(column.filter)))
+    || isGridTreeMode
+  const canExportGrid = (isGridListMode || isGridTreeMode) && Boolean(exportable)
   const exportLabel = typeof exportable === 'object' && exportable?.label ? exportable.label : '导出'
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>

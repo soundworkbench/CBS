@@ -1544,4 +1544,130 @@ describe('AG Grid Community v37 native capabilities & resolveTableEngine', () =>
     expect(source).toContain('summaryRow=')
     expect(source).toContain('onCellValueChanged=')
   })
+
+  it('renders single copy of columnPresets and quickFilters in direct CollectionGridTree and CollectionView tree mode, deduplicates external controls, and supports tree exportable & floatingFilter', async () => {
+    installAgGridMock()
+    const user = userEvent.setup()
+    const presets = [
+      { id: 'overview', label: '总览', columnKeys: ['status', 'budget'] },
+      { id: 'schedule', label: '进度', columnKeys: ['due', 'status'] },
+    ]
+    const qfs = [
+      { id: 'optics', label: '激光专项', tone: 'danger' as const, match: (node: HierarchyTreeNode<Item>) => node.id === 'RD-101' },
+      { id: 'sensor', label: '传感专项', tone: 'info' as const, match: (node: HierarchyTreeNode<Item>) => node.id === 'RD-102' },
+    ]
+
+    // 1. Direct CollectionGridTree: single copy of presets & quickFilters + interactive filtering
+    const direct = render(
+      <CollectionGridTree<Item>
+        label="直调树表"
+        tree={{
+          nodes: sampleTreeNodes,
+          columns: sampleTreeColumns,
+          columnPresets: presets,
+          quickFilters: qfs,
+          defaultExpandedLevel: 3,
+        }}
+        nodes={sampleTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+      />,
+    )
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    expect(direct.container.querySelectorAll('[data-slot="tree-column-presets"]')).toHaveLength(1)
+    expect(direct.container.querySelectorAll('[data-slot="tree-column-presets"] button')).toHaveLength(2)
+    expect(direct.container.querySelectorAll('[data-slot="tree-quick-filter"]')).toHaveLength(2)
+    expect((lastGridProps?.columnDefs ?? []).map((c: any) => c.colId)).toEqual(['__tree__', 'status', 'budget'])
+
+    fireEvent.click(screen.getByRole('button', { name: '进度' }))
+    expect((lastGridProps?.columnDefs ?? []).map((c: any) => c.colId)).toEqual(['__tree__', 'due', 'status'])
+
+    fireEvent.click(screen.getByRole('button', { name: /激光专项/ }))
+    expect(screen.getByTestId('grid-row-TEAM-OPTICS')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-RD-101')).toBeTruthy()
+    expect(screen.queryByTestId('grid-row-RD-102')).toBeNull()
+    direct.unmount()
+
+    // 2. CollectionView tree mode without external bar: single copy + exportable + floatingFilter toggle
+    const cv = render(
+      <CollectionView<Item>
+        label="研发树表"
+        items={sampleItems}
+        getItemId={item => item.id}
+        modes={['tree']}
+        tableEngine="grid"
+        exportable={{ fileName: 'tree.csv' }}
+        tree={{
+          nodes: sampleTreeNodes,
+          columns: sampleTreeColumns,
+          columnPresets: presets,
+          quickFilters: qfs,
+          defaultExpandedLevel: 3,
+        }}
+      />,
+    )
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    expect(cv.container.querySelectorAll('[data-slot="tree-column-presets"]')).toHaveLength(1)
+    expect(cv.container.querySelectorAll('[data-slot="tree-column-presets"] button')).toHaveLength(2)
+    expect(cv.container.querySelectorAll('[data-slot="tree-quick-filter"]')).toHaveLength(2)
+
+    const exportBtn = cv.container.querySelector<HTMLButtonElement>('[data-slot="grid-export-csv"]')!
+    expect(exportBtn).toBeTruthy()
+    fireEvent.click(exportBtn)
+    expect(mockExportDataAsCsv).toHaveBeenCalledWith({
+      fileName: 'tree.csv',
+      columnKeys: ['__tree__', 'status', 'budget'],
+    })
+
+    expect(lastGridProps?.defaultColDef?.floatingFilter).toBe(false)
+    await user.click(screen.getByRole('button', { name: '显示' }))
+    const floatingToggle = screen.getByRole('menuitemcheckbox', { name: '显示列筛选行' })
+    await user.click(floatingToggle)
+    expect(lastGridProps?.defaultColDef?.floatingFilter).toBe(true)
+    await user.keyboard('{Escape}')
+    cv.unmount()
+
+    // 3. CollectionView tree mode WITH external sibling control bar (PLM BOM pattern): strictly 1 copy total
+    const wrapped = render(
+      <div className="external-tree-wrapper">
+        <div className="external-controls">
+          <div data-slot="tree-column-presets">
+            {presets.map(p => <button key={p.id} type="button">{p.label}</button>)}
+          </div>
+          <div data-slot="tree-quick-filters">
+            {qfs.map(q => <button key={q.id} type="button" data-slot="tree-quick-filter">{q.label}</button>)}
+          </div>
+        </div>
+        <CollectionView<Item>
+          label="BOM 树表"
+          items={sampleItems}
+          getItemId={item => item.id}
+          modes={['tree']}
+          tableEngine="grid"
+          tree={{
+            nodes: sampleTreeNodes,
+            columns: sampleTreeColumns,
+            columnPresets: presets,
+            quickFilters: qfs,
+            defaultExpandedLevel: 3,
+          }}
+        />
+      </div>,
+    )
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    expect(wrapped.container.querySelectorAll('[data-slot="tree-column-presets"]')).toHaveLength(1)
+    expect(wrapped.container.querySelectorAll('[data-slot="tree-column-presets"] button')).toHaveLength(2)
+    expect(wrapped.container.querySelectorAll('[data-slot="tree-quick-filter"]')).toHaveLength(2)
+  })
+
+  it('includes .sw-workbench-root in every :where root selector of controls.css and interaction.css', () => {
+    const controlsCss = readFileSync(resolve(__dirname, '../src/controls.css'), 'utf8')
+    const interactionCss = readFileSync(resolve(__dirname, '../src/interaction.css'), 'utf8')
+    expect(controlsCss).not.toContain(':where(.sw-shell-root, .cry-ont-root, .sw-bootstrap)')
+    expect(interactionCss).not.toContain(':where(.sw-shell-root, .cry-ont-root, .sw-bootstrap)')
+    expect(controlsCss).toContain(':where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap)')
+    expect(interactionCss).toContain(':where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap)')
+  })
 })

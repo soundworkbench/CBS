@@ -188,21 +188,109 @@ export function createGridTreeCellRenderer<T>(options: CreateGridTreeCellRendere
   }
 }
 
-const Grid = React.lazy(async () => {
-  const [community, react] = await Promise.all([loadProvider('ag-grid-community'), loadProvider('ag-grid-react')])
-  const { AgGridReact } = react
-  const modules = [community.AllCommunityModule]
-  const theme = community.themeQuartz.withParams(workbenchGridThemeParams)
-  return { default: function GridView({ localeText, ...props }: AgGridReactProps) {
-    const locale = React.useMemo(() => localeText ? { ...gridLocaleZhCN, ...localeText } : gridLocaleZhCN, [localeText])
-    return <AgGridReact {...props} modules={modules} theme={theme} localeText={locale} />
-  } }
-})
+type LazyGridComponent = React.LazyExoticComponent<React.ComponentType<AgGridReactProps>>
+
+let cachedLazyGrid: LazyGridComponent | null = null
+
+function getLazyGrid(): LazyGridComponent {
+  if (!cachedLazyGrid) {
+    cachedLazyGrid = React.lazy(async () => {
+      try {
+        const [community, react] = await Promise.all([
+          loadProvider('ag-grid-community'),
+          loadProvider('ag-grid-react'),
+        ])
+        const { AgGridReact } = react
+        const modules = [community.AllCommunityModule]
+        const theme = community.themeQuartz.withParams(workbenchGridThemeParams)
+        return {
+          default: function GridView({ localeText, ...props }: AgGridReactProps) {
+            const locale = React.useMemo(
+              () => (localeText ? { ...gridLocaleZhCN, ...localeText } : gridLocaleZhCN),
+              [localeText],
+            )
+            return <AgGridReact {...props} modules={modules} theme={theme} localeText={locale} />
+          },
+        }
+      } catch (err) {
+        cachedLazyGrid = null
+        throw err
+      }
+    })
+  }
+  return cachedLazyGrid
+}
+
+interface GridErrorBoundaryProps {
+  onRetry: () => void
+  children: React.ReactNode
+}
+
+interface GridErrorBoundaryState {
+  error: Error | null
+}
+
+class GridErrorBoundary extends React.Component<GridErrorBoundaryProps, GridErrorBoundaryState> {
+  state: GridErrorBoundaryState = { error: null }
+
+  static getDerivedStateFromError(error: unknown): GridErrorBoundaryState {
+    return { error: error instanceof Error ? error : new Error(String(error ?? '未知错误')) }
+  }
+
+  handleRetry = () => {
+    this.setState({ error: null })
+    this.props.onRetry()
+  }
+
+  render() {
+    if (this.state.error) {
+      const detail = this.state.error.message?.trim()
+      return (
+        <div
+          data-slot="data-grid-error"
+          role="alert"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            padding: 24,
+            color: 'var(--sw-muted-text)',
+            fontSize: 13,
+          }}
+        >
+          <span>{detail ? `表格加载失败：${detail}` : '表格加载失败'}</span>
+          <button
+            type="button"
+            data-slot="button"
+            data-variant="outline"
+            data-size="sm"
+            onClick={this.handleRetry}
+          >
+            重试
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 export function WorkbenchDataGrid<Row>({ label, height = 400, ...props }: WorkbenchDataGridProps<Row>) {
-  return <div data-slot="data-grid" role="region" aria-label={label} style={{ height, minWidth: 0 }}>
-    <React.Suspense fallback={<div role="status">正在加载表格…</div>}>
-      <Grid {...props} />
-    </React.Suspense>
-  </div>
+  const [attempt, setAttempt] = React.useState(0)
+  const LazyGrid = React.useMemo(() => getLazyGrid(), [attempt])
+  const handleRetry = React.useCallback(() => {
+    cachedLazyGrid = null
+    setAttempt(count => count + 1)
+  }, [])
+  return (
+    <div data-slot="data-grid" role="region" aria-label={label} style={{ height, minWidth: 0 }}>
+      <GridErrorBoundary key={attempt} onRetry={handleRetry}>
+        <React.Suspense fallback={<div role="status">正在加载表格…</div>}>
+          <LazyGrid {...props} />
+        </React.Suspense>
+      </GridErrorBoundary>
+    </div>
+  )
 }

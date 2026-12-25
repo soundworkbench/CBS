@@ -1015,6 +1015,18 @@ export function CollectionGridList<T>({
   )
 }
 
+function countGridTreeMatches<T>(
+  nodes: readonly GridTreeNode<GridTreePayload<T>>[],
+  match: (node: HierarchyTreeNode<T>) => boolean,
+): number {
+  let total = 0
+  for (const gridNode of nodes) {
+    if (gridNode.data.node && match(gridNode.data.node)) total += 1
+    if (gridNode.children?.length) total += countGridTreeMatches(gridNode.children, match)
+  }
+  return total
+}
+
 export interface CollectionGridTreeProps<T> {
   label: string
   tree: Omit<HierarchyTreeTableProps<T>, 'selectedId' | 'onSelect'>
@@ -1034,6 +1046,12 @@ export interface CollectionGridTreeProps<T> {
   onExpandedIdsChange?: (ids: readonly string[]) => void
   pinnedBottomRowData?: readonly FlatGridTreeRow<GridTreePayload<T>>[]
   quickFilterText?: string
+  floatingFilter?: boolean
+  onFloatingFilterChange?: (enabled: boolean) => void
+  exportable?: boolean | CollectionExportConfig
+  exportRef?: React.MutableRefObject<(() => void) | null>
+  hideColumnPresets?: boolean
+  hideQuickFilters?: boolean
 }
 
 function toExpandedSet(ids: readonly string[] | ReadonlySet<string>): Set<string> {
@@ -1082,6 +1100,11 @@ export function CollectionGridTree<T>({
   onExpandedIdsChange: propOnExpandedIdsChange,
   pinnedBottomRowData: propPinnedBottomRowData,
   quickFilterText,
+  floatingFilter: propFloatingFilter,
+  exportable,
+  exportRef,
+  hideColumnPresets = false,
+  hideQuickFilters = false,
 }: CollectionGridTreeProps<T>) {
   const gridApiRef = React.useRef<GridApi<FlatGridTreeRow<GridTreePayload<T>>> | null>(null)
   const syncingSelectionRef = React.useRef(false)
@@ -1090,9 +1113,34 @@ export function CollectionGridTree<T>({
 
   const [hideEmpty, setHideEmpty] = React.useState(false)
   const [ownViewMode, setOwnViewMode] = React.useState<HierarchyTreeViewMode>(tree.defaultViewMode ?? 'tree')
+  const [ownPresetId, setOwnPresetId] = React.useState<string | null>(() => tree.columnPresets?.[0]?.id ?? null)
+  const [ownQuickFilterId, setOwnQuickFilterId] = React.useState<string | null>(null)
   const [ownFocusId, setOwnFocusId] = React.useState<string | null>(null)
   const [expandedRollups, setExpandedRollups] = React.useState<ReadonlySet<string>>(() => new Set())
   const emptyFilterId = React.useId()
+
+  const effectiveFloatingFilter = propFloatingFilter ?? false
+  const showColumnPresets = !hideColumnPresets && Boolean(tree.columnPresets?.length)
+  const showQuickFilters = !hideQuickFilters && Boolean(tree.quickFilters?.length)
+
+  const currentPresetId = tree.activePresetId !== undefined ? tree.activePresetId : ownPresetId
+  const activePreset = React.useMemo(
+    () => (showColumnPresets && currentPresetId != null
+      ? tree.columnPresets!.find(preset => preset.id === currentPresetId)
+      : undefined),
+    [showColumnPresets, tree.columnPresets, currentPresetId],
+  )
+
+  const displayedColumns = React.useMemo(() => {
+    if (!activePreset) return columns
+    const byKey = new Map(columns.map(col => [col.key, col]))
+    const ordered: HierarchyTreeColumn<T>[] = []
+    for (const key of activePreset.columnKeys) {
+      const col = byKey.get(key)
+      if (col) ordered.push(col)
+    }
+    return ordered.length > 0 ? ordered : columns
+  }, [columns, activePreset])
 
   const showCounts = tree.showCounts ?? true
   const defaultExpandedLevel = tree.defaultExpandedLevel ?? 2
@@ -1110,8 +1158,8 @@ export function CollectionGridTree<T>({
   const isTreeMode = mode === 'tree'
 
   const rawGridNodes = React.useMemo(
-    () => toGridTreeNodes(nodes, columns, hideEmpty),
-    [nodes, columns, hideEmpty],
+    () => toGridTreeNodes(nodes, displayedColumns, hideEmpty),
+    [nodes, displayedColumns, hideEmpty],
   )
 
   const autoOutlines = React.useMemo(
@@ -1137,13 +1185,34 @@ export function CollectionGridTree<T>({
     [focusedNode, rawGridNodes],
   )
 
+  const currentQuickFilterId = tree.activeQuickFilterId !== undefined ? tree.activeQuickFilterId : ownQuickFilterId
+  const activeQuickFilter = React.useMemo(
+    () => (showQuickFilters && currentQuickFilterId != null
+      ? tree.quickFilters!.find(filter => filter.id === currentQuickFilterId) ?? null
+      : null),
+    [showQuickFilters, tree.quickFilters, currentQuickFilterId],
+  )
+
+  const quickFilterCounts = React.useMemo(() => {
+    if (!showQuickFilters || !tree.quickFilters?.length) return []
+    return tree.quickFilters.map(filter =>
+      filter.count !== undefined ? filter.count : countGridTreeMatches(scopedGridNodes, filter.match),
+    )
+  }, [showQuickFilters, tree.quickFilters, scopedGridNodes])
+
   const revealKey = revealIds !== undefined ? JSON.stringify(revealIds) : undefined
 
   const effectiveGridNodes = React.useMemo(() => {
-    if (revealKey === undefined) return scopedGridNodes
-    const hitSet = new Set<string>(JSON.parse(revealKey) as string[])
-    return filterGridTree(scopedGridNodes, node => hitSet.has(node.id))
-  }, [scopedGridNodes, revealKey])
+    let nextNodes = scopedGridNodes
+    if (activeQuickFilter) {
+      nextNodes = filterGridTree(nextNodes, node => Boolean(node.data.node && activeQuickFilter.match(node.data.node)))
+    }
+    if (revealKey !== undefined) {
+      const hitSet = new Set<string>(JSON.parse(revealKey) as string[])
+      nextNodes = filterGridTree(nextNodes, node => hitSet.has(node.id))
+    }
+    return nextNodes
+  }, [scopedGridNodes, activeQuickFilter, revealKey])
 
   const allExpandableIds = React.useMemo(
     () => collectGridTreeExpandableIds(effectiveGridNodes),
@@ -1155,6 +1224,7 @@ export function CollectionGridTree<T>({
     collectDefaultExpandedIds(rawGridNodes, defaultExpandedLevel),
   )
   const [searchOverride, setSearchOverride] = React.useState<{ key: string; ids: Set<string> } | null>(null)
+  const [qfOverride, setQfOverride] = React.useState<{ key: string; ids: Set<string> } | null>(null)
 
   const activeExpandedIds = React.useMemo(() => {
     if (controlledExpanded !== undefined) {
@@ -1164,19 +1234,25 @@ export function CollectionGridTree<T>({
       if (searchOverride?.key === revealKey) return searchOverride.ids
       return new Set(allExpandableIds)
     }
+    if (activeQuickFilter) {
+      if (qfOverride?.key === activeQuickFilter.id) return qfOverride.ids
+      return new Set(allExpandableIds)
+    }
     return ownExpandedIds
-  }, [controlledExpanded, revealKey, searchOverride, allExpandableIds, ownExpandedIds])
+  }, [controlledExpanded, revealKey, searchOverride, activeQuickFilter, qfOverride, allExpandableIds, ownExpandedIds])
 
   const setActiveExpandedIds = React.useCallback((next: Set<string>) => {
     if (controlledExpanded === undefined) {
       if (revealKey !== undefined) {
         setSearchOverride({ key: revealKey, ids: next })
+      } else if (activeQuickFilter) {
+        setQfOverride({ key: activeQuickFilter.id, ids: next })
       } else {
         setOwnExpandedIds(next)
       }
     }
     onExpandedChange?.(Array.from(next))
-  }, [controlledExpanded, revealKey, onExpandedChange])
+  }, [controlledExpanded, revealKey, activeQuickFilter, onExpandedChange])
 
   const handleToggle = React.useCallback((id: string) => {
     const next = new Set(activeExpandedIds)
@@ -1205,6 +1281,17 @@ export function CollectionGridTree<T>({
     tree.onViewModeChange?.(next)
   }, [tree.viewMode, tree.onViewModeChange])
 
+  const handlePresetChange = React.useCallback((presetId: string) => {
+    if (tree.activePresetId === undefined) setOwnPresetId(presetId)
+    tree.onPresetChange?.(presetId)
+  }, [tree.activePresetId, tree.onPresetChange])
+
+  const handleQuickFilterToggle = React.useCallback((filterId: string) => {
+    const nextId = currentQuickFilterId === filterId ? null : filterId
+    if (tree.activeQuickFilterId === undefined) setOwnQuickFilterId(nextId)
+    tree.onQuickFilterChange?.(nextId)
+  }, [currentQuickFilterId, tree.activeQuickFilterId, tree.onQuickFilterChange])
+
   const handleFocusChange = React.useCallback((nextId: string | null) => {
     if (tree.focusRootId === undefined) setOwnFocusId(nextId)
     if (nextId != null && !activeExpandedIds.has(nextId)) {
@@ -1230,7 +1317,7 @@ export function CollectionGridTree<T>({
     if (mode === 'rollup') {
       return buildRollupGridRows(
         effectiveGridNodes,
-        columns,
+        displayedColumns,
         tree.rollupBy,
         tree.rollupSumKeys,
         expandedRollups,
@@ -1243,7 +1330,7 @@ export function CollectionGridTree<T>({
     effectiveGridNodes,
     rawGridNodes,
     focusedNode,
-    columns,
+    displayedColumns,
     tree.rollupBy,
     tree.rollupSumKeys,
     expandedRollups,
@@ -1259,7 +1346,7 @@ export function CollectionGridTree<T>({
     if (!tree.summaryRow || flatRows.length === 0) return undefined
     const config = typeof tree.summaryRow === 'object' ? tree.summaryRow : {}
     const customValues = config.values
-    const numbers = columns.map((column, index) => {
+    const numbers = displayedColumns.map((column, index) => {
       if (customValues && column.key in customValues) {
         const custom = customValues[column.key]
         return typeof custom === 'number' && Number.isFinite(custom) ? custom : undefined
@@ -1290,7 +1377,7 @@ export function CollectionGridTree<T>({
         numbers,
       },
     }]
-  }, [propPinnedBottomRowData, tree.summaryRow, flatRows, columns, mode, effectiveGridNodes])
+  }, [propPinnedBottomRowData, tree.summaryRow, flatRows, displayedColumns, mode, effectiveGridNodes])
 
   const visibleIdsKey = JSON.stringify(flatRows.map(row => row.id))
   const reportVisibleIds = React.useRef(onVisibleIdsChange)
@@ -1419,7 +1506,8 @@ export function CollectionGridTree<T>({
     suppressMovable: true,
     flex: 1,
     minWidth: 110,
-  }), [])
+    floatingFilter: effectiveFloatingFilter,
+  }), [effectiveFloatingFilter])
 
   const columnDefs = React.useMemo<ColDef<FlatGridTreeRow<GridTreePayload<T>>>[]>(() => {
     const firstCol: ColDef<FlatGridTreeRow<GridTreePayload<T>>> = {
@@ -1428,19 +1516,43 @@ export function CollectionGridTree<T>({
       autoHeight: true,
       flex: 1.8,
       minWidth: 240,
+      filter: 'agTextColumnFilter',
+      filterParams: { buttons: ['reset'] },
+      floatingFilter: effectiveFloatingFilter,
+      valueGetter: params => {
+        const payload = params.data?.data
+        if (!payload || payload.kind === 'summary') return undefined
+        if (payload.kind === 'attached') return payload.attached?.title ?? ''
+        return payload.node?.title ?? ''
+      },
       ...(tree.stickyFirstColumn ? { pinned: 'left' as const } : {}),
       cellRenderer: treeCellRenderer,
     }
     if (isTreeMode && hasExpandable) {
       firstCol.headerClass = mergeHeaderClass(firstCol.headerClass, 'sw-cv-grid-tree-header')
     }
-    const dataCols: ColDef<FlatGridTreeRow<GridTreePayload<T>>>[] = columns.map((column, index) => {
+    const dataCols: ColDef<FlatGridTreeRow<GridTreePayload<T>>>[] = displayedColumns.map((column, index) => {
       const isNumeric = 'value' in column
       const align = isNumeric ? 'right' : column.align
       return {
         colId: column.key,
         headerName: column.label,
         autoHeight: true,
+        filter: isNumeric ? 'agNumberColumnFilter' : 'agTextColumnFilter',
+        filterParams: { buttons: ['reset'] },
+        floatingFilter: effectiveFloatingFilter,
+        valueGetter: params => {
+          const payload = params.data?.data
+          if (!payload || payload.kind === 'summary') return undefined
+          if (isNumeric) {
+            if (payload.kind === 'attached' && payload.attached) return column.value(payload.attached.data)
+            return payload.numbers[index]
+          }
+          const source = payload.kind === 'attached' ? payload.attached?.data : payload.node?.data
+          if (!source) return undefined
+          const raw = (source as Record<string, unknown>)[column.key]
+          return raw == null ? '' : String(raw)
+        },
         type: align === 'right' ? 'rightAligned' : undefined,
         cellClass: align === 'right' ? 'sw-cv-grid-cell-right' : align === 'center' ? 'sw-cv-grid-cell-center' : undefined,
         headerClass: align === 'right' ? 'sw-cv-grid-header-right' : align === 'center' ? 'sw-cv-grid-header-center' : undefined,
@@ -1476,7 +1588,7 @@ export function CollectionGridTree<T>({
       }
     })
     return [firstCol, ...dataCols]
-  }, [tree.firstColumnLabel, tree.stickyFirstColumn, treeCellRenderer, columns, isTreeMode, hasExpandable])
+  }, [tree.firstColumnLabel, tree.stickyFirstColumn, treeCellRenderer, displayedColumns, isTreeMode, hasExpandable, effectiveFloatingFilter])
 
   const rowClassRules = React.useMemo(
     () => buildTreeRowClassRules<T>(activeId),
@@ -1584,15 +1696,36 @@ export function CollectionGridTree<T>({
       }
     : undefined, [selectable])
 
+  const handleExportCsv = React.useCallback(() => {
+    const api = gridApiRef.current
+    if (!api || api.isDestroyed?.()) return
+    const config = typeof exportable === 'object' && exportable !== null ? exportable : {}
+    api.exportDataAsCsv?.({
+      fileName: config.fileName ?? `${tree['aria-label'] ?? label}.csv`,
+      columnKeys: ['__tree__', ...displayedColumns.map(col => col.key)],
+      ...(selectedIdsRef.current.length > 0 ? { onlySelected: true } : {}),
+    })
+  }, [exportable, tree['aria-label'], label, displayedColumns])
+
+  React.useEffect(() => {
+    if (!exportRef) return
+    exportRef.current = handleExportCsv
+    return () => {
+      if (exportRef.current === handleExportCsv) exportRef.current = null
+    }
+  }, [exportRef, handleExportCsv])
+
   const isAllExpanded = hasExpandable && allExpandableIds.every(id => activeExpandedIds.has(id))
   const isCollapsedToLevel1 = hasExpandable && activeExpandedIds.size === 0
-  const showToolbar = Boolean(hasExpandable || modeList?.length || (isTreeMode && tree.showEmptyFilter))
+  const showToolbar = Boolean(hasExpandable || modeList?.length || showColumnPresets || (isTreeMode && tree.showEmptyFilter))
 
-  const emptyTitle = mode === 'flat' || mode === 'rollup' || mode === 'single'
-    ? '暂无明细'
-    : hideEmpty && nodes.length
-      ? '已隐藏全部空分组'
-      : '暂无数据'
+  const emptyTitle = activeQuickFilter
+    ? '暂无匹配项'
+    : mode === 'flat' || mode === 'rollup' || mode === 'single'
+      ? '暂无明细'
+      : hideEmpty && nodes.length
+        ? '已隐藏全部空分组'
+        : '暂无数据'
 
   return (
     <div
@@ -1615,6 +1748,21 @@ export function CollectionGridTree<T>({
                   onClick={() => handleViewModeChange(m)}
                 >
                   {TREE_MODE_LABELS[m]}
+                </Button>
+              ))}
+            </div>
+          )}
+          {showColumnPresets && (
+            <div role="group" aria-label="列视图预设" className="sw-rc-tree-presets" data-slot="tree-column-presets">
+              {tree.columnPresets!.map(preset => (
+                <Button
+                  key={preset.id}
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={currentPresetId === preset.id}
+                  onClick={() => handlePresetChange(preset.id)}
+                >
+                  {preset.label}
                 </Button>
               ))}
             </div>
@@ -1645,6 +1793,28 @@ export function CollectionGridTree<T>({
               隐藏空分组
             </label>
           )}
+        </div>
+      )}
+      {showQuickFilters && (
+        <div role="group" aria-label="快速筛选" className="sw-rc-tree-quick-filters" data-slot="tree-quick-filters">
+          {tree.quickFilters!.map((qf, idx) => {
+            const isActive = currentQuickFilterId === qf.id
+            return (
+              <button
+                key={qf.id}
+                type="button"
+                className="sw-rc-tree-qf-chip"
+                data-slot="tree-quick-filter"
+                data-tone={qf.tone ?? 'neutral'}
+                aria-pressed={isActive}
+                onClick={() => handleQuickFilterToggle(qf.id)}
+              >
+                <span className="sw-rc-tree-qf-dot" aria-hidden="true" />
+                <span>{qf.label}</span>
+                <span className="sw-rc-tree-qf-count">{quickFilterCounts[idx] ?? 0}</span>
+              </button>
+            )
+          })}
         </div>
       )}
       {focusTrail && (

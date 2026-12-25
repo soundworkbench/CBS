@@ -137,4 +137,40 @@ describe('WorkbenchDataGrid CBS theme and tree helpers', () => {
     expect(gridRuntime.getFlatGridTreeRowId).toBe(getFlatGridTreeRowId)
     expect(rootRuntime.flattenGridTree).toBe(flattenGridTree)
   })
+
+  it('catches React.lazy AG Grid load failures in ErrorBoundary and recovers on retry', async () => {
+    vi.resetModules()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const withParams = vi.fn((params: object) => params)
+    const community = { AllCommunityModule: {}, themeQuartz: { withParams } }
+    const gridSpy = vi.fn(() => <span data-testid="grid-recovered">表格已恢复</span>)
+    let shouldFail = true
+    const load = vi.fn((
+      [id]: string[],
+      loaded: (provider: object) => void,
+      onError?: (err: Error) => void,
+    ) => {
+      if (shouldFail) {
+        onError?.(new Error('network chunk failed'))
+        return
+      }
+      loaded(id === 'ag-grid-react' ? { AgGridReact: gridSpy } : community)
+    })
+    vi.stubGlobal('requirejs', load)
+
+    const { WorkbenchDataGrid: FreshDataGrid } = await import('../src/grid')
+    const { container } = render(
+      <FreshDataGrid<{ id: string }> label="BOM树表" rowData={[{ id: '1' }]} />,
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(container.querySelector('[data-slot="data-grid-error"]')).toBe(alert)
+    expect(alert.textContent).toContain('表格加载失败')
+
+    shouldFail = false
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByTestId('grid-recovered')).toBeTruthy()
+    expect(container.querySelector('[data-slot="data-grid-error"]')).toBeNull()
+    errorSpy.mockRestore()
+  })
 })
