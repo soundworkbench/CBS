@@ -19,6 +19,8 @@ it('covers all platform menus and governance at exactly four levels with connect
   const modules = tree.filter(item => item.depth === 1).map(item => item.node.title);
   const platform = platformRegistration('zh-CN');
   expect(modules).toEqual(expect.arrayContaining([...platform.menus.map(menu => menu.label), '防篡改审计', '授权治理']));
+  expect(modules).not.toContain('设计系统');
+  expect(spec.architecture?.layers?.[0]?.components).toContain('六项业务菜单');
   expect(spec.domainNodes).toEqual(spec.nodes.map(({ id, title }) => ({ id, title })));
   const endpoints = spec.domainRelations?.flatMap(({ from, to }) => [from, to]);
   expect(new Set(endpoints)).toEqual(new Set(spec.nodes.map(node => node.id)));

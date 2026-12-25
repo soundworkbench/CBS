@@ -4,7 +4,8 @@ import { DESIGN_SYSTEM_VIEWER } from '../roles';
 
 export type OntologyTab = 'entities' | 'conflicts' | 'crosswalk' | 'drafts' | 'knowledge' | 'metrics' | 'audit' | 'components';
 
-export const designSystemPath = '/platform/design-system';
+export const designSystemPath = '/design';
+export const legacyDesignSystemPath = '/platform/design-system';
 export const legacyComponentsPath = '/platform/components';
 export const componentsPath = designSystemPath;
 
@@ -13,8 +14,11 @@ export function isDesignSystemViewer(scope: ViewerScope | null | undefined) {
   if (viewer?.roles?.includes(DESIGN_SYSTEM_VIEWER) || viewer?.bootstrap?.roles?.includes(DESIGN_SYSTEM_VIEWER)) return true;
   // Older shells can publish granted paths without role names.
   if (viewer?.roles?.length || viewer?.bootstrap?.roles?.length) return false;
-  const paths = viewer?.permissions?.filter(path => path === '/platform' || path.startsWith('/platform/'));
-  return !!paths?.length && paths.every(path => path === designSystemPath || path === legacyComponentsPath);
+  const paths = viewer?.permissions?.filter(path =>
+    path === designSystemPath || path.startsWith(designSystemPath + '/') ||
+    path === '/platform' || path.startsWith('/platform/'));
+  return !!paths?.length && paths.every(path =>
+    path === designSystemPath || path === legacyDesignSystemPath || path === legacyComponentsPath);
 }
 
 export type OntologyRootTab = 'entities' | 'conflicts';
@@ -25,7 +29,7 @@ export function entityIdForPathname(pathname: string) {
 
 export function ontologyTabForPathname(pathname: string, defaultTab: OntologyRootTab = 'entities'): OntologyTab {
   const normalized = pathname.split(/[?#]/, 1)[0]!.replace(/\/+$/, '');
-  if (normalized === designSystemPath || normalized === legacyComponentsPath) return 'components';
+  if (normalized === designSystemPath || normalized === legacyDesignSystemPath || normalized === legacyComponentsPath) return 'components';
   if (normalized.endsWith('/crosswalk')) return 'crosswalk';
   if (normalized.endsWith('/drafts')) return 'drafts';
   if (normalized.endsWith('/knowledge')) return 'knowledge';
