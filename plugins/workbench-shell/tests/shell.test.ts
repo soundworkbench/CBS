@@ -21,7 +21,19 @@ const research: WorkbenchRegistration = {
   id: 'rd', shortName: 'Research', group: 'core-process', basePath: '/rd', legacyPaths: ['/rd-workbench'],
   menus: [{ key: 'parts', label: 'Parts', path: '/rd/plm' }], requiredRoles: ['rd_viewer'],
 };
+const hub: WorkbenchRegistration = { id: 'hub', shortName: 'Hub', group: 'strategy', basePath: '/hub', menus: [] };
 const next = async () => undefined;
+
+it.each([
+  { roles: ['root'] },
+  { roles: ['member', 'ontology_reader'] },
+])('places design immediately before platform for $roles', ({ roles }) => {
+  const sharedPlatform = { ...platform, requiredRoles: ['root', 'ontology_reader'] };
+  const ids = visibleDomains([sharedPlatform, hub, createDesignSystemDomain()], roles).map(domain => domain.id);
+  expect(ids).toContain('platform');
+  expect(ids).toContain('design');
+  expect(ids.indexOf('design')).toBe(ids.indexOf('platform') - 1);
+});
 
 describe('design system viewer', () => {
   const role = 'design_system_viewer';
@@ -55,7 +67,7 @@ describe('design system viewer', () => {
     expect(landingPath([...open, registeredPlatform, registeredDesign], roles, { theme: 'light', favorites: [], defaultHome: '/hub' })).toBe(path);
     expect(visibleDomains([...open, registeredPlatform], [role])).toEqual([]);
     expect(visibleDomains([registeredPlatform, registeredDesign], ['ontology_reader']).map(domain => domain.id))
-      .toEqual(['platform', 'design']);
+      .toEqual(['design', 'platform']);
     expect(isDesignSystemPath('/design')).toBe(true);
     expect(isDesignSystemPath('/design?page=record')).toBe(true);
     expect(isDesignSystemPath('/design/tokens')).toBe(true);
@@ -117,7 +129,6 @@ describe('design system viewer', () => {
 });
 
 describe('default landing', () => {
-  const hub: WorkbenchRegistration = { id: 'hub', shortName: 'Hub', group: 'strategy', basePath: '/hub', menus: [] };
   const session: ShellBootstrap = {
     domains: [hub, personalWorkbench], defaultLandingPath: '/hub',
     preferences: { defaultHome: null, favorites: [], theme: 'system' }, pending: { count: 0, items: [] },
@@ -472,7 +483,7 @@ describe('shell resource authorization', () => {
     const bootstrap = request('GET');
     await actions.bootstrap!(bootstrap, next);
     expect(bootstrap.body).toMatchObject({ data: { pending: { count: 0, items: [] } } });
-    const domain = (bootstrap.body as { data: ShellBootstrap }).data.domains[0]!;
+    const domain = (bootstrap.body as { data: ShellBootstrap }).data.domains.find(d => d.id === 'platform')!;
     expect(domain.systemBlueprint).toEqual({ route: '/blueprint/platform', label: '系统蓝图' });
     expect(workbenchDomainSchema.parse(domain).systemBlueprint).toEqual(domain.systemBlueprint);
     expect(query).not.toHaveBeenCalled();
@@ -484,8 +495,8 @@ describe('shell resource authorization', () => {
     await actions.bootstrap!(bootstrap, next);
     expect(bootstrap.body).toMatchObject({
       data: { roles: ['ontology_reader'], domains: [
-        { id: 'platform', layoutMode: 'inset', displayTitle: 'Ontology Workbench' },
         { id: 'design', layoutMode: 'inset', basePath: '/design' },
+        { id: 'platform', layoutMode: 'inset', displayTitle: 'Ontology Workbench' },
       ],
         defaultLandingPath: '/platform', pending: { count: 3 } },
     });
