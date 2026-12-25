@@ -49,6 +49,26 @@ function expectRightTabular(el: HTMLElement | null | undefined) {
   expect(el!.style.fontVariantNumeric).toBe('tabular-nums');
 }
 
+async function waitForGrid(name: string) {
+  const region = await screen.findByRole('region', { name });
+  await waitFor(() => {
+    expect(region.querySelector('[role="grid"], [role="treegrid"]')).toBeTruthy();
+    expect(region.querySelectorAll('[role="columnheader"]').length).toBeGreaterThan(0);
+    expect(region.querySelectorAll('[role="row"][row-id]').length).toBeGreaterThan(0);
+  });
+  return region;
+}
+
+function expectGridHeaderRight(el: HTMLElement | null | undefined) {
+  expect(el).toBeTruthy();
+  expect(el!.className).toMatch(/sw-cv-grid-header-right|ag-right-aligned-header/);
+}
+
+function expectGridCellRight(el: HTMLElement | null | undefined) {
+  expect(el).toBeTruthy();
+  expect(el!.className).toMatch(/sw-cv-grid-cell-right|ag-right-aligned-cell/);
+}
+
 describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening', () => {
   it('R32 CbbShelfView: shows em-dash when summary is missing, preserves real 0, and right-aligns numeric columns', async () => {
     // 1. Failed fetch -> summary missing -> KPI cards show "—" (no fake 0)
@@ -184,40 +204,53 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
     });
 
     const { unmount } = mountWithRole('admin', <PlanPortfolioView apiClient={api as any} canViewBusinessFinancials />);
-    const portfolioTable = await screen.findByRole('table', { name: '产品线投资组合矩阵' });
-    const pThs = Array.from(portfolioTable.querySelectorAll<HTMLTableCellElement>('thead th'));
-    expect(pThs[0].style.textAlign).toBe('left');
-    expectRightTabular(pThs[1]);
-    expectRightTabular(pThs[2]);
-    expectRightTabular(pThs[3]);
-    const pTds = Array.from(portfolioTable.querySelectorAll<HTMLTableCellElement>('tbody tr:first-child td'));
-    expect(pTds[0].style.textAlign).toBe('left');
-    expectRightTabular(pTds[1]);
-    expectRightTabular(pTds[2]);
-    expectRightTabular(pTds[3]);
+    const portfolioGrid = await waitForGrid('产品线投资组合矩阵');
+    const pHeader = (colId: string) =>
+      portfolioGrid.querySelector<HTMLElement>(`[role="columnheader"][col-id="${colId}"]`);
+    expect(pHeader('lineName')?.className).not.toMatch(/sw-cv-grid-header-right|ag-right-aligned-header/);
+    expectGridHeaderRight(pHeader('productsCount'));
+    expectGridHeaderRight(pHeader('linkedProjectsTotal'));
+    expectGridHeaderRight(pHeader('plannedRdInvestmentK'));
+
+    const pRow = portfolioGrid.querySelector<HTMLElement>('[role="row"][row-id]');
+    expect(pRow).toBeTruthy();
+    const pCell = (colId: string) => pRow!.querySelector<HTMLElement>(`[role="gridcell"][col-id="${colId}"]`);
+    expect(pCell('lineName')?.className).not.toMatch(/sw-cv-grid-cell-right|ag-right-aligned-cell/);
+    expectGridCellRight(pCell('productsCount'));
+    expectGridCellRight(pCell('linkedProjectsTotal'));
+    expectGridCellRight(pCell('plannedRdInvestmentK'));
 
     // Switch to 资源平衡
     fireEvent.click(screen.getByRole('tab', { name: '资源平衡' }));
-    const resTable = await screen.findByRole('table', { name: '季度 FTE 负荷' });
-    const rThs = Array.from(resTable.querySelectorAll<HTMLTableCellElement>('thead th'));
-    expect(rThs[0].style.textAlign).toBe('left');
-    for (let i = 1; i <= 4; i++) expectRightTabular(rThs[i]);
-    const rTds = Array.from(resTable.querySelectorAll<HTMLTableCellElement>('tbody tr:first-child td'));
-    expect(rTds[0].style.textAlign).toBe('left');
-    for (let i = 1; i <= 4; i++) expectRightTabular(rTds[i]);
+    const resGrid = await waitForGrid('季度 FTE 负荷');
+    const rHeader = (colId: string) =>
+      resGrid.querySelector<HTMLElement>(`[role="columnheader"][col-id="${colId}"]`);
+    expect(rHeader('deptName')?.className).not.toMatch(/sw-cv-grid-header-right|ag-right-aligned-header/);
+    for (let i = 1; i <= 4; i++) expectGridHeaderRight(rHeader(`q${i}`));
+
+    const rRow = resGrid.querySelector<HTMLElement>('[role="row"][row-id]');
+    expect(rRow).toBeTruthy();
+    const rCell = (colId: string) => rRow!.querySelector<HTMLElement>(`[role="gridcell"][col-id="${colId}"]`);
+    expect(rCell('deptName')?.className).not.toMatch(/sw-cv-grid-cell-right|ag-right-aligned-cell/);
+    for (let i = 1; i <= 4; i++) {
+      const cell = rCell(`q${i}`);
+      expectGridCellRight(cell);
+      expectRightTabular(cell?.querySelector<HTMLElement>('div[style]'));
+    }
     unmount();
 
     // Baseline comparison header 偏差（天） and 未排期 preserved
     mountWithRole('rd_member', <PlanRoadmapView apiClient={api as any} />);
     fireEvent.click(screen.getByRole('tab', { name: '基线对比' }));
-    const driftTable = await screen.findByRole('table', { name: '冻结基线与实时排期偏差' });
-    const dThs = Array.from(driftTable.querySelectorAll<HTMLTableCellElement>('thead th'));
-    const slipHeader = dThs[dThs.length - 1];
-    expect(slipHeader.textContent?.trim()).toBe('偏差（天）');
-    expectRightTabular(slipHeader);
-    const dTds = Array.from(driftTable.querySelectorAll<HTMLTableCellElement>('tbody tr:first-child td'));
-    expect(dTds[1].textContent?.trim()).toBe('未排期');
-    expectRightTabular(dTds[dTds.length - 1]);
+    const driftGrid = await waitForGrid('冻结基线与实时排期偏差');
+    const slipHeader = driftGrid.querySelector<HTMLElement>('[role="columnheader"][col-id="slipDays"]');
+    expect(slipHeader?.textContent?.trim()).toBe('偏差（天）');
+    expectGridHeaderRight(slipHeader);
+    const dRow = driftGrid.querySelector<HTMLElement>('[role="row"][row-id]');
+    expect(dRow).toBeTruthy();
+    const baselineCell = dRow!.querySelector<HTMLElement>('[role="gridcell"][col-id="baselinePlannedEnd"]');
+    expect(baselineCell?.textContent?.trim()).toBe('未排期');
+    expectGridCellRight(dRow!.querySelector<HTMLElement>('[role="gridcell"][col-id="slipDays"]'));
   });
 
   it('R08 PlanningCases: right-aligns 核心收入, 毛利, 净现金流 headers and cells and preserves 千元 unit note', async () => {
@@ -243,16 +276,19 @@ describe('Wave 2 B3 numeric alignment, anti-fake-zero and tab label tightening',
       <FinancialSandbox api={api} items={[item]} selectedCode="CASE-1" reload={vi.fn(async () => {})} />,
     );
     expect(screen.getByText(/金额单位为千元/)).toBeTruthy();
-    const table = screen.getByRole('table', { name: '三年损益测算' });
-    const ths = Array.from(table.querySelectorAll<HTMLTableCellElement>('thead th'));
-    expectRightTabular(ths.find((h) => h.textContent?.trim() === '核心收入'));
-    expectRightTabular(ths.find((h) => h.textContent?.trim() === '毛利'));
-    expectRightTabular(ths.find((h) => h.textContent?.trim() === '净现金流'));
+    const forecastGrid = await waitForGrid('三年损益测算');
+    const headers = Array.from(forecastGrid.querySelectorAll<HTMLElement>('[role="columnheader"]'));
+    expectGridHeaderRight(headers.find((h) => h.textContent?.trim() === '核心收入'));
+    expectGridHeaderRight(headers.find((h) => h.textContent?.trim() === '毛利'));
+    expectGridHeaderRight(headers.find((h) => h.textContent?.trim() === '净现金流'));
 
-    const firstRowTds = Array.from(table.querySelectorAll<HTMLTableCellElement>('tbody tr:first-child td'));
-    expectRightTabular(firstRowTds[firstRowTds.length - 3]);
-    expectRightTabular(firstRowTds[firstRowTds.length - 2]);
-    expectRightTabular(firstRowTds[firstRowTds.length - 1]);
+    const firstRow = forecastGrid.querySelector<HTMLElement>('[role="row"][row-id]');
+    expect(firstRow).toBeTruthy();
+    for (const colId of ['revenueK', 'grossProfitK', 'netCashflowK']) {
+      const cell = firstRow!.querySelector<HTMLElement>(`[role="gridcell"][col-id="${colId}"]`);
+      expectGridCellRight(cell);
+      expect(cell?.querySelector<HTMLElement>('span[style]')?.style.fontVariantNumeric).toBe('tabular-nums');
+    }
   });
 
   it('R21 ScheduleView: right-aligns weekly load columns and 峰值负载 header and cells', async () => {
