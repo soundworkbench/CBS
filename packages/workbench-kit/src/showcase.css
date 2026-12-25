@@ -2,6 +2,7 @@
 @import "./media-feed.css";
 @import "./blueprint/blueprint.css";
 @import "../lab/samples.css";
+@import "./showcase-annotations.css";
 
 /* The host provides the theme, controls and page layout. */
 .sw-showcase {
