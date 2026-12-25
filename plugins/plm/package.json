@@ -16,7 +16,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs && node scripts/build-modules.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node --max-old-space-size=6144 ../../node_modules/typescript/bin/tsc --noEmit --incremental --tsBuildInfoFile .typecheck.tsbuildinfo",
     "test": "node scripts/verify-suite.mjs && vitest run --maxWorkers=2",
     "pack:tgz": "node scripts/pack.mjs"
   },
