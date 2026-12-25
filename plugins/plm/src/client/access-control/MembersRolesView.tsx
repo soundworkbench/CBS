@@ -360,7 +360,7 @@ export const MembersRolesView: React.FC<MembersRolesViewProps> = ({
         </div>
       </div>
 
-      <div ref={tableWrapRef} aria-busy={loading} onClick={handleDelegatedRowClick} style={{ ...cardStyle, padding: 0 }}>
+      <div ref={tableWrapRef} aria-busy={loading} onClick={handleDelegatedRowClick}>
         <CollectionView<AccessMemberRecord>
           label="成员台账"
           manual

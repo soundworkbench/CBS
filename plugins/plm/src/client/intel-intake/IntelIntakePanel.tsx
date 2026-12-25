@@ -414,7 +414,7 @@ export function IntelIntakePanel({
         </div>
       )}
 
-      <div style={{ overflowX: 'auto', border: BORDER_SUBTLE, borderRadius: 8 }} onClick={handleDelegatedRowClick}>
+      <div onClick={handleDelegatedRowClick}>
         <IntelCellContext.Provider value={cellCtx}>
           <CollectionView<IntelSignalRecord>
             label="外部情报评分池"
