@@ -15,6 +15,7 @@ import { buildPlmDrawerPayload } from './PlmDrawerSync.js';
 import { fetchPlmVaultFileBlob } from './plmApi.js';
 import { triggerBlobDownload } from './vault/vaultShared.js';
 import { usePlmWorkspaceState, type PlmTabKey } from './usePlmWorkspaceState.js';
+import { PlmSapRectificationPanel } from './PlmSapRectificationPanel.js';
 import { deferPanel } from '../deferPanel';
 
 const OptimizationPanel = deferPanel(() => import('../plm-optimization').then(m => m.OptimizationPanel));
@@ -47,6 +48,7 @@ export const PLM_PARTS_GOVERNANCE_TAB_LABELS = {
   cleansing: '规格清洗',
   normalization: '归一优选',
   deadstock: '呆滞治理',
+  rectification: 'SAP 整改',
 } as const;
 
 export type PlmPartsTopTabKey = keyof typeof PLM_PARTS_TAB_LABELS;
@@ -147,6 +149,7 @@ export function PlmView({
   const activeTopTab: PlmPartsTopTabKey = selectorOpen ? 'selector' : partsTopTab;
   const activePartsMode = activeTopTab === 'governance' ? governanceSubTab : activeTopTab;
   const optimization = activePartsMode === 'normalization' || activePartsMode === 'deadstock';
+  const rectification = activePartsMode === 'rectification';
   const keepSelector = Boolean(partSapCode && partDetailOrigin === 'selector');
   const keepLedger = Boolean(partSapCode && partDetailOrigin === 'ledger');
   const contentRef = useRef<HTMLElement>(null);
@@ -474,8 +477,21 @@ export function PlmView({
 
         {ws.tab === 'parts' && !partSapCode && !selectorOpen && optimization &&
           <OptimizationPanel mode={activePartsMode as 'normalization' | 'deadstock'} client={apiClient} />}
+        {ws.tab === 'parts' && !partSapCode && !selectorOpen && rectification && (
+          <PlmSapRectificationPanel
+            apiClient={apiClient}
+            onOpenPartDetail={onOpenPartDetail ? openPartDetail : undefined}
+            onJumpToBom={(sapCode) => {
+              ws.setActiveDrawer(null);
+              onOpenDrawer(null, true);
+              ws.setTab('bom');
+              ws.handleSelectBom({ productId: sapCode, label: sapCode });
+            }}
+            onToast={onToast}
+          />
+        )}
         {ws.tab === 'bom' && !canViewBom && <div className="plm-empty">当前角色无权查看工程 BOM</div>}
-        {((ws.tab === 'bom' && canViewBom) || (ws.tab === 'parts' && !optimization && (keepLedger || (!partSapCode && !selectorOpen)))) && (
+        {((ws.tab === 'bom' && canViewBom) || (ws.tab === 'parts' && !optimization && !rectification && (keepLedger || (!partSapCode && !selectorOpen)))) && (
           <div ref={ledgerRef} hidden={keepLedger}>
             <PlmBomTree
               bomSummaries={ws.overview?.bomSummaries ?? []}
@@ -502,6 +518,13 @@ export function PlmView({
               onOpenBaselineFreeze={canWrite ? () => ws.setActiveDrawer({ kind: 'baseline', mode: 'freeze' }) : undefined}
               onOpenBaselineDiff={() => ws.setActiveDrawer({ kind: 'baseline', mode: 'diff' })}
               onOpenCadImport={() => ws.setActiveDrawer({ kind: 'cad_import' })}
+              onOpenSapRectification={() => {
+                ws.setActiveDrawer(null);
+                onOpenDrawer(null, true);
+                ws.setTab('parts');
+                setPartsTopTab('governance');
+                setGovernanceSubTab('rectification');
+              }}
               onProductTypeLabelsChange={handleProductTypeLabelsChange}
               onToast={onToast}
             />
