@@ -22,6 +22,74 @@ export function shellProviders() {
   const modules: Record<string, any> = {
     react: React, 'react-dom': ReactDOM, '@nocobase/client': { Plugin: class {} }, 'react-router-dom': {},
   };
+  const agProviders: Record<string, unknown> = {
+    'ag-grid-community': {
+      AllCommunityModule: {},
+      themeQuartz: { withParams: () => ({}) },
+    },
+    'ag-grid-react': {
+      AgGridReact: (props: {
+        rowData?: any[];
+        pinnedBottomRowData?: any[];
+        columnDefs?: any[];
+        getRowId?: (params: { data: any }) => string;
+        onGridReady?: (event: { api: any }) => void;
+      }) => {
+        const readyRef = React.useRef(false);
+        React.useEffect(() => {
+          if (!readyRef.current) {
+            readyRef.current = true;
+            props.onGridReady?.({
+              api: {
+                isDestroyed: () => false,
+                redrawRows() {},
+                forEachNode() {},
+                getSelectedRows: () => [],
+                getColumnState: () => [],
+              },
+            });
+          }
+        }, []);
+        const renderRows = (rows: any[], prefix: string) =>
+          rows.map((row, rowIndex) => {
+            const id = props.getRowId ? props.getRowId({ data: row }) : String(rowIndex);
+            return React.createElement(
+              'div',
+              { key: `${prefix}-${id}`, role: 'row', 'row-id': id, 'row-index': String(rowIndex) },
+              (props.columnDefs ?? []).map((col: any, colIndex: number) => {
+                const key = col.colId ?? col.field ?? String(colIndex);
+                const value = row?.[col.colId ?? col.field];
+                const content = col.cellRenderer
+                  ? col.cellRenderer({ data: row, value })
+                  : String(value ?? '');
+                return React.createElement('div', { key, 'data-col': key }, content);
+              }),
+            );
+          });
+        return React.createElement(
+          'div',
+          { 'data-testid': 'ag-grid-amd-stub' },
+          ...renderRows(props.rowData ?? [], 'row'),
+          ...(props.pinnedBottomRowData?.length ? renderRows(props.pinnedBottomRowData, 'pinned') : []),
+        );
+      },
+    },
+  };
+  const requirejs = (
+    ids: string[],
+    done: (...args: any[]) => void,
+    fail?: (error: unknown) => void,
+  ) => {
+    try {
+      done(...ids.map((id) => {
+        if (Object.hasOwn(agProviders, id)) return agProviders[id];
+        if (Object.hasOwn(modules, id)) return modules[id];
+        throw new Error(`Unknown AMD provider: ${id}`);
+      }));
+    } catch (error) {
+      fail?.(error);
+    }
+  };
   const define = Object.assign((id: string, deps: string[], factory: (...args: any[]) => any) => {
     modules[id] = factory(...deps.map(dep => modules[dep]));
   }, { amd: true });
@@ -43,7 +111,7 @@ export function shellProviders() {
     },
   }) : undefined;
   vm.runInNewContext(source, {
-    define, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, AbortController,
+    define, requirejs, require: requirejs, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, AbortController,
     ...(shellWindow ? { window: shellWindow, document, navigator, HTMLElement, Node, DocumentFragment, HTMLFormElement,
       Element, HTMLInputElement, Event, CustomEvent, MouseEvent, queueMicrotask, performance,
       getComputedStyle, MutationObserver, requestAnimationFrame, cancelAnimationFrame, ResizeObserver } : {}),
@@ -53,6 +121,9 @@ export function shellProviders() {
     'lucide-react': modules['lucide-react'],
     '@soundworkbench/workbench-kit/viewer': modules['@soundworkbench/workbench-kit/viewer'],
     '@soundworkbench/workbench-kit': modules['@soundworkbench/workbench-kit'],
+    ...(modules['@soundworkbench/workbench-kit/grid']
+      ? { '@soundworkbench/workbench-kit/grid': modules['@soundworkbench/workbench-kit/grid'] }
+      : {}),
     '@radix-ui/react-dialog': modules['@radix-ui/react-dialog'],
     '@radix-ui/react-select': modules['@radix-ui/react-select'],
     '@soundworkbench/workbench-kit/patterns': modules['@soundworkbench/workbench-kit/patterns'],
