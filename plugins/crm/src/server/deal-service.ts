@@ -281,6 +281,7 @@ export function createDealService(db: Database, read: ActorReader, deps: DealDep
 
   return {
     prepareConversion, settings, blockers,
+    query: { filters: FILTERS, scopeOf, whereDeals, starredSql, present },
 
     // Tells the lead page whether the conversion may be offered. Any doubt means no.
     async canConvert(actor: CrmActor) {
