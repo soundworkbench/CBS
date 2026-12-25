@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PlmBomEnrichedRow, PlmBomResponse, PlmPart } from '../src/shared/plm/index.js';
 import type { BomLinkedDocsEntry } from '../src/shared/product-workbench/types';
 import { PlmBomTree } from '../src/client/plm/PlmBomTree';
@@ -276,8 +276,15 @@ function makeV23BomResponse(): {
   };
 }
 
-describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (item:1200)', () => {
-  it('renders singleRow + stickyFirstColumn + outline numbers + column 2 SAP + attachedRows substitutes without A/B prefix', () => {
+describe('PlmBomTree v2.3 CollectionGridTree & CategoryTreeSidebar integration (item:1200)', () => {
+  const sortByRowIndex = <T extends HTMLElement>(els: Iterable<T>): T[] =>
+    Array.from(els).sort(
+      (a, b) =>
+        Number(a.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0) -
+        Number(b.closest<HTMLElement>('[row-index]')?.getAttribute('row-index') ?? 0),
+    );
+
+  it('renders stickyFirstColumn + outline numbers + column 2 SAP + attachedRows substitutes without A/B prefix', async () => {
     const { bomResponse, linkedDocsBySap } = makeV23BomResponse();
     const { container } = render(
       <PlmBomTree
@@ -295,27 +302,37 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
       />,
     );
 
-    const treeRoot = container.querySelector<HTMLElement>('[data-slot="hierarchy-tree-table"]')!;
-    expect(treeRoot.dataset.singleRow).toBe('true');
+    await waitFor(
+      () => expect(container.querySelector('[data-slot="collection-grid-tree"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-bom-row="9001-0001"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+
+    const treeRoot = container.querySelector<HTMLElement>('[data-slot="collection-grid-tree"]')!;
     expect(treeRoot.dataset.stickyFirstColumn).toBe('true');
 
     // No subtitle stacking in singleRow mode
     expect(treeRoot.querySelector('.sw-rc-tree-sub')).toBeNull();
 
     // Column 1 is frozen structure+name, Column 2 is independent SAP 料号
-    const headers = Array.from(treeRoot.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    const headers = Array.from(treeRoot.querySelectorAll('[role="columnheader"]')).map((th) =>
+      th.textContent?.trim(),
+    );
     expect(headers[0]).toBe('BOM 结构与物料');
     expect(headers[1]).toBe('SAP 料号');
 
-    // Outline numbers 0 / 1 / 1.1 / 1.2 / 2 / 2.1
-    const outlines = Array.from(treeRoot.querySelectorAll('[data-slot="tree-outline"]')).map((el) =>
-      el.textContent?.trim(),
-    );
+    // Outline numbers 0 / 1 / 1.1 / 1.2 / 2 / 2.1 (sorted by row-index ascending)
+    const outlines = sortByRowIndex(
+      treeRoot.querySelectorAll<HTMLElement>('[data-slot="tree-outline"]'),
+    ).map((el) => el.textContent?.trim());
     expect(outlines).toEqual(['0', '1', '1.1', '1.2', '2', '2.1']);
 
-    // Attached substitute rows rendered via standard HierarchyTreeTable attachedRows
-    const attachedBadges = Array.from(
-      treeRoot.querySelectorAll('[data-slot="tree-attached-badge"]'),
+    // Attached substitute rows rendered via standard CollectionGridTree attachedRows
+    const attachedBadges = sortByRowIndex(
+      treeRoot.querySelectorAll<HTMLElement>('[data-slot="tree-attached-badge"]'),
     ).map((el) => el.textContent?.trim());
     expect(attachedBadges).toEqual(['优先替代', '备选替代', '防爆禁替']);
     for (const badge of attachedBadges) {
@@ -326,13 +343,23 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
     const toggleBtn = container.querySelector<HTMLButtonElement>('[data-plm-sub-toggle="9005-0100"]')!;
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(toggleBtn);
-    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
-    expect(treeRoot.querySelectorAll('[data-slot="tree-attached-badge"]')).toHaveLength(1);
-    fireEvent.click(toggleBtn);
-    expect(treeRoot.querySelectorAll('[data-slot="tree-attached-badge"]')).toHaveLength(3);
+    await waitFor(
+      () => expect(treeRoot.querySelectorAll('[data-slot="tree-attached-badge"]')).toHaveLength(1),
+      { timeout: 5000 },
+    );
+    expect(
+      container
+        .querySelector<HTMLButtonElement>('[data-plm-sub-toggle="9005-0100"]')!
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-sub-toggle="9005-0100"]')!);
+    await waitFor(
+      () => expect(treeRoot.querySelectorAll('[data-slot="tree-attached-badge"]')).toHaveLength(3),
+      { timeout: 5000 },
+    );
   });
 
-  it('supports 3 viewModes (tree/single/rollup with cross-board qty sum), 4 columnPresets (incl. 电子 SMT), quickFilters with ancestors, and focusable breadcrumb', () => {
+  it('supports 3 viewModes (tree/single/rollup with cross-board qty sum), 4 columnPresets (incl. 电子 SMT), quickFilters with ancestors, and focusable breadcrumb', async () => {
     const { bomResponse, linkedDocsBySap } = makeV23BomResponse();
     const { container } = render(
       <PlmBomTree
@@ -350,6 +377,11 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
       />,
     );
 
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-bom-row="9001-0001"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+
     // 1. 4 columnPresets: 工程结构 / 电子 SMT / 图档合规 / 成本风险
     const presetButtons = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[data-slot="tree-column-presets"] button'),
@@ -357,17 +389,26 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
     expect(presetButtons).toEqual(['工程结构', '电子 SMT', '图档合规', '成本风险']);
 
     fireEvent.click(screen.getByRole('button', { name: '电子 SMT' }));
-    expect(container.querySelector('[data-plm-bom-refdes="9005-0100"]')?.textContent).toBe('C1,C2,C3,C4');
+    await waitFor(
+      () =>
+        expect(container.querySelector('[data-plm-bom-refdes="9005-0100"]')?.textContent).toBe(
+          'C1,C2,C3,C4',
+        ),
+      { timeout: 5000 },
+    );
     expect(container.querySelector('[data-plm-bom-mpn="9005-0100"]')?.textContent).toBe('GRM155R71H104KE14D');
     expect(container.querySelector('[data-plm-bom-brand="9005-0100"]')?.textContent).toBe('Murata');
     expect(container.querySelector('[data-plm-bom-pkg="9005-0100"]')?.textContent).toBe('0402 X7R');
 
     // Switch to 图档合规 & 成本风险
     fireEvent.click(screen.getByRole('button', { name: '图档合规' }));
-    expect(screen.getByText('待清洗')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('待清洗')).toBeTruthy(), { timeout: 5000 });
 
     fireEvent.click(screen.getByRole('button', { name: '成本风险' }));
-    expect(screen.getAllByText('多源受控').length).toBeGreaterThanOrEqual(1);
+    await waitFor(
+      () => expect(screen.getAllByText('多源受控').length).toBeGreaterThanOrEqual(1),
+      { timeout: 5000 },
+    );
 
     // Back to 工程结构
     fireEvent.click(screen.getByRole('button', { name: '工程结构' }));
@@ -380,15 +421,32 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
 
     // Single-level shows direct children of root (mainBoard + subBoard)
     fireEvent.click(screen.getByRole('button', { name: '单层' }));
-    expect(
-      Array.from(container.querySelectorAll<HTMLElement>('[data-plm-bom-row]')).map((el) => el.dataset.plmBomRow),
-    ).toEqual(['9003-1001', '9003-1002']);
+    await waitFor(
+      () =>
+        expect(
+          sortByRowIndex(container.querySelectorAll<HTMLElement>('[data-plm-bom-row]')).map(
+            (el) => el.dataset.plmBomRow,
+          ),
+        ).toEqual(['9003-1001', '9003-1002']),
+      { timeout: 5000 },
+    );
 
     // Rollup sums sharedCap qty across both boards (4 + 8 = 12) and shows merge toggle
     fireEvent.click(screen.getByRole('button', { name: '汇总' }));
-    const capRollupRow = container.querySelector('[data-plm-bom-row="9005-0100"]')!.closest('tr')!;
-    expect(capRollupRow.textContent).toContain('跨 2 处合并');
-    expect(capRollupRow.querySelector('.rd-ebom-qty-num')?.textContent).toBe('12');
+    await waitFor(
+      () => expect(container.querySelector('[data-slot="tree-rollup-toggle"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    const capRowId = container
+      .querySelector('[data-plm-bom-row="9005-0100"]')!
+      .closest<HTMLElement>('[role="row"]')!
+      .getAttribute('row-id')!;
+    const capRowParts = Array.from(
+      container.querySelectorAll<HTMLElement>('[role="row"]'),
+    ).filter((el) => el.getAttribute('row-id') === capRowId);
+    expect(capRowParts.map((r) => r.textContent).join(' ')).toContain('跨 2 处合并');
+    const capQtyEl = capRowParts.find((r) => r.querySelector('.rd-ebom-qty-num'))?.querySelector('.rd-ebom-qty-num');
+    expect(capQtyEl?.textContent).toBe('12');
 
     // Back to tree mode
     fireEvent.click(screen.getByRole('button', { name: '层级' }));
@@ -403,16 +461,20 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
       container.querySelectorAll<HTMLButtonElement>('[data-slot="tree-quick-filter"]'),
     ).find((b) => b.textContent?.includes('防爆禁替'))!;
     fireEvent.click(exFilterBtn);
-    const visibleAfterEx = Array.from(container.querySelectorAll<HTMLElement>('[data-plm-bom-row]')).map(
-      (el) => el.dataset.plmBomRow,
+    await waitFor(
+      () =>
+        expect(
+          sortByRowIndex(container.querySelectorAll<HTMLElement>('[data-plm-bom-row]')).map(
+            (el) => el.dataset.plmBomRow,
+          ),
+        ).toEqual(['9001-0001', '9003-1001', '9005-0200']),
+      { timeout: 5000 },
     );
-    // Ancestors (9001-0001 -> 9003-1001) preserved alongside hit (9005-0200)
-    expect(visibleAfterEx).toEqual(['9001-0001', '9003-1001', '9005-0200']);
     // Toggle off quickFilter
     fireEvent.click(exFilterBtn);
 
     // 4. Focusable subassembly breadcrumb
-    const focusMainBoardBtn = screen.getByRole('button', { name: '聚焦主控 PCBA 板' });
+    const focusMainBoardBtn = await screen.findByRole('button', { name: '聚焦主控 PCBA 板' });
     fireEvent.click(focusMainBoardBtn);
     const breadcrumb = container.querySelector('[data-slot="tree-focus-breadcrumb"]')!;
     expect(breadcrumb).toBeTruthy();
@@ -421,7 +483,7 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
     expect(container.querySelector('[data-slot="tree-focus-breadcrumb"]')).toBeNull();
   });
 
-  it('links row click to onSelectPartSap drawer when 3D split is off, and auto-collapses CategoryTreeSidebar + highlights 3D on row click when 3D split is on', () => {
+  it('links row click to onSelectPartSap drawer when 3D split is off, and auto-collapses CategoryTreeSidebar + highlights 3D on row click when 3D split is on', async () => {
     const { bomResponse, linkedDocsBySap } = makeV23BomResponse();
     const onSelectPartSap = vi.fn();
     const onSelectPart = vi.fn();
@@ -442,12 +504,16 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
       />,
     );
 
+    await waitFor(
+      () => expect(container.querySelector('[data-plm-bom-category-cell="9003-1001"]')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+
     const catalogPane = container.querySelector<HTMLElement>('[data-plm-bom-catalog="true"]')!;
     expect(catalogPane.dataset.collapsed).toBeUndefined();
 
     // 3D split OFF: clicking any BOM row opens right standard part detail drawer via onSelectPartSap
-    const mainBoardRow = container.querySelector('[data-plm-bom-row="9003-1001"]')!.closest('tr')!;
-    fireEvent.click(mainBoardRow.querySelector<HTMLElement>('[data-plm-bom-category-cell="9003-1001"]')!);
+    fireEvent.click(container.querySelector<HTMLElement>('[data-plm-bom-category-cell="9003-1001"]')!);
     expect(onSelectPartSap).toHaveBeenCalledWith('9003-1001', { hasSubBom: true });
     onSelectPartSap.mockClear();
 
@@ -458,13 +524,14 @@ describe('PlmBomTree v2.3 HierarchyTreeTable & CategoryTreeSidebar integration (
     expect(pane3d).toBeTruthy();
 
     // 3D split ON: clicking a BOM row highlights 3D instead of opening right drawer
-    const sensorRow = container.querySelector('[data-plm-bom-row="9005-0200"]')!.closest('tr')!;
-    fireEvent.click(sensorRow.querySelector<HTMLElement>('[data-plm-bom-category-cell="9005-0200"]')!);
+    fireEvent.click(container.querySelector<HTMLElement>('[data-plm-bom-category-cell="9005-0200"]')!);
     expect(onSelectPartSap).not.toHaveBeenCalled();
     expect(pane3d.getAttribute('data-plm-3d-highlight-sap')).toBe('9005-0200');
 
     // 3D split ON: clicking SAP 料号 opens right standard part detail drawer via onSelectPartSap
-    fireEvent.click(sensorRow.querySelector<HTMLButtonElement>('[data-plm-part-link="sap"]')!);
+    fireEvent.click(
+      container.querySelector<HTMLButtonElement>('[data-plm-bom-row="9005-0200"] [data-plm-part-link="sap"]')!,
+    );
     expect(onSelectPartSap).toHaveBeenCalledWith('9005-0200', { hasSubBom: false });
 
     // Closing 3D split restores left sidebar

@@ -689,11 +689,7 @@ export const PLM_UI_CSS = `
   }
 }
 
-/* SAP EBOM HierarchyTreeTable Extensions */
-.cry-rd-root .rd-ebom-tree .sw-rc-tree-tools {
-  padding: 8px 12px 0;
-  margin-block-end: 6px;
-}
+/* SAP EBOM Grid Tree Extensions */
 .cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon {
   width: 15px;
   height: 15px;
@@ -708,13 +704,6 @@ export const PLM_UI_CSS = `
 .cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--pcba { color: #0f766e; }
 .cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--electronic { color: #b45309; }
 .cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--mechanical { color: #64748b; }
-.cry-rd-root .rd-ebom-tree .rd-ebom-sap {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
 .cry-rd-root .rd-part-link {
   background: transparent;
   border: 0;
@@ -736,11 +725,6 @@ export const PLM_UI_CSS = `
 .cry-rd-root .rd-ebom-tree .rd-ebom-qty-num {
   font-weight: 500;
   color: var(--foreground);
-}
-.cry-rd-root .rd-ebom-tree .rd-ebom-qty-unit {
-  margin-left: 4px;
-  font-size: 11.5px;
-  color: var(--muted-foreground);
 }
 
 /* ==================== Unified Material Catalog (Context Bar) ==================== */

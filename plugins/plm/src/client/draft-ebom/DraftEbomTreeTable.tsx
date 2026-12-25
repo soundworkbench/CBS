@@ -410,14 +410,37 @@ export function DraftEbomTreeTable({
     }
   };
 
+  const handleDelegatedRowClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (
+      target.closest(
+        'button, a, input, select, textarea, label, [role="button"], [role="columnheader"], .ag-header, [data-slot="grid-tree-toolbar"]',
+      )
+    ) {
+      return;
+    }
+    const rowId = target.closest<HTMLElement>('[role="row"][row-id]')?.getAttribute('row-id');
+    if (!rowId) return;
+    if (flatNodes.some((node) => getRowInstanceId(node) === rowId)) {
+      setSelectedId(rowId);
+    }
+  };
+
   return (
-    <div data-draft-ebom-tree-container="true" style={{ padding: '8px 12px' }}>
+    <div
+      data-draft-ebom-tree-container="true"
+      style={{ padding: '8px 12px' }}
+      onClick={handleDelegatedRowClick}
+    >
       <CollectionView<DraftBomTreeNode>
         label="草稿 EBOM 树表"
         items={flatNodes}
         getItemId={getRowInstanceId}
         modes={['tree']}
         defaultDisplayMode="tree"
+        tableEngine="grid"
+        gridHeight="max(420px, calc(100vh - 320px))"
         density="compact"
         searchable
         searchPlaceholder="搜索料号或名称"
@@ -439,6 +462,7 @@ export function DraftEbomTreeTable({
           nodes: hierarchyNodes,
           columns,
           density: 'compact',
+          stickyFirstColumn: true,
           showCounts: true,
           showModeToggle: true,
           defaultExpandedLevel: Infinity,
