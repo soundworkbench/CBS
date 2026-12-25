@@ -7,7 +7,7 @@ import { thumbnails } from './instruments'
 import type { CollectionRouteView } from './navigation'
 import {
   CollectionView, FieldDiffList, InlineStatusSelect, PropertyGrid, RelatedRecordsSection, RelativeAgeIndicator,
-  type CollectionColumnOption, type CollectionDisplayMode, type CollectionFilterDef, type CollectionSortOption,
+  type CollectionCellValueChange, type CollectionColumnOption, type CollectionDisplayMode, type CollectionSortOption,
   type CollectionViewPreset, type GanttDependency, type GanttItem, type HierarchyTreeColumn, type HierarchyTreeNode,
 } from '../src/records'
 import { CommentThread, MentionComposer, type CommentItem } from '../src/collaboration-primitives'
@@ -193,17 +193,6 @@ const views: CollectionViewPreset<Project>[] = [
   { id: 'risk', label: '逾期与风险', matches: item => overdue(item) || item.status === '已暂停' },
 ]
 
-const filters: CollectionFilterDef<Project>[] = [
-  { key: 'status', label: '状态', options: statusOptions.map(({ value, label }) => ({ value, label })) },
-  { key: 'owner', label: '负责人', searchable: true },
-  { key: 'team', label: '分组' },
-  { key: 'due', label: '到期情况', options: ['已逾期', '7 天内到期', '7 天后到期'].map(value => ({ value, label: value })),
-    getValue: item => item.status === '已完成' ? null
-      : overdue(item) ? '已逾期' : daysLeft(item) <= 7 ? '7 天内到期' : '7 天后到期' },
-  { key: 'milestone', label: '里程碑' },
-  { key: 'date', label: '计划日期', type: 'date', getValue: item => `2026-${item.due}` },
-]
-
 const sortOptions: CollectionSortOption<Project>[] = [
   { key: 'due', label: '计划日期' },
   { key: 'budget', label: '预算' },
@@ -213,9 +202,6 @@ const sortOptions: CollectionSortOption<Project>[] = [
 
 const layouts = [{ key: 'ledger', label: '常规台账' }, { key: 'catalog', label: '带左侧目录' }] as const
 type LayoutKey = typeof layouts[number]['key']
-
-const engines = [{ key: 'native', label: '原生表格' }, { key: 'grid', label: 'AG Grid' }] as const
-type EngineKey = typeof engines[number]['key']
 
 const routeViewToMode = (view: CollectionRouteView): CollectionDisplayMode =>
   view === 'card' ? 'cards' : view === 'tree' || view === 'board' || view === 'gantt' ? view : 'list'
@@ -267,20 +253,14 @@ export function CollectionSample() {
 
   const urlLayout: LayoutKey = routeView === 'catalog' ? 'catalog' : 'ledger'
   const urlMode: CollectionDisplayMode = routeViewToMode(routeView)
-  const urlEngine: EngineKey = getParam('engine') === 'grid' ? 'grid' : 'native'
 
   const [layout, setLayout] = React.useState<LayoutKey>(urlLayout)
   const [displayMode, setDisplayMode] = React.useState<CollectionDisplayMode>(urlMode)
-  const [tableEngine, setTableEngine] = React.useState<EngineKey>(urlEngine)
 
   React.useEffect(() => {
     setLayout(urlLayout)
     if (urlLayout === 'ledger') setDisplayMode(urlMode)
   }, [urlLayout, urlMode])
-
-  React.useEffect(() => {
-    setTableEngine(urlEngine)
-  }, [urlEngine])
 
   const [records, setRecords] = React.useState(scene === 'normal' || scene === 'draft' ? projects : [])
   const [following, setFollowing] = React.useState(new Set<string>())
@@ -312,21 +292,71 @@ export function CollectionSample() {
     setFollowing(next)
   }
 
+  function handleCellValueChanged({ itemId, columnKey, newValue }: CollectionCellValueChange<Project>) {
+    setRecords(current => current.map(record => {
+      if (record.code !== itemId) return record
+      if (columnKey === 'status' && typeof newValue === 'string' && newValue in tones) {
+        const nextStatus = newValue as Project['status']
+        return {
+          ...record,
+          status: nextStatus,
+          daysInStatus: undefined,
+          progress: nextStatus === '已完成' ? 100 : record.progress,
+        }
+      }
+      if (columnKey === 'budget' && typeof newValue === 'number' && Number.isFinite(newValue) && newValue >= 0) {
+        return { ...record, budget: newValue }
+      }
+      if (columnKey === 'target' && typeof newValue === 'string' && newValue.trim()) {
+        return {
+          ...record,
+          previous: { ...record.previous, target: record.target },
+          target: newValue.trim(),
+        }
+      }
+      return record
+    }))
+  }
+
   const columns: CollectionColumnOption<Project>[] = [
-    { key: 'title', label: '项目名称', primary: true, render: item => <>
+    { key: 'title', label: '项目名称', primary: true, pinned: 'left', filter: 'text', render: item => <>
       {item.title}
       {following.has(item.code) && <Star className="lab-star" size={14} role="img" aria-label="已关注" />}
     </> },
-    { key: 'code', label: '编号', render: item => <CellCode>{item.code}</CellCode> },
-    { key: 'status', label: '状态', render: item =>
-      <InlineStatusSelect label={`修改${item.title}状态`} options={statusOptions} value={item.status}
-        onValueChange={status => updateStatus(item.code, status)} /> },
-    { key: 'owner', label: '负责人' },
-    { key: 'team', label: '分组' },
-    { key: 'milestone', label: '里程碑', defaultHidden: true },
-    { key: 'target', label: '关键指标' },
-    { key: 'budget', label: '预算（万元）', align: 'right', render: item => amount(item.budget) },
-    { key: 'due', label: '计划日期', render: item => <Schedule item={item} /> },
+    { key: 'code', label: '编号', filter: 'text', render: item => <CellCode>{item.code}</CellCode> },
+    {
+      key: 'status',
+      label: '状态',
+      filter: 'text',
+      editable: true,
+      editor: 'select',
+      editorOptions: statusOptions.map(option => option.value),
+      render: item =>
+        <InlineStatusSelect label={`修改${item.title}状态`} options={statusOptions} value={item.status}
+          onValueChange={status => updateStatus(item.code, status)} />,
+    },
+    { key: 'owner', label: '负责人', filter: 'text' },
+    { key: 'team', label: '分组', filter: 'text' },
+    { key: 'milestone', label: '里程碑', defaultHidden: true, filter: 'text' },
+    { key: 'target', label: '关键指标', filter: 'text', editable: true, editor: 'text' },
+    {
+      key: 'budget',
+      label: '预算（万元）',
+      align: 'right',
+      filter: 'number',
+      editable: true,
+      editor: 'number',
+      summary: 'sum',
+      summaryFormat: value => amount(value),
+      render: item => amount(item.budget),
+    },
+    {
+      key: 'due',
+      label: '计划日期',
+      filter: 'date',
+      filterValue: item => `2026-${item.due}`,
+      render: item => <Schedule item={item} />,
+    },
   ]
 
   const treeColumns: HierarchyTreeColumn<Project>[] = [
@@ -377,16 +407,13 @@ export function CollectionSample() {
             setParam('record', null)
           }
         }} />
-        {layout === 'ledger' && <Choice label="表格引擎" items={engines} value={tableEngine} onChange={next => {
-          setTableEngine(next)
-          setParam('engine', next === 'grid' ? 'grid' : null)
-        }} />}
       </div>} />
     {layout === 'catalog' ? <CatalogSample embedded /> : <CollectionView<Project> className="lab-ledger" label="项目" items={records} getItemId={item => item.code}
-      tableEngine={tableEngine}
       loading={scene === 'loading'} loadingMessage="正在读取项目…"
       error={scene === 'error' && '项目读取失败，请重试。'} onRetry={retry}
-      views={views} filters={filters} sortOptions={sortOptions} columns={columns}
+      views={views} sortOptions={sortOptions} columns={columns}
+      summaryRow={{ label: '合计' }}
+      onCellValueChanged={handleCellValueChanged}
       searchPlaceholder="搜索编号、名称或负责人…"
       getSearchText={item => [item.code, item.title, item.owner, item.team, item.milestone].join(' ')}
       modes={['list', 'cards', 'tree', 'board', 'gantt']}
