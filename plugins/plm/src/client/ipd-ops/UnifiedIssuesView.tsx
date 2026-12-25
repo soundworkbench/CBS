@@ -602,6 +602,7 @@ export function UnifiedIssuesView({
         tableEngine="grid"
         density="compact"
         gridHeight="max(460px, calc(100vh - 290px))"
+        exportable={{ fileName: complaints ? '客户投诉台账.csv' : '问题缺陷台账.csv' }}
         items={tableItems}
         totalCount={total}
         getItemId={(issue) => String(issue.id)}

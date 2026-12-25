@@ -856,7 +856,7 @@ describe('TimesheetView', () => {
     expect(container.querySelectorAll('form .rd-timesheet-grid > *')).toHaveLength(9);
     expect(onFetchTimesheets).toHaveBeenCalledWith({ submittedByUserId: 'user-hw-01' });
     expect(onFetchSummary).toHaveBeenCalledTimes(1);
-    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
+    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-cv-toolbar input[type="search"]')!;
     act(() => setNativeValue(search, '固件通信'));
     expect(container.querySelector('[data-timesheet-row="101"]')).toBeNull();
     expect(container.querySelector('[data-timesheet-row="102"]')).not.toBeNull();
@@ -910,7 +910,7 @@ describe('TimesheetView', () => {
       <TimesheetView currentUserId="user-hw-01" onFetchTimesheets={onFetchTimesheets} onFetchSummary={onFetchSummary} />,
     ));
     expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(2);
-    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-table-toolbar input[type="search"]')!;
+    const search = container.querySelector<HTMLInputElement>('.rd-timesheet .sw-cv-toolbar input[type="search"]')!;
     act(() => setNativeValue(search, '固件通信'));
     expect(container.querySelectorAll('[data-timesheet-row]')).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: '月度汇总' })); });

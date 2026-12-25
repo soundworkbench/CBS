@@ -1,12 +1,12 @@
 import {
   Checkbox,
   StatusPill,
-  WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   CollectionView,
   type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import { injectPlmUiStyles } from '../plm/plm-ui.theme';
@@ -413,6 +413,34 @@ export function CbbShelfView({
 
   const unanchoredHint = '纯规划资产尚未绑定 SAP 物料，暂不支持回标';
 
+  const collectionFilters = useMemo<readonly CollectionFilterDef<CbbShelfItem>[]>(
+    () => [
+      {
+        key: 'category',
+        label: 'CBB 分类',
+        pinned: true,
+        options: categoryFilterOptions,
+      },
+    ],
+    [categoryFilterOptions],
+  );
+
+  const collectionFilterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (filterKey !== 'ALL') next.category = [filterKey];
+    return next;
+  }, [filterKey]);
+
+  const handleCollectionFiltersChange = useCallback((next: CollectionFilterValues) => {
+    const selected = next.category ?? [];
+    setFilterKey((selected[selected.length - 1] ?? 'ALL') as CbbFilterKey);
+  }, []);
+
+  const handleClearAllFilters = useCallback(() => {
+    setFilterKey('ALL');
+    setQuery('');
+  }, []);
+
   const columns = useMemo<readonly CollectionColumnOption<CbbShelfItem>[]>(
     () => [
       {
@@ -452,6 +480,8 @@ export function CbbShelfView({
         pinned: 'left',
         width: 176,
         minWidth: 144,
+        filter: 'text',
+        filterValueGetter: (item) => [item.sapCode, item.planningCbbId].filter(Boolean).join(' '),
         render: (item) => (
           <div style={{ minWidth: 0 }}>
             {item.sapCode ? (
@@ -494,6 +524,8 @@ export function CbbShelfView({
         label: '模块名称',
         width: 260,
         minWidth: 180,
+        filter: 'text',
+        filterValueGetter: (item) => item.name,
         render: (item) => (
           <div style={{ minWidth: 0 }}>
             <div
@@ -535,6 +567,8 @@ export function CbbShelfView({
         label: '分类',
         width: 148,
         minWidth: 120,
+        filter: 'text',
+        filterValueGetter: (item) => cleanCbbCategoryLabel(item.categoryLabel),
         render: (item) => (
           <span className="rd-col-nowrap">
             {cleanCbbCategoryLabel(item.categoryLabel) === '—' ? (
@@ -550,6 +584,8 @@ export function CbbShelfView({
         label: '来源',
         width: 136,
         minWidth: 108,
+        filter: 'text',
+        filterValueGetter: (item) => item.dataSource || '',
         render: (item) => (
           <span className="rd-col-nowrap" style={{ color: 'var(--muted-foreground)' }}>
             {item.dataSource || '—'}
@@ -562,6 +598,8 @@ export function CbbShelfView({
         align: 'right',
         width: 112,
         minWidth: 96,
+        filter: 'number',
+        filterValueGetter: (item) => item.distinctFinishedCount,
         render: (item) => (
           <strong
             className="plm-qty"
@@ -577,6 +615,8 @@ export function CbbShelfView({
         align: 'right',
         width: 112,
         minWidth: 96,
+        filter: 'number',
+        filterValueGetter: (item) => item.distinctBomCount,
         render: (item) => (
           <span
             className="plm-qty"
@@ -591,6 +631,8 @@ export function CbbShelfView({
         label: '优选状态',
         width: 116,
         minWidth: 96,
+        filter: 'text',
+        filterValueGetter: (item) => item.preferredStatus,
         render: (item) => (
           <span className="rd-col-nowrap">
             <StatusPill tone={preferredStatusTone(item.preferredStatus)}>
@@ -683,58 +725,6 @@ export function CbbShelfView({
       </section>
 
       <section className="cs-enter min-w-0" data-cbb-panel="true">
-        <WorkbenchDataTableToolbar
-          search={{
-            id: 'cbbSearch',
-            placeholder: '搜索 SAP 料号、模块名或适用成品…',
-            'aria-label': '搜索 CBB 货架',
-            value: query,
-            onChange: (e) => setQuery(e.target.value),
-          }}
-          filters={
-            <>
-              <WorkbenchFacetedFilter
-                title="CBB 分类"
-                options={categoryFilterOptions}
-                value={filterKey === 'ALL' ? [] : [filterKey]}
-                onChange={(next) =>
-                  setFilterKey((next[next.length - 1] ?? 'ALL') as CbbFilterKey)
-                }
-              />
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: 13,
-                  color: 'var(--muted-foreground)',
-                  cursor: taggableFilteredItems.length > 0 ? 'pointer' : 'not-allowed',
-                  userSelect: 'none',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <Checkbox
-                  aria-label="全选当前筛选 CBB 物料"
-                  data-cbb-select-all="true"
-                  checked={allFilteredChecked}
-                  disabled={taggableFilteredItems.length === 0}
-                  onCheckedChange={toggleCheckAllFiltered}
-                />
-                <span>全选可回标 ({taggableFilteredItems.length})</span>
-              </label>
-            </>
-          }
-          actions={embedded ? headerActions : undefined}
-          onReset={
-            filterKey !== 'ALL' || query.trim()
-              ? () => {
-                  setFilterKey('ALL');
-                  setQuery('');
-                }
-              : undefined
-          }
-        />
-
         <div data-cbb-table="true" onClick={handleDelegatedRowClick}>
           <CollectionView<CbbShelfItem>
             label="CBB 复用货架"
@@ -747,7 +737,41 @@ export function CbbShelfView({
             defaultDisplayMode="list"
             tableEngine="grid"
             density="compact"
-            searchable={false}
+            exportable={{ fileName: 'CBB复用货架.csv' }}
+            searchable
+            searchPlaceholder="搜索 SAP 料号、模块名或适用成品…"
+            search={query}
+            onSearchChange={setQuery}
+            filters={collectionFilters}
+            filterValues={collectionFilterValues}
+            onFilterValuesChange={handleCollectionFiltersChange}
+            onClearAllFilters={handleClearAllFilters}
+            actions={
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 13,
+                    color: 'var(--muted-foreground)',
+                    cursor: taggableFilteredItems.length > 0 ? 'pointer' : 'not-allowed',
+                    userSelect: 'none',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <Checkbox
+                    aria-label="全选当前筛选 CBB 物料"
+                    data-cbb-select-all="true"
+                    checked={allFilteredChecked}
+                    disabled={taggableFilteredItems.length === 0}
+                    onCheckedChange={toggleCheckAllFiltered}
+                  />
+                  <span>全选可回标 ({taggableFilteredItems.length})</span>
+                </label>
+                {embedded ? headerActions : null}
+              </div>
+            }
             activeId={selectedId}
             loading={loading && !data}
             loadingMessage="正在穿透计算 SAP BOM 硬件复用模组…"

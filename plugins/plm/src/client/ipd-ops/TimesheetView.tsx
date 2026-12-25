@@ -12,10 +12,10 @@ import { errorText, canceled } from '../api/feedback';
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
   CollectionView, type CollectionCellValueChangeEvent, type CollectionColumnOption,
+  type CollectionFilterDef, type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import {
-  Alert, EmptyState, WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter, WorkbenchTabs,
+  Alert, EmptyState, WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { TimesheetHeading } from '../components/WorkbenchPage';
 import { useDraft } from '../hooks/useDraft';
@@ -489,17 +489,39 @@ function UserTimesheet({
   }, [allItems, workTypeFilter, projectFilter, query]);
 
   const filterKey = JSON.stringify({ query, workTypeFilter, projectFilter });
-  const hasActiveFilters = Boolean(query.trim() || workTypeFilter.length || projectFilter.length);
-  const resetFilters = () => {
-    setQuery('');
-    setWorkTypeFilter([]);
-    setProjectFilter([]);
-  };
+  const resetFilters = useCallback(() => { setQuery(''); setWorkTypeFilter([]); setProjectFilter([]); }, []);
   const { offset: pageOffset, pagination } = useListPage(filteredItems, '工时明细分页', filterKey, 10);
-  const pagedRows = useMemo(
-    () => filteredItems.slice(pageOffset, pageOffset + 10),
-    [filteredItems, pageOffset],
-  );
+  const pagedRows = useMemo(() => filteredItems.slice(pageOffset, pageOffset + 10), [filteredItems, pageOffset]);
+
+  const collectionFilters = useMemo<readonly CollectionFilterDef<IpdTimesheetRecord>[]>(() => {
+    const defs: CollectionFilterDef<IpdTimesheetRecord>[] = [{
+      key: 'workType', label: '工作类型', pinned: true,
+      options: IPD_TIMESHEET_WORK_TYPES.map((type) => ({
+        value: type, label: IPD_TIMESHEET_WORK_TYPE_LABELS[type],
+        count: allItems.filter((item) => item.workType === type).length,
+      })),
+    }];
+    if (!fixedProjectId && derivedProjects.length > 0) {
+      defs.push({
+        key: 'project', label: '项目', pinned: true, searchable: true,
+        options: derivedProjects.map((p) => ({
+          value: p.projectId, label: p.projectName,
+          count: allItems.filter((item) => item.projectId === p.projectId).length,
+        })),
+      });
+    }
+    return defs;
+  }, [allItems, derivedProjects, fixedProjectId]);
+
+  const collectionFilterValues = useMemo<CollectionFilterValues>(() => ({
+    ...(workTypeFilter.length ? { workType: workTypeFilter } : {}),
+    ...(projectFilter.length ? { project: projectFilter } : {}),
+  }), [workTypeFilter, projectFilter]);
+
+  const handleCollectionFiltersChange = useCallback((next: CollectionFilterValues) => {
+    setWorkTypeFilter([...(next.workType ?? [])]);
+    setProjectFilter([...(next.project ?? [])]);
+  }, []);
 
   const handleRowSaved = useCallback((saved: IpdTimesheetRecord) => {
     setListData((prev) => (prev ? summarizeTimesheetItems(prev.items.map((item) => (item.id === saved.id ? { ...item, ...saved } : item))) : prev));
@@ -547,14 +569,14 @@ function UserTimesheet({
   }, [handleRowSaved, onUpdateTimesheet, readOnly]);
 
   const columns = useMemo<readonly CollectionColumnOption<IpdTimesheetRecord>[]>(() => [
-    { key: 'entryDate', label: '日期', primary: true, pinned: 'left', width: 112, render: (row) => <span data-timesheet-row={row.id}>{row.entryDate}</span> },
-    { key: 'projectId', label: '所属项目', minWidth: 160, render: (row) => formatProjectDisplayName(row.projectId, row.projectName) },
-    { key: 'department', label: '部门', minWidth: 110, render: (row) => row.department || '—' },
-    { key: 'workType', label: '工作类型', width: 100, render: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType] ?? row.workType },
-    { key: 'category', label: '费用类别', width: 96, render: (row) => IPD_TIMESHEET_CATEGORY_LABELS[row.category] ?? row.category },
-    { key: 'hours', label: '实际工时', align: 'right', width: 96, editable: (row) => canEditCell(row, 'hours'), editor: 'number', render: (row) => `${row.hours} h` },
-    { key: 'onsiteType', label: '驻场状态', width: 100, render: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] ?? row.onsiteType },
-    { key: 'summary', label: '工作摘要', minWidth: 200, editable: (row) => canEditCell(row, 'summary'), editor: 'text', render: (row) => row.summary },
+    { key: 'entryDate', label: '日期', primary: true, pinned: 'left', width: 112, filter: 'date', filterValueGetter: (row) => row.entryDate, render: (row) => <span data-timesheet-row={row.id}>{row.entryDate}</span> },
+    { key: 'projectId', label: '所属项目', minWidth: 160, filter: 'text', filterValueGetter: (row) => formatProjectDisplayName(row.projectId, row.projectName), render: (row) => formatProjectDisplayName(row.projectId, row.projectName) },
+    { key: 'department', label: '部门', minWidth: 110, filter: 'text', filterValueGetter: (row) => row.department || '', render: (row) => row.department || '—' },
+    { key: 'workType', label: '工作类型', width: 100, filter: 'text', filterValueGetter: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType] ?? row.workType, render: (row) => IPD_TIMESHEET_WORK_TYPE_LABELS[row.workType] ?? row.workType },
+    { key: 'category', label: '费用类别', width: 96, filter: 'text', filterValueGetter: (row) => IPD_TIMESHEET_CATEGORY_LABELS[row.category] ?? row.category, render: (row) => IPD_TIMESHEET_CATEGORY_LABELS[row.category] ?? row.category },
+    { key: 'hours', label: '实际工时', align: 'right', width: 96, filter: 'number', editable: (row) => canEditCell(row, 'hours'), editor: 'number', render: (row) => `${row.hours} h` },
+    { key: 'onsiteType', label: '驻场状态', width: 100, filter: 'text', filterValueGetter: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] ?? row.onsiteType, render: (row) => IPD_TIMESHEET_ONSITE_LABELS[row.onsiteType] ?? row.onsiteType },
+    { key: 'summary', label: '工作摘要', minWidth: 200, filter: 'text', editable: (row) => canEditCell(row, 'summary'), editor: 'text', render: (row) => row.summary },
     {
       key: 'actions', label: readOnly ? '状态' : '操作', align: 'right', pinned: 'right', width: 84,
       render: (entry) => {
@@ -744,41 +766,20 @@ function UserTimesheet({
                 </div>}
               />
             ) : (
-              <>
-                <WorkbenchDataTableToolbar
-                  search={{ 'aria-label': '搜索工时记录', placeholder: '搜索项目、任务、部门或摘要…', value: query, onChange: (e) => setQuery(e.target.value) }}
-                  filters={<>
-                    <WorkbenchFacetedFilter title="工作类型" value={workTypeFilter} onChange={setWorkTypeFilter}
-                      options={IPD_TIMESHEET_WORK_TYPES.map((type) => ({ value: type, label: IPD_TIMESHEET_WORK_TYPE_LABELS[type], count: allItems.filter((item) => item.workType === type).length }))} />
-                    {!fixedProjectId && derivedProjects.length > 0 && (
-                      <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
-                        options={derivedProjects.map((p) => ({ value: p.projectId, label: p.projectName, count: allItems.filter((item) => item.projectId === p.projectId).length }))} />
-                    )}
-                  </>}
-                  hasActiveFilters={hasActiveFilters}
-                  onReset={resetFilters}
+              <div className="rd-ledger-table-wrap">
+                <CollectionView<IpdTimesheetRecord>
+                  label="近期工时填报明细" manual items={pagedRows} getItemId={getTimesheetRowId}
+                  totalCount={filteredItems.length} columns={columns} modes={LIST_ONLY_MODES}
+                  defaultDisplayMode="list" tableEngine="grid" density="compact"
+                  exportable={{ fileName: '研发工时明细.csv' }}
+                  searchable searchPlaceholder="搜索项目、任务、部门或摘要…" search={query} onSearchChange={setQuery}
+                  filters={collectionFilters} filterValues={collectionFilterValues}
+                  onFilterValuesChange={handleCollectionFiltersChange} onClearAllFilters={resetFilters}
+                  loading={loading && !listData} loadingMessage="加载工时明细…" emptyTitle="没有匹配的工时记录"
+                  onCellValueChanged={handleCellValueChanged}
+                  footer={<LedgerFooter summary={`共 ${filteredItems.length} 条记录 · 合计 ${totalFilteredHours} h`} pagination={pagination} />}
                 />
-                <div className="rd-ledger-table-wrap">
-                  <CollectionView<IpdTimesheetRecord>
-                    label="近期工时填报明细"
-                    manual
-                    items={pagedRows}
-                    getItemId={getTimesheetRowId}
-                    totalCount={filteredItems.length}
-                    columns={columns}
-                    modes={LIST_ONLY_MODES}
-                    defaultDisplayMode="list"
-                    tableEngine="grid"
-                    density="compact"
-                    searchable={false}
-                    loading={loading && !listData}
-                    loadingMessage="加载工时明细…"
-                    emptyTitle="没有匹配的工时记录"
-                    onCellValueChanged={handleCellValueChanged}
-                  />
-                </div>
-                <LedgerFooter summary={`共 ${filteredItems.length} 条记录 · 合计 ${totalFilteredHours} h`} pagination={pagination} />
-              </>
+              </div>
             )}
           </div>
         </div>

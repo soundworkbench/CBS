@@ -392,8 +392,8 @@ export function TasksWbsView({
   }, []);
 
   const collectionColumns = useMemo(
-    () => buildTaskCollectionColumns(columns.columns, readOnly),
-    [columns.columns, readOnly],
+    () => buildTaskCollectionColumns(columns.columns, readOnly, { projectNames, typeLabelMap }),
+    [columns.columns, projectNames, readOnly, typeLabelMap],
   );
 
   const visibleColumnKeys = useMemo(
@@ -513,6 +513,7 @@ export function TasksWbsView({
         tableEngine="grid"
         density={density}
         gridHeight="max(460px, calc(100vh - 290px))"
+        exportable={{ fileName: '研发任务WBS.csv' }}
         items={filteredFlat}
         totalCount={matchedCount}
         getItemId={(task) => String(task.id)}
