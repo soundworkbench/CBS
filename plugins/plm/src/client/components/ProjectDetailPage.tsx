@@ -38,6 +38,7 @@ import type { PlmTabKey } from '../plm/PlmView';
 import type { WorkbenchCurrentUser } from './useWorkbenchRouter';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import { ProjectDetailNodeSheet } from './ProjectDetailNodeSheet';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 
 export interface ProjectDetailPageProps {
   projectId: string;
@@ -86,6 +87,7 @@ export async function preloadProjectDetailTab(tab?: string): Promise<void> {
 }
 
 function ProjectDetail(props: ProjectDetailPageProps) {
+  const { capabilities } = useWorkbenchCapabilities();
   const model = useProjectDetail(props);
   const {
     project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer,
@@ -614,8 +616,9 @@ function ProjectDetail(props: ProjectDetailPageProps) {
             await loadProjectDetailData(undefined, true);
             await onDataChanged?.();
           }}
+          canDeleteProject={capabilities.canDeleteProject}
           onDeleted={
-            viewer?.roles.some((r) => ['root', 'admin', 'rd_admin'].includes(r))
+            capabilities.canDeleteProject
               ? async () => {
                   setEditDrawerOpen(false);
                   invalidateSwr('project:');
@@ -624,7 +627,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
                   onBack();
                   if (apiClient) await refreshSnapshot(viewer, apiClient, true).catch(() => undefined);
                   await onDataChanged?.();
-                  onToast?.('项目已删除');
+                  onToast?.('项目已移入回收站');
                 }
               : undefined
           }

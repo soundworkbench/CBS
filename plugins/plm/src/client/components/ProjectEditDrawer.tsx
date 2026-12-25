@@ -1,4 +1,5 @@
 import { DeleteProject } from './DeleteProject';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { projectLineNames } from '../../shared/product-lines';
 import { useDictionary, usePlatformLines } from '../admin-config/runtime';
 import React, { useEffect, useId, useMemo, useState } from 'react';
@@ -39,6 +40,7 @@ export function ProjectEditDrawer({
   onClose,
   onReloadLatest,
   onSaved, onDeleted,
+  canDeleteProject,
 }: {
   open: boolean;
   project: RdProject;
@@ -49,7 +51,10 @@ export function ProjectEditDrawer({
   onReloadLatest: () => Promise<void>;
   onDeleted?: () => Promise<void>;
   onSaved: () => Promise<void>;
+  canDeleteProject?: boolean;
 }) {
+  const { capabilities } = useWorkbenchCapabilities();
+  const allowDelete = canDeleteProject ?? capabilities.canDeleteProject;
   const isNative = project.source === 'native';
   const currentLockVersion =
     project.lockVersion ?? roadmapItem?.lockVersion ?? ipdDetail?.project.lockVersion ?? 1;
@@ -250,12 +255,13 @@ export function ProjectEditDrawer({
           data-project-edit-footer="true"
           style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, width: '100%' }}
         >
-          {open && isNative && onDeleted && (
+          {open && allowDelete && onDeleted && (
             <DeleteProject
               key={project.id}
               projectId={project.id}
               name={project.n}
               lockVersion={currentLockVersion}
+              source={project.source}
               disabled={saving}
               onDeleted={onDeleted}
             />
