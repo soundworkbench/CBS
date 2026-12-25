@@ -99,6 +99,7 @@ import { DEAL_STAGE_LABELS, formatDealMoney } from '../deal-helpers';
 import { formatDateTime, formatProductLineLabel, formatShortDate, type PillTone } from '../lead-helpers';
 import { ReturnToPoolDialog } from './ReturnToPoolDialog';
 import { AccountContactsSection } from './AccountContactsSection';
+import { AccountGovernancePanel } from '../modules/account-governance';
 
 const DAY_MS = 86_400_000;
 const ACCOUNT_DETAIL_PATH_RE = /(\/crm\/accounts)\/([1-9]\d{0,18})\/?$/;
@@ -1981,6 +1982,7 @@ export function AccountFullDetailPanel({
                 onMutated();
               }}
             />
+            <AccountGovernancePanel accountId={account.id} accountName={account.name} detail={detail} readOnly={effectiveReadOnly} canMerge={!writeDisabled && canApprove} onMutated={() => { setReloadTick(n => n + 1); onMutated(); }} />
           </div>
         }
       />
