@@ -1,7 +1,7 @@
 import * as React from 'react'
 import type {
+  CellEditRequestEvent,
   CellKeyDownEvent,
-  CellValueChangedEvent,
   ColDef,
   ColumnResizedEvent,
   FilterChangedEvent,
@@ -721,7 +721,6 @@ export function CollectionGridList<T>({
             ...(column.cellEditor === 'select'
               ? { cellEditorParams: { values: [...(column.cellEditorOptions ?? [])] } }
               : {}),
-            valueSetter: params => params.newValue !== params.oldValue,
           }
         : {}),
       cellRenderer: (params: { data?: T; node?: { rowPinned?: string | null } }) => {
@@ -888,15 +887,18 @@ export function CollectionGridList<T>({
     onActiveFiltersChangeRef.current(summarizeGridFilterModel(model, columnsRef.current))
   }, [])
 
-  const handleCellValueChanged = React.useCallback((event: CellValueChangedEvent<T>) => {
+  const handleCellEditRequest = React.useCallback((event: CellEditRequestEvent<T>) => {
     if (event.data == null || event.node?.rowPinned) return
     const colId = event.colDef?.colId ?? event.column?.getColId?.()
     if (!colId) return
     const column = columnsRef.current.find(entry => entry.key === colId)
     let nextValue: unknown = event.newValue
     if (column?.cellEditor === 'number' && typeof nextValue === 'string') {
-      const parsed = Number(nextValue)
-      if (Number.isFinite(parsed)) nextValue = parsed
+      const trimmed = nextValue.trim()
+      if (trimmed === '') return
+      const parsed = Number(trimmed)
+      if (!Number.isFinite(parsed)) return
+      nextValue = parsed
     }
     if (nextValue === event.oldValue) return
     const payload: CollectionCellValueChangedEvent<T> = {
@@ -945,6 +947,7 @@ export function CollectionGridList<T>({
         quickFilterText={quickFilterText}
         includeHiddenColumnsInQuickFilter
         suppressCellFocus={!hasEditableColumns}
+        readOnlyEdit
         animateRows={false}
         onGridReady={handleGridReady}
         onSortChanged={handleSortChanged}
@@ -952,7 +955,7 @@ export function CollectionGridList<T>({
         onRowClicked={handleRowClicked}
         onColumnResized={onColumnResized ? handleColumnResized : undefined}
         onFilterChanged={handleFilterChanged}
-        onCellValueChanged={handleCellValueChanged}
+        onCellEditRequest={handleCellEditRequest}
       />
     </div>
   )

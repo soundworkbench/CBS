@@ -291,6 +291,7 @@ export function CollectionSample() {
       return
     }
     if (columnKey === 'budget') {
+      if (newValue == null || newValue === '') return
       const nextBudget = typeof newValue === 'number' ? newValue : Number(newValue)
       if (!Number.isFinite(nextBudget) || nextBudget < 0) return
       setRecords(current => current.map(record => record.code === item.code

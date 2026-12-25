@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AllCommunityModule, createGrid } from 'ag-grid-community'
 import {
   CollectionGridList,
   CollectionGridTree,
@@ -36,6 +37,7 @@ interface MockGridProps {
   quickFilterText?: string
   includeHiddenColumnsInQuickFilter?: boolean
   suppressCellFocus?: boolean
+  readOnlyEdit?: boolean
   onGridReady?: (event: { api: any }) => void
   onRowClicked?: (event: { data: any; node?: { rowPinned?: string | null }; event?: { target: EventTarget | null } }) => void
   onCellKeyDown?: (event: { data: any; rowIndex: number; api: any; event: KeyboardEvent }) => void
@@ -43,7 +45,7 @@ interface MockGridProps {
   onSelectionChanged?: (event: { api: any }) => void
   onColumnResized?: (event: any) => void
   onFilterChanged?: (event: { api: any }) => void
-  onCellValueChanged?: (event: any) => void
+  onCellEditRequest?: (event: any) => void
 }
 
 let lastGridProps: MockGridProps | null = null
@@ -1324,6 +1326,7 @@ describe('CollectionView r3 AG Grid default engine & native advanced capabilitie
 
     expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
     expect(lastGridProps?.suppressCellFocus).toBe(false)
+    expect(lastGridProps?.readOnlyEdit).toBe(true)
     expect(lastGridProps?.pinnedBottomRowData).toHaveLength(1)
     expect(screen.getByTestId('grid-pinned-bottom-row-__summary__')).toBeTruthy()
 
@@ -1333,13 +1336,14 @@ describe('CollectionView r3 AG Grid default engine & native advanced capabilitie
     expect(statusCol.cellEditorParams).toEqual({ values: ['待评审', '进行中', '已完成'] })
     expect(statusCol.singleClickEdit).toBe(false)
     expect(budgetCol.cellEditor).toBe('agNumberCellEditor')
+    expect(budgetCol.valueSetter).toBeUndefined()
 
     // Pinned bottom summary row is never editable
     expect(budgetCol.editable({ data: summaryRow, node: { rowPinned: 'bottom' } })).toBe(false)
     expect(budgetCol.editable({ data: sampleItems[0], node: { rowPinned: null } })).toBe(true)
 
-    // Simulate inline edit commit on budget
-    lastGridProps?.onCellValueChanged?.({
+    // Simulate inline edit commit via AG Grid readOnlyEdit onCellEditRequest
+    lastGridProps?.onCellEditRequest?.({
       data: sampleItems[0],
       colDef: { colId: 'budget' },
       oldValue: 42,
@@ -1353,5 +1357,102 @@ describe('CollectionView r3 AG Grid default engine & native advanced capabilitie
       oldValue: 42,
       newValue: 68,
     })
+  })
+
+  it('commits inline edits through real AG Grid v37 readOnlyEdit + valueGetter and updates state and pinned summary', async () => {
+    installAgGridMock()
+    const onColChange = vi.fn()
+    const onViewChange = vi.fn()
+
+    function EditableHarness() {
+      const [rows, setRows] = React.useState<Item[]>(sampleItems)
+      const totalBudget = rows.reduce((sum, item) => sum + item.budget, 0)
+      const summaryRow: Item = { id: '__summary__', title: `合计（${rows.length} 项）`, status: '', budget: totalBudget, due: '' }
+      const editableColumns: CollectionColumnOption<Item>[] = [
+        { key: 'title', label: '项目名称', primary: true },
+        {
+          key: 'status',
+          label: '状态',
+          editable: true,
+          cellEditor: 'select',
+          cellEditorOptions: ['待评审', '进行中', '已完成'],
+          getValue: item => item.status,
+        },
+        {
+          key: 'budget',
+          label: '预算',
+          align: 'right',
+          editable: true,
+          cellEditor: 'number',
+          getValue: item => item.budget,
+          onCellValueChanged: onColChange,
+        },
+      ]
+      return (
+        <CollectionView<Item>
+          label="项目"
+          items={rows}
+          getItemId={item => item.id}
+          columns={editableColumns}
+          tableEngine="grid"
+          pinnedBottomRowData={[summaryRow]}
+          onCellValueChanged={event => {
+            onViewChange(event)
+            if (event.columnKey === 'budget' && typeof event.newValue === 'number') {
+              setRows(prev => prev.map(r => (r.id === event.item.id ? { ...r, budget: event.newValue as number } : r)))
+            }
+          }}
+        />
+      )
+    }
+
+    render(<EditableHarness />)
+    expect(await screen.findByTestId('ag-grid-mock')).toBeTruthy()
+    expect(screen.getByTestId('grid-pinned-bottom-row-__summary__').querySelector('[data-col="budget"]')?.textContent).toBe('146')
+
+    // Drive the exact columnDefs, valueGetter, readOnlyEdit, and onCellEditRequest through real AG Grid v37
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const realGridApi = createGrid<Item>(host, {
+      rowData: lastGridProps!.rowData,
+      columnDefs: (lastGridProps!.columnDefs ?? []).map((col: any) => ({
+        ...col,
+        cellRenderer: undefined,
+      })),
+      getRowId: lastGridProps!.getRowId,
+      readOnlyEdit: lastGridProps!.readOnlyEdit,
+      onCellEditRequest: lastGridProps!.onCellEditRequest,
+    }, { modules: [AllCommunityModule] })
+
+    try {
+      const node = realGridApi.getRowNode('RD-101')
+      expect(node).toBeTruthy()
+      // Real AG Grid v37 setDataValue reads oldValue via valueGetter (42), sees readOnlyEdit=true,
+      // and fires onCellEditRequest with newValue=68 without mutating the immutable row object.
+      node!.setDataValue('budget', 68, 'edit')
+      await waitFor(() => {
+        expect(onColChange).toHaveBeenCalledWith({
+          item: sampleItems[0],
+          columnKey: 'budget',
+          oldValue: 42,
+          newValue: 68,
+        })
+      })
+      expect(onViewChange).toHaveBeenCalledWith({
+        item: sampleItems[0],
+        columnKey: 'budget',
+        oldValue: 42,
+        newValue: 68,
+      })
+      // Original immutable item was not mutated in place
+      expect(sampleItems[0]!.budget).toBe(42)
+      // React state and pinned bottom summary row recalculated (146 - 42 + 68 = 172)
+      await waitFor(() => {
+        expect(screen.getByTestId('grid-pinned-bottom-row-__summary__').querySelector('[data-col="budget"]')?.textContent).toBe('172')
+      })
+    } finally {
+      realGridApi.destroy()
+      host.remove()
+    }
   })
 })
