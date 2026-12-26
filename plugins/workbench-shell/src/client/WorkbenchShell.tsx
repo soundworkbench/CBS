@@ -20,7 +20,7 @@ import { readStorage, useMedia, writeStorage } from './shell-state';
 import { useCurrentUserContext } from '@nocobase/client';
 import { suspendRuntimeTheme } from './runtime-theme';
 import { inChinese, isBusinessDomain, workbenchScope } from '../shared/catalog';
-import { designSystemDomains, isDesignSystemPath, isDesignSystemViewer } from '../shared/design-system';
+import { designSystemDomains, isDesignSystemPath, isDesignOnlyViewer } from '../shared/design-system';
 import { workbenchRegistry } from '../shared/browser-registry';
 import { pendingAggregateSchema } from './recovery';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
@@ -716,7 +716,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
   const [error, setError] = useState(false);
   const registrations = useSyncExternalStore(workbenchRegistry.subscribe, workbenchRegistry.getSnapshot,
     workbenchRegistry.getSnapshot);
-  const galleryOnly = isDesignSystemViewer(session.roles);
+  const galleryOnly = isDesignOnlyViewer(session.roles);
   const domains = useMemo(() => galleryOnly ? designSystemDomains(session.domains)
     : session.domains.filter(isBusinessDomain), [galleryOnly, session.domains]);
   const prefetch = usePrefetch(domains, registrations, api);
@@ -814,7 +814,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     }
   }
   function allowed(path: string) {
-    if (galleryOnly) return shellPath.safeParse(path).success && isDesignSystemPath(path);
+    if (galleryOnly) return domains.length > 0 && shellPath.safeParse(path).success && isDesignSystemPath(path);
     return shellPath.safeParse(path).success &&
       (domains.some(domain => pathWithin(path, domain.basePath)) || pathWithin(path, '/blueprint'));
   }
@@ -1024,7 +1024,7 @@ function usePending(
   const pending = serverPending && serverPending.key === key ? serverPending.summary : initial;
   const [local, setLocal] = useState<ShellPendingSummary[]>([]);
   useBrowserEffect(() => {
-    if (isDesignSystemViewer(actor?.roles) || api.current?.() === false) return;
+    if (isDesignOnlyViewer(actor?.roles) || api.current?.() === false) return;
     let live = true;
     setLocal([]);
     const refresh = async () => {

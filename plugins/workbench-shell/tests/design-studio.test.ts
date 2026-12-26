@@ -13,8 +13,8 @@ const env = {
   NODE_ENV: 'production', WB_DESIGN_STUDIO_ORIGIN: origin + '/', WB_DESIGN_STUDIO_INTERNAL_SECRET: secret,
   WB_DESIGN_STUDIO_ARTIFACTS: ' alpha, , beta, ',
 };
-const member = { currentUser: { id: '1' }, currentRole: 'member' };
-const viewer = { currentUser: { id: '2' }, currentRole: '__union__', currentRoles: ['root', DESIGN_SYSTEM_VIEWER] };
+const admin = { currentUser: { id: '1' }, currentRole: 'admin' };
+const viewer = { currentUser: { id: '2' }, currentRole: '__union__', currentRoles: [DESIGN_SYSTEM_VIEWER] };
 const designPages = ['studio', 'foundation', 'collection', 'record', 'feed', 'metrics', 'standards'];
 const next = async () => undefined;
 const databases: DatabaseSync[] = [];
@@ -35,7 +35,7 @@ async function fixture(config: NodeJS.ProcessEnv = env, authManager?: HostApp['a
     ['1', { id: 1, nickname: 'Member', status: 'active', isActive: true }],
     ['2', { id: 2, nickname: '设计样例', status: 'active' }],
   ]);
-  const grants = new Map([['1', ['member']], ['2', ['root', DESIGN_SYSTEM_VIEWER]]]);
+  const grants = new Map([['1', ['admin']], ['2', [DESIGN_SYSTEM_VIEWER]]]);
   const findOne = vi.fn(async ({ filterByTk, fields }: { filterByTk: string; fields: string[] }) => {
     const row = users.get(filterByTk);
     return row && Object.fromEntries(fields.map(field => [field, row[field]]));
@@ -82,11 +82,11 @@ async function fixture(config: NodeJS.ProcessEnv = env, authManager?: HostApp['a
     expect(JSON.stringify([ctx.body, response])).not.toContain(secret);
     return { status: ctx.status, body: ctx.body, headers: response };
   }
-  async function bootstrap(state: Context['state'] = member) {
+  async function bootstrap(state: Context['state'] = admin) {
     const { body } = await call('bootstrap', 'GET', undefined, {}, state);
     return parseBootstrap((body as { data: unknown }).data);
   }
-  async function issue(state: Context['state'] = member, artifactId: string | null = null, headers: Record<string, string> = {}) {
+  async function issue(state: Context['state'] = admin, artifactId: string | null = null, headers: Record<string, string> = {}) {
     const { status, body } = await call('studioTicket', 'POST', { artifactId }, headers, state);
     expect(status).toBe(200);
     expect(body).toEqual({
@@ -104,7 +104,7 @@ async function fixture(config: NodeJS.ProcessEnv = env, authManager?: HostApp['a
   const authorize = (sessionId: string, extra: Record<string, unknown> = {}) => call('studioAuthorize', 'GET', undefined, {
     ...internal, 'x-studio-session': sessionId, 'x-original-method': 'GET', 'x-original-uri': '/assets/icon.svg', ...extra,
   });
-  async function signOut(state: Context['state'] = member, status = 204) {
+  async function signOut(state: Context['state'] = admin, status = 204) {
     const ctx: Context = {
       state, request: { method: 'POST' }, action: { resourceName: 'auth', actionName: 'signOut' },
       body: undefined, set: vi.fn(), throw(code): never { throw new Error(String(code)); },
@@ -139,7 +139,7 @@ describe('studio configuration and shell isolation', () => {
     const { bootstrap, call, findOne } = await fixture(config);
     expect((await bootstrap()).designStudio).toEqual({ enabled: false, origin: null });
     for (const action of ['studioTicket', 'studioExchange', 'studioAuthorize', 'studioLogout']) {
-      const state = ['studioTicket', 'studioLogout'].includes(action) ? member : undefined;
+      const state = ['studioTicket', 'studioLogout'].includes(action) ? admin : undefined;
       expect(await call(action, action === 'studioAuthorize' ? 'GET' : 'POST', {}, {}, state))
         .toMatchObject({ status: 503, body: { code: 'STUDIO_DISABLED' } });
     }
@@ -151,9 +151,9 @@ describe('studio configuration and shell isolation', () => {
     expect((await bootstrap()).designStudio).toEqual({ enabled: true, origin: url });
   });
 
-  it('omits only the studio menu when disabled for members and isolated viewers', async () => {
+  it('omits only the studio menu when disabled for administrators and isolated viewers', async () => {
     const { bootstrap } = await fixture({});
-    for (const actor of [member, viewer]) {
+    for (const actor of [admin, viewer]) {
       const result = await bootstrap(actor);
       const design = result.domains.find(domain => domain.id === 'design');
       expect(design?.menus.map(item => item.key)).toEqual(designPages.slice(1));
@@ -186,6 +186,48 @@ describe('studio configuration and shell isolation', () => {
       .toEqual({ enabled: false, origin: null });
   });
 
+  it.each(['member', 'rd_pmo', 'rd_member', 'rd_builder', 'ontology_reader'])(
+    'hides design and rejects direct tickets for %s, including unverified union roles', async role => {
+      const { grants, bootstrap, issue } = await fixture();
+      grants.set('1', [role]);
+      for (const state of [
+        { ...admin, currentRole: role },
+        { ...admin, currentRole: '__union__', currentRoles: [role, DESIGN_SYSTEM_VIEWER, 'root', 'admin'] },
+      ]) {
+        const result = await bootstrap(state);
+        expect(result.roles).toEqual([role]);
+        expect(result.domains.map(domain => domain.id)).toEqual(['hub']);
+        expect(result.designStudio).toEqual({ enabled: false, origin: null });
+        await expect(issue(state)).rejects.toThrow('403');
+      }
+    });
+
+  it('binds annotation reads and writes to the live design grant in a mixed union', async () => {
+    const { grants, bootstrap, issue, exchange, authorize } = await fixture();
+    const business = ['rd_pmo', 'rd_member', 'rd_builder'];
+    const currentRoles = [...business, DESIGN_SYSTEM_VIEWER];
+    const actor = { ...admin, currentRole: '__union__', currentRoles };
+    grants.set('1', currentRoles);
+    const result = await bootstrap(actor);
+    expect(result.roles).toEqual(currentRoles);
+    expect(result.domains.map(domain => domain.id).sort()).toEqual(['design', 'hub']);
+    expect(result.defaultLandingPath).toBe('/hub');
+    await expect(issue({ ...actor, currentRoles: business })).rejects.toThrow('403');
+    const { sessionId } = await exchange(await issue(actor, 'alpha'));
+    const annotations = (method: string) => authorize(sessionId, {
+      'x-original-method': method, 'x-original-uri': '/api/annotations', 'x-studio-artifact': 'alpha',
+    });
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+      expect(await annotations(method)).toMatchObject({ status: 204, headers: { 'X-Studio-Role': DESIGN_SYSTEM_VIEWER } });
+    }
+    grants.set('1', business);
+    expect((await bootstrap(actor)).domains.map(domain => domain.id)).toEqual(['hub']);
+    await expect(issue(actor)).rejects.toThrow('403');
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+      await expect(annotations(method)).rejects.toThrow('403');
+    }
+  });
+
   it('requires a host session for tickets and logout and verifies the internal secret before reading any token', async () => {
     const { allow, call, findOne } = await fixture();
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['studioTicket'], 'loggedIn');
@@ -194,15 +236,15 @@ describe('studio configuration and shell isolation', () => {
     expect(allow.mock.calls.some(([, actions, access]) => access === 'public' && actions.includes('studioTicket'))).toBe(false);
     await expect(call('studioTicket', 'POST')).rejects.toThrow('401');
     await expect(call('studioLogout', 'POST')).rejects.toThrow('401');
-    await expect(call('studioLogout', 'GET', {}, {}, member)).rejects.toThrow('405');
-    await expect(call('studioLogout', 'POST', {}, {}, { ...member, isApiKey: true })).rejects.toThrow('403');
+    await expect(call('studioLogout', 'GET', {}, {}, admin)).rejects.toThrow('405');
+    await expect(call('studioLogout', 'POST', {}, {}, { ...admin, isApiKey: true })).rejects.toThrow('403');
     for (const name of ['studioExchange', 'studioAuthorize']) {
       for (const value of [undefined, 'bad', 'x'.repeat(secret.length), [secret], secret + '\r\n']) {
         await expect(call(name, name === 'studioExchange' ? 'POST' : 'GET', {}, { 'x-studio-internal-secret': value }))
           .rejects.toThrow('403');
       }
     }
-    await expect(call('studioTicket', 'GET', {}, {}, member)).rejects.toThrow('405');
+    await expect(call('studioTicket', 'GET', {}, {}, admin)).rejects.toThrow('405');
     await expect(call('studioExchange', 'GET', {}, internal)).rejects.toThrow('405');
     await expect(call('studioAuthorize', 'POST', {}, internal)).rejects.toThrow('405');
     expect(findOne).not.toHaveBeenCalled();
@@ -277,14 +319,16 @@ describe('studio sessions with the NocoBase JwtService prototype', () => {
 
 describe('studio ticket and session lifecycle', () => {
   it('keeps identities and artifact bindings separate even for a union viewer with another privileged grant', async () => {
-    const { issue, exchange, authorize } = await fixture();
-    const first = await issue(member, 'alpha');
-    const second = await issue(viewer);
+    const { grants, issue, exchange, authorize } = await fixture();
+    const currentRoles = ['root', DESIGN_SYSTEM_VIEWER];
+    grants.set('2', currentRoles);
+    const first = await issue(admin, 'alpha');
+    const second = await issue({ ...viewer, currentRoles });
     const regular = await exchange(first);
     const design = await exchange(second);
     expect(first).not.toBe(second);
     expect(regular.sessionId).not.toBe(design.sessionId);
-    expect(regular).toMatchObject({ userId: '1', role: 'member', displayName: 'Member', artifactId: 'alpha' });
+    expect(regular).toMatchObject({ userId: '1', role: 'admin', displayName: 'Member', artifactId: 'alpha' });
     expect(design).toMatchObject({ userId: '2', role: DESIGN_SYSTEM_VIEWER, displayName: '设计样例', artifactId: null });
     expect(await authorize(design.sessionId)).toEqual({
       status: 204, body: undefined, headers: {
@@ -329,11 +373,11 @@ describe('studio ticket and session lifecycle', () => {
   it('rejects malformed input, unassigned roles, keys and disallowed artifacts', async () => {
     const { call, issue, exchange, authorize } = await fixture();
     for (const body of [{ artifactId: 1 }, { artifactId: '' }, { artifactId: '../alpha' }, { role: 'root' }]) {
-      await expect(call('studioTicket', 'POST', body, {}, member)).rejects.toThrow('400');
+      await expect(call('studioTicket', 'POST', body, {}, admin)).rejects.toThrow('400');
     }
-    await expect(issue(member, 'other')).rejects.toThrow('403');
-    await expect(issue({ ...member, currentRole: 'root' })).rejects.toThrow('403');
-    await expect(issue({ ...member, isApiKey: true })).rejects.toThrow('403');
+    await expect(issue(admin, 'other')).rejects.toThrow('403');
+    await expect(issue({ ...admin, currentRole: 'root' })).rejects.toThrow('403');
+    await expect(issue({ ...admin, isApiKey: true })).rejects.toThrow('403');
     const { sessionId } = await exchange(await issue());
     await expect(authorize(sessionId, { 'x-studio-artifact': 'other' })).rejects.toThrow('403');
     expect((await authorize(sessionId, { 'x-studio-artifact': 'beta' })).status).toBe(204);
@@ -341,9 +385,9 @@ describe('studio ticket and session lifecycle', () => {
 
   it('allows arbitrary valid IDs with an empty list and supports an omitted artifact', async () => {
     const { issue, exchange, authorize, call } = await fixture({ ...env, WB_DESIGN_STUDIO_ARTIFACTS: ' ,  ,' });
-    const { sessionId } = await exchange(await issue(member, 'other'));
+    const { sessionId } = await exchange(await issue(admin, 'other'));
     expect((await authorize(sessionId, { 'x-studio-artifact': 'other' })).status).toBe(204);
-    expect((await call('studioTicket', 'POST', {}, {}, member)).body).toMatchObject({ artifactId: null });
+    expect((await call('studioTicket', 'POST', {}, {}, admin)).body).toMatchObject({ artifactId: null });
   });
 
   it('immediately denies disabled, departed, banned, deleted and role-revoked users', async () => {
@@ -372,12 +416,11 @@ describe('studio ticket and session lifecycle', () => {
     await expect(issue()).rejects.toThrow('403');
   });
 
-  it.each([
-    ['root', 'root'], ['admin', 'admin'], ['root', 'member'], ['admin', 'member'],
-  ] as const)('exempts assigned %s acting as %s only in the absence of a decision', async (admin, currentRole) => {
+  it.each(['root', 'admin'])('requires an active %s role and respects explicit denials', async currentRole => {
     const { sql, grants, issue, exchange, authorize } = await fixture();
-    const actor = { ...member, currentRole };
-    grants.set('1', currentRole === admin ? [admin] : [currentRole, admin]);
+    const actor = { ...admin, currentRole };
+    grants.set('1', ['member', currentRole]);
+    await expect(issue({ ...actor, currentRole: 'member' })).rejects.toThrow('403');
     sql.exec('CREATE TABLE rd_access_allowlist(identifier_type TEXT, identifier_value TEXT, status TEXT)');
     const { sessionId } = await exchange(await issue(actor));
     expect(await authorize(sessionId)).toMatchObject({ status: 204, headers: { 'X-Studio-Role': currentRole } });
@@ -393,9 +436,9 @@ describe('studio ticket and session lifecycle', () => {
         INSERT INTO sw_user_channel_identities VALUES ('1', NULL), ('1', ' '), ('1', 'OtherId'),
           ('1', '  MixedCase '), ('2', 'DifferentUser');
         CREATE TABLE rd_access_allowlist(identifier_type TEXT, identifier_value TEXT, status TEXT);
-        INSERT INTO rd_access_allowlist VALUES ('feishu_open_id', 'DifferentUser', 'active'),
-          ('feishu_open_id', 'mixedcase', 'active'), ('open_id', '', 'active'), ('email', 'MixedCase', 'active')`);
-      await expect(issue()).rejects.toThrow('403');
+        INSERT INTO rd_access_allowlist VALUES ('feishu_open_id', 'DifferentUser', 'disabled'),
+          ('feishu_open_id', 'mixedcase', 'disabled'), ('open_id', '', 'disabled'), ('email', 'MixedCase', 'disabled')`);
+      expect((await authorize((await exchange(await issue())).sessionId)).status).toBe(204);
       sql.prepare("INSERT INTO rd_access_allowlist VALUES (?, ' MixedCase  ', 'active')").run(kind);
       const { sessionId } = await exchange(await issue());
       expect((await authorize(sessionId)).status).toBe(204);
@@ -425,17 +468,22 @@ describe('studio ticket and session lifecycle', () => {
     await expect(authorize(second.sessionId)).rejects.toThrow('403');
   });
 
-  it('requires an active member entry, but only explicit denials block isolated viewers', async () => {
+  it('denies ordinary members even with an active entry and rechecks explicit denials for viewers', async () => {
     const { sql, grants, issue, exchange, authorize } = await fixture();
     grants.set('2', [DESIGN_SYSTEM_VIEWER]);
     sql.exec(`CREATE TABLE rd_access_allowlist(user_id INTEGER, status TEXT);
       INSERT INTO rd_access_allowlist VALUES (1, 'active'), (3, 'disabled')`);
-    const regular = await exchange(await issue());
+    const member = { ...admin, currentRole: 'member' };
+    grants.set('1', ['member']);
+    await expect(issue(member)).rejects.toThrow('403');
+    grants.set('1', ['member', DESIGN_SYSTEM_VIEWER]);
+    const regular = await exchange(await issue({ ...member, currentRole: DESIGN_SYSTEM_VIEWER }));
     const design = await exchange(await issue(viewer));
     expect((await authorize(regular.sessionId)).status).toBe(204);
     expect((await authorize(design.sessionId)).headers['X-Studio-Role']).toBe(DESIGN_SYSTEM_VIEWER);
     sql.exec("DELETE FROM rd_access_allowlist WHERE user_id=1; INSERT INTO rd_access_allowlist VALUES (2, 'revoked')");
-    await expect(issue()).rejects.toThrow('403');
+    grants.set('1', ['member']);
+    await expect(issue(member)).rejects.toThrow('403');
     await expect(authorize(regular.sessionId)).rejects.toThrow('403');
     await expect(issue(viewer)).rejects.toThrow('403');
     await expect(authorize(design.sessionId)).rejects.toThrow('403');
@@ -463,18 +511,20 @@ describe('studio ticket and session lifecycle', () => {
       insert.run(kind, value);
       const session = await exchange(await issue());
       expect((await authorize(session.sessionId)).status).toBe(204);
-      sql.exec('DELETE FROM rd_access_allowlist');
+      sql.exec("UPDATE rd_access_allowlist SET status='disabled'");
       await expect(authorize(session.sessionId)).rejects.toThrow('403');
       await expect(issue()).rejects.toThrow('403');
+      sql.exec('DELETE FROM rd_access_allowlist');
     }
     insert.run('feishu_open_id', 'mixedcase');
-    await expect(issue()).rejects.toThrow('403');
+    sql.exec("UPDATE rd_access_allowlist SET status='disabled'");
+    expect((await authorize((await exchange(await issue())).sessionId)).status).toBe(204);
   });
 
   it.each(['signOut', 'studioLogout'])('revokes all and only the caller’s sessions and unused tickets on %s', async action => {
     const { call, signOut, issue, exchange, authorize } = await fixture();
-    const first = await exchange(await issue(member, 'alpha'));
-    const second = await exchange(await issue(member, 'beta'));
+    const first = await exchange(await issue(admin, 'alpha'));
+    const second = await exchange(await issue(admin, 'beta'));
     const unused = [await issue(), await issue()];
     const other = await exchange(await issue(viewer));
     const otherTicket = await issue(viewer);
@@ -482,8 +532,8 @@ describe('studio ticket and session lifecycle', () => {
     if (action === 'signOut') {
       expect(await signOut({ currentUser: { id: 1 } })).toBe('host response');
     } else {
-      await expect(call(action, 'POST', { userId: '2' }, {}, member)).rejects.toThrow('400');
-      expect((await call(action, 'POST', {}, {}, member)).status).toBe(204);
+      await expect(call(action, 'POST', { userId: '2' }, {}, admin)).rejects.toThrow('400');
+      expect((await call(action, 'POST', {}, {}, admin)).status).toBe(204);
     }
     await expect(authorize(first.sessionId)).rejects.toThrow('401');
     await expect(authorize(second.sessionId)).rejects.toThrow('401');
@@ -496,7 +546,7 @@ describe('studio ticket and session lifecycle', () => {
   it('does not invalidate the current session if host sign-out fails', async () => {
     const { signOut, issue, exchange, authorize } = await fixture();
     const { sessionId } = await exchange(await issue());
-    await signOut(member, 500);
+    await signOut(admin, 500);
     expect((await authorize(sessionId)).status).toBe(204);
   });
 
@@ -539,8 +589,8 @@ describe('studio ticket and session lifecycle', () => {
     const blocked = new Set<string>();
     const { issue, exchange, authorize, findOne } = await fixture(env, { jwt: { blacklistService: blocked } });
     const cookie = 'other=value; nocobase_token=cookie-member; theme=light';
-    const bearer = await exchange(await issue(member, null, { authorization: 'Bearer bearer-member', cookie }));
-    const other = await exchange(await issue(member, null, { cookie }));
+    const bearer = await exchange(await issue(admin, null, { authorization: 'Bearer bearer-member', cookie }));
+    const other = await exchange(await issue(admin, null, { cookie }));
     expect(JSON.stringify([bearer, other, await authorize(bearer.sessionId)])).not.toMatch(/bearer-member|cookie-member/);
     blocked.add('bearer-member');
     findOne.mockClear();
@@ -557,7 +607,7 @@ describe('studio ticket and session lifecycle', () => {
     const verify = vi.fn(async (_token: string) => ({ userId: 1 }));
     const isBlacklisted = vi.fn(async () => false);
     const { issue, exchange, authorize } = await fixture(env, { jwt: { verify, blacklistService: { isBlacklisted } } });
-    const open = async () => (await exchange(await issue(member, null, { authorization: 'Bearer sample-member' }))).sessionId;
+    const open = async () => (await exchange(await issue(admin, null, { authorization: 'Bearer sample-member' }))).sessionId;
     const sessionId = await open();
     expect((await authorize(sessionId)).status).toBe(204);
     expect(verify).toHaveBeenCalledExactlyOnceWith('sample-member');
