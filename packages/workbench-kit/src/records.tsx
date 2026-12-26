@@ -13,6 +13,9 @@ export * from './field-diff'
 export * from './signoff-checklist'
 export * from './inline-editable-table'
 export * from './record-detail-layout'
+export {
+  CollapsibleModuleCard, type CollapsibleModuleCardProps, type RecordDetailColumn, type RecordDetailModule,
+} from './record-detail-modules'
 export * from './saved-views-bar'
 export * from './collection-view'
 export * from './activity-composer'

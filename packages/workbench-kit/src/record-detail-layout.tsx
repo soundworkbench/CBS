@@ -7,12 +7,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
   X,
 } from 'lucide-react'
 import { Button, Checkbox } from './controls'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from './interaction'
+import { RecordModuleStack, type RecordDetailColumn, type RecordDetailModule } from './record-detail-modules'
 import { useControlled } from './use-controlled'
 import { cn } from './utils'
 
@@ -959,7 +962,17 @@ export interface RecordDetailLayoutProps {
   activeTab?: string
   onTabChange?(id: string): void
   composer?: React.ReactNode
-  related: React.ReactNode
+  related?: React.ReactNode
+  /** Independent, reorderable stacks. In two-column presets left modules join the inspector. */
+  leftModules?: readonly RecordDetailModule[]
+  centerModules?: readonly RecordDetailModule[]
+  rightModules?: readonly RecordDetailModule[]
+  moduleOrder?: Partial<Record<RecordDetailColumn, readonly string[]>>
+  onModuleOrderChange?: (column: RecordDetailColumn, ids: string[]) => void
+  topBar?: React.ReactNode
+  wideView?: boolean
+  defaultWideView?: boolean
+  onWideViewChange?: (wide: boolean) => void
   alertCount?: number
   /* --- v2/v3 optional slots & controls (100% backward compatible) --- */
   preset?: RecordDetailPreset
@@ -1025,6 +1038,15 @@ export function RecordDetailLayout({
   onTabChange,
   composer,
   related,
+  leftModules,
+  centerModules,
+  rightModules,
+  moduleOrder,
+  onModuleOrderChange,
+  topBar,
+  wideView,
+  defaultWideView,
+  onWideViewChange,
   alertCount = 0,
   preset = 'cockpit-3col',
   headerSummary,
@@ -1042,6 +1064,9 @@ export function RecordDetailLayout({
   onRightCollapsedChange,
   className,
 }: RecordDetailLayoutProps) {
+  const modular = Boolean(leftModules || centerModules || rightModules || topBar != null ||
+    wideView != null || defaultWideView != null || onWideViewChange)
+  const [wide, setWide] = useControlled(wideView, defaultWideView ?? false, onWideViewChange)
   const [collapsed, setCollapsed] = useControlled(
     rightCollapsed,
     defaultRightCollapsed,
@@ -1186,6 +1211,34 @@ export function RecordDetailLayout({
     ? <CopyableRecordCode code={code} onCopy={onCopyCode} />
     : <code translate="no">{code}</code>
 
+  const backButton = (
+    <Button variant="ghost" size="sm" onClick={onBack}>
+      <ArrowLeft size={15} aria-hidden />
+      {backLabel}
+    </Button>
+  )
+  const viewControls = modular && (
+    <>
+      {topBar}
+      <Button variant="ghost" size="sm" aria-pressed={wide} onClick={() => setWide(!wide)}>
+        {wide ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+        宽屏视图
+      </Button>
+    </>
+  )
+
+  function stack(column: RecordDetailColumn, modules?: readonly RecordDetailModule[]) {
+    return modules?.length ? (
+      <RecordModuleStack
+        key={column}
+        column={column}
+        modules={modules}
+        order={moduleOrder?.[column]}
+        onOrderChange={onModuleOrderChange}
+      />
+    ) : null
+  }
+
   const propertiesBlock = properties?.map(section => (
     <details key={section.id} open>
       <summary>
@@ -1232,8 +1285,10 @@ export function RecordDetailLayout({
         </div>
       )}
       {composer}
+      {!selected && stack('center', centerModules)}
       {tabs.map(tab => (
         <TabsContent key={tab.id} value={tab.id}>
+          {selected?.id === tab.id && stack('center', centerModules)}
           {tab.content}
         </TabsContent>
       ))}
@@ -1241,7 +1296,7 @@ export function RecordDetailLayout({
   )
 
   const rightRail = (
-    <aside className="sw-rc-associations" aria-label={rightAriaLabel}>
+    <aside className="sw-rc-associations" aria-label={rightAriaLabel} hidden={wide}>
       {resizable && expanded && (
         <div
           role="separator"
@@ -1280,6 +1335,8 @@ export function RecordDetailLayout({
           <RecordMiniMetrics items={miniMetrics} />
         )}
         {preset === 'workflow-2col' && propertiesBlock}
+        {preset !== 'cockpit-3col' && stack('left', leftModules)}
+        {stack('right', rightModules)}
         {related}
       </div>
     </aside>
@@ -1289,16 +1346,24 @@ export function RecordDetailLayout({
     <article
       data-slot="record-detail-layout"
       data-preset={preset}
+      data-modular={modular || undefined}
       className={cn('sw-rc-detail', className)}
       aria-labelledby={titleId}
     >
+      {preset === 'cockpit-3col' && modular && (
+        <header className="sw-rc-detail-topbar" data-slot="record-detail-topbar">
+          {backButton}
+          {codeNode}
+          {wide && <strong className="sw-rc-eng-title">{title}</strong>}
+          <div className="sw-rc-eng-summary-slot">{headerSummary}</div>
+          {viewControls}
+        </header>
+      )}
+
       {preset === 'engineering-wide' && (
         <header className="sw-rc-eng-header" data-slot="record-detail-header-summary">
           <div className="sw-rc-eng-header-main">
-            <Button variant="ghost" size="sm" onClick={onBack}>
-              <ArrowLeft size={15} aria-hidden />
-              {backLabel}
-            </Button>
+            {backButton}
             {codeNode}
             <h2 id={titleId} className="sw-rc-eng-title">{title}</h2>
             {subtitle && <span className="sw-rc-subtitle">{subtitle}</span>}
@@ -1313,6 +1378,7 @@ export function RecordDetailLayout({
               {actions}
             </div>
           )}
+          {viewControls}
         </header>
       )}
 
@@ -1320,10 +1386,7 @@ export function RecordDetailLayout({
         <header className="sw-rc-wf-header" data-slot="record-detail-workflow-header">
           <div className="sw-rc-wf-header-top">
             <div className="sw-rc-eng-header-main">
-              <Button variant="ghost" size="sm" onClick={onBack}>
-                <ArrowLeft size={15} aria-hidden />
-                {backLabel}
-              </Button>
+              {backButton}
               {codeNode}
               <h2 id={titleId} className="sw-rc-eng-title">{title}</h2>
               {subtitle && <span className="sw-rc-subtitle">{subtitle}</span>}
@@ -1335,6 +1398,7 @@ export function RecordDetailLayout({
                 {actions}
               </div>
             )}
+            {viewControls}
           </div>
           {lifecycleBar && (
             <div className="sw-rc-lifecycle-slot" data-slot="record-detail-lifecycle">
@@ -1348,13 +1412,14 @@ export function RecordDetailLayout({
         className="sw-rc-columns"
         style={columnsStyle}
         data-preset={preset}
+        data-wide-view={wide || undefined}
         data-expanded={expanded}
         data-right-collapsed={!expanded ? 'true' : undefined}
         data-smart-collapsed={smartCollapsed && !expanded ? 'true' : undefined}
         data-resizing={draggingSide ?? undefined}
       >
         {preset === 'cockpit-3col' && (
-          <section className="sw-rc-detail-summary" aria-label="对象摘要">
+          <section className="sw-rc-detail-summary" aria-label="对象摘要" hidden={wide}>
             {resizable && (
               <div
                 role="separator"
@@ -1372,29 +1437,31 @@ export function RecordDetailLayout({
                 onKeyDown={event => handleResizeKeyDown('left', event)}
               />
             )}
-            <div className="sw-rc-identity">
-              <Button variant="ghost" size="sm" onClick={onBack}>
-                <ArrowLeft size={15} aria-hidden />
-                {backLabel}
-              </Button>
-              {codeNode}
+            {!modular && (
+              <div className="sw-rc-identity">
+                {backButton}
+                {codeNode}
+              </div>
+            )}
+            <div className="sw-rc-identity-card" data-slot="record-detail-identity">
+              <header>
+                <h2 id={titleId}>{title}</h2>
+                {subtitle && <div className="sw-rc-subtitle">{subtitle}</div>}
+              </header>
+              {(status != null || metric != null) && (
+                <div className="sw-rc-highlight">
+                  {status}
+                  {metric != null && <strong>{metric}</strong>}
+                </div>
+              )}
+              {actions && (
+                <div className="sw-rc-quick-actions" role="group" aria-label="快捷操作">
+                  {actions}
+                </div>
+              )}
+              {miniMetrics && miniMetrics.length > 0 && <RecordMiniMetrics items={miniMetrics} />}
             </div>
-            <header>
-              <h2 id={titleId}>{title}</h2>
-              {subtitle && <div className="sw-rc-subtitle">{subtitle}</div>}
-            </header>
-            {(status != null || metric != null) && (
-              <div className="sw-rc-highlight">
-                {status}
-                {metric != null && <strong>{metric}</strong>}
-              </div>
-            )}
-            {actions && (
-              <div className="sw-rc-quick-actions" role="group" aria-label="快捷操作">
-                {actions}
-              </div>
-            )}
-            {miniMetrics && miniMetrics.length > 0 && <RecordMiniMetrics items={miniMetrics} />}
+            {stack('left', leftModules)}
             {propertiesBlock}
           </section>
         )}

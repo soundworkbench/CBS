@@ -55,6 +55,12 @@ export {
   type RecordDrawerConfig, type StageKanbanColumn,
 } from './collection-primitives'
 export {
+  CollapsibleModuleCard,
+  type CollapsibleModuleCardProps,
+  type RecordDetailColumn,
+  type RecordDetailModule,
+} from './record-detail-modules'
+export {
   RecordDetailLayout,
   RecordDetailStepper,
   RecordQuickActions,
