@@ -53,9 +53,9 @@
 }
 
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="badge"][data-variant="destructive"] {
-  background: var(--destructive, var(--sw-danger));
-  color: var(--destructive-foreground, var(--sw-primary-fg));
-  border-color: transparent;
+  background: var(--sw-status-danger-bg, var(--sw-hover));
+  color: var(--sw-status-danger-text, var(--sw-danger));
+  border-color: var(--sw-status-danger-border, var(--sw-border));
 }
 
 /* Interactive & active WorkbenchStatCard */

@@ -210,15 +210,30 @@ it('supports a custom column trigger, no presets, keyboard use and live disablin
   expect(props.onChange).not.toHaveBeenCalled()
 })
 
-it('renders each static tone as pure-text semantic tint without a dot even when deprecated dot prop is passed', () => {
+it('renders each static tone across the 3-tier restrained status hierarchy with clean CSS-dot DOM', () => {
   const view = render(<StatusPill>默认</StatusPill>)
   expect(screen.getByText('默认').dataset.tone).toBe('neutral')
-  for (const tone of ['ok', 'warn', 'danger', 'info', 'neutral', 'quiet'] as const) {
+  expect(screen.getByText('默认').dataset.tier).toBe('l1')
+  const cases: readonly [Parameters<typeof StatusPill>[0]['tone'], 'l1' | 'l2' | 'l3'][] = [
+    ['neutral', 'l1'],
+    ['default', 'l1'],
+    ['quiet', 'l1'],
+    ['ok', 'l2'],
+    ['success', 'l2'],
+    ['active', 'l2'],
+    ['brand', 'l2'],
+    ['info', 'l2'],
+    ['warn', 'l3'],
+    ['warning', 'l3'],
+    ['danger', 'l3'],
+  ]
+  for (const [tone, tier] of cases) {
     view.rerender(<StatusPill tone={tone} title="详情" minWidth={72} dot className="custom">状态</StatusPill>)
     const pill = screen.getByTitle('详情')
     expect(pill.tagName).toBe('SPAN')
     expect(pill.dataset.slot).toBe('status-pill')
     expect(pill.dataset.tone).toBe(tone)
+    expect(pill.dataset.tier).toBe(tier)
     expect(pill.classList.contains('custom')).toBe(true)
     expect(pill.style.minWidth).toBe('72px')
     expect(pill.querySelector('.sw-status-dot, [aria-hidden="true"]')).toBeNull()
