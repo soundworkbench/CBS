@@ -16,6 +16,7 @@ import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { fetchIpdProjectRecycleBin } from '../ipd/ipdEngineApi';
 import { useListPage, type ListPage } from '../ui/useListPage';
+import { ProjectMeetingsShell, type ProjectMeetingTab } from './standup/ProjectMeetingsShell';
 import { StandaloneHeading } from './WorkbenchPage';
 import { useProjectColumns, useProjectLedger } from './ProjectsListPanel';
 import {
@@ -822,6 +823,29 @@ export function ProjectsWeeklyView(props: ProjectsWeeklyViewProps) {
       </div>
       {weekly.drawer}
     </>
+  );
+}
+
+export interface ProjectMeetingsViewProps extends ProjectsWeeklyViewProps {
+  defaultMeetingTab?: ProjectMeetingTab;
+  onOpenProject?: (projectId: string) => void;
+}
+
+export function ProjectMeetingsView({
+  defaultMeetingTab = 'standup',
+  onOpenProject,
+  ...weeklyProps
+}: ProjectMeetingsViewProps) {
+  return (
+    <ProjectMeetingsShell
+      defaultTab={defaultMeetingTab}
+      projects={weeklyProps.projects}
+      onOpenProject={onOpenProject ?? ((projectId) => {
+        const found = weeklyProps.projects.find(p => p.id === projectId);
+        if (found) weeklyProps.onClickProjectRow(found);
+      })}
+      renderWeekly={() => <ProjectsWeeklyView {...weeklyProps} />}
+    />
   );
 }
 
