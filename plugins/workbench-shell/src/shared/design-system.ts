@@ -16,11 +16,12 @@ export function createDesignSystemDomain(chinese = inChinese): WorkbenchDomain {
     basePath: DESIGN_SYSTEM_PATH,
     legacyPaths: [...DESIGN_SYSTEM_LEGACY_PATHS],
     menus: [
-      { key: 'record', label: chinese ? '记录详情' : 'Record', path: `${DESIGN_SYSTEM_PATH}?page=record`, icon: 'file' },
+      { key: 'studio', label: chinese ? '设计工坊' : 'Design Studio', path: `${DESIGN_SYSTEM_PATH}?page=studio`, icon: 'layers' },
+      { key: 'foundation', label: chinese ? '基础控件' : 'Foundation', path: `${DESIGN_SYSTEM_PATH}?page=foundation`, icon: 'blocks' },
       { key: 'collection', label: chinese ? '数据视图' : 'Collection', path: `${DESIGN_SYSTEM_PATH}?page=collection`, icon: 'grid' },
+      { key: 'record', label: chinese ? '页面样板' : 'Page Templates', path: `${DESIGN_SYSTEM_PATH}?page=record`, icon: 'file' },
       { key: 'feed', label: chinese ? '信息流' : 'Feed', path: `${DESIGN_SYSTEM_PATH}?page=feed`, icon: 'newspaper' },
       { key: 'metrics', label: chinese ? '指标与对比' : 'Metrics', path: `${DESIGN_SYSTEM_PATH}?page=metrics`, icon: 'bar-chart' },
-      { key: 'foundation', label: chinese ? '基础控件' : 'Foundation', path: `${DESIGN_SYSTEM_PATH}?page=foundation`, icon: 'blocks' },
       { key: 'standards', label: chinese ? '规范与能力' : 'Standards', path: `${DESIGN_SYSTEM_PATH}?page=standards`, icon: 'book' },
     ],
   };

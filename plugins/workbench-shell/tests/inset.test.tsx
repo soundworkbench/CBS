@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { el, media, setMobile } from './dom';
 import { WorkbenchShell } from '../src/client/WorkbenchShell';
+import { createDesignSystemDomain } from '../src/shared/design-system';
 import type { ShellBootstrap, ShellPreferences } from '../src/shared/registration';
 
 const session: ShellBootstrap = {
@@ -21,31 +22,23 @@ function mount(value = session, location = '/rd') {
 }
 
 const galleryPath = '/design';
-const galleryMenus = [
-  { key: 'record', label: '记录详情', path: '/design?page=record', icon: 'file' },
-  { key: 'collection', label: '数据视图', path: '/design?page=collection', icon: 'grid' },
-  { key: 'feed', label: '信息流', path: '/design?page=feed', icon: 'newspaper' },
-  { key: 'metrics', label: '指标与对比', path: '/design?page=metrics', icon: 'bar-chart' },
-  { key: 'foundation', label: '基础控件', path: '/design?page=foundation', icon: 'blocks' },
-  { key: 'standards', label: '规范与能力', path: '/design?page=standards', icon: 'book' },
-];
+const gallery = createDesignSystemDomain(true);
 const gallerySession: ShellBootstrap = {
   ...session, roles: ['design_system_viewer', 'root'], defaultLandingPath: galleryPath,
+  designStudio: { enabled: true, origin: 'https://studio.example.com' },
   domains: [...session.domains, {
     id: 'platform', shortName: 'Platform', group: 'enabling', basePath: '/platform',
     menus: [{ key: 'entities', label: 'Entities', path: '/platform' }],
-  }, {
-    id: 'design', shortName: '设计', displayTitle: '设计工作台', layoutMode: 'inset', group: 'enabling',
-    basePath: galleryPath, legacyPaths: ['/platform/design-system', '/platform/components'],
-    menus: galleryMenus,
-  }],
+  }, gallery],
 };
 
 it('shows only the standalone design workbench in navigation and the switcher and keeps sign-out available', async () => {
   const { user, api } = mount(gallerySession, galleryPath);
   expect(el('main article').textContent).toBe('Content');
   expect(Array.from(document.querySelectorAll('aside a'), a => a.getAttribute('href')))
-    .toEqual(galleryMenus.map(menu => menu.path));
+    .toEqual(gallery.menus.map(menu => menu.path));
+  expect(Array.from(document.querySelectorAll('aside a'), a => a.textContent))
+    .toEqual(['设计工坊', '基础控件', '数据视图', '页面样板', '信息流', '指标与对比', '规范与能力']);
   expect(document.querySelector('.sw-search-trigger, .sw-inbox-trigger')).toBeNull();
   await user.keyboard('{Control>}k{/Control}');
   expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -63,7 +56,7 @@ it('shows only the standalone design workbench in navigation and the switcher an
 it('accepts design and compatibility routes and never mounts platform or business routes', () => {
   const { view, api } = mount(gallerySession, '/platform/components?tab=ui');
   expect(el('main article').textContent).toBe('Content');
-  for (const location of ['/design', '/design?page=record', '/design/tokens', '/platform/design-system']) {
+  for (const location of ['/design', '/design?page=studio', '/design?page=record', '/design/tokens', '/platform/design-system']) {
     view.rerender(<WorkbenchShell session={gallerySession} api={api} location={location}><article>Content</article></WorkbenchShell>);
     expect(el('main article').textContent).toBe('Content');
   }

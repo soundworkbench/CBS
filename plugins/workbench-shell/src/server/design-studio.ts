@@ -72,7 +72,7 @@ async function liveActor(db: McpDatabase, userId: string, state: RoleState) {
   const assigned = grants.map(grant => grant.roleName).filter(name =>
     /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(name) && !/^(guest|anonymous|__union__)$/i.test(name));
   const [role] = resolveGrantedRoles(activeRole, activeRoles, assigned);
-  if (!role || !await studioAllowed(db, user, role, directory)) return null;
+  if (!role || !await studioAllowed(db, user, role, directory, assigned)) return null;
   const sessionVersion = JSON.stringify(sessionFields.map(key => flags[key]),
     (_, value) => typeof value === 'bigint' ? String(value) : value);
   return { userId, role, sessionVersion, displayName: user.nickname || 'User ' + userId };

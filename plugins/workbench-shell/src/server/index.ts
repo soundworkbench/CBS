@@ -366,14 +366,18 @@ export class WorkbenchShellPlugin extends Plugin {
           preferences.findByPk(id, { raw: true }),
           pendingFor(id, roles, domains, ctx.query?.includePending === '1'),
         ]);
-        const prefs = resolvePreferences(row, resolvedDomains);
+        const availableDomains = studio.bootstrap.enabled ? resolvedDomains : resolvedDomains.map(domain =>
+          domain.id === DESIGN_SYSTEM_DOMAIN_ID
+            ? { ...domain, menus: domain.menus.filter(item => item.key !== 'studio') }
+            : domain);
+        const prefs = resolvePreferences(row, availableDomains);
         const blueprintIds = isDesignSystemViewer(roles) ? undefined
           : new Set(serverBlueprintRegistry(this.app).listSummaries().map(({ id: bpId }) => bpId));
         return {
           viewerKey: id, roles, designStudio: studio.bootstrap,
-          domains: resolvedDomains.map(domain => toPublicDomain(domain, blueprintIds)),
-          defaultLandingPath: landingPath(resolvedDomains, roles, prefs),
-          roleLandingPath: landingPath(resolvedDomains, roles, { ...prefs, defaultHome: null }),
+          domains: availableDomains.map(domain => toPublicDomain(domain, blueprintIds)),
+          defaultLandingPath: landingPath(availableDomains, roles, prefs),
+          roleLandingPath: landingPath(availableDomains, roles, { ...prefs, defaultHome: null }),
           preferences: prefs, pending,
         };
       }),
