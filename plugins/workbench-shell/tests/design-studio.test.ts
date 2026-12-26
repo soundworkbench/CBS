@@ -15,6 +15,7 @@ const env = {
 };
 const member = { currentUser: { id: '1' }, currentRole: 'member' };
 const viewer = { currentUser: { id: '2' }, currentRole: '__union__', currentRoles: ['root', DESIGN_SYSTEM_VIEWER] };
+const designPages = ['studio', 'foundation', 'collection', 'record', 'feed', 'metrics', 'standards'];
 const next = async () => undefined;
 const databases: DatabaseSync[] = [];
 const register = studio.registerDesignStudio;
@@ -150,13 +151,28 @@ describe('studio configuration and shell isolation', () => {
     expect((await bootstrap()).designStudio).toEqual({ enabled: true, origin: url });
   });
 
+  it('omits only the studio menu when disabled for members and isolated viewers', async () => {
+    const { bootstrap } = await fixture({});
+    for (const actor of [member, viewer]) {
+      const result = await bootstrap(actor);
+      const design = result.domains.find(domain => domain.id === 'design');
+      expect(design?.menus.map(item => item.key)).toEqual(designPages.slice(1));
+      if (actor === viewer) {
+        expect(result.domains).toEqual([design]);
+        expect(result.defaultLandingPath).toBe('/design');
+      }
+    }
+  });
+
   it('preserves only the public configuration across recovery and keeps the viewer out of business domains', async () => {
     const { bootstrap, resolveMenus } = await fixture();
     const result = await bootstrap(viewer);
     expect(result.designStudio).toEqual({ enabled: true, origin });
     expect(result.roles).toEqual([DESIGN_SYSTEM_VIEWER]);
     expect(result.domains.map(domain => domain.id)).toEqual(['design']);
-    expect(result.domains[0]!.menus).toHaveLength(6);
+    expect(result.domains[0]!.menus).toHaveLength(7);
+    expect(result.domains[0]!.menus.map(item => item.key)).toEqual(designPages);
+    expect(result.domains[0]!.menus.map(item => item.path)).toEqual(designPages.map(key => '/design?page=' + key));
     expect(result.defaultLandingPath).toBe('/design');
     expect(isDesignSystemPath('/design?page=studio')).toBe(true);
     expect(result.pending).toEqual({ count: 0, items: [] });
@@ -164,6 +180,7 @@ describe('studio configuration and shell isolation', () => {
     expect(resolveMenus).not.toHaveBeenCalled();
     const { designStudio, ...legacy } = await bootstrap();
     expect(designStudio).toEqual({ enabled: true, origin });
+    expect(legacy.domains.find(domain => domain.id === 'design')?.menus).toEqual(result.domains[0]!.menus);
     expect(parseBootstrap(legacy)).toEqual(legacy);
     expect(parseBootstrap({ ...legacy, designStudio: { enabled: true, origin: 'javascript:void(0)' } }).designStudio)
       .toEqual({ enabled: false, origin: null });
@@ -355,6 +372,39 @@ describe('studio ticket and session lifecycle', () => {
     await expect(issue()).rejects.toThrow('403');
   });
 
+  it.each([
+    ['root', 'root'], ['admin', 'admin'], ['root', 'member'], ['admin', 'member'],
+  ] as const)('exempts assigned %s acting as %s only in the absence of a decision', async (admin, currentRole) => {
+    const { sql, grants, issue, exchange, authorize } = await fixture();
+    const actor = { ...member, currentRole };
+    grants.set('1', currentRole === admin ? [admin] : [currentRole, admin]);
+    sql.exec('CREATE TABLE rd_access_allowlist(identifier_type TEXT, identifier_value TEXT, status TEXT)');
+    const { sessionId } = await exchange(await issue(actor));
+    expect(await authorize(sessionId)).toMatchObject({ status: 204, headers: { 'X-Studio-Role': currentRole } });
+    sql.exec("INSERT INTO rd_access_allowlist VALUES ('user_id', '1', 'disabled')");
+    await expect(authorize(sessionId)).rejects.toThrow('403');
+    await expect(issue(actor)).rejects.toThrow('403');
+  });
+
+  it.each(['feishu_open_id', 'feishu_union_id', 'union_id', 'open_id', 'external_id'])(
+    'checks only the current OIDC member’s exact channel IDs against %s on every request', async kind => {
+      const { sql, issue, exchange, authorize } = await fixture();
+      sql.exec(`CREATE TABLE sw_user_channel_identities(user_id VARCHAR, external_id TEXT);
+        INSERT INTO sw_user_channel_identities VALUES ('1', NULL), ('1', ' '), ('1', 'OtherId'),
+          ('1', '  MixedCase '), ('2', 'DifferentUser');
+        CREATE TABLE rd_access_allowlist(identifier_type TEXT, identifier_value TEXT, status TEXT);
+        INSERT INTO rd_access_allowlist VALUES ('feishu_open_id', 'DifferentUser', 'active'),
+          ('feishu_open_id', 'mixedcase', 'active'), ('open_id', '', 'active'), ('email', 'MixedCase', 'active')`);
+      await expect(issue()).rejects.toThrow('403');
+      sql.prepare("INSERT INTO rd_access_allowlist VALUES (?, ' MixedCase  ', 'active')").run(kind);
+      const { sessionId } = await exchange(await issue());
+      expect((await authorize(sessionId)).status).toBe(204);
+      sql.exec(`UPDATE rd_access_allowlist SET status='disabled' WHERE identifier_value=' MixedCase  ';
+        INSERT INTO rd_access_allowlist VALUES ('external_id', 'OtherId', 'active')`);
+      await expect(authorize(sessionId)).rejects.toThrow('403');
+      await expect(issue()).rejects.toThrow('403');
+    });
+
   it.each(['disabled', 'inactive', 'revoked'])('rejects %s entries even for an isolated viewer or another active match', async status => {
     const { sql, users, issue, exchange, authorize } = await fixture();
     sql.exec(`CREATE TABLE rd_access_allowlist(identifier_type TEXT, identifier_value TEXT, status TEXT);
@@ -376,7 +426,8 @@ describe('studio ticket and session lifecycle', () => {
   });
 
   it('requires an active member entry, but only explicit denials block isolated viewers', async () => {
-    const { sql, issue, exchange, authorize } = await fixture();
+    const { sql, grants, issue, exchange, authorize } = await fixture();
+    grants.set('2', [DESIGN_SYSTEM_VIEWER]);
     sql.exec(`CREATE TABLE rd_access_allowlist(user_id INTEGER, status TEXT);
       INSERT INTO rd_access_allowlist VALUES (1, 'active'), (3, 'disabled')`);
     const regular = await exchange(await issue());

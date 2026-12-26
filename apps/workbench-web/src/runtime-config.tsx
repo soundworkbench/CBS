@@ -346,6 +346,16 @@ export function applyRuntimeConfigToBootstrap(session: ShellBootstrap, config: R
       ...(override?.shortName ? { shortName: override.shortName } : {}),
       ...(resolvedDisplayTitle ? { displayTitle: resolvedDisplayTitle } : {}),
     };
+    if (domain.id === 'design') {
+      const path = '/design?page=studio';
+      const existing = domain.menus.find((item) => item.path === path);
+      const menus = domain.menus.filter((item) => item.path !== path);
+      if (session.designStudio?.enabled && session.designStudio.origin) {
+        const label = /^zh/i.test(config.locale) ? '设计工坊' : 'Design Studio';
+        menus.unshift(existing ?? { key: 'studio', label, path });
+      }
+      nextDomain.menus = menus;
+    }
     mapped.push({
       domain: nextDomain,
       order: typeof override?.order === 'number' ? override.order : 1000 + index,
