@@ -209,18 +209,18 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
     expect(JSON.stringify(window.localStorage)).not.toContain('test-ticket-1');
     expect(JSON.stringify(window.sessionStorage)).not.toContain('test-ticket-1');
 
-    for (const [page, label] of [
-      ['foundation', '基础控件'],
-      ['collection', '数据视图'],
-      ['record', '记录详情'],
-      ['feed', '信息流'],
-      ['metrics', '指标与对比'],
-      ['standards', '规范与能力'],
+    for (const [page, sidebarLabel, showcaseLabel] of [
+      ['foundation', '基础控件', '基础控件'],
+      ['collection', '数据视图', '数据视图'],
+      ['record', '页面样板', '记录详情'],
+      ['feed', '信息流', '信息流'],
+      ['metrics', '指标与对比', '指标与对比'],
+      ['standards', '规范与能力', '规范与能力'],
     ]) {
-      fireEvent.click(sidebar.getByRole('link', { name: label }));
+      fireEvent.click(sidebar.getByRole('link', { name: sidebarLabel }));
       const nav = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
       expect(window.location.pathname + window.location.search).toBe('/design?page=' + page);
-      expect(nav.getByRole('link', { current: 'page' }).textContent).toBe(label);
+      expect(nav.getByRole('link', { current: 'page' }).textContent).toBe(showcaseLabel);
       expect(container.querySelector(`iframe[name="${DESIGN_STUDIO_FRAME_NAME}"]`)).toBeNull();
       expectNoSwitcher(container);
     }
@@ -230,7 +230,11 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
   it('forwards artifact query param to studioTicket and hidden form', async () => {
     const submitSpy = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     const session = makeSession({ enabled: true, origin: STUDIO_ORIGIN });
-    session.domains[1].menus.push({ key: 'studio', label: '设计工坊', path: '/design?page=studio' });
+    const designMenus = session.domains[1].menus;
+    const studioIndex = designMenus.findIndex((menu) => menu.key === 'studio');
+    expect(studioIndex).toBeGreaterThanOrEqual(0);
+    const [studioMenu] = designMenus.splice(studioIndex, 1);
+    designMenus.push(studioMenu);
     const { ticketCalls } = stubFetch({ session });
     const { container, getByRole } = renderShell('/design?page=studio&artifact=hero-card');
 
