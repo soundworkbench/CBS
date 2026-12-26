@@ -149,14 +149,17 @@ export class PluginOntologyCoreServer extends Plugin {
       return next();
     };
     const bridge = new RdReadonlyBridge(this.db.sequelize, config.ONTOLOGY_READONLY_RD_SCHEMA);
-    const action = (fn: (actor: Actor, values: unknown) => unknown): Handler => async (ctx, next) => {
+    const action = <T>(
+      fn: (actor: Actor, values: unknown) => T | Promise<T>,
+      response: (data: T) => unknown = data => ({ data }),
+    ): Handler => async (ctx, next) => {
       if (ctx.request.method !== 'POST') ctx.throw(405, 'Use POST for workbench actions');
       ctx.set('Cache-Control', 'no-store');
       try {
         ctx.withoutDataWrapping = true;
         const actor = await this.actor(ctx);
         requireRole(actor, ...READ_ROLES);
-        ctx.body = { data: await fn(actor, ctx.action?.params?.values ?? {}) };
+        ctx.body = response(await fn(actor, ctx.action?.params?.values ?? {}));
       } catch (error) {
         if (error instanceof ActionError) ctx.throw(error.status, error.message);
         throw error;
@@ -187,7 +190,10 @@ export class PluginOntologyCoreServer extends Plugin {
       listAudit: action((actor, input) => service.listAudit(actor, input)),
       ingestBatch: action((actor, input) => service.ingestBatch(actor, input)),
       issueConfirmation: action((actor, input) => service.issue(actor, input)),
-      getRdEvidence: action((_actor, input) => bridge.lookup(input)),
+      getRdEvidence: action(
+        (actor, input) => bridge.lookup(input, actor),
+        data => ({ data, meta: { truncated: data.truncated } }),
+      ),
       previewReconciliation: action((actor, input) => {
         requireRole(actor, ROLE.admin, ROLE.steward, ROLE.integration);
         return previewReconciliation(config, input);
