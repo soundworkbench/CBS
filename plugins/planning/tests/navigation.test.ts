@@ -5,9 +5,9 @@ import { menuLinks, workbenchDomainSchema, workbenchRegistrationSchema } from '.
 import { createWorkbenchRegistry } from '../../workbench-shell/src/shared/registry';
 import { planningDestination, planningDomain, planningRoles, registerPlanning } from '../src/shared/workbench';
 
-const child = { key: 'inner', label: '内页', path: '/planning/inner', alert: 'orange' as const, badge: 0 };
+const child = { key: 'inner', label: '内页', path: '/plan/inner', alert: 'orange' as const, badge: 0 };
 const menu = { ...planningDomain.menus[0], group: '经营规划', alert: 'red' as const, badge: 3, children: [child] };
-const sampleSetting = { key: 'sample', label: '示例设置', path: '/planning/settings/sample', scope: 'workbench' as const, requiredRoles: planningRoles };
+const sampleSetting = { key: 'sample', label: '示例设置', path: '/plan/settings/sample', scope: 'workbench' as const, requiredRoles: planningRoles };
 const domain = { ...planningDomain, menus: [menu], settings: [sampleSetting] };
 
 it('registers the complete shared navigation without legacy mcp-credentials setting and with both adapters', async () => {
@@ -24,9 +24,9 @@ it('registers the complete shared navigation without legacy mcp-credentials sett
   ]);
   expect(registered.menus.filter(({ children }) => children?.length)).toHaveLength(0);
   expect(registered.menus.map(({ key, path }) => [key, path])).toEqual([
-    ['overview', '/planning'], ['targets', '/planning/targets'], ['architecture', '/planning/products/architecture'],
-    ['catalog', '/planning/products/catalog'], ['tech', '/planning/tech-tree'], ['markets', '/planning/markets'],
-    ['budget', '/planning/budget'],
+    ['overview', '/plan'], ['targets', '/plan/targets'], ['architecture', '/plan/products/architecture'],
+    ['catalog', '/plan/products/catalog'], ['tech', '/plan/tech-tree'], ['markets', '/plan/markets'],
+    ['budget', '/plan/budget'],
   ]);
   expect(menuLinks(registered.menus).some(({ path }) => path.includes('credentials'))).toBe(false);
   for (const item of registered.menus) {
@@ -54,7 +54,7 @@ it('validates strict links and checks keys and paths across menus, children and 
       { requiredRoles: Array(51).fill('root') }]) {
       expect(schema.safeParse({ ...domain, settings: [{ ...domain.settings[0], ...bad }] }).success).toBe(false);
     }
-    const links = Array.from({ length: 31 }, (_, i) => ({ key: 'item-' + i, path: '/planning/item-' + i, label: '项' }));
+    const links = Array.from({ length: 31 }, (_, i) => ({ key: 'item-' + i, path: '/plan/item-' + i, label: '项' }));
     expect(schema.safeParse({ ...domain, menus: [{ ...menu, children: links }] }).success).toBe(false);
     expect(schema.safeParse({ ...domain, settings: links.slice(0, 21) }).success).toBe(false);
   }
@@ -74,8 +74,8 @@ it('only removes explicitly rejected metadata and leaves roles and the original 
   const [result] = registry.getSnapshot();
   expect(result.requiredRoles).toEqual(planningRoles);
   expect(result.layoutMode).toBe('inset');
-  expect(result.menus).toEqual([{ key: 'overview', label: '年度计划', path: '/planning',
-    children: [{ key: 'inner', label: '内页', path: '/planning/inner' }] }]);
+  expect(result.menus).toEqual([{ key: 'overview', label: '年度计划', path: '/plan',
+    children: [{ key: 'inner', label: '内页', path: '/plan/inner' }] }]);
   expect(result.menus[0].children?.[0]).not.toHaveProperty('icon');
   expect(domain.menus[0].children[0].alert).toBe('orange');
   const failure = new Error('unsupported role restriction');
@@ -86,11 +86,14 @@ it('only removes explicitly rejected metadata and leaves roles and the original 
   expect(register).toHaveBeenCalledTimes(3);
 });
 
-it('falls back retired mcp credential paths safely to /planning without dropping unrelated query or hash data', () => {
-  expect(planningDestination('/legacy-12/mcp-guide', '?line=P1', '#help')).toBe('/planning?line=P1#help');
-  expect(planningDestination('/planning/annual/mcp-credentials', '?line=P1')).toBe('/planning?line=P1');
-  expect(planningDestination('/planning', '?credentials=1&line=P1')).toBe('/planning?line=P1');
-  expect(planningDestination('/planning/settings/mcp-credentials')).toBe('/planning');
+it('falls back retired mcp credential paths safely to /plan without dropping unrelated query or hash data', () => {
+  expect(planningDestination('/legacy-12/mcp-guide', '?line=P1', '#help')).toBe('/plan?line=P1#help');
+  expect(planningDestination('/planning/annual/mcp-credentials', '?line=P1')).toBe('/plan?line=P1');
+  expect(planningDestination('/plan/annual/mcp-credentials', '?line=P1')).toBe('/plan?line=P1');
+  expect(planningDestination('/planning', '?credentials=1&line=P1')).toBe('/plan?line=P1');
+  expect(planningDestination('/plan', '?credentials=1&line=P1')).toBe('/plan?line=P1');
+  expect(planningDestination('/planning/settings/mcp-credentials')).toBe('/plan');
+  expect(planningDestination('/plan/settings/mcp-credentials')).toBe('/plan');
 });
 
 it('scopes pendingPlanning items by actor roles and emits deterministic dedupeKeys', async () => {
@@ -105,13 +108,13 @@ it('scopes pendingPlanning items by actor roles and emits deterministic dedupeKe
   const approver = await pendingPlanning(query, { userId: 'u-a', roles: ['planning_approver'] });
   expect(approver).toEqual({
     count: 2,
-    items: [expect.objectContaining({ id: 'draft-review', count: 2, dedupeKey: 'planning:draft-review', actionableByUserId: 'u-a' })],
+    items: [expect.objectContaining({ id: 'draft-review', path: '/plan/budget?status=review', count: 2, dedupeKey: 'planning:draft-review', actionableByUserId: 'u-a' })],
   });
 
   const editor = await pendingPlanning(query, { userId: 'u-e', roles: ['planning_editor'] });
   expect(editor).toEqual({
     count: 3,
-    items: [expect.objectContaining({ id: 'section-confirmation', count: 3, dedupeKey: 'planning:section-confirmation', actionableByUserId: 'u-e' })],
+    items: [expect.objectContaining({ id: 'section-confirmation', path: '/plan/budget?status=confirmation', count: 3, dedupeKey: 'planning:section-confirmation', actionableByUserId: 'u-e' })],
   });
 
   const admin = await pendingPlanning(query, { userId: 'u-admin', roles: ['planning_admin'] });

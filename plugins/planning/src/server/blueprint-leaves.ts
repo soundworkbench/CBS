@@ -78,16 +78,16 @@ function feature(input: Feature) {
   });
 }
 
-const annual = '/planning/annual/:line';
-const architecture = '/planning/products/architecture';
-const catalog = '/planning/products/catalog';
-const budget = '/planning/budget';
+const annual = '/plan/annual/:line';
+const architecture = '/plan/products/architecture';
+const catalog = '/plan/products/catalog';
+const budget = '/plan/budget';
 
 export const myTasks = feature({
   id: 'annual-my-tasks', title: '我的负责单元与待协同章节', proof: 'stage',
   summary: '按当前成员区分本人负责的规划单元和需要协同的章节。',
   viewForm: '责任清单与协同表', tabs: ['我的'],
-  entries: { page: '/planning?tab=my', detail: '/planning/annual/my' },
+  entries: { page: '/plan?tab=my', detail: '/plan/annual/my' },
   sources: ['client/panels/AnnualViews.tsx', 'server/workbench/annual-views.ts'],
   behavior: '清单展示章节状态和责任角色，无任务时分别显示两组空态。',
   steps: '从待协同列表打开章节，核对单元和锚点，再换成员检查清单。',
@@ -99,7 +99,7 @@ export const materials = feature({
   id: 'annual-reference-materials', title: '支撑资料查阅', proof: 'tree',
   summary: '按类型查找家底和支撑文档，在抽屉中阅读原文。',
   viewForm: '资料列表与阅读抽屉', tabs: ['支撑资料'],
-  entries: { page: '/planning?tab=materials', drawer: '资料名称', detail: '/planning/annual/materials' },
+  entries: { page: '/plan?tab=materials', drawer: '资料名称', detail: '/plan/annual/materials' },
   sources: ['client/panels/AnnualViews.tsx', 'client/ui/material-markdown.tsx'],
   behavior: '家底展示分层明细和竞品，文档按原有段落展示。',
   steps: '依次打开家底和文档，核对标题与正文，关闭后回到资料列表。',
@@ -159,7 +159,7 @@ export const comparison = feature({
   id: 'targets-comparison-view', title: '公司与产线收入目标对照', proof: 'stage',
   summary: '从年度计划查看各年度两档收入目标与公司目标的差额。',
   viewForm: '分情景对照表', tabs: ['目标对照'],
-  entries: { page: '/planning?tab=comparison', detail: '/planning/annual/target-comparison' },
+  entries: { page: '/plan?tab=comparison', detail: '/plan/annual/target-comparison' },
   sources: ['client/panels/AnnualViews.tsx', 'server/workbench/annual-views.ts'],
   behavior: '按年度和情景展示产线合计减公司目标的结果，并标明预填值。',
   steps: '筛选达标和挑战两档，各抽取一年按万元复算差额并检查正负号。',
@@ -171,7 +171,7 @@ export const confirmation = feature({
   id: 'targets-confirmation-flow', title: '目标待确认与待批准状态', proof: 'unit',
   summary: '分辨负责人待确认的预填目标和公司正本待批准的拟议目标。',
   viewForm: '情景图例与状态提示', tabs: ['两档对比', '达标', '挑战', '情景调速'],
-  entries: { page: '/planning/targets', detail: '收入目标趋势的情景选择' },
+  entries: { page: '/plan/targets', detail: '收入目标趋势的情景选择' },
   sources: ['client/panels/Targets.tsx', 'shared/legacy/target-tiers.ts'],
   behavior: '切换情景时，图例和提示只反映当前展示档位的确认状态。',
   steps: '准备两档状态不同的目标，逐档切换并检查预填与拟议标志。',
@@ -255,7 +255,7 @@ export const platforms = feature({
   id: 'tech-platform-mapping', title: '技术平台与专业技术映射', proof: 'tree',
   summary: '展开技术平台查看适用范围和专业技术，按料号查阅共享模块。',
   viewForm: '平台折叠列表与模块链接', tabs: ['技术平台'],
-  entries: { page: '/planning/tech-tree', detail: catalog + '/cbb?q=:sap' },
+  entries: { page: '/plan/tech-tree', detail: catalog + '/cbb?q=:sap' },
   sources: ['client/panels/TechTree.tsx', 'server/workbench/rd-tech.ts'],
   behavior: '平台标题显示技术数，展开后显示对应技术清单，模块区标注数据来源。',
   steps: '展开两个平台并核对技术数量，从模块链接进入货架检查查询条件。',
@@ -267,7 +267,7 @@ export const techSource = feature({
   id: 'tech-plm-ssot-guard', title: '技术正本归口', proof: 'tree',
   summary: '在规划工作台查阅技术谱系，从产品工作台维护复用数据。',
   viewForm: '只读技术树与维护链接', tabs: ['技术树'],
-  entries: { page: '/planning/tech-tree', detail: '/plm/eng/reuse', sync: '技术领域与平台只读投影' },
+  entries: { page: '/plan/tech-tree', detail: '/plm/eng/reuse', sync: '技术领域与平台只读投影' },
   sources: ['client/panels/ProductVersions.tsx', 'server/workbench/rd-tech.ts'],
   behavior: '技术树顶部维护入口指向复用页面，树内仅支持浏览和筛选。',
   steps: '按掌握状态过滤技术，核对维护链接目标和只读字段。',
@@ -279,7 +279,7 @@ export const marketDetail = feature({
   id: 'markets-cell-detail-drawer', title: '市场交叉格明细', proof: 'tree',
   summary: '查看应用与行业交叉格的金额口径、我方方案和竞品分摊。',
   viewForm: '矩阵详情抽屉', tabs: ['市场明细'],
-  entries: { page: '/planning/markets', drawer: '应用与行业交叉格或缺口排行' },
+  entries: { page: '/plan/markets', drawer: '应用与行业交叉格或缺口排行' },
   sources: ['client/panels/Markets.tsx', 'server/workbench/landscape.ts'],
   behavior: '抽屉按层级和格标识读取详情，父格竞品分开列示。',
   steps: '打开相邻两格，核对标题、金额单位和方案数，关闭返回矩阵。',
@@ -291,7 +291,7 @@ export const marketLevels = feature({
   id: 'markets-level-switch', title: '一级市场与二级细分展开', proof: 'unit',
   summary: '分别展开应用和行业维度，核对父格与细分格的指标。',
   viewForm: '可展开的行列矩阵', tabs: ['一级矩阵', '二级细分'],
-  entries: { page: '/planning/markets', detail: '应用行与行业列的展开操作' },
+  entries: { page: '/plan/markets', detail: '应用行与行业列的展开操作' },
   sources: ['client/panels/Markets.tsx', 'server/workbench/landscape.ts'],
   behavior: '二级维度按父级分组，未提供的规模显示占位。',
   steps: '展开应用行和行业列，切换指标后收起并核对父级合计。',
@@ -339,7 +339,7 @@ export const isolation = feature({
   id: 'governance-rbac-isolation', title: '角色授权与身份隔离', proof: 'stage',
   summary: '以宿主当前成员和有效角色限定工作台入口、数据与操作。',
   viewForm: '根入口与角色受限视图', tabs: ['访问权限'],
-  entries: { page: '/planning', detail: '根入口登录及工作台切换' },
+  entries: { page: '/plan', detail: '根入口登录及工作台切换' },
   sources: ['client/viewer.ts', 'client/api.tsx', 'server/workbench/roles.ts'],
   behavior: '管理员可按授权进入，旧本地角色不能扩大权限，无规划角色时拒绝访问。',
   steps: '按三类画像依次切台，核对菜单、核心读写结果与前一身份的缓存清理。',
@@ -351,7 +351,7 @@ export const registration = feature({
   id: 'governance-shell-registration', title: '共享外壳统一注册与卸载', proof: 'stage',
   summary: '共享注册表管理导航、搜索、待办、系统蓝图和 MCP 工具。',
   viewForm: '工作台导航与系统蓝图', tabs: ['功能地图', '系统架构'],
-  entries: { page: '/planning', sync: '插件加载与停用', detail: '共享搜索与待办' },
+  entries: { page: '/plan', sync: '插件加载与停用', detail: '共享搜索与待办' },
   sources: ['server/index.ts', 'shared/workbench.ts', 'server/workbench/adapters.ts'],
   behavior: '重复加载只保留当前注册，停用时撤销各服务的注册句柄。',
   steps: '在测试实例加载两次，核对单一入口与摘要，停用后检查注册表。',
@@ -387,7 +387,7 @@ export const sunset = feature({
   id: 'governance-legacy-credential-sunset', title: '遗留凭证停发与入口迁移', proof: 'unit',
   summary: '旧签发动作返回 410，引导成员从个人设置进入统一 MCP 接入。',
   viewForm: '旧入口重定向与停发提示', tabs: ['统一接入'],
-  entries: { page: '/planning/settings/mcp-credentials', mcp: '旧版签发动作', detail: '个人设置 → MCP 接入' },
+  entries: { page: '/plan/settings/mcp-credentials', mcp: '旧版签发动作', detail: '个人设置 → MCP 接入' },
   sources: ['shared/workbench.ts', 'server/workbench/credentials.ts'],
   behavior: '旧设置路径回到规划工作台首页，旧签发请求得到明确停用提示。',
   steps: '用测试桩访问旧路由并调用旧签发动作，核对重定向、410 和零新增记录。',

@@ -49,7 +49,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '多页签总览台 + 数据表',
                   ['总览', '我的', '目标对照', '支撑资料'],
                   {
-                    proof: 'stage', entries: { page: '/planning', detail: '/planning/overview' },
+                    proof: 'stage', entries: { page: '/plan', detail: '/plan/overview' },
                     sources: ['client/panels/Overview.tsx', 'server/workbench/overview.ts'],
                   },
                   [
@@ -73,12 +73,12 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   {
                     observableBehaviors: [
                       '正常态展示各规划单元进度、目标分层与快捷进入链接；支持在总览、我的、目标对照与支撑资料页签间无闪烁切换。',
-                      '权限拦截：无规划角色的成员访问 /planning 返回明确的中文越权提示，不发起受限数据请求。',
+                      '权限拦截：无规划角色的成员访问 /plan 返回明确的中文越权提示，不发起受限数据请求。',
                       '空态与报错恢复：当尚无规划单元数据时展示标准空态；网络异常或后端 5xx 时展示中文错误提示与重试按钮，点击重试可恢复加载。',
                     ],
                     userEntrypoints: [
-                      '左侧规划导航「年度计划」（/planning）',
-                      '旧链接兼容入口（/planning/overview、/planning/annual/my、/planning/annual/target-comparison、/planning/annual/materials）',
+                      '左侧规划导航「年度计划」（/plan）',
+                      '旧链接兼容入口（/planning、/plan/overview、/plan/annual/my、/plan/annual/target-comparison、/plan/annual/materials）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -114,7 +114,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '分章节工作台 + 侧边目录',
                   ['章节目录', '草稿评审'],
                   {
-                    proof: 'stage', entries: { page: '/planning/annual/:line', detail: '/planning/budget?status=review' },
+                    proof: 'stage', entries: { page: '/plan/annual/:line', detail: '/plan/budget?status=review' },
                     sources: ['client/panels/AnnualReview.tsx', 'server/workbench/review.ts'],
                   },
                   [
@@ -142,8 +142,8 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '空态与报错恢复：章节暂无行数据时显示空态引导；发生修订冲突（409）或网络失败时保留未丢失上下文并给出明确恢复提示。',
                     ],
                     userEntrypoints: [
-                      '年度总览单元列表点击进入（/planning/annual/:line）',
-                      '全局搜索命中章节直达（/planning/annual/:line#section）',
+                      '年度总览单元列表点击进入（/plan/annual/:line）',
+                      '全局搜索命中章节直达（/plan/annual/:line#section）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -184,7 +184,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '双页签视图 + 网格图表',
                   ['三年目标', '增量路径'],
                   {
-                    proof: 'stage', entries: { page: '/planning/targets' },
+                    proof: 'stage', entries: { page: '/plan/targets' },
                     sources: ['client/panels/Targets.tsx', 'server/workbench/strategy.ts'],
                   },
                   [
@@ -212,8 +212,8 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '空态与报错恢复：单元缺少目标数据时显示空态；加载失败展示中文告警并支持一键重试。',
                     ],
                     userEntrypoints: [
-                      '左侧规划导航「三年规划」（/planning/targets）',
-                      '规划单元下拉选择器切换（/planning/targets?line=:line）',
+                      '左侧规划导航「三年规划」（/plan/targets）',
+                      '规划单元下拉选择器切换（/plan/targets?line=:line）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -247,7 +247,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '页签视图 + 对账表格',
                   ['三年目标', '增量路径'],
                   {
-                    proof: 'stage', entries: { page: '/planning/targets?tab=growth', detail: '/planning/growth' },
+                    proof: 'stage', entries: { page: '/plan/targets?tab=growth', detail: '/plan/growth' },
                     sources: ['client/panels/Growth.tsx', 'server/workbench/strategy.ts'],
                   },
                   [
@@ -275,8 +275,8 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '空态与报错恢复：无匹配对账项时展示明确空态；请求失败时可点击重试恢复。',
                     ],
                     userEntrypoints: [
-                      '三年规划页签切换「增量路径」（/planning/targets?tab=growth）',
-                      '历史兼容路径（/planning/growth）',
+                      '三年规划页签切换「增量路径」（/plan/targets?tab=growth）',
+                      '历史兼容路径（/plan/growth）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -314,7 +314,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '拓扑图 + 版本切换栏',
                   ['公司架构', '产品线'],
                   {
-                    proof: 'waist', entries: { page: '/planning/products/architecture' },
+                    proof: 'waist', entries: { page: '/plan/products/architecture' },
                     sources: ['client/panels/Architecture.tsx', 'server/workbench/products.ts'],
                   },
                   [
@@ -342,8 +342,8 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '空态与报错恢复：当产品工作台上游数据暂不可用时自动降级展示规划基线存档并标注来源，不白屏崩溃。',
                     ],
                     userEntrypoints: [
-                      '左侧规划导航「细腰架构」（/planning/products/architecture）',
-                      '产品线架构深链（/planning/products/architecture/:view）',
+                      '左侧规划导航「细腰架构」（/plan/products/architecture）',
+                      '产品线架构深链（/plan/products/architecture/:view）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -385,7 +385,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '树形台账 + 抽屉详情',
                   ['产品目录', 'CBB 货架'],
                   {
-                    proof: 'tree', entries: { page: '/planning/products/catalog', drawer: '型号名称' },
+                    proof: 'tree', entries: { page: '/plan/products/catalog', drawer: '型号名称' },
                     sources: ['client/panels/Products.tsx', 'server/workbench/products.ts'],
                   },
                   [
@@ -413,8 +413,8 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '权限拦截、空态与报错恢复：无权限用户拦截访问；无匹配型号展示空态；关联数据拉取失败时抽屉内提示重试且不破坏主列表。',
                     ],
                     userEntrypoints: [
-                      '左侧规划导航「产品树」（/planning/products/catalog）',
-                      '旧路径兼容入口（/planning/products/tree）',
+                      '左侧规划导航「产品树」（/plan/products/catalog）',
+                      '旧路径兼容入口（/plan/products/tree）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -448,7 +448,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '筛选工具栏 + 数据表',
                   ['产品目录', 'CBB 货架'],
                   {
-                    proof: 'tree', entries: { page: '/planning/products/catalog/cbb', detail: '型号抽屉与技术树的货架链接' },
+                    proof: 'tree', entries: { page: '/plan/products/catalog/cbb', detail: '型号抽屉与技术树的货架链接' },
                     sources: ['client/panels/Products.tsx', 'server/workbench/cbb.ts'],
                   },
                   [
@@ -476,8 +476,8 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '空态与报错恢复：检索无结果展示空态；接口错误提供中文告警与重试按钮。',
                     ],
                     userEntrypoints: [
-                      '产品树页签切换「CBB 货架」（/planning/products/catalog/cbb）',
-                      '型号详情抽屉点击关联 CBB 跳转（/planning/products/catalog/cbb?q=...）',
+                      '产品树页签切换「CBB 货架」（/plan/products/catalog/cbb）',
+                      '型号详情抽屉点击关联 CBB 跳转（/plan/products/catalog/cbb?q=...）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -514,7 +514,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '层级列表 + 状态标签',
                   ['技术树'],
                   {
-                    proof: 'tree', entries: { page: '/planning/tech-tree' },
+                    proof: 'tree', entries: { page: '/plan/tech-tree' },
                     sources: ['client/panels/TechTree.tsx', 'server/workbench/landscape.ts'],
                   },
                   [
@@ -542,7 +542,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '权限拦截、空态与报错恢复：无权限时阻断；无技术领域数据时显示空态；加载失败支持重试。',
                     ],
                     userEntrypoints: [
-                      '左侧规划导航「技术树」（/planning/tech-tree）',
+                      '左侧规划导航「技术树」（/plan/tech-tree）',
                       '旧路径兼容入口（/legacy-11）',
                     ],
                     preconditionsAndSteps: [
@@ -582,7 +582,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '二维矩阵表 + 详情抽屉',
                   ['全球规模', '服务规模', '我方营收', '竞品营收'],
                   {
-                    proof: 'stage', entries: { page: '/planning/markets', drawer: '市场格明细' },
+                    proof: 'stage', entries: { page: '/plan/markets', drawer: '市场格明细' },
                     sources: ['client/panels/Markets.tsx', 'server/workbench/landscape.ts'],
                   },
                   [
@@ -610,7 +610,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '空态与报错恢复：无符合筛选条件的市场格时展示空态；数据未初始化或网络异常时提示中文错误并允许重试。',
                     ],
                     userEntrypoints: [
-                      '左侧规划导航「市场总览」（/planning/markets）',
+                      '左侧规划导航「市场总览」（/plan/markets）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,
@@ -650,7 +650,7 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '分章节表格 + 评审队列',
                   ['预算填报', '评审队列'],
                   {
-                    proof: 'stage', entries: { page: '/planning/budget', detail: '/planning/budget?status=review' },
+                    proof: 'stage', entries: { page: '/plan/budget', detail: '/plan/budget?status=review' },
                     sources: ['client/panels/Budget.tsx', 'server/workbench/annual.ts'],
                   },
                   [
@@ -678,8 +678,8 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                       '空态与报错恢复：暂无待评审队列或无预算章节时展示清晰空态；并发冲突或网络异常时保留提示并可重试。',
                     ],
                     userEntrypoints: [
-                      '左侧规划导航「预算编制」（/planning/budget）',
-                      '评审队列直达（/planning/budget?status=review）',
+                      '左侧规划导航「预算编制」（/plan/budget）',
+                      '评审队列直达（/plan/budget?status=review）',
                     ],
                     preconditionsAndSteps: [
                       features.DESKTOP_PERSONA_CHECK,

@@ -112,7 +112,7 @@ describe('TechTreePanel CollectionView migration (P09-P12)', () => {
     expect(tree.getByText('自研校准')).toBeTruthy();
 
     // Footer CBB block removed, no cbb API request, header link & 技术平台 retained
-    expect(screen.getByRole('link', { name: '查看 CBB 货架' }).getAttribute('href')).toBe('/planning/products/catalog/cbb');
+    expect(screen.getByRole('link', { name: '查看 CBB 货架' }).getAttribute('href')).toBe('/plan/products/catalog/cbb');
     expect(screen.getByRole('heading', { name: '技术平台' })).toBeTruthy();
     expect(screen.getByText('统一采集平台')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'CBB' })).toBeNull();
@@ -179,7 +179,7 @@ describe('CbbPanel and CbbTable CollectionView migration (P06-P08)', () => {
     const request = vi.fn(async () => ({ data: { data: shelf } }));
     return render(
       <ApiContext.Provider value={planningApi({ request })}>
-        <ProductsPanel path="/planning/products/catalog/cbb" params={new URLSearchParams(q ? { q } : {})} />
+        <ProductsPanel path="/plan/products/catalog/cbb" params={new URLSearchParams(q ? { q } : {})} />
       </ApiContext.Provider>,
     );
   }

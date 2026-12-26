@@ -2,7 +2,7 @@ import organization from './default-organization.json';
 import type { WorkbenchDomain, WorkbenchRegistration as Registration } from '../../../workbench-shell/src/shared/registration';
 import type { WorkbenchRegistry } from '../../../workbench-shell/src/shared/registry';
 
-export const planningPath = '/planning';
+export const planningPath = '/plan';
 export const planningApproverRoles = ['root', 'planning_admin', 'planning_approver'];
 export const planningRoles = ['planning_reader', 'planning_editor', ...planningApproverRoles];
 export const planningMenus = [
@@ -15,8 +15,14 @@ export const planningMenus = [
   { key: 'budget', label: '预算编制', path: planningPath + '/budget', icon: 'calculator' },
 ] as const satisfies WorkbenchDomain['menus'];
 
-const redirects: Record<string, string> = organization.redirects;
-export const legacyPaths = Object.keys(redirects);
+const redirects: Record<string, string> = { ...organization.redirects, '/planning': '' };
+export const legacyPaths = Array.from(new Set(['/planning', ...Object.keys(organization.redirects)]));
+
+const escapedPlanningPath = planningPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const companyAnnualPattern = new RegExp(`^${escapedPlanningPath}/annual/company(?=/|$)`, 'i');
+const productsRootPattern = new RegExp(`^${escapedPlanningPath}/products/?$`);
+const productsTreePattern = new RegExp(`^${escapedPlanningPath}/products/tree(?=/|$)`);
+const productsCbbPattern = new RegExp(`^${escapedPlanningPath}/products/cbb(?=/|$)`);
 
 export const annualPath = planningPath + '/annual';
 export const annualLink = (line: string, section?: string) =>
@@ -72,7 +78,7 @@ export function planningDestination(pathname: string, search = '', hash = ''): s
   const alias = legacyPaths.find((path) => location === path || location.startsWith(path + '/'));
   const suffix = alias ? location.slice(alias.length) : '';
   const canonical = alias
-    ? planningPath + redirects[alias as keyof typeof redirects] + suffix
+    ? planningPath + redirects[alias] + suffix
     : location;
   const params = new URLSearchParams(search);
   const legacyMcpPaths = new Set([
@@ -89,10 +95,10 @@ export function planningDestination(pathname: string, search = '', hash = ''): s
     params.set('tab', canonical.endsWith('target-comparison') ? 'comparison' : canonical.slice(annualPath.length + 1));
     return planningPath + '?' + params + hash;
   }
-  const current = ((alias && redirects[alias] === '/annual' && !suffix) || location === '/planning/overview' ? planningPath : canonical)
-    .replace(/^\/planning\/annual\/company(?=\/|$)/i, annualPath + '/CO')
-    .replace(/^\/planning\/products\/?$/, '/planning/products/architecture')
-    .replace(/^\/planning\/products\/tree(?=\/|$)/, '/planning/products/catalog')
-    .replace(/^\/planning\/products\/cbb(?=\/|$)/, '/planning/products/catalog/cbb');
+  const current = ((alias && redirects[alias] === '/annual' && !suffix) || canonical === planningPath + '/overview' ? planningPath : canonical)
+    .replace(companyAnnualPattern, annualPath + '/CO')
+    .replace(productsRootPattern, planningPath + '/products/architecture')
+    .replace(productsTreePattern, planningPath + '/products/catalog')
+    .replace(productsCbbPattern, planningPath + '/products/catalog/cbb');
   return current + search + hash;
 }

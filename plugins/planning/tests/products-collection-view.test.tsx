@@ -30,7 +30,7 @@ function mountProducts(params: string, data: Record<string, unknown>) {
   }));
   const view = render(
     <ApiContext.Provider value={planningApi({ request })}>
-      <ProductsPanel path="/planning/products/catalog" params={new URLSearchParams(params)} />
+      <ProductsPanel path="/plan/products/catalog" params={new URLSearchParams(params)} />
     </ApiContext.Provider>,
   );
   return { request, ...view };
@@ -172,7 +172,7 @@ describe('ProductsPanel CollectionView tree mode', () => {
     expect(within(drawer).getByText('便携系列')).toBeTruthy();
     expect(within(drawer).getByText('20kHz')).toBeTruthy();
     expect(await within(drawer).findByText('SAP-101、SAP-RD1')).toBeTruthy();
-    expect(within(drawer).getByRole('link', { name: '通用采集板 · CBB-88' }).getAttribute('href')).toBe('/planning/products/catalog/cbb?q=CBB-88');
+    expect(within(drawer).getByRole('link', { name: '通用采集板 · CBB-88' }).getAttribute('href')).toBe('/plan/products/catalog/cbb?q=CBB-88');
     expect(within(drawer).getByRole('link', { name: '查看产品详情' }).getAttribute('href')).toBe('/plm/biz/products/AN-101');
     expect(within(drawer).getByText('对标厂商 · X-9')).toBeTruthy();
 
