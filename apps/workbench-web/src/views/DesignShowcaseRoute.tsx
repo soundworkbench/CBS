@@ -46,44 +46,11 @@ function DesignRouteContent({ studioOrigin }: { studioOrigin: string | null }) {
   return (
     <div className="sw-design-route" data-sw-view="components">
       <RouterLocationSync />
-      {studioOrigin ? (
-        <div
-          className="sw-design-mode-bar"
-          role="tablist"
-          aria-label="设计工作台视图切换"
-          data-sw-design-switcher="true"
-        >
-          <div className="sw-design-mode-tabs">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!isStudioPage}
-              className="sw-design-mode-tab"
-              onClick={() => {
-                if (isStudioPage) navigate('/design');
-              }}
-            >
-              线上组件与样板
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isStudioPage}
-              className="sw-design-mode-tab"
-              onClick={() => {
-                if (!isStudioPage) navigate('/design?page=studio');
-              }}
-            >
-              活体设计工坊
-            </button>
-          </div>
-        </div>
-      ) : null}
       {isStudioPage ? (
         <DesignStudioFrame
           expectedOrigin={studioOrigin}
           artifactId={artifactId}
-          onFallbackToShowcase={() => navigate('/design')}
+          onFallbackToShowcase={() => navigate('/design?page=foundation')}
         />
       ) : (
         <DesignShowcaseView />
