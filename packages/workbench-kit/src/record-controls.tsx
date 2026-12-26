@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Check, Search, X } from 'lucide-react'
+import { IconCheck, IconSearch, IconX } from './collection-icons'
 import { Button, Input } from './controls'
 import { BatchActionBar, type BatchActionBarProps } from './interaction-patterns'
 import { cn } from './utils'
@@ -65,9 +65,9 @@ export function StageStepper({
           const isLast = index === steps.length - 1
           const indicator =
             status === 'completed' ? (
-              <Check size={14} aria-hidden />
+              <IconCheck size={14} aria-hidden />
             ) : status === 'failed' ? (
-              <X size={14} aria-hidden />
+              <IconX size={14} aria-hidden />
             ) : (
               <span>{index + 1}</span>
             )
@@ -147,7 +147,7 @@ export function FilterBar({
 }: FilterBarProps) {
   return <div role="search" aria-label={searchLabel} data-slot="filter-bar" className={cn('sw-rc-filter', className)}>
     <label className="sw-rc-search">
-      <Search size={16} aria-hidden />
+      <IconSearch size={16} aria-hidden />
       <Input type="search" name="search" aria-label={searchLabel} autoComplete="off" spellCheck={false}
         placeholder={placeholder} value={search} onChange={event => onSearchChange(event.target.value)} />
     </label>

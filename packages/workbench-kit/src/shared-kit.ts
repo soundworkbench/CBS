@@ -42,6 +42,13 @@ export { FormField, FormSection } from './record-forms'
 export { StageStepper, FilterBar, BulkActionBar } from './record-controls'
 export * from './collection-view'
 export {
+  CollectionFilterRail,
+  AllFiltersPanel,
+  type CollectionFilterRailProps,
+  type AllFiltersPanelProps,
+  type CollectionFilterRailControl,
+} from './collection-filter-rail'
+export {
   CategoryTreeSidebar, type CategoryTreeNode, type CategoryTreeShortcut, type CategoryTreeSidebarProps,
 } from './category-tree-sidebar'
 export * from './search-terms'

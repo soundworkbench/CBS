@@ -1,8 +1,9 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Download, Lock, PanelLeft, Pin, PinOff, Plus, Search,
-  SlidersHorizontal, X,
-} from 'lucide-react'
+  IconArrowDown, IconArrowLeft, IconArrowUp, IconChevronDown, IconChevronUp, IconDownload, IconFilter,
+  IconLock, IconPanelLeft, IconPin, IconPinOff, IconPlus, IconSearch, IconSlidersHorizontal, IconX,
+} from './collection-icons'
+import { CollectionFilterRail } from './collection-filter-rail'
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
 import { WorkbenchPagination } from './content'
 import { Button, Checkbox, Input } from './controls'
@@ -130,6 +131,7 @@ export interface CollectionViewState {
   filters?: CollectionFilterValues
   sort?: CollectionSort | null
   columns?: readonly string[]
+  columnOrder?: readonly string[]
   mode?: CollectionDisplayMode
   /** The preset whose `matches` limits the records. */
   scope?: string
@@ -203,6 +205,25 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   visibleColumns?: readonly string[]
   defaultVisibleColumns?: readonly string[]
   onVisibleColumnsChange?(keys: readonly string[]): void
+  /** Controlled column display order (list/tree). */
+  columnOrder?: readonly string[]
+  /** Initial uncontrolled column display order. */
+  defaultColumnOrder?: readonly string[]
+  onColumnOrderChange?(keys: readonly string[]): void
+
+  /** Enables the 320px right-docked non-modal advanced filter rail. */
+  filterRail?: boolean
+  /** Controlled open state of the right-docked filter rail. */
+  filterRailOpen?: boolean
+  /** Initial uncontrolled open state of the right-docked filter rail. */
+  defaultFilterRailOpen?: boolean
+  onFilterRailOpenChange?(open: boolean): void
+  filterRailTitle?: React.ReactNode
+
+  /** Explicit modes that enable multi-select & BulkActionBar (e.g. ['list', 'board', 'cards']). Cards remain opt-in. */
+  selectableModes?: readonly CollectionDisplayMode[]
+  /** Explicitly opt into multi-select checkboxes and BulkActionBar in cards mode (default: false). */
+  cardSelectable?: boolean
 
   /** The switcher appears once there are two or more. */
   modes?: readonly [CollectionDisplayMode, ...CollectionDisplayMode[]]
@@ -451,7 +472,7 @@ function PinnedFilter({ overflow, ...control }: FilterControl & { overflow: bool
       <Button size="sm" variant="outline" className="sw-facet-trigger" data-active={active}
         data-filter={def.key} data-overflow={overflow || undefined} title={text && `${def.label}：${text.full}`}>
         <span>{def.label}{text && <>：<strong>{text.short}</strong></>}</span>
-        <ChevronDown size={14} className="sw-facet-chevron" aria-hidden />
+        <IconChevronDown size={14} className="sw-facet-chevron" aria-hidden />
       </Button>
     </PopoverTrigger>
     <PopoverContent align="start" aria-label={def.label} className="sw-combobox sw-facet-menu">
@@ -483,7 +504,7 @@ const FilterMenu = React.forwardRef<HTMLButtonElement, React.PropsWithChildren<{
       className="sw-combobox sw-facet-menu">
       {control ? <>
         <button type="button" className="sw-cv-back" aria-label="返回筛选字段" onClick={() => setKey(undefined)}>
-          <ArrowLeft size={14} aria-hidden />{control.def.label}
+          <IconArrowLeft size={14} aria-hidden />{control.def.label}
         </button>
         <FilterEditor {...control} />
       </> : <Command label="筛选字段" loop tabIndex={0}>
@@ -517,7 +538,7 @@ function FilterPill({ control, open, overflow, onOpenChange, onRemove }: {
         <FilterEditor {...control} />
       </PopoverContent>
     </Popover>
-    <button type="button" aria-label={`移除${def.label}`} onClick={onRemove}><X size={13} aria-hidden /></button>
+    <button type="button" aria-label={`移除${def.label}`} onClick={onRemove}><IconX size={13} aria-hidden /></button>
   </span>
 }
 
@@ -589,7 +610,7 @@ function useNarrow(root: React.RefObject<HTMLElement | null>, enabled: boolean) 
 }
 
 /** Sorting and columns in one place. Headers in the list offer the same sorting. */
-function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defaultColumns, onColumnsChange, onPinToggle, onResetPins, hasPinChanges, floatingFilter, onFloatingFilterChange }: {
+function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defaultColumns, onColumnsChange, onColumnMove, onResetOrder, hasOrderChanges, onPinToggle, onResetPins, hasPinChanges, floatingFilter, onFloatingFilterChange }: {
   sortOptions: readonly CollectionSortOption[]
   sort: CollectionSort | null
   /** Name the sorting on the button when no header shows it. */
@@ -598,6 +619,9 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
   columns: readonly { key: string; label: string; locked: boolean; visible: boolean; pinned?: 'left' | 'right' }[]
   defaultColumns: readonly string[]
   onColumnsChange(keys: readonly string[]): void
+  onColumnMove?(key: string, delta: -1 | 1): void
+  onResetOrder?(): void
+  hasOrderChanges?: boolean
   onPinToggle?(key: string): void
   onResetPins?(): void
   hasPinChanges?: boolean
@@ -605,15 +629,17 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
   onFloatingFilterChange?(enabled: boolean): void
 }) {
   const current = sortOptions.find(option => option.key === sort?.key)
-  const Direction = sort?.direction === 'desc' ? ArrowDown : ArrowUp
+  const Direction = sort?.direction === 'desc' ? IconArrowDown : IconArrowUp
   // Stay open so that several settings can be changed in one go.
   const keepOpen = (event: Event) => event.preventDefault()
   const shown = columns.filter(column => column.visible).map(column => column.key)
-  const isDefault = columns.every(({ key, locked, visible }) => locked || visible === defaultColumns.includes(key)) && !hasPinChanges
+  const isDefault = columns.every(({ key, locked, visible }) => locked || visible === defaultColumns.includes(key))
+    && !hasPinChanges
+    && !hasOrderChanges
   return <DropdownMenu>
     {/* Keep the button slot, which carries the shared control styles. */}
     <DropdownMenuTrigger asChild data-slot="button">
-      <Button size="sm" variant="outline"><SlidersHorizontal size={15} aria-hidden />显示
+      <Button size="sm" variant="outline"><IconSlidersHorizontal size={15} aria-hidden />显示
         {showSort && current && <> · {current.label}<Direction size={13} role="img"
           aria-label={sort?.direction === 'desc' ? '降序' : '升序'} /></>}
       </Button>
@@ -637,21 +663,66 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
       {columns.length > 0 && <>
         {sortOptions.length > 0 && <DropdownMenuSeparator />}
         <DropdownMenuLabel>显示列</DropdownMenuLabel>
-        {columns.map(({ key, label, locked, visible, pinned }) => <DropdownMenuCheckboxItem key={key} checked={visible} disabled={locked}
-          onSelect={keepOpen}
-          onCheckedChange={checked => onColumnsChange(checked ? [...shown, key] : shown.filter(entry => entry !== key))}>
-          <span className="sw-menu-label">{label}</span>
-          {onPinToggle && visible && <button type="button" className="sw-cv-pin-btn"
-            aria-label={pinned ? `取消冻结${label}` : `冻结${label}到左侧`}
-            title={pinned ? '取消冻结' : '冻结到左侧'}
-            data-pinned={pinned || undefined}
-            onPointerDown={event => { event.preventDefault(); event.stopPropagation() }}
-            onClick={event => { event.preventDefault(); event.stopPropagation(); onPinToggle(key) }}>
-            {pinned ? <PinOff size={12} aria-hidden /> : <Pin size={12} aria-hidden />}
-          </button>}
-          {locked && <Lock size={13} aria-hidden />}
-        </DropdownMenuCheckboxItem>)}
-        {!isDefault && <DropdownMenuItem onSelect={() => { onColumnsChange(defaultColumns); onResetPins?.() }}>恢复默认列</DropdownMenuItem>}
+        {columns.map(({ key, label, locked, visible, pinned }, index) => (
+          <div key={key} className="sw-cv-col-row" data-slot="collection-column-row" data-column-key={key}>
+            <DropdownMenuCheckboxItem
+              className="sw-cv-col-check"
+              checked={visible}
+              disabled={locked}
+              onSelect={keepOpen}
+              onCheckedChange={checked => onColumnsChange(checked ? [...shown, key] : shown.filter(entry => entry !== key))}
+            >
+              <span className="sw-menu-label">{label}</span>
+              {locked && <IconLock size={13} aria-hidden />}
+            </DropdownMenuCheckboxItem>
+            {(onColumnMove || (onPinToggle && visible)) && (
+              <div className="sw-cv-col-actions" data-slot="collection-column-actions">
+                {onColumnMove && !locked && (
+                  <>
+                    <button
+                      type="button"
+                      className="sw-cv-reorder-btn"
+                      data-slot="collection-column-move-up"
+                      aria-label={`上移${label}`}
+                      title="上移"
+                      disabled={index === 0 || columns[index - 1]?.locked}
+                      onPointerDown={event => { event.preventDefault(); event.stopPropagation() }}
+                      onClick={event => { event.preventDefault(); event.stopPropagation(); onColumnMove(key, -1) }}
+                    >
+                      <IconChevronUp size={12} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="sw-cv-reorder-btn"
+                      data-slot="collection-column-move-down"
+                      aria-label={`下移${label}`}
+                      title="下移"
+                      disabled={index === columns.length - 1}
+                      onPointerDown={event => { event.preventDefault(); event.stopPropagation() }}
+                      onClick={event => { event.preventDefault(); event.stopPropagation(); onColumnMove(key, 1) }}
+                    >
+                      <IconChevronDown size={12} aria-hidden />
+                    </button>
+                  </>
+                )}
+                {onPinToggle && visible && (
+                  <button
+                    type="button"
+                    className="sw-cv-pin-btn"
+                    aria-label={pinned ? `取消冻结${label}` : `冻结${label}到左侧`}
+                    title={pinned ? '取消冻结' : '冻结到左侧'}
+                    data-pinned={pinned || undefined}
+                    onPointerDown={event => { event.preventDefault(); event.stopPropagation() }}
+                    onClick={event => { event.preventDefault(); event.stopPropagation(); onPinToggle(key) }}
+                  >
+                    {pinned ? <IconPinOff size={12} aria-hidden /> : <IconPin size={12} aria-hidden />}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+        {!isDefault && <DropdownMenuItem onSelect={() => { onColumnsChange(defaultColumns); onResetOrder?.(); onResetPins?.() }}>恢复默认列</DropdownMenuItem>}
       </>}
       {onFloatingFilterChange && <>
         {(sortOptions.length > 0 || columns.length > 0) && <DropdownMenuSeparator />}
@@ -809,11 +880,15 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     exportable, onCellValueChanged, summaryRow,
     emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel,
     sidebarActive = !!sidebarActiveLabel, contextBar, contextKey, onClearAllFilters, searchMode,
+    filterRail, filterRailOpen, defaultFilterRailOpen = false, onFilterRailOpenChange, filterRailTitle,
+    selectableModes, cardSelectable = false,
   } = props
   const resolvedTableEngine = resolveTableEngine(tableEngine)
   const searchTextOf = getSearchText ?? defaultSearchText
   const failed = hasCollectionError(error)
   const [floatingFilter, setFloatingFilter] = useControlled(propFloatingFilter, defaultFloatingFilter, onFloatingFilterChange)
+  const filterRailEnabled = Boolean(filterRail || filterRailOpen !== undefined || defaultFilterRailOpen)
+  const [railOpen, setRailOpen] = useControlled(filterRailOpen, defaultFilterRailOpen, onFilterRailOpenChange)
   const [pinnedOverrides, setPinnedOverrides] = React.useState<Readonly<Record<string, 'left' | 'right' | null>>>({})
   const hasPinChanges = Object.keys(pinnedOverrides).length > 0
   const toggleColumnPin = (key: string) => {
@@ -831,6 +906,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
 
   const columnOptions: readonly CollectionColumnOption<T>[] = columns ?? tree?.columns ?? []
   const primaryKey = columns && (columns.find(column => column.primary) ?? columns[0])?.key
+  const defaultColumnOrder = columnOptions.map(column => column.key)
   const defaults = {
     sort: props.defaultSort ?? null,
     columns: props.defaultVisibleColumns ?? columnOptions.filter(column => !column.defaultHidden).map(column => column.key),
@@ -854,6 +930,8 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     props.defaultSort ?? view?.value.sort ?? null, props.onSortChange)
   const [visibleKeys, setVisibleKeys] = useControlled<readonly string[]>(props.visibleColumns,
     props.defaultVisibleColumns ?? view?.value.columns ?? defaults.columns, props.onVisibleColumnsChange)
+  const [columnOrder, setColumnOrder] = useControlled<readonly string[]>(props.columnOrder,
+    props.defaultColumnOrder ?? view?.value.columnOrder ?? defaultColumnOrder, props.onColumnOrderChange)
   const [requestedMode, setMode] = useControlled<CollectionDisplayMode>(props.displayMode,
     props.defaultDisplayMode ?? view?.value.mode ?? defaults.mode, props.onDisplayModeChange)
   const [selection, setSelection] = useControlled<readonly string[]>(props.selectedIds, [], props.onSelectedIdsChange)
@@ -1028,12 +1106,41 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   /* Presentation ----------------------------------------------------------- */
 
   const locked = (column: CollectionColumnOption<T>) => !!column.locked || column.key === primaryKey
-  const visible = columnOptions
+  const orderedColumnOptions = React.useMemo(() => {
+    if (!columnOrder.length) return columnOptions
+    const byKey = new Map(columnOptions.map(column => [column.key, column]))
+    const orderedList: CollectionColumnOption<T>[] = []
+    const seen = new Set<string>()
+    for (const key of columnOrder) {
+      const col = byKey.get(key)
+      if (col && !seen.has(key)) {
+        orderedList.push(col)
+        seen.add(key)
+      }
+    }
+    for (const col of columnOptions) {
+      if (!seen.has(col.key)) orderedList.push(col)
+    }
+    return orderedList
+  }, [columnOptions, columnOrder])
+  const hasOrderChanges = orderedColumnOptions.some((column, index) => column.key !== defaultColumnOrder[index])
+  const moveColumn = (key: string, delta: -1 | 1) => {
+    const keys = orderedColumnOptions.map(column => column.key)
+    const index = keys.indexOf(key)
+    const targetIndex = index + delta
+    if (index < 0 || targetIndex < 0 || targetIndex >= keys.length) return
+    if (locked(orderedColumnOptions[index]!) || locked(orderedColumnOptions[targetIndex]!)) return
+    const next = [...keys]
+    const [moved] = next.splice(index, 1)
+    next.splice(targetIndex, 0, moved!)
+    setColumnOrder(next)
+  }
+  const visible = orderedColumnOptions
     .filter(column => locked(column) || visibleKeys.includes(column.key))
     .map(column => (column.key in pinnedOverrides
       ? { ...column, pinned: pinnedOverrides[column.key] ?? undefined }
       : column))
-  const hidden = new Set(columnOptions.filter(column => !locked(column) && !visibleKeys.includes(column.key)).map(column => column.key))
+  const hidden = new Set(orderedColumnOptions.filter(column => !locked(column) && !visibleKeys.includes(column.key)).map(column => column.key))
 
   const constrained = conditions > 0 || !!views.find(preset => preset.id === scope)?.matches
   const nodes = mode !== 'tree' || !tree ? [] : manual ? tree.nodes : pruneTree(tree.nodes,
@@ -1103,11 +1210,27 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     }
   })
 
+  const cardsSelectable = Boolean(bulkActions && (cardSelectable || selectableModes?.includes('cards')))
+  const boardSelectable = Boolean(bulkActions && (board?.selectable || selectableModes?.includes('board')))
+
   function renderBody() {
     const custom = renderers?.[mode]
     if (custom) return custom(page, context)
     if (mode === 'tree' && tree) {
-      const visibleTreeColumns = tree.columns.filter(column => !hidden.has(column.key))
+      const treeColsByKey = new Map(tree.columns.map(column => [column.key, column]))
+      const seenTreeKeys = new Set<string>()
+      const orderedTreeColumns: typeof tree.columns[number][] = []
+      for (const column of orderedColumnOptions) {
+        const treeCol = treeColsByKey.get(column.key)
+        if (treeCol && !seenTreeKeys.has(treeCol.key)) {
+          orderedTreeColumns.push(treeCol)
+          seenTreeKeys.add(treeCol.key)
+        }
+      }
+      for (const treeCol of tree.columns) {
+        if (!seenTreeKeys.has(treeCol.key)) orderedTreeColumns.push(treeCol)
+      }
+      const visibleTreeColumns = orderedTreeColumns.filter(column => !hidden.has(column.key))
       if (resolvedTableEngine === 'grid') {
         return <React.Suspense fallback={
           <div className="sw-rc-state sw-rc-state-loading sw-loading" data-slot="collection-grid-loading" role="status" aria-busy="true">
@@ -1150,7 +1273,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     }
     if (mode === 'board' && board) {
       return <StageKanbanBoard aria-label={label} {...board} items={matched} getItemId={getItemId} getCardProps={cardProps}
-        selectedId={activeId} onSelectItem={canOpen ? context.onOpen : undefined} />
+        selectedId={activeId} onSelectItem={canOpen ? context.onOpen : undefined}
+        selectable={boardSelectable || board.selectable}
+        selectedIds={boardSelectable ? context.selectedIds : board.selectedIds}
+        onSelectedIdsChange={boardSelectable ? context.onSelectedIdsChange : board.onSelectedIdsChange} />
     }
     if (mode === 'gantt' && gantt) {
       return <React.Suspense fallback={
@@ -1174,8 +1300,28 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       return <div className="sw-rc-grid">
         {page.map(item => {
           const id = getItemId(item)
-          return <RecordCard key={id} {...cardProps(item)} selected={activeId === id}
-            onClick={canOpen ? () => open(id) : undefined} />
+          if (!cardsSelectable) {
+            return <RecordCard key={id} {...cardProps(item)} selected={activeId === id}
+              onClick={canOpen ? () => open(id) : undefined} />
+          }
+          const checked = context.selectedIds.includes(id)
+          const propsForCard = cardProps(item)
+          const cardLabel = typeof propsForCard.title === 'string' ? propsForCard.title : id
+          return <div key={id} className="sw-cv-card-selectable" data-slot="collection-card-selectable">
+            <span className="sw-cv-card-check" onClick={event => event.stopPropagation()}>
+              <Checkbox
+                aria-label={`选择${cardLabel}`}
+                checked={checked}
+                onCheckedChange={next => context.onSelectedIdsChange(
+                  next === true
+                    ? (context.selectedIds.includes(id) ? context.selectedIds : [...context.selectedIds, id])
+                    : context.selectedIds.filter(entry => entry !== id),
+                )}
+              />
+            </span>
+            <RecordCard {...propsForCard} selected={activeId === id || checked}
+              onClick={canOpen ? () => open(id) : undefined} />
+          </div>
         })}
       </div>
     }
@@ -1227,7 +1373,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const countText = hideCount ? '' : isFiltered
     ? (manual ? `筛选出 ${total} 条` : `筛选出 ${matched.length} / ${total} 条`)
     : `共 ${total} 条`
-  const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
+  const menuColumns = (mode === 'list' || mode === 'tree') && orderedColumnOptions.length > 1 ? orderedColumnOptions : []
   const isGridListMode = resolvedTableEngine === 'grid' && mode === 'list' && !renderers?.list
   const isGridTreeMode = resolvedTableEngine === 'grid' && mode === 'tree' && !!tree && !renderers?.tree
   const hasFilterableGridColumns = (isGridListMode && columnOptions.some(column => Boolean(column.filter)))
@@ -1236,10 +1382,11 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const exportLabel = typeof exportable === 'object' && exportable?.label ? exportable.label : '导出'
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>
+  const activeFilterCount = controls.filter(control => control.value.length > 0).length
   const main = <div className="sw-cv-main">
     {firstPreset && <SavedViewsBar<CollectionViewState> label={`${label}视图`} saveLabel="保存视图" density={density}
       presets={[firstPreset, ...presets.slice(1)]} activeId={view?.id} onChange={selectView}
-      currentValue={{ ...query, sort, columns: visibleKeys, mode }} modified={viewChanged} onDiscard={discardViewChanges}
+      currentValue={{ ...query, sort, columns: visibleKeys, ...(hasOrderChanges ? { columnOrder } : {}), mode }} modified={viewChanged} onDiscard={discardViewChanges}
       getCount={manual ? undefined : value => items.filter(item => passes(item, value)).length}
       readOnly={!!props.savedViews && !props.onSavedViewsChange}
       customViews={savedViews} onCustomViewsChange={setSavedViews} />}
@@ -1249,22 +1396,35 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
         {hasSidebar && (narrow || (collapsed && sidebarCollapsible)) && <Button ref={sidebarEntry} size="sm" variant="outline"
           className="sw-cv-entry" data-active={sidebarActive} title={`展开${sidebarTitle}`} aria-haspopup={narrow ? 'dialog' : undefined}
           aria-expanded={narrow && sheetOpen} onClick={() => narrow ? setSheetOpen(true) : fold(false)}>
-          <PanelLeft size={15} aria-hidden />
+          <IconPanelLeft size={15} aria-hidden />
           <span>{sidebarTitle}{sidebarActiveLabel && <> · <strong>{sidebarActiveLabel}</strong></>}</span>
         </Button>}
         {searchable && <div className="sw-rc-search">
-          <Search size={16} aria-hidden />
+          <IconSearch size={16} aria-hidden />
           <Input ref={searchInput} type="search" name="search" aria-label={`搜索${label}`} placeholder={searchPlaceholder}
             autoComplete="off" spellCheck={false} value={search} onChange={event => changeSearch(event.target.value)} />
           {search && <button type="button" className="sw-cv-clear" aria-label="清空搜索" onClick={() => {
             changeSearch('')
             searchInput.current?.focus()
-          }}><X size={14} aria-hidden /></button>}
+          }}><IconX size={14} aria-hidden /></button>}
         </div>}
         {pinned.map(control => <PinnedFilter key={control.def.key} {...control} overflow={isOverflow(control)} />)}
         {more.length > 0 && <FilterMenu ref={moreFilters} label="添加筛选" controls={more}>
-          <Plus size={15} aria-hidden />筛选
+          <IconPlus size={15} aria-hidden />筛选
         </FilterMenu>}
+        {filterRailEnabled && defs.length > 0 && <Button
+          size="sm"
+          variant="outline"
+          className="sw-cv-rail-trigger"
+          data-slot="collection-filter-rail-trigger"
+          data-active={railOpen || activeFilterCount > 0 ? 'true' : undefined}
+          aria-expanded={railOpen}
+          onClick={() => setRailOpen(!railOpen)}
+        >
+          <IconFilter size={14} aria-hidden />
+          <span>全部筛选</span>
+          {activeFilterCount > 0 && <span className="sw-cv-rail-trigger-badge">{activeFilterCount}</span>}
+        </Button>}
         {/* After the button, so that it stays put under an open menu. */}
         {pills.length > 0 && <div className="sw-cv-pills" role="group" aria-label="已启用的筛选条件">
           {pills.map(control => <FilterPill key={control.def.key} control={control} overflow={isOverflow(control)}
@@ -1294,7 +1454,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             visible: locked(column) || visibleKeys.includes(column.key),
             pinned: column.key in pinnedOverrides ? (pinnedOverrides[column.key] ?? undefined) : column.pinned,
           }))}
-          onColumnsChange={keys => setVisibleKeys(columnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))}
+          onColumnsChange={keys => setVisibleKeys(orderedColumnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))}
+          onColumnMove={moveColumn}
+          onResetOrder={() => setColumnOrder(defaultColumnOrder)}
+          hasOrderChanges={hasOrderChanges}
           onPinToggle={isGridListMode ? toggleColumnPin : undefined}
           onResetPins={isGridListMode ? () => setPinnedOverrides({}) : undefined}
           hasPinChanges={isGridListMode ? hasPinChanges : false}
@@ -1307,7 +1470,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           title={selectedIds.length > 0 ? `导出已选 ${selectedIds.length} 条记录 CSV` : '导出当前视图 CSV'}
           onClick={() => gridExportRef.current?.()}
         >
-          <Download size={14} aria-hidden />
+          <IconDownload size={14} aria-hidden />
           {exportLabel}
         </Button>}
         {modes.length > 1 && <ModeSwitch modes={modes} value={mode} onChange={setMode} />}
@@ -1330,7 +1493,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       nextOffset={(paged || totalCount !== undefined ? start + pageSize! < (paged ? ordered.length : totalCount!) : items.length >= pageSize!)
         ? start + pageSize! : null} />}
     {footer}
-    {bulkActions && (mode === 'list' || (mode === 'tree' && resolvedTableEngine === 'grid') || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
+    {bulkActions && (mode === 'list' || (mode === 'tree' && resolvedTableEngine === 'grid') || (mode === 'cards' && cardsSelectable) || (mode === 'board' && boardSelectable) || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
       onClear={clearSelection} drawerOpen={drawerOpen} blockedReason={blocked}>
       {!blocked && bulkActions(selected, clearSelection)}
     </BulkActionBar>}
@@ -1338,6 +1501,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
 
   return <div ref={root} className={cn('sw-cv', className)} data-slot="collection-view" data-mode={mode} data-density={density}
     data-sidebar={hasSidebar ? narrow ? 'drawer' : collapsed ? 'collapsed' : 'open' : undefined}
+    data-filter-rail={filterRailEnabled && railOpen ? 'open' : undefined}
     style={hasSidebar ? { '--sw-ct-width': `${sidebarWidth}px` } as React.CSSProperties : undefined}>
     {hasSidebar && !narrow && <div ref={sidebarColumn} className="sw-cv-sidebar" aria-hidden={collapsed || undefined}>
       <div className="sw-cv-sidebar-frame">
@@ -1347,6 +1511,13 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       </div>
     </div>}
     {main}
+    {filterRailEnabled && defs.length > 0 && <CollectionFilterRail
+      open={railOpen}
+      onOpenChange={setRailOpen}
+      title={filterRailTitle}
+      controls={controls}
+      onReset={clearQuery}
+    />}
     {hasSidebar && narrow && <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
       <SheetContent side="left" className="sw-cv-sheet" showCloseButton={false} aria-describedby={undefined}
         returnFocus={sidebarStop} onEscapeKeyDown={event => {
@@ -1362,7 +1533,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           row.focus()
         }}>
         <SidebarHead title={<SheetTitle>{sidebarTitle}</SheetTitle>} action={`关闭${sidebarTitle}`}
-          icon={<X size={16} aria-hidden />} onAction={() => setSheetOpen(false)} />
+          icon={<IconX size={16} aria-hidden />} onAction={() => setSheetOpen(false)} />
         {sidebarContent}
       </SheetContent>
     </Sheet>}

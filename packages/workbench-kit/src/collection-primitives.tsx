@@ -1,14 +1,14 @@
 import * as React from 'react'
 import {
-  ArrowRight,
-  Building2,
-  Calendar,
-  Clock,
-  MoreHorizontal,
-  Star,
-  User,
-} from 'lucide-react'
-import { Button } from './controls'
+  IconArrowRight,
+  IconBuilding,
+  IconCalendar,
+  IconClock,
+  IconMoreHorizontal,
+  IconStar,
+  IconUser,
+} from './collection-icons'
+import { Button, Checkbox } from './controls'
 import { EmptyState } from './feedback'
 import { DetailDrawer, useDetailDrawer, type DetailDrawerControls, type DetailDrawerProps } from './interaction-patterns'
 import { StatusPill, type StatusPillProps } from './status-pill'
@@ -84,19 +84,19 @@ function MetaStrip({ contact, closeDate, closeStatus, daysInStage }: RecordMetaS
     <div className="sw-rc-card-strip" data-slot="record-card-meta-strip">
       {contact && (
         <span title={contact}>
-          <User size={13} aria-hidden />
+          <IconUser size={13} aria-hidden />
           <span>{contact}</span>
         </span>
       )}
       {closeDate && (
         <span data-status={closeStatus} title={`预计结单日 ${closeDate}`}>
-          <Calendar size={13} aria-hidden />
+          <IconCalendar size={13} aria-hidden />
           <span>{closeDate}{urgency && ` ${urgency}`}</span>
         </span>
       )}
       {daysInStage != null && (
         <span title="本阶段停留天数">
-          <Clock size={13} aria-hidden />{daysInStage} 天
+          <IconClock size={13} aria-hidden />{daysInStage} 天
         </span>
       )}
     </div>
@@ -191,7 +191,7 @@ export function RecordCard({
       {hasHead && (
         <div className="sw-rc-card-head" data-slot="record-card-head">
           <div className="sw-rc-card-meta-row">
-            {starred && <Star className="sw-rc-card-star" size={14} fill="currentColor" role="img" aria-label="重点商机" />}
+            {starred && <IconStar className="sw-rc-card-star" size={14} fill="currentColor" role="img" aria-label="重点商机" />}
             {code != null && (
               <span className="sw-rc-code" translate="no" data-slot="record-card-code">
                 {code}
@@ -230,7 +230,7 @@ export function RecordCard({
 
       {account != null && (
         <div className="sw-rc-card-account" data-slot="record-card-account">
-          <Building2 size={13} aria-hidden />
+          <IconBuilding size={13} aria-hidden />
           <span title={typeof account === 'string' ? account : undefined}>{account}</span>
           {renderRecordStatus(accountBadge)}
         </div>
@@ -267,7 +267,7 @@ export function RecordCard({
       {nextActivity && (nextActivity.missing || nextActivity.label != null) && (
         <div className="sw-rc-card-next" data-slot="record-card-next-activity"
           data-missing={nextActivity.missing ? 'true' : undefined}>
-          <ArrowRight size={14} aria-hidden />
+          <IconArrowRight size={14} aria-hidden />
           <span>{nextActivity.missing ? '未安排跟进' : nextActivity.label}</span>
         </div>
       )}
@@ -276,7 +276,7 @@ export function RecordCard({
         <div className="sw-rc-card-foot" data-slot="record-card-foot">
           {owner != null && (
             <span className="sw-rc-card-owner" data-slot="record-card-owner">
-              <User size={13} aria-hidden />
+              <IconUser size={13} aria-hidden />
               <span>{owner}</span>
             </span>
           )}
@@ -648,6 +648,14 @@ export interface StageKanbanColumn {
   summaryText?: React.ReactNode
   secondarySummaryText?: React.ReactNode
   progressPercent?: number
+  /** Stage probability weight (0..1 factor or 0..100 percentage) for weighted footer calculation. */
+  weight?: number
+  /** Custom label shown in the column weighted footer. Defaults to '加权合计'. */
+  weightedLabel?: React.ReactNode
+  /** Explicit weighted value override for this column's footer. */
+  weightedValue?: React.ReactNode
+  /** Optional custom footer content rendered at the bottom of the column. */
+  footerSummary?: React.ReactNode
   emptyText?: React.ReactNode
 }
 
@@ -668,6 +676,18 @@ export interface StageKanbanBoardProps<T> {
   getCardProps?: (item: T) => Omit<RecordCardProps, 'selected' | 'onClick'>
   selectedId?: string | null
   onSelectItem?: (item: T) => void
+  /** Extracts numeric value per item for weighted stage totals. */
+  getItemWeightValue?: (item: T) => number | null | undefined
+  /** Formats numeric totals in the column and board weighted footers. */
+  formatWeightedValue?: (value: number, column?: StageKanbanColumn) => React.ReactNode
+  /** Default label for weighted footer rows (defaults to '加权合计'). */
+  weightedFooterLabel?: React.ReactNode
+  /** Explicitly show or hide the board-level weighted summary footer bar. */
+  showWeightedFooter?: boolean
+  /** Enables opt-in multi-select checkboxes on kanban cards. */
+  selectable?: boolean
+  selectedIds?: readonly string[]
+  onSelectedIdsChange?: (ids: readonly string[]) => void
   /** When omitted, the board operates in pure read-only mode (no drag-and-drop or move controls). */
   onMoveItem?: (item: T, targetColumnId: string) => void | Promise<void>
   canMoveItem?: (item: T, targetColumnId: string) => boolean
@@ -676,6 +696,15 @@ export interface StageKanbanBoardProps<T> {
   emptyColumnText?: React.ReactNode
   'aria-label'?: string
   className?: string
+}
+
+function normalizeKanbanWeight(weight: number): number {
+  if (!Number.isFinite(weight) || weight <= 0) return 0
+  return weight > 1 ? Math.min(1, weight / 100) : weight
+}
+
+function formatKanbanNumber(value: number): string {
+  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(value)
 }
 
 export function StageKanbanBoard<T>({
@@ -688,6 +717,13 @@ export function StageKanbanBoard<T>({
   getCardProps,
   selectedId,
   onSelectItem,
+  getItemWeightValue,
+  formatWeightedValue,
+  weightedFooterLabel = '加权合计',
+  showWeightedFooter,
+  selectable = false,
+  selectedIds = [],
+  onSelectedIdsChange,
   onMoveItem,
   canMoveItem,
   moveNextLabel = '移至下一阶段',
@@ -732,14 +768,38 @@ export function StageKanbanBoard<T>({
     [onMoveItem, getColumnId, canMoveItem],
   )
 
+  const hasWeightedColumns = columns.some(col => col.weight != null)
+  const renderBoardWeightedFooter = showWeightedFooter ?? Boolean(getItemWeightValue && hasWeightedColumns)
+  const boardTotals = React.useMemo(() => {
+    if (!getItemWeightValue) return null
+    let rawTotal = 0
+    let weightedTotal = 0
+    for (const column of columns) {
+      const colItems = grouped.get(column.id) ?? []
+      let colRaw = 0
+      for (const item of colItems) {
+        const val = getItemWeightValue(item)
+        if (val != null && Number.isFinite(val)) colRaw += val
+      }
+      rawTotal += colRaw
+      const factor = column.weight != null ? normalizeKanbanWeight(column.weight) : 1
+      weightedTotal += colRaw * factor
+    }
+    return { rawTotal, weightedTotal }
+  }, [columns, grouped, getItemWeightValue])
+
+  const formatMetric = (value: number, column?: StageKanbanColumn) =>
+    formatWeightedValue ? formatWeightedValue(value, column) : formatKanbanNumber(value)
+
   return (
-    <div
-      role="region"
-      aria-label={ariaLabel}
-      data-slot="stage-kanban-board"
-      data-readonly={canMove ? undefined : 'true'}
-      className={cn('sw-rc-kanban', className)}
-    >
+    <div className="sw-rc-kanban-shell" data-slot="stage-kanban-shell">
+      <div
+        role="region"
+        aria-label={ariaLabel}
+        data-slot="stage-kanban-board"
+        data-readonly={canMove ? undefined : 'true'}
+        className={cn('sw-rc-kanban', className)}
+      >
       {columns.map((column, colIndex) => {
         const columnItems = grouped.get(column.id) ?? []
         const displayCount = column.count ?? columnItems.length
@@ -747,6 +807,20 @@ export function StageKanbanBoard<T>({
         const isDropTarget = canMove && dropTargetColId === column.id
         const progress = column.progressPercent != null && Number.isFinite(column.progressPercent)
           ? Math.min(100, Math.max(0, column.progressPercent)) : null
+        const colRawSum = getItemWeightValue
+          ? columnItems.reduce((sum, item) => {
+              const val = getItemWeightValue(item)
+              return val != null && Number.isFinite(val) ? sum + val : sum
+            }, 0)
+          : null
+        const colWeightFactor = column.weight != null ? normalizeKanbanWeight(column.weight) : null
+        const colWeightedComputed = colRawSum != null && colWeightFactor != null
+          ? colRawSum * colWeightFactor
+          : null
+        const colWeightedDisplay = column.weightedValue ?? (
+          colWeightedComputed != null ? formatMetric(colWeightedComputed, column) : null
+        )
+        const hasColFooter = colWeightedDisplay != null || column.footerSummary != null
 
         return (
           <section
@@ -865,7 +939,7 @@ export function StageKanbanBoard<T>({
                           onClick={() => triggerMove(item, nextColumn.id)}
                         >
                           <span>{moveNextLabel}</span>
-                          <ArrowRight size={14} aria-hidden />
+                          <IconArrowRight size={14} aria-hidden />
                         </button>
                       )}
                       <DropdownMenu>
@@ -877,7 +951,7 @@ export function StageKanbanBoard<T>({
                             className="sw-rc-kanban-move-btn"
                             data-slot="stage-kanban-move-menu-trigger"
                           >
-                            <MoreHorizontal size={16} aria-hidden />
+                            <IconMoreHorizontal size={16} aria-hidden />
                           </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
@@ -896,6 +970,27 @@ export function StageKanbanBoard<T>({
                     </div>
                   ) : null
                   const card: RecordCardProps = !renderCard && getCardProps ? getCardProps(item) : { title: id }
+                  const isChecked = selectable && selectedIds.includes(id)
+                  const cardTitleText = typeof card.title === 'string' ? card.title : id
+                  const selectControl = selectable && onSelectedIdsChange ? (
+                    <span
+                      className="sw-rc-kanban-select"
+                      data-slot="stage-kanban-select"
+                      onClick={event => event.stopPropagation()}
+                    >
+                      <Checkbox
+                        aria-label={`选择${cardTitleText}`}
+                        checked={isChecked}
+                        onCheckedChange={next => {
+                          onSelectedIdsChange(
+                            next === true
+                              ? (selectedIds.includes(id) ? selectedIds : [...selectedIds, id])
+                              : selectedIds.filter(entry => entry !== id),
+                          )
+                        }}
+                      />
+                    </span>
+                  ) : null
 
                   return (
                     <div
@@ -903,7 +998,7 @@ export function StageKanbanBoard<T>({
                       data-slot="stage-kanban-item"
                       data-item-id={id}
                       data-reveal-actions={renderCard && revealCardActionsOnHover ? 'true' : undefined}
-                      data-selected={renderCard && selected ? 'true' : undefined}
+                      data-selected={(renderCard && selected) || isChecked ? 'true' : undefined}
                       data-dragging={draggingId === id ? 'true' : undefined}
                       draggable={canMove || undefined}
                       className="sw-rc-kanban-item"
@@ -929,6 +1024,7 @@ export function StageKanbanBoard<T>({
                           : undefined
                       }
                     >
+                      {selectControl}
                       {renderCard ? (
                         <>
                           {renderCard(item, { selected, column, onSelect: handleSelect })}
@@ -938,7 +1034,7 @@ export function StageKanbanBoard<T>({
                         <RecordCard
                           {...card}
                           revealActionsOnHover={card.revealActionsOnHover ?? revealCardActionsOnHover}
-                          selected={selected}
+                          selected={selected || isChecked}
                           onClick={onSelectItem ? handleSelect : undefined}
                           actions={controls ? <>{card.actions}{controls}</> : card.actions}
                         />
@@ -948,9 +1044,47 @@ export function StageKanbanBoard<T>({
                 })
               )}
             </div>
+
+            {hasColFooter && (
+              <footer className="sw-rc-kanban-col-foot" data-slot="stage-kanban-column-footer">
+                {colWeightedDisplay != null && (
+                  <div className="sw-rc-kanban-col-weighted">
+                    <span className="sw-rc-kanban-col-weighted-label">
+                      {column.weightedLabel ?? weightedFooterLabel}
+                      {colWeightFactor != null && (
+                        <span className="sw-rc-kanban-weight-badge">
+                          {Math.round(colWeightFactor * 100)}%
+                        </span>
+                      )}
+                    </span>
+                    <strong className="sw-rc-kanban-col-weighted-value" data-slot="stage-kanban-column-weighted-value">
+                      {colWeightedDisplay}
+                    </strong>
+                  </div>
+                )}
+                {column.footerSummary != null && (
+                  <div className="sw-rc-kanban-col-foot-extra">{column.footerSummary}</div>
+                )}
+              </footer>
+            )}
           </section>
         )
       })}
+      </div>
+
+      {renderBoardWeightedFooter && boardTotals && (
+        <footer className="sw-rc-kanban-weighted-footer" data-slot="stage-kanban-weighted-footer" role="status">
+          <span className="sw-rc-kanban-weighted-meta">
+            共 <strong>{items.length}</strong> 项
+          </span>
+          <span className="sw-rc-kanban-weighted-metric">
+            总计 <strong>{formatMetric(boardTotals.rawTotal)}</strong>
+          </span>
+          <span className="sw-rc-kanban-weighted-metric" data-slot="stage-kanban-weighted-total">
+            {weightedFooterLabel} <strong>{formatMetric(boardTotals.weightedTotal)}</strong>
+          </span>
+        </footer>
+      )}
     </div>
   )
 }
