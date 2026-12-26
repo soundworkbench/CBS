@@ -12,6 +12,9 @@ const guard = ['npm', 'run', 'check:guard'];
 const web = ['npm', 'run', 'test:web'];
 const shell = 'plugins/workbench-shell';
 const kit = 'packages/workbench-kit';
+const packages = readdirSync(new URL('../packages/', import.meta.url), { withFileTypes: true })
+  .filter(entry => entry.isDirectory() && entry.name !== 'node_modules')
+  .map(entry => 'packages/' + entry.name);
 const bundle = ['npm', 'run', 'test', '--workspace=' + kit, '--', 'tests/runtime-bundle.test.ts'];
 const workspace = (step, dirs) => ['npm', 'run', step, ...dirs.map(dir => '--workspace=' + dir)];
 const buildTest = dirs => [workspace('build', dirs), workspace('test', dirs)];
@@ -59,9 +62,7 @@ test('full shards cover every workspace once, including future plugins and packa
   const platform = ['plugins/auth-oidc', 'plugins/ontology-core', shell];
   assert.deepEqual(groups[1], [...buildTest(platform), ...runtime, guard]);
   assert.deepEqual(groups[2], [...prepareShell, ...buildTest(['plugins/plm']), guard]);
-  const extra = readdirSync(new URL('../packages/', import.meta.url), { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && entry.name !== 'node_modules' && entry.name !== 'workbench-kit')
-    .map(entry => 'packages/' + entry.name);
+  const extra = packages.filter(dir => dir !== kit);
   const remaining = [...extra, ...allPlugins.filter(dir => !platform.includes(dir) && dir !== 'plugins/plm')];
   assert.deepEqual(groups[3], [workspace('build', remaining), packInsights, workspace('test', remaining), web, guard]);
   for (const dir of ['plugins/planning', 'plugins/hub', 'plugins/insights', 'plugins/future', 'packages/new']) {
@@ -210,6 +211,52 @@ test('seven shards retain platform coverage, split PLM in its workspace and part
   assert.deepEqual(incremental(6), [web]);
   assert.deepEqual(incremental(7), [...buildTest(['plugins/crm', 'plugins/hub', 'plugins/qms']), guard]);
 });
+
+function sevenShardTests(file) {
+  const suites = new Set();
+  const plmParts = [];
+  const runner = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
+  for (let n = 1; n <= 7; n++) {
+    const args = ['unit-test', '--incremental', '--shard=' + n + '/7'];
+    const { commands } = simulate(args, pr, [file]);
+    for (const [command, script, step, ...flags] of commands) {
+      if (command === 'npm' && script === 'run' && step === 'test:web') suites.add('apps/workbench-web');
+      // A filtered runtime-bundle check on shard 1 is not the full kit suite.
+      if (command === 'npm' && script === 'run' && step === 'test' && !flags.includes('--')) {
+        for (const flag of flags) {
+          if (flag.startsWith('--workspace=')) suites.add(flag.slice('--workspace='.length));
+        }
+      }
+      if (command === node && script === runner && step === 'run') {
+        assert.ok(flags.includes('--shard=' + (n - 2) + '/3'), file);
+        plmParts.push(n);
+      }
+    }
+  }
+  if (plmParts.length) suites.add('plugins/plm');
+  if (suites.has('plugins/plm')) assert.deepEqual(plmParts, [3, 4, 5], file);
+  assert.ok(suites.size > 0, 'No test suites collected for ' + file);
+  return suites;
+}
+
+const app = 'apps/workbench-web';
+const ontology = 'plugins/ontology-core';
+const business = ['plugins/plm', 'plugins/crm', 'plugins/qms', 'plugins/planning', 'plugins/insights', 'plugins/hub'];
+for (const [file, expected] of [
+  [ontology + '/src/server/index.ts', [ontology, ...business, app]],
+  [ontology + '/server.js', [ontology, ...business, app]],
+  ['plugins/crm/src/server/index.ts', ['plugins/crm', ontology, app]],
+  ['plugins/qms/src/server/index.ts', ['plugins/qms', 'plugins/plm', app]],
+  ['plugins/plm/src/server/index.ts', ['plugins/plm', 'plugins/qms', ontology, 'plugins/planning', app]],
+  [shell + '/src/server/index.ts', [shell, ontology, ...business, app]],
+  [app + '/src/App.tsx', [app]],
+  [kit + '/src/index.tsx', [...packages, ...allPlugins, app]],
+  ['plugins/qms/src/client/index.tsx', ['plugins/qms']],
+]) {
+  test('seven incremental shards run exactly the suites required by ' + file, () => {
+    assert.deepEqual(sevenShardTests(file), new Set(expected));
+  });
+}
 
 test('invalid shard options and command failures fail the job', () => {
   for (const arg of ['--shard=0/4', '--shard=5/4', '--shard=0/7', '--shard=8/7', '--shard=1/3', '--shard=1', '--other']) {

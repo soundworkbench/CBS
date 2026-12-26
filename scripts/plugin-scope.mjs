@@ -37,6 +37,14 @@ const shellConsumers = new Set([
   'plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/qms', 'plugins/plm',
 ]);
 
+// Follow bridges only from changed server files. PLM and QMS consume each other.
+const serverConsumers = new Map([
+  ['plugins/ontology-core', ['plugins/plm', 'plugins/crm', 'plugins/qms', 'plugins/planning', 'plugins/insights', 'plugins/hub']],
+  ['plugins/plm', ['plugins/qms', 'plugins/ontology-core', 'plugins/planning']],
+  ['plugins/crm', ['plugins/ontology-core']],
+  ['plugins/qms', ['plugins/plm']],
+]);
+
 function affectsShellConsumers(file) {
   const prefix = 'plugins/workbench-shell/';
   if (!file.startsWith(prefix)) return false;
@@ -46,9 +54,16 @@ function affectsShellConsumers(file) {
 }
 
 export function selectBuildPlugins(files, plugins = allPlugins) {
-  const selected = selectPlugins(files, plugins);
-  if (!files.some(affectsShellConsumers)) return selected;
-  return plugins.filter(dir => selected.includes(dir) || shellConsumers.has(dir));
+  const selected = new Set(selectPlugins(files, plugins));
+  if (files.some(affectsShellConsumers)) {
+    for (const dir of shellConsumers) selected.add(dir);
+  }
+  for (const [source, consumers] of serverConsumers) {
+    if (files.some(file => file.startsWith(source + '/src/server/') || file === source + '/server.js')) {
+      for (const dir of consumers) selected.add(dir);
+    }
+  }
+  return plugins.filter(dir => selected.has(dir));
 }
 
 export function buildScope(base = process.env.CI_BASE_SHA) {
