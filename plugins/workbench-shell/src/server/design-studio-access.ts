@@ -133,8 +133,16 @@ export async function directoryMembership(db: McpDatabase, userId: string) {
     { type: 'SELECT', bind: [userId] });
 }
 
+async function channelIdentities(db: McpDatabase, userId: string) {
+  const fields = await columns(db, 'sw_user_channel_identities');
+  if (!fields.has('user_id') || !fields.has('external_id')) return [];
+  const rows = await db.sequelize.query('SELECT external_id FROM sw_user_channel_identities WHERE user_id=$1',
+    { type: 'SELECT', bind: [userId] });
+  return rows.map(row => typeof row.external_id === 'string' ? row.external_id.trim() : '').filter(Boolean);
+}
+
 export async function studioAllowed(db: McpDatabase, user: Record<string, unknown>, role: string,
-  directory: Record<string, unknown>[]) {
+  directory: Record<string, unknown>[], assignedRoles: readonly string[] = []) {
   // The public shell defaults to a different table name. Always enforce the
   // CBS list when installed, and use the configured name on other hosts.
   let table = 'rd_access_allowlist';
@@ -166,12 +174,16 @@ export async function studioAllowed(db: McpDatabase, user: Record<string, unknow
     match('employee_no', user.employee_no ?? user.employeeNo);
     match('feishu_open_id', user.feishu_open_id ?? user.feishuOpenId, true);
     for (const row of directory) match('department', row.department_name);
+    for (const externalId of await channelIdentities(db, userId)) {
+      matches.push(`(identifier_type IN ('feishu_open_id','feishu_union_id','union_id','open_id','external_id')
+        AND TRIM(identifier_value)=${param(externalId)})`);
+    }
   }
   if (!matches.length) return false;
   const rows = await db.sequelize.query(`SELECT status FROM "${table}" WHERE ${matches.join(' OR ')}`,
     { type: 'SELECT', bind });
-  // Isolated design viewers may have no business allowlist entry. Any
-  // explicit denial takes precedence over other matching active entries.
-  if (!rows.length) return role === DESIGN_SYSTEM_VIEWER;
+  // Viewer and administrator exemptions never override an explicit denial.
+  if (!rows.length) return role === DESIGN_SYSTEM_VIEWER || role === 'root' || role === 'admin' ||
+    assignedRoles.includes('root') || assignedRoles.includes('admin');
   return rows.every(row => String(row.status).trim().toLowerCase() === 'active');
 }
