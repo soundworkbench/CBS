@@ -1,7 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { DESIGN_SYSTEM_VIEWER, ROLE } from '../src/roles';
+import { PluginOntologyCoreServer, RESOURCE, type HostApp } from '../src/server/plugin';
 import { RdReadonlyBridge } from '../src/server/rd-readonly-bridge';
+import type { HostDatabase } from '../src/server/store';
+
+vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 const reader = { id: 'reader-1', roles: [ROLE.reader] };
 const admin = { id: 'admin-1', roles: [ROLE.admin] };
@@ -17,18 +21,119 @@ const membership = `
     ('C', 'reader-1', 'owner'), ('2', 'reader-1', 'qa');
 `;
 
+function sqlite(db: DatabaseSync): HostDatabase['sequelize'] {
+  return {
+    getDialect: () => 'sqlite',
+    transaction: vi.fn(),
+    query: async (sql, options) => db.prepare(sql).all(options?.replacements as Record<string, string>),
+  };
+}
+
 async function withBridge(run: (db: DatabaseSync, bridge: RdReadonlyBridge) => Promise<void>) {
   const db = new DatabaseSync(':memory:');
   try {
-    await run(db, new RdReadonlyBridge({
-      getDialect: () => 'sqlite',
-      transaction: vi.fn(),
-      query: async (sql, options) => db.prepare(sql).all(options?.replacements as Record<string, string>),
-    }, 'public'));
+    await run(db, new RdReadonlyBridge(sqlite(db), 'public'));
   } finally {
     db.close();
   }
 }
+
+type EvidenceRequest = { table: string; key: string; value: string };
+type GetEvidence = (values: EvidenceRequest, role?: string, userId?: string) => Promise<unknown>;
+
+async function withEvidenceAction(run: (db: DatabaseSync, getRdEvidence: GetEvidence) => Promise<void>) {
+  const db = new DatabaseSync(':memory:');
+  const plugin = new PluginOntologyCoreServer();
+  const define = vi.fn<HostApp['resourceManager']['define']>();
+  const grants = new Map([
+    [reader.id, [ROLE.reader, ROLE.admin, DESIGN_SYSTEM_VIEWER]],
+    ['reader-2', [ROLE.reader]],
+  ]);
+  const find = vi.fn(async ({ filter }: { filter: { userId: string } }) =>
+    (grants.get(filter.userId) ?? []).map(roleName => ({ roleName })));
+  Object.assign(plugin, {
+    app: { resourceManager: { define, use: vi.fn() }, acl: { allow: vi.fn() } },
+    db: {
+      collection: () => ({ model: { addHook: vi.fn() } }),
+      getRepository: () => ({ find }),
+      sequelize: sqlite(db),
+    },
+  });
+  try {
+    db.exec(projects + membership);
+    await plugin.load();
+    const action = define.mock.calls[0]![0].actions.getRdEvidence!;
+    await run(db, async (values, currentRole = ROLE.reader, id = reader.id) => {
+      const ctx = {
+        request: { method: 'POST' }, state: { currentUser: { id }, currentRole },
+        action: { resourceName: RESOURCE, actionName: 'getRdEvidence', params: { values } },
+        body: undefined as unknown, set: vi.fn(),
+        throw(status: number, message: string): never { throw Object.assign(new Error(message), { status }); },
+      };
+      await action(ctx, async () => undefined);
+      expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      return JSON.parse(JSON.stringify(ctx.body));
+    });
+  } finally {
+    await plugin.disable();
+    db.close();
+  }
+}
+
+it('passes the active host identity through getRdEvidence and rechecks live team membership', async () => {
+  await withEvidenceAction(async (db, getRdEvidence) => {
+    db.exec(`
+      ALTER TABLE rd_ipd_project_team_members ADD COLUMN revoked_at TEXT;
+      ALTER TABLE rd_ipd_project_team_members ADD COLUMN deleted_at TEXT;
+      CREATE TABLE rd_plm_files (file_id TEXT, project_work_item_id TEXT, storage_key TEXT);
+      INSERT INTO rd_plm_files VALUES ('F', 'A', 'hidden'), ('G', 'B', 'hidden'), ('H', 'C', 'hidden');
+    `);
+    const project = (value: string) => ({ table: 'rd_projects', key: 'work_item_id', value });
+    const file = (value: string) => ({ table: 'rd_plm_files', key: 'file_id', value });
+    const empty = { data: [], meta: { truncated: false } };
+    const alpha = { data: [{ id: 1, work_item_id: 'A', name: 'Alpha' }], meta: { truncated: false } };
+    await expect(getRdEvidence(project('A'))).resolves.toEqual(alpha);
+    await expect(getRdEvidence(file('F'))).resolves.toEqual({ data: [{ file_id: 'F' }], meta: { truncated: false } });
+    for (const input of [project('B'), project('C'), file('G'), file('H')]) {
+      await expect(getRdEvidence(input)).resolves.toEqual(empty);
+    }
+    await expect(getRdEvidence(project('B'), ROLE.reader, 'reader-2')).resolves.toEqual({
+      data: [{ id: 2, work_item_id: 'B', name: 'Beta' }], meta: { truncated: false },
+    });
+    await expect(getRdEvidence(project('A'), ROLE.reader, 'reader-2')).resolves.toEqual(empty);
+    await expect(getRdEvidence(project('A'), DESIGN_SYSTEM_VIEWER)).rejects.toMatchObject({ status: 403 });
+    await expect(getRdEvidence(project('B'), ROLE.admin, 'reader-2')).rejects.toMatchObject({ status: 403 });
+    const forged = { ...project('B'), actor: admin };
+    await expect(getRdEvidence(forged)).rejects.toMatchObject({ status: 400 });
+
+    db.exec("UPDATE rd_ipd_project_team_members SET revoked_at = '2026-01-02' WHERE project_id = 'A' AND role_key = 'owner'");
+    await expect(getRdEvidence(project('A'))).resolves.toEqual(alpha);
+    db.exec("UPDATE rd_ipd_project_team_members SET deleted_at = '2026-01-03' WHERE project_id = 'A' AND role_key = 'qa'");
+    await expect(getRdEvidence(project('A'))).resolves.toEqual(empty);
+    await expect(getRdEvidence(file('F'))).resolves.toEqual(empty);
+  });
+});
+
+it('serializes explicit getRdEvidence meta and row flags at 0, 100 and 101 visible BOM matches', async () => {
+  await withEvidenceAction(async (db, getRdEvidence) => {
+    db.exec(`
+      CREATE TABLE rd_plm_bom_rows (id INTEGER PRIMARY KEY, bom_key TEXT, feishu_proj_id TEXT);
+      INSERT INTO rd_plm_bom_rows VALUES (1, 'BOM', 'B'), (2, 'BOM', 'C');
+    `);
+    const read = () => getRdEvidence({ table: 'rd_plm_bom_rows', key: 'bom_key', value: 'BOM' });
+    await expect(read()).resolves.toEqual({ data: [], meta: { truncated: false } });
+    db.exec(`
+      WITH RECURSIVE ids(n) AS (SELECT 3 UNION ALL SELECT n + 1 FROM ids WHERE n < 102)
+      INSERT INTO rd_plm_bom_rows SELECT n, 'BOM', 'A' FROM ids;
+    `);
+    const data = Array.from({ length: 100 }, (_, i) => ({ id: i + 3, bom_key: 'BOM' }));
+    await expect(read()).resolves.toEqual({ data, meta: { truncated: false } });
+    db.exec("INSERT INTO rd_plm_bom_rows VALUES (103, 'BOM', 'A')");
+    await expect(read()).resolves.toEqual({
+      data: data.map(row => ({ ...row, truncated: true, limit: 100 })), meta: { truncated: true },
+    });
+  });
+});
 
 it('checks live IPD team grants by work item on every project and child lookup', async () => {
   await withBridge(async (db, bridge) => {
