@@ -18,8 +18,10 @@ export function getVaultPreviewBlockReason(
   file: PlmVaultFile,
   pkg?: { status?: string; sign_before_download?: boolean },
 ): VaultPreviewBlock | null {
+  const standaloneCert = file.fileCategory === 'cert' && file.standaloneCert === true &&
+    file.lifecycle === 'WIP' && !pkg && !encryptedHint(file);
   if (
-    file.lifecycle !== '已发布' ||
+    (file.lifecycle !== '已发布' && !standaloneCert) ||
     (pkg?.sign_before_download && pkg.status !== 'approved' && pkg.status !== 'released')
   ) {
     return {

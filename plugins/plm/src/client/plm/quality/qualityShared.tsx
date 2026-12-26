@@ -1,8 +1,15 @@
-import { Button, StatusPill } from '@soundworkbench/workbench-kit';
+import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, StatusPill } from '@soundworkbench/workbench-kit';
 import { PLM_CERT_TYPES, safeReportLink } from '../../../shared/plm/certReports.js';
 export { certMatchesQuery } from '../../../shared/plm/certReports.js';
 import React from 'react';
+import { createPortal } from 'react-dom';
+import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
+import { errorText } from '../../api/feedback';
+import { OverlayHostContext } from '../../ui/overlayHost';
+import { OVERLAY_LAYER, useOverlay } from '../../ui/overlayStack';
 import { formatFileSize, formatMimeLabel } from '../../ui/formatFileSize';
+import { fetchPlmVaultFileBlob } from '../plmApi.js';
+import { encryptedUpload, triggerBlobDownload, VaultPreviewMedia } from '../vault/vaultShared.js';
 import type {
   PlmComplianceCert,
   PlmQualitySeverity,
@@ -72,8 +79,81 @@ export function renderCertExpiryBadge(cert: PlmComplianceCert) {
   return <StatusPill tone="ok">有效 · 剩 {days} 天</StatusPill>;
 }
 
+const reportExtensions = new Map([
+  ['application/pdf', 'pdf'], ['image/png', 'png'], ['image/jpeg', 'jpg'],
+  ['image/webp', 'webp'], ['image/gif', 'gif'], ['image/bmp', 'bmp'],
+]);
+
+function CertReportDialog({ close, children }: React.PropsWithChildren<{ close: () => void }>) {
+  const host = React.useContext(OverlayHostContext);
+  const ref = React.useRef<HTMLDivElement>(null);
+  useOverlay(true, ref, { requestClose: close });
+  const dialog = (
+    <Dialog open onOpenChange={open => { if (!open) close(); }}>
+      <DialogContent ref={ref} aria-describedby={undefined}
+        style={{ width: 'min(92vw, 960px)', whiteSpace: 'normal', zIndex: OVERLAY_LAYER }}>
+        <DialogHeader><DialogTitle>认证原件</DialogTitle></DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+  return host ? createPortal(dialog, host) : dialog;
+}
+
+export function CertVaultActions({ fileId }: { fileId: string }) {
+  const { capabilities: { canDownloadVault } } = useWorkbenchCapabilities();
+  const [busy, setBusy] = React.useState(false);
+  const [preview, setPreview] = React.useState<Blob>();
+  const [url, setUrl] = React.useState('');
+  const [error, setError] = React.useState('');
+  React.useEffect(() => {
+    if (!preview) return;
+    const objectUrl = URL.createObjectURL(preview);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [preview]);
+
+  const open = async (inline: boolean) => {
+    setBusy(true);
+    try {
+      const { blob, mimeType } = await fetchPlmVaultFileBlob(fileId, inline);
+      const mime = mimeType.split(';')[0].trim().toLowerCase();
+      if (mime === 'application/json' || await encryptedUpload(blob)) {
+        throw new Error('原件为终端加密文件，请联系上传人替换为授权明文。');
+      }
+      const extension = reportExtensions.get(mime);
+      if (!blob.size || mime === 'text/html') throw new Error('未获取到原件，请确认登录状态和文件权限。');
+      if (inline) {
+        if (!extension) throw new Error('此文件格式暂不支持在线预览。');
+        setPreview(blob.slice(0, blob.size, mime));
+      } else {
+        triggerBlobDownload(blob, `认证原件-${fileId}.${extension ?? 'bin'}`);
+      }
+    } catch (err) {
+      setError(errorText(err, inline ? '预览原件失败' : '下载原件失败'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = () => { setPreview(undefined); setUrl(''); setError(''); };
+  return (
+    <span className="rd-cell-inline rd-col-nowrap" onClick={event => event.stopPropagation()}>
+      <Button type="button" size="sm" variant="link" disabled={busy} onClick={() => open(true)}>在线预览</Button>
+      {canDownloadVault && (
+        <Button type="button" size="sm" variant="link" disabled={busy} onClick={() => open(false)}>下载原件</Button>
+      )}
+      {(error || (preview && url)) && (
+        <CertReportDialog close={close}>
+          {error ? <p role="alert">{error}</p> :
+            <VaultPreviewMedia blobUrl={url} fileName="认证原件" image={preview?.type.startsWith('image/') ?? false} />}
+        </CertReportDialog>
+      )}
+    </span>
+  );
+}
+
 function ReportLink({ href, label, title }: { href?: string; label: string; title?: string }) {
-  if (!safeReportLink(href)) return <span title={title}>{label}</span>;
+  if (!safeReportLink(href)) return null;
   return (
     <a href={href} title={title} target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
       {label}
@@ -84,10 +164,14 @@ function ReportLink({ href, label, title }: { href?: string; label: string; titl
 export function CertResources({ cert, compact }: { cert: PlmComplianceCert; compact?: boolean }) {
   const files = cert.attachments ?? [];
   const hasLink = safeReportLink(cert.externalUrl);
-  if (!hasLink && !files.length) return <>—</>;
+  const vault = cert.fileId && <CertVaultActions key={cert.fileId} fileId={cert.fileId} />;
+  const missing = <StatusPill tone="quiet">仅同步文件名 · 暂未同步原文件</StatusPill>;
+  if (!vault && !cert.externalUrl && !files.length) return <>—</>;
   if (compact) {
-    const primary = hasLink ? files.find(file => file.url === cert.externalUrl) : files[0];
+    if (vault) return vault;
+    const primary = hasLink ? files.find(file => file.url === cert.externalUrl) : files.find(file => safeReportLink(file.url));
     const href = hasLink ? cert.externalUrl : primary?.url;
+    if (!href) return missing;
     const title = primary?.name || cert.reportName || '查看原报告';
     const sizeText = primary?.size != null ? formatFileSize(primary.size) : '';
     const extraText = files.length > 1 ? `共 ${files.length} 个附件` : '';
@@ -101,10 +185,14 @@ export function CertResources({ cert, compact }: { cert: PlmComplianceCert; comp
   }
   return (
     <div style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
+      {vault}
+      {!vault && !hasLink && !files.length && missing}
       {hasLink && <ReportLink href={cert.externalUrl} label="查看原报告" title={cert.reportName || '查看原报告'} />}
       {files.map((file, index) => (
         <div key={index}>
-          <ReportLink href={file.url} label={file.name} title={file.name} />
+          {safeReportLink(file.url)
+            ? <ReportLink href={file.url} label={file.name} title={file.name} />
+            : <><span>{file.name}</span> {!vault && missing}</>}
           <small className="plm-muted">
             {[formatMimeLabel(file.mimeType, file.name), file.size != null ? formatFileSize(file.size) : ''].filter(Boolean).join(' · ')}
           </small>

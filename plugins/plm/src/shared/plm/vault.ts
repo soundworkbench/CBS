@@ -54,6 +54,7 @@ export interface PlmVaultFile {
   sapCode: string;
   fileName: string;
   fileCategory: PlmVaultFileCategory;
+  standaloneCert?: boolean;
   cadTool: string;
   version: string;
   docMasterId: string;

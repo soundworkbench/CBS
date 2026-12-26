@@ -9,7 +9,7 @@ import type { PlmReleasePackage, PlmVaultFile } from '../src/shared/plm/index';
 import { PlmVaultPanel } from '../src/client/plm/vault/PlmVaultPanel';
 import { ReleasePackagesPanel } from '../src/client/plm/vault/ReleasePackagesPanel';
 import { VaultFileDetail } from '../src/client/plm/vault/VaultFileDetail';
-import { VaultThumbnail } from '../src/client/plm/vault/VaultThumbnail';
+import { getVaultPreviewBlockReason, VaultThumbnail } from '../src/client/plm/vault/VaultThumbnail';
 import { VaultFilesTable, type VaultFilesTableProps } from '../src/client/plm/vault/VaultFilesTable';
 
 vi.mock('../src/client/plm/vault/lazy', () => ({
@@ -79,6 +79,17 @@ afterEach(() => {
 });
 
 describe('受控图档预览与布局回归', () => {
+  it('allows only standalone WIP certs with a verified, unencrypted original', () => {
+    const file = makeVaultFile({ fileCategory: 'cert', fileName: 'report.pdf', standaloneCert: true });
+    expect(getVaultPreviewBlockReason(file)).toBeNull();
+    expect(getVaultPreviewBlockReason({ ...file, standaloneCert: false })?.code).toBe('unsigned');
+    expect(getVaultPreviewBlockReason(file, { sign_before_download: true, status: 'draft' })?.code).toBe('unsigned');
+    expect(getVaultPreviewBlockReason({ ...file, fileCategory: 'pdf_2d' })?.code).toBe('unsigned');
+    expect(getVaultPreviewBlockReason({ ...file, sha256: '' })?.code).toBe('missing_archive');
+    expect(getVaultPreviewBlockReason({ ...file, note: '终端加密' })).toBeTruthy();
+    expect(getVaultPreviewBlockReason({ ...file, lifecycle: '已作废' })).toBeTruthy();
+  });
+
   it('blocks plmVaultDownload and hides full-view button for unsigned WIP .rar archive', () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);

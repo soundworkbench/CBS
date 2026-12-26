@@ -555,6 +555,9 @@ export function mapVaultFileRow(raw: Record<string, any>): PlmVaultFile {
     sapCode: String(raw.sap_code),
     fileName: String(raw.file_name),
     fileCategory: (raw.file_category || 'pdf_2d') as PlmVaultFileCategory,
+    ...(raw.file_category === 'cert' && {
+      standaloneCert: !raw.drawing_package_id && !raw.signoff_locked,
+    }),
     cadTool: String(raw.cad_tool ?? ''),
     version: versionStr,
     docMasterId,

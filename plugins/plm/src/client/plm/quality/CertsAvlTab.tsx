@@ -288,9 +288,9 @@ export function CertsAvlTab({
       {
         key: 'resources',
         label: '原报告与附件',
-        width: 168,
-        minWidth: 136,
-        maxWidth: 240,
+        width: 232,
+        minWidth: 212,
+        maxWidth: 280,
         render: (c) => (
           <span className="rd-col-nowrap">
             <CertResources cert={c} compact />
