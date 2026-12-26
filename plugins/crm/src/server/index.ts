@@ -14,7 +14,7 @@ import {
 import { registerCrmMcp } from './mcp/register-crm-mcp';
 import { createDealMonitor } from './deal-monitor';
 import { createDealService } from './deal-service';
-import { registerDealSettings } from './deal-settings';
+import { registerDealSettings, seedDealSettings } from './deal-settings';
 import { createLeadService } from './lead-service';
 import { registerLeadChannels, registerLeadSla } from './lead-settings';
 import { createLeadSlaMonitor } from './lead-sla';
@@ -97,6 +97,7 @@ export default class CrmServer extends Plugin {
     await verifyPoolSchema(this.db);
     await verifyPartnerSchema(this.db);
     await seedCrmRbac(this.db);
+    await seedDealSettings(this.db);
     const lookup = serverNotifications(this.app);
     const identity = (id: string) => lookup.resolveUserChannelIdentity(id, 'feishu');
     const read = createActorReader(this.db, identity);

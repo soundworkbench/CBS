@@ -1,3 +1,5 @@
+import { fetchDealList } from '../../api';
+
 export type QuoteStatus = 'draft' | 'pending' | 'approved' | 'expired' | 'void';
 export type ChannelStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 export type ChannelConflictLevel = 'none' | 'soft' | 'hard';
@@ -461,24 +463,10 @@ export function rejectChannelRegistration(id: string, reason: string): Promise<C
 }
 
 export async function listAuthorizedDeals(signal?: AbortSignal): Promise<QuoteDealOption[]> {
-  try {
-    const res = await requestJson<{ items?: Array<Record<string, unknown>> }>(
-      '/api/crmWorkbench:dealList?view=personal&page=1&pageSize=100',
-      { signal },
-    );
-    const items = Array.isArray(res?.items) ? res.items : [];
-    return items.map(row => ({
-      id: String(row.id ?? ''),
-      name: String(row.name ?? `商机 #${row.id ?? ''}`),
-      accountId: String(row.accountId ?? ''),
-      accountName: String(row.accountName ?? ''),
-      productLine: String(row.productLine ?? ''),
-      amount: Number(row.amount ?? 0),
-      stage: String(row.stage ?? ''),
-    })).filter(item => item.id);
-  } catch {
-    return [];
-  }
+  const { items } = await fetchDealList({ view: 'personal', page: 1, pageSize: 100 }, signal);
+  return items.map(({ id, name, accountId, account, productLine, amount, stage }) => ({
+    id, name, accountId, accountName: account?.masked ? '' : account?.name ?? '', productLine, amount, stage,
+  }));
 }
 
 export async function refreshAssociatedDeal(dealId: string): Promise<void> {

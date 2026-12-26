@@ -8,7 +8,7 @@ import { DEFAULT_CALENDAR } from '../shared/lead-domain';
 import { CRM_ROLES, isReadOnlyCrmRole } from '../shared/roles';
 import { CrmDenied, requireWritable, type CrmActor } from './access';
 import { LeadError } from './lead-input';
-import type { LeadStore } from './lead-store';
+import { createLeadStore, type LeadStore } from './lead-store';
 import type { PoolAction } from './pool-settings';
 
 // Changes, version conflicts and rollbacks are handled by the shared configuration service.
@@ -16,6 +16,28 @@ export const registerDealSettings = (db: Database) => platformConfigRegistry(db)
   namespace: 'crm', module: 'deal_settings', title: '商机阶段与分级参数', defaultValue: DEFAULT_DEAL_SETTINGS, validate: validDealSettings,
   editableRoles: ['root', 'admin', 'crm_admin'], readRoles: ['root', 'admin', ...CRM_ROLES],
 });
+
+export async function seedDealSettings(db: Database) {
+  const { run } = createLeadStore(db);
+  const [tables] = await run(`SELECT to_regclass('wb_platform_configs') IS NOT NULL AS configs,
+    to_regclass('wb_platform_config_snapshots') IS NOT NULL AS snapshots`);
+  if (!tables?.configs || !tables.snapshots) return;
+
+  // A missing current row can still have immutable history. Only the winning insert records a snapshot.
+  await run(`WITH seeded AS (
+    INSERT INTO wb_platform_configs (namespace, module, version, payload)
+    SELECT 'crm', 'deal_settings', (
+      SELECT coalesce(max(version), 0) + 1 FROM wb_platform_config_snapshots
+      WHERE namespace = 'crm' AND module = 'deal_settings'
+    ), $1::jsonb
+    WHERE NOT EXISTS (SELECT 1 FROM wb_platform_configs WHERE namespace = 'crm' AND module = 'deal_settings')
+    ON CONFLICT (namespace, module) DO NOTHING
+    RETURNING namespace, module, version, payload
+  )
+  INSERT INTO wb_platform_config_snapshots (namespace, module, version, payload, previous, operation, actor, time)
+  SELECT namespace, module, version, payload, payload, 'change', 'system:crm-deal-settings-seed', now()
+  FROM seeded`, [JSON.stringify(DEFAULT_DEAL_SETTINGS)]);
+}
 
 export const DEAL_ACTIONS = ['deal.read', 'deal.write', 'deal.stage', 'deal.mark', 'deal.reopen',
   'deal.blocker', 'deal.blocker_resolve', 'deal.nudge', 'deal.mcp_read', 'deal.mcp_write'] as const;

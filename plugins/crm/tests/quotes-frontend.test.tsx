@@ -116,11 +116,66 @@ describe('CRM Quotes & Domestic Channel Registration Frontend (7B)', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    Element.prototype.scrollIntoView ??= vi.fn();
   });
 
   afterEach(() => {
     cleanup();
     globalThis.fetch = originalFetch;
+  });
+
+  it('loads personal listDeals options and selects the associated deal in a new quote', async () => {
+    const requests: URL[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/crmQuotes:list') {
+        return jsonResponse({ rows: [], total: 0, allowedActions: ['list', 'save'] });
+      }
+      if (url.pathname === '/api/crmWorkbench:listDeals') {
+        requests.push(url);
+        return jsonResponse({ data: { view: 'personal', page: 1, pageSize: 100, total: 2, items: [
+          { id: '101', name: '项目甲', accountId: '501', account: { id: '501', name: '客户甲', masked: false },
+            productLine: 'alpha', amount: 120000, stage: 'discovery' },
+          { id: '102', name: '项目乙', accountId: '502', account: { id: '502', name: null, masked: true },
+            productLine: 'alpha', amount: 80000, stage: 'solution' },
+        ] } });
+      }
+      if (url.pathname === '/api/crmQuotes:products') return jsonResponse({ rows: [], total: 0 });
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+
+    render(<QuotesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '新建报价' }));
+    expect(requests).toHaveLength(1);
+    expect(requests[0].searchParams.get('view')).toBe('personal');
+    expect(requests[0].searchParams.get('page')).toBe('1');
+    expect(requests[0].searchParams.get('pageSize')).toBe('100');
+    fireEvent.click(screen.getByRole('combobox', { name: '关联商机' }));
+    expect(await screen.findByRole('option', { name: '项目乙' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: '项目甲 (客户甲)' }));
+    expect(await screen.findByText('关联客户：客户甲')).toBeTruthy();
+  });
+
+  it('keeps quotes visible and offers a retry when the deal request fails', async () => {
+    let attempts = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/crmWorkbench:listDeals')) {
+        return ++attempts === 1 ? jsonResponse({}, 404) : jsonResponse({ items: [] });
+      }
+      return jsonResponse({ rows: [draftQuote], total: 1, allowedActions: ['list', 'save'] });
+    }) as typeof fetch;
+
+    render(<QuotesPage />);
+    expect(await screen.findByText(/关联商机加载失败/)).toBeTruthy();
+    expect(screen.getByText(draftQuote.quoteNo)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(screen.queryByText(/关联商机加载失败/)).toBeNull());
+    expect(attempts).toBe(2);
   });
 
   it('groups quotes by quoteNo and enforces crm_global_viewer read-only masking', async () => {
@@ -141,7 +196,7 @@ describe('CRM Quotes & Domestic Channel Registration Frontend (7B)', () => {
       if (url.includes('/api/crmQuotes:list')) {
         return jsonResponse({ rows: [maskedRow], total: 1, allowedActions: ['list', 'get'] });
       }
-      if (url.includes('/api/crmWorkbench:dealList')) {
+      if (url.includes('/api/crmWorkbench:listDeals')) {
         return jsonResponse({ items: [] });
       }
       return jsonResponse({});
