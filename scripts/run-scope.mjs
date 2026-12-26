@@ -10,6 +10,7 @@ const shell = 'plugins/workbench-shell';
 const plm = 'plugins/plm';
 const insights = 'plugins/insights';
 const web = 'apps/workbench-web';
+const webInputs = [shell, 'plugins/hub', insights, 'plugins/ontology-core', 'plugins/planning', plm];
 const rootTests = [
   'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs', 'scripts/check-ui-drift.test.mjs',
   'scripts/check-mcp-coverage.test.mjs', 'scripts/check-shell-boundaries.test.mjs', 'scripts/plugin-archive.test.mjs',
@@ -54,8 +55,8 @@ function unitTargets(incremental, env, git) {
     selected.add('plugins/hub');
     selected.add('plugins/ontology-core');
   }
-  if ([shell, 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/plm']
-    .some(dir => selected.has(dir))) selected.add(web);
+  // Check the expanded scope before sharding: CRM reaches web via ontology-core, QMS via PLM.
+  if (webInputs.some(dir => selected.has(dir))) selected.add(web);
   return targets.filter(dir => selected.has(dir));
 }
 
