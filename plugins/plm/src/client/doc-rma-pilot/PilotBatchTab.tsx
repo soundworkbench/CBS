@@ -8,6 +8,7 @@ import type { PilotFieldPermissions } from '../../shared/doc-rma-pilot/field-pol
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import type { DocRmaPilotApiClient } from './docRmaPilotApi';
 import { PilotBatchIssuesSection } from './PilotBatchIssuesSection';
+import { PilotBatchShortagesSection, type PilotShortageApi } from './PilotBatchShortagesSection';
 import { PilotBatchVoidDialog } from './PilotBatchVoidDialog';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { errorText } from '../api/feedback';
@@ -38,6 +39,7 @@ import {
   buildPilotBatchColumns,
   buildPilotBatchFilterValues,
   PILOT_FILTERS,
+  type PilotShortageStatus,
 } from './pilotBatchGridColumns';
 import {
   NEW_PILOT_BATCH_DRAFT,
@@ -57,12 +59,16 @@ export interface PilotBatchTabProps {
   searchQ: string;
   phaseFilter: PilotPhase | 'ALL';
   statusFilter: PilotBatchStatus | 'ALL';
+  shortageStatusFilter?: PilotShortageStatus | 'ALL';
   onSearchChange: (val: string) => void;
   onPhaseChange: (val: PilotPhase | 'ALL') => void;
   onStatusChange: (val: PilotBatchStatus | 'ALL') => void;
+  onShortageStatusChange?: (val: PilotShortageStatus | 'ALL') => void;
   /** Both save callbacks reject on failure, so the form keeps its input. */
   onCreateBatch: (input: PilotBatchUpsertInput) => Promise<unknown>;
-  runApi: PilotRunApi & Pick<DocRmaPilotApiClient, 'getPilotFieldPolicy' | 'voidPilotBatch' | 'listPilotIssues' | 'createPilotIssue'>;
+  runApi: PilotRunApi &
+    Partial<PilotShortageApi> &
+    Pick<DocRmaPilotApiClient, 'getPilotFieldPolicy' | 'voidPilotBatch' | 'listPilotIssues' | 'createPilotIssue'>;
   includeVoided: boolean;
   voidedCount: number;
   onIncludeVoided: (value: boolean) => void;
@@ -101,9 +107,11 @@ export function PilotBatchTab({
   searchQ,
   phaseFilter,
   statusFilter,
+  shortageStatusFilter,
   onSearchChange,
   onPhaseChange,
   onStatusChange,
+  onShortageStatusChange,
   onCreateBatch,
   onUpdateBatch,
   runApi, includeVoided, voidedCount, onIncludeVoided,
@@ -127,6 +135,20 @@ export function PilotBatchTab({
     ensureKitRecordsStyles();
   }, []);
   const [opened, setOpened] = useState<PilotBatchRecord | null>(null);
+  const [issuesRefreshKey, setIssuesRefreshKey] = useState(0);
+  const [localShortageFilter, setLocalShortageFilter] = useState<PilotShortageStatus | 'ALL'>('ALL');
+  const activeShortageFilter = shortageStatusFilter ?? localShortageFilter;
+  const setShortageFilter = useCallback(
+    (val: PilotShortageStatus | 'ALL') => {
+      if (onShortageStatusChange) onShortageStatusChange(val);
+      else setLocalShortageFilter(val);
+    },
+    [onShortageStatusChange],
+  );
+  const filteredRows = useMemo(() => {
+    if (activeShortageFilter === 'ALL') return rows;
+    return rows.filter((row) => (row.shortage_status ?? 'kitted') === activeShortageFilter);
+  }, [rows, activeShortageFilter]);
   const showBaseline = useMemo(
     () =>
       rows.some(
@@ -223,25 +245,28 @@ export function PilotBatchTab({
   };
 
   const filterValues = useMemo(
-    () => buildPilotBatchFilterValues(phaseFilter, statusFilter),
-    [phaseFilter, statusFilter],
+    () => buildPilotBatchFilterValues(phaseFilter, statusFilter, activeShortageFilter),
+    [phaseFilter, statusFilter, activeShortageFilter],
   );
 
   const handleFilterValuesChange = useCallback(
     (next: CollectionFilterValues) => {
       const nextPhase = (next.phase?.[0] as PilotPhase | undefined) ?? 'ALL';
       const nextStatus = (next.status?.[0] as PilotBatchStatus | undefined) ?? 'ALL';
+      const nextShortage = (next.shortage_status?.[0] as PilotShortageStatus | undefined) ?? 'ALL';
       if (nextPhase !== phaseFilter) onPhaseChange(nextPhase);
       if (nextStatus !== statusFilter) onStatusChange(nextStatus);
+      if (nextShortage !== activeShortageFilter) setShortageFilter(nextShortage);
     },
-    [phaseFilter, statusFilter, onPhaseChange, onStatusChange],
+    [phaseFilter, statusFilter, activeShortageFilter, onPhaseChange, onStatusChange, setShortageFilter],
   );
 
   const handleClearAllFilters = useCallback(() => {
     onSearchChange('');
     onPhaseChange('ALL');
     onStatusChange('ALL');
-  }, [onSearchChange, onPhaseChange, onStatusChange]);
+    setShortageFilter('ALL');
+  }, [onSearchChange, onPhaseChange, onStatusChange, setShortageFilter]);
 
   const columns = useMemo(() => buildPilotBatchColumns(showBaseline), [showBaseline]);
 
@@ -284,6 +309,19 @@ export function PilotBatchTab({
             <span style={{ color: summary.holdBatchCount > 0 ? 'var(--cs-danger-fg)' : TEXT_MUTED }}>
               {summary.holdBatchCount}
             </span>
+          </strong>
+        </div>
+        <div style={KPI_ITEM_STYLE}>
+          <span style={{ fontSize: 12, color: TEXT_MUTED }}>缺料阻塞批次</span>
+          <strong
+            data-testid="pilot-blocking-shortage-count"
+            style={{
+              fontSize: 19,
+              fontVariantNumeric: 'tabular-nums',
+              color: (summary.blockingShortageBatchCount ?? 0) > 0 ? 'var(--destructive)' : TEXT_MUTED,
+            }}
+          >
+            {summary.blockingShortageBatchCount ?? 0}
           </strong>
         </div>
       </div>
@@ -367,9 +405,9 @@ export function PilotBatchTab({
       <CollectionView<PilotBatchRecord>
         label="试制批次"
         manual
-        items={rows}
+        items={filteredRows}
         getItemId={getPilotRowId}
-        totalCount={rows.length}
+        totalCount={filteredRows.length}
         columns={columns}
         visibleColumns={visibleColumns}
         modes={LIST_ONLY_MODES}
@@ -504,6 +542,28 @@ export function PilotBatchTab({
           )}
           {(!edit || selected.voided_at) && (
             <>
+              {runApi.listPilotShortages &&
+                runApi.upsertPilotShortage &&
+                runApi.listPilotShortageSubstitutes &&
+                runApi.applyPilotShortageSubstitute &&
+                runApi.urgePilotShortage &&
+                runApi.convertPilotShortageToIssue && (
+                  <PilotBatchShortagesSection
+                    key={`shortages-${selected.id}`}
+                    batch={selected}
+                    api={runApi as PilotShortageApi}
+                    access={access}
+                    onLockVersionChange={(lockVersion) =>
+                      setOpened((current) =>
+                        current?.id === selected.id && current.lock_version < lockVersion
+                          ? { ...selected, lock_version: lockVersion }
+                          : current,
+                      )
+                    }
+                    onRefresh={onRefreshRuns}
+                    onIssueCreated={() => setIssuesRefreshKey((n) => n + 1)}
+                  />
+                )}
               <PilotRuns
                 key={`${selected.id}-${selected.lock_version}`}
                 batch={selected}
@@ -514,7 +574,7 @@ export function PilotBatchTab({
                     ? { ...selected, ...totals } : current)}
                 onRefresh={onRefreshRuns}
               />
-              <PilotBatchIssuesSection key={selected.id} batchId={selected.id} api={runApi}
+              <PilotBatchIssuesSection key={`${selected.id}-${issuesRefreshKey}`} batchId={selected.id} api={runApi}
                 canCreate={!selected.voided_at && !!access?.manage_issues} />
             </>
           )}
