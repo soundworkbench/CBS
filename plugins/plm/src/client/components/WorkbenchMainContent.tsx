@@ -50,7 +50,7 @@ const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContain
 const PreResearchWorkspace = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PreResearchWorkspace));
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
-const ProjectsWeeklyView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsWeeklyView));
+const ProjectMeetingsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectMeetingsView));
 const RdDashboardPage = deferPanel(() => import('./ProjectsView').then(m => m.RdDashboardPage));
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
 
@@ -79,7 +79,7 @@ export const mainPanels = {
   ptree: ProductTreeView,
   'rd-dashboard': RdDashboardPage,
   projects: ProjectsView,
-  weekly: ProjectsWeeklyView,
+  weekly: ProjectMeetingsView,
   ttree: TechTreeView,
 };
 
@@ -453,9 +453,10 @@ function renderPanel(props: WorkbenchMainContentProps) {
   if (nav === 'weekly') {
     if (!snapshot) return loading;
     return (
-      <ProjectsWeeklyView
+      <ProjectMeetingsView
         canWrite={props.canWrite}
         onWeeklySaved={props.onWeeklySaved}
+        onOpenProject={props.onOpenProject}
         today={snapshot.today}
         workflows={snapshot.workflows}
         roadmap={snapshot.roadmap}
