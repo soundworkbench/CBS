@@ -726,6 +726,17 @@ export function AccountsPage({ onOpenBlueprint }: AccountsPageProps) {
                 <Button variant="ghost" size="sm" onClick={onOpenBlueprint}>
                   系统蓝图
                 </Button>
+                {ready && canApprove && !readOnly && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={bulkBusy}
+                    onClick={() => void handleExportAccounts()}
+                  >
+                    脱敏导出
+                  </Button>
+                )}
                 {ready && (
                   <Button
                     variant="default"

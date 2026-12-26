@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, ChevronLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import {
   RecordCard,
   StageKanbanBoard,
@@ -23,7 +23,6 @@ export interface DealBoardViewProps {
   readOnly: boolean;
   onSelectDeal(deal: DealRecord): void;
   onMoveDeal(deal: DealRecord, toStage: DealStage): void;
-  onOpenForecast?(): void;
 }
 
 export function DealBoardView({
@@ -33,7 +32,6 @@ export function DealBoardView({
   readOnly,
   onSelectDeal,
   onMoveDeal,
-  onOpenForecast,
 }: DealBoardViewProps) {
   const [wonCollapsed, setWonCollapsed] = useState(true);
 
@@ -73,30 +71,17 @@ export function DealBoardView({
 
   return (
     <div className="sw-crm-stack" data-testid="deal-board-view">
-      {((wonColumn && !wonCollapsed) || onOpenForecast) && (
+      {wonColumn && !wonCollapsed && (
         <div className="sw-crm-board-actions">
-          {onOpenForecast && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onOpenForecast}
-            >
-              <BarChart3 size={14} aria-hidden />
-              <span>预测下钻</span>
-            </Button>
-          )}
-          {wonColumn && !wonCollapsed && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setWonCollapsed(true)}
-              aria-expanded={true}
-            >
-              收起已赢单 · 100%
-            </Button>
-          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setWonCollapsed(true)}
+            aria-expanded={true}
+          >
+            收起已赢单 · 100%
+          </Button>
         </div>
       )}
 

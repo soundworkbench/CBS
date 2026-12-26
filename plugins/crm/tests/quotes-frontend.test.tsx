@@ -151,6 +151,7 @@ describe('CRM Quotes & Domestic Channel Registration Frontend (7B)', () => {
     await waitFor(() => {
       expect(screen.getByText('Q-MASKED-01')).toBeTruthy();
     });
+    expect(screen.getByRole('heading', { name: '报价与报备' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /新建报价/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /正式导出/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /正式发出/ })).toBeNull();

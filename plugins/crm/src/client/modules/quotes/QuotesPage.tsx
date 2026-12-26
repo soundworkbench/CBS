@@ -304,7 +304,7 @@ export function QuotesPage({ onOpenBlueprint }: QuotesPageProps) {
     <WorkbenchPage>
       <style>{quotesStyles}</style>
       <PageHeader
-        title="报价与渠道报备"
+        title="报价与报备"
         description="按报价单号归集版本并执行服务端价格与审批校验，统一管理国内渠道报备查重与保护期审批。"
         actions={forbiddenMessage ? undefined : headerActions}
       />

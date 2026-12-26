@@ -458,12 +458,16 @@ describe('DealForecastDrawer & DealsPage drilldown', () => {
     render(<DealsPage onOpenBlueprint={() => {}} />);
     await screen.findByText(deal.name);
 
+    // Table view exposes exactly 1 forecast drilldown button in PageHeader
+    expect(screen.getAllByRole('button', { name: '预测下钻' })).toHaveLength(1);
+
     // Lazy load: forecast endpoint must NOT have been called yet
     expect(requestedUrls.some(u => u.includes('dealForecast'))).toBe(false);
 
-    // Switch to board mode and open forecast drawer from StageKanbanBoard top bar
+    // Switch to board mode and open forecast drawer from PageHeader (single button, no duplicate in board)
     fireEvent.click(screen.getByRole('tab', { name: '分阶段看板' }));
     await screen.findByTestId('deal-board-view');
+    expect(screen.getAllByRole('button', { name: '预测下钻' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '预测下钻' }));
 
     await screen.findByTestId('deal-forecast-drawer');
