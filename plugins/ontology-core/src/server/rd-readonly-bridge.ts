@@ -3,6 +3,8 @@ import { rdSchemaName } from './config';
 import type { HostDatabase } from './store';
 import { parse } from './validation';
 
+const EVIDENCE_LIMIT = 100;
+
 interface TableSpec {
   readonly keys: readonly string[];
   readonly fields: readonly string[];
@@ -52,12 +54,25 @@ function identifier(name: string) {
   return '"' + name + '"';
 }
 
+// Preserve the manual cert_no and expose only the display number and its origin,
+// never the upstream record identifiers, links or attachments.
+function certificateProjection(present: ReadonlySet<string>) {
+  const external = present.has('external_cert_no') ? '"external_cert_no"' : 'NULL';
+  const manual = present.has('cert_no') ? '"cert_no"' : 'NULL';
+  // A partial view cannot establish that a report really has no number.
+  const missing = present.has('external_cert_no') && present.has('cert_no') ? 'unnumbered' : 'restricted';
+  return [
+    `COALESCE(${external}, ${manual}) AS "effective_cert_no"`,
+    `CASE WHEN ${external} IS NOT NULL THEN 'external' WHEN ${manual} IS NOT NULL THEN 'manual' ELSE '${missing}' END AS "cert_no_source"`,
+  ];
+}
+
 export class RdReadonlyBridge {
   constructor(private readonly sql: HostDatabase['sequelize'], private readonly schema: string) {
     if (!rdSchemaName.safeParse(schema).success) throw new Error('Invalid read-only RD schema');
   }
 
-  async lookup(input: unknown) {
+  async lookup(input: unknown): Promise<Record<string, unknown>[]> {
     const { table, key, value } = parse(querySchema, input);
     const dialect = this.sql.getDialect();
     const definition = TABLES[table];
@@ -80,12 +95,17 @@ export class RdReadonlyBridge {
       const searchable = matchingColumns.filter((column) => present.has(column));
       if (!searchable.length) return [];
       const fields = [...new Set([...definition.keys, ...definition.fields])].filter((column) => present.has(column));
-      const projection = fields.map(identifier).join(', ');
+      const projection = fields.map(identifier);
+      if (table === 'rd_plm_compliance_certs') projection.push(...certificateProjection(present));
       const match = searchable.map((column) => 'CAST(' + identifier(column) + ' AS TEXT) = :value').join(' OR ');
       const predicate = table === 'rd_projects' ? '(' + match + ') AND deleted_at IS NULL' : match;
       const order = (present.has('id') ? ['id'] : searchable).map(identifier).join(', ');
-      return await this.sql.query('SELECT ' + projection + ' FROM ' + target +
-        ' WHERE ' + predicate + ' ORDER BY ' + order + ' LIMIT 100', { type: 'SELECT', replacements: { value } });
+      const rows = await this.sql.query('SELECT ' + projection.join(', ') + ' FROM ' + target +
+        ' WHERE ' + predicate + ' ORDER BY ' + order + ' LIMIT ' + (EVIDENCE_LIMIT + 1),
+        { type: 'SELECT', replacements: { value } }) as Record<string, unknown>[];
+      if (rows.length <= EVIDENCE_LIMIT) return rows;
+      // Keep the existing JSON array contract. Custom properties on an array are lost over HTTP.
+      return rows.slice(0, EVIDENCE_LIMIT).map(row => ({ ...row, truncated: true, limit: EVIDENCE_LIMIT }));
     } catch (error) {
       const driver = (error as { original?: { code?: string; message?: string } } | null)?.original;
       if (driver?.code === '42P01' || (driver?.code === 'SQLITE_ERROR' && /^no such table/i.test(driver.message ?? ''))) return [];
