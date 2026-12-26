@@ -340,7 +340,7 @@ describe('2.2.72 production wiring', () => {
     ];
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
     for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {
-      expect(legacyRdTarget('/rd/planning' + suffix)).toBe('/planning');
+      expect(legacyRdTarget('/rd/planning' + suffix)).toBe('/plan');
     }
     expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/plm/ipd/projects');
     expect(legacyRdTarget('/rd/insights/sunset')).toBe('/plm/admin?tab=sunset');
@@ -351,7 +351,7 @@ describe('2.2.72 production wiring', () => {
     expect(legacyRdTarget('/rd/insights/intel')).toBe('/plm/plan/insights');
     expect(legacyRdTarget('/rd/gtm')).toBe('/plm/biz/growth');
     expect(legacyRdTarget('/rd/gtm/gtm-sales-kit')).toBe('/plm/biz/growth?tab=sales-kit');
-    for (const path of ['/planning', '/plm/ipd/projects', '/plm/ipd/workbox-extra', '/plm/insights', '/plm/plan/insights', '/plm/biz/overview']) {
+    for (const path of ['/plan', '/planning', '/plm/ipd/projects', '/plm/ipd/workbox-extra', '/plm/insights', '/plm/plan/insights', '/plm/biz/overview']) {
       expect(legacyRdTarget(path)).toBeUndefined();
     }
     for (const [pathname, nav] of [

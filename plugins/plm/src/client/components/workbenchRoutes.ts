@@ -314,7 +314,7 @@ export function legacyRdTarget(
       cleanPath = cleanPath.slice(0, queryIdx);
     }
   }
-  if (/^\/(?:plm|rd)\/planning(?:\/|$)/i.test(cleanPath) && !/^\/(?:plm|rd)\/planning\/pre-research(?:\/|$)/i.test(cleanPath)) return '/planning';
+  if (/^\/(?:plm|rd)\/planning(?:\/|$)/i.test(cleanPath) && !/^\/(?:plm|rd)\/planning\/pre-research(?:\/|$)/i.test(cleanPath)) return '/plan';
   if (/^\/(?:(?:plm|rd)\/ipd|rd-workbench|plm)\/flow\/?$/i.test(cleanPath)) return `${normalizedBase}/ipd/projects`;
   if (/^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(cleanPath)) return `${normalizedBase}/ipd/projects`;
   const adminTab = legacyAdminTab(cleanPath);
@@ -360,7 +360,7 @@ export function readInitialRoute(
         ...(Object.keys(merged).length > 0 ? { queryParams: merged } : {}),
       };
     }
-    if (legacy === '/planning' || /^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(locationObj.pathname)) {
+    if (legacy === '/plan' || /^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(locationObj.pathname)) {
       return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
     }
   }

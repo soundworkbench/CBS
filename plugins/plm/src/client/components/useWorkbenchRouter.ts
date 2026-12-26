@@ -111,7 +111,7 @@ export function useLegacyRdRedirect(enabled: boolean, targetBasePath?: string) {
   useLayoutEffect(() => {
     const currentTarget = legacyRdTarget(window.location.pathname, window.location.search, window.location.hash, targetBasePath);
     if (!target || currentTarget !== target) return;
-    if (target === '/planning') {
+    if (target === '/plan') {
       window.location.replace(target);
       return;
     }
