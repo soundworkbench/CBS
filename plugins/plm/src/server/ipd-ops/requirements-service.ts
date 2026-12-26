@@ -371,6 +371,7 @@ export async function updateIpdRequirement(
   actor: WorkbenchActor,
   nowMs = Date.now(),
   verifiedRoles: readonly string[] = [],
+  outer?: unknown,
 ): Promise<IpdRequirementRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_REQ_ID', 400, '需求 ID 无效');
@@ -467,7 +468,7 @@ export async function updateIpdRequirement(
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     const result = mapRequirementRow(refreshed ? toPlain(refreshed) : { ...original, ...updates }, viewer);
     return { ...result, ...hint };
-  });
+  }, outer);
 }
 
 export async function deleteIpdRequirement(

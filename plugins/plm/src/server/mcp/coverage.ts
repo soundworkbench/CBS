@@ -16,7 +16,7 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
       'ipd_node_skills_list', 'ipd_node_skill_upsert', 'ipd_node_task_pack_get',
       'ipd_events_poll', 'ipd_event_ack',
     ],
-    weekly: [],
+    weekly: ['plm_standup_board_get', 'plm_standup_focus_save', 'plm_standup_item_mark'],
     tasks: [
       'ipd_tasks_list', 'ipd_task_create', 'ipd_task_update', 'ipd_member_directory_list',
       'ipd_requirements_list', 'ipd_requirement_upsert',

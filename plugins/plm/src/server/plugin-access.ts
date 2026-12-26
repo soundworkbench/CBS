@@ -64,6 +64,12 @@ async function hasMeegleSyncAccount(ctx: ActionContext, db: Database): Promise<b
 
 export const STATIC_BLUEPRINT_ACTIONS: readonly string[] = ['systemOverview', 'systemBlueprint', 'blueprintMedia'];
 
+export const standupWritePolicies = new Map<string, 'ipd.write' | 'mcp.governance'>([
+  ['ipdStandupFocusSave', 'mcp.governance'], ['ipdStandupScopeSave', 'mcp.governance'],
+  ['ipdStandupItemMark', 'ipd.write'], ['ipdStandupItemQuickUpdate', 'ipd.write'],
+  ['ipdStandupActionCreate', 'ipd.write'],
+]);
+
 export const LOGGED_IN_ACTIONS = [
   ...personalActions, ...reminderActions,
   ...configActions,
@@ -110,6 +116,7 @@ export const LOGGED_IN_ACTIONS = [
   'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdWorkItemHistory', 'ipdIssueDueRemindersRun',
   'ipdTaskDeriveIssue', 'ipdRiskDeriveIssue', 'ipdIssueDeriveRisk', 'ipdWorkItemDeriveTask',
   'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad', 'ipdRdDashboard',
+  'ipdStandupBoardGet', ...standupWritePolicies.keys(),
   // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
   ...DRAWING_PKG_ACTION_NAMES,
   // Wave 2 (Part Master Enrichment, NPI Draft EBOM, CBB Tagging, Insights Reconciler & Quality Bulk Import)
@@ -180,6 +187,7 @@ export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
   'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
   'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete', 'ipdRiskConvertToTask',
   'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad', 'ipdRdDashboard',
+  'ipdStandupBoardGet', ...standupWritePolicies.keys(),
 ]);
 
 export async function viewerDatabase(ctx: ActionContext, db: Database, ipdNode = false) {

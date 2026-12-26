@@ -46,6 +46,9 @@ import { listIpdReviewCriteria, listIpdReviewFlows } from './reviews-service';
 import { convertIpdRiskToTask } from './risk-conversion';
 import { createIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
 import { getIpdScheduleWeeklyLoad } from './schedule-service';
+import { CollabOpsError } from '../collab-ops/errors';
+import { IpdServiceError } from '../ipd/ipd-error';
+import { createStandupActions } from './standup-actions';
 import { getRdDashboard } from './rd-dashboard-service';
 import { createIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
 import { runIssueDueReminders } from './issue-due-reminders';
@@ -97,7 +100,7 @@ function handleIpdOpsActionError(ctx: ActionContext, error: unknown): void {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
   }
-  if (error instanceof PlmServiceError) {
+  if (error instanceof PlmServiceError || error instanceof IpdServiceError || error instanceof CollabOpsError) {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
   }
@@ -188,6 +191,7 @@ export function createIpdOpsActions(
     ...createDeleteActions(db, handleIpdOpsActionError),
     ...createLinkActions(db),
     ...createComplaintActions(db, handleIpdOpsActionError),
+    ...createStandupActions(db, handleIpdOpsActionError),
     ipdRdDashboard: async (ctx, next) => {
       try {
         const roles = await requireIpdWave2aRole(ctx, db, 'ipd.read', '研发看板', 'FORBIDDEN_READ_ROLE');

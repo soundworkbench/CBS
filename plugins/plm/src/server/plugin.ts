@@ -9,6 +9,7 @@ import { ensurePilotPolicyRolesExist, registerPilotFieldPolicy } from './doc-rma
 import { schedulePlanChangeReminders } from './plan-change/notifications';
 import { scheduleReminders } from './plm/signoff-reminders';
 import { scheduleIssueDueReminders } from './ipd-ops/issue-due-reminders';
+import { ensureStandupSchema } from './ipd-ops/standup-schema';
 import { ensureSapRectificationSchema } from './plm/sap-rectification-schema';
 import { scheduleSapRectificationScan } from './plm/sap-rectification-service';
 import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collections';
@@ -132,7 +133,7 @@ import { registerRdShellDomain } from './shell-registration';
 
 import {
   LOGGED_IN_ACTIONS, STATIC_BLUEPRINT_ACTIONS, TOKEN_OR_ROLE_ACTIONS, PUBLIC_CALLBACK_ACTIONS,
-  viewerDatabase, registerReadAccess, WORKBENCH_RESOURCES, PLM_POLICY_ACTIONS, PROJECT_DELETION_ACTIONS,
+  standupWritePolicies, viewerDatabase, registerReadAccess, WORKBENCH_RESOURCES, PLM_POLICY_ACTIONS, PROJECT_DELETION_ACTIONS,
 } from './plugin-access';
 
 const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
@@ -217,6 +218,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensurePlanChangeTables(this.db);
         await ensureGitVaultTables(this.db, this.app.log);
         await ensureSapRectificationSchema(this.db, this.app.log);
+        await ensureStandupSchema(this.db);
       }
       await applyIpdAdditiveSchemaMigration(this.db);
       await applyDrawingPkgAdditiveSchemaMigration(this.db);
@@ -724,7 +726,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const actions = createActions(this.db);
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
-    const ipdQueries = new Set(['ipdPlanChangeList', 'ipdPlanChangeGet', 'ipdProjectRecycleBinList', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
+    const ipdQueries = new Set(['ipdStandupBoardGet', 'ipdPlanChangeList', 'ipdPlanChangeGet', 'ipdProjectRecycleBinList', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
       'ipdProjectTeamGet', 'ipdReviewRolePolicyGet',
       'ipdProjectDocsList', 'ipdStageDeliverableReviews', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
@@ -757,7 +759,9 @@ export class PluginRdWorkbenchServer extends Plugin {
         if (personalActions.has(name) || PRE_RESEARCH_ACTION_NAMES.includes(name)) return handler(ctx, next);
         if (name.startsWith('ipd') && !ipdQueries.has(name) && !isPersonalReviewRequest(name, ctx) &&
             !personalPlanDecision(name, ctx)) {
-          const projectRoles = PROJECT_DELETION_ACTIONS.includes(name) ? plmRoles('ipd.project_delete') : undefined;
+          const writePolicy = standupWritePolicies.get(name) ??
+            (PROJECT_DELETION_ACTIONS.includes(name) ? 'ipd.project_delete' : undefined);
+          const projectRoles = writePolicy && plmRoles(writePolicy);
           const access = await requireWorkbenchWriteAccess(ctx, this.db, name, projectRoles);
           if (!access.ok) return;
           const assigned = await loadUserRolesFromDb(ctx, user.id);

@@ -57,7 +57,7 @@ const IPD_AGENT_MINIMAL_READ_TOOLS = new Set([
   'ipd_node_attachment_read',
   'ipd_node_comments_list',
 ]);
-const GOVERNANCE_TOOL_NAMES = new Set(['ipd_node_skill_upsert']);
+const GOVERNANCE_TOOL_NAMES = new Set(['ipd_node_skill_upsert', 'plm_standup_focus_save']);
 const PREREVIEW_WRITE_TOOL_NAMES = new Set([
   'ipd_review_findings_submit',
   'ipd_prereview_checklist_toggle',

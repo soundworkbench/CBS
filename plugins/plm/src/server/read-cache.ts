@@ -224,6 +224,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
  * and should NOT invalidate the read cache.
  */
 const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
+  'ipdStandupBoardGet', // Recompute passed items at the Shanghai day boundary.
   'pilotFieldPolicyGet',
   'testCasesImportTemplate', 'testPlanReportGet', 'testCaseAiReviewRun', 'testPlanRunEvidenceList',
   'testCasesExport',
@@ -351,6 +352,11 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   ipdFeishuCardSend: ['projects', 'ipd', 'inbox'],
   ipdFeishuCardCallback: ['projects', 'ipd', 'overview', 'inbox'],
   ipdTasksCreate: ['ipd', 'projects', 'inbox', 'overview'],
+  ipdStandupFocusSave: ['projects', 'ipd', 'overview'],
+  ipdStandupScopeSave: ['projects', 'ipd', 'overview'],
+  ipdStandupItemMark: ['projects', 'ipd', 'overview'],
+  ipdStandupItemQuickUpdate: ['projects', 'ipd', 'overview'],
+  ipdStandupActionCreate: ['projects', 'ipd', 'overview'],
   ipdTasksUpdate: ['ipd', 'projects', 'inbox', 'overview'],
   ipdTasksDelete: ['ipd', 'projects', 'inbox', 'overview'],
   ipdIssuesCreate: ['ipd', 'projects', 'inbox', 'overview', 'insights', 'tests'],

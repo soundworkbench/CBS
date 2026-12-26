@@ -89,22 +89,22 @@ export async function runInIpdOpsTransaction<T>(
   db: Database,
   advisoryLockKey: string,
   fn: (transaction?: unknown) => Promise<T>,
+  outer?: unknown,
 ): Promise<T> {
   const seq = (db as any)?.sequelize;
   const dialect = typeof seq?.getDialect === 'function' ? String(seq.getDialect()) : '';
 
-  const execute = async () => {
-    if (seq && typeof seq.transaction === 'function') {
-      return seq.transaction(async (transaction: unknown) => {
-        if (dialect === 'postgres' && typeof seq.query === 'function') {
-          await seq.query('SELECT pg_advisory_xact_lock(hashtext(:lockKey))', {
-            replacements: { lockKey: advisoryLockKey },
-            transaction,
-          });
-        }
-        return fn(transaction);
+  const locked = async (transaction: unknown) => {
+    if (dialect === 'postgres' && typeof seq.query === 'function') {
+      await seq.query('SELECT pg_advisory_xact_lock(hashtext(:lockKey))', {
+        replacements: { lockKey: advisoryLockKey }, transaction,
       });
     }
+    return fn(transaction);
+  };
+  const execute = async (): Promise<T> => {
+    if (outer) return locked(outer);
+    if (typeof seq?.transaction === 'function') return seq.transaction(locked);
     return fn(undefined);
   };
 
