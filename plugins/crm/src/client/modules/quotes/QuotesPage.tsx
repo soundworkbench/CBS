@@ -84,7 +84,7 @@ export function QuotesPage({ onOpenBlueprint }: QuotesPageProps) {
   const [quoteTotal, setQuoteTotal] = useState(0);
   const [quoteAllowedActions, setQuoteAllowedActions] = useState<string[]>([]);
   const [channelAllowedActions, setChannelAllowedActions] = useState<string[]>([]);
-  const [deals, setDeals] = useState<QuoteDealOption[]>([]);
+  const [deals, setDeals] = useState<QuoteDealOption[] | null>([]);
 
   const [loading, setLoading] = useState(true);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -131,7 +131,7 @@ export function QuotesPage({ onOpenBlueprint }: QuotesPageProps) {
     setErrorText(null);
     Promise.all([
       listQuotes({ page: 1, pageSize: 100 }, controller.signal),
-      listAuthorizedDeals(controller.signal),
+      listAuthorizedDeals(controller.signal).catch(() => null),
     ])
       .then(([quoteRes, dealList]) => {
         if (!mountedRef.current || controller.signal.aborted) return;
@@ -157,7 +157,7 @@ export function QuotesPage({ onOpenBlueprint }: QuotesPageProps) {
 
   const dealMap = useMemo(() => {
     const map = new Map<string, QuoteDealOption>();
-    for (const deal of deals) map.set(deal.id, deal);
+    for (const deal of deals ?? []) map.set(deal.id, deal);
     return map;
   }, [deals]);
 
@@ -328,12 +328,18 @@ export function QuotesPage({ onOpenBlueprint }: QuotesPageProps) {
             </Alert>
           )}
 
+          {deals === null && canCreateQuote && activeTab === 'quotes' && (
+            <Alert onRetry={loading ? undefined : () => setReloadTick(t => t + 1)}>
+              <AlertDescription>关联商机加载失败。</AlertDescription>
+            </Alert>
+          )}
+
           {editorState && editorKey ? (
             <QuoteEditor
               key={editorKey}
               quoteId={editorState.quoteId}
               initialDealId={editorState.dealId}
-              deals={deals}
+              deals={deals ?? []}
               readOnly={!canCreateQuote}
               onClose={() => setEditorState(null)}
               onSaved={saved => {
