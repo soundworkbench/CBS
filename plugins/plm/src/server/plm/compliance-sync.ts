@@ -63,6 +63,7 @@ const report = z.object({
   supplierOrClient: text.nullish(),
   sourceChannel: text.nullish(),
   externalUrl: link.nullish(),
+  fileId: z.number().int().positive().safe().optional(),
   attachments: z.array(attachment).max(30).default([]),
   material: text.max(80).nullish(),
   certNo: text.nullish(),
@@ -97,6 +98,25 @@ export async function syncComplianceCerts(db: Database, input: unknown, actorId:
         bind: [JSON.stringify(['plmComplianceSync', sourceSystem, externalTableId])], transaction,
       });
     }
+    // Sync supplies numeric primary keys. Vault reads require the stable file_id.
+    const ids = [...new Set(items.flatMap(item => item.fileId === undefined ? [] : [item.fileId]))];
+    const fileIds = new Map<number, string>();
+    if (ids.length) {
+      const files = await db.getCollection('rd_plm_files')!.model.findAll({
+        where: { id: ids, file_category: 'cert' }, transaction,
+        order: [['id', 'ASC']], lock: transaction.LOCK?.SHARE ?? 'SHARE',
+      });
+      for (const file of files.map(toPlain)) {
+        if (file.file_category !== 'cert' || !['WIP', '已发布'].includes(file.lifecycle) ||
+            file.signoff_locked || file.drawing_package_id || file.superseded_by_file_id ||
+            !file.file_id?.trim() || !file.storage_key?.trim() || file.storage_key.startsWith('seed/') ||
+            !(Number(file.size_bytes) > 0) || !/^[a-f0-9]{64}$/i.test(file.sha256)) continue;
+        fileIds.set(Number(file.id), file.file_id);
+      }
+      if (ids.some(id => !fileIds.has(id))) {
+        throw new PlmServiceError('INVALID_COMPLIANCE_FILE', 400, '认证原件不存在或不可用');
+      }
+    }
     const now = new Date();
     const rows = await certs.findAll({ where: scope, transaction, lock: transaction.LOCK?.UPDATE ?? 'UPDATE' });
     const prior = new Map<string, Record<string, any>>();
@@ -127,6 +147,7 @@ export async function syncComplianceCerts(db: Database, input: unknown, actorId:
         report_name: item.reportName, report_subtype: item.reportSubtype || null,
         object_category: item.objectCategory, supplier_or_client: item.supplierOrClient || null,
         source_channel: item.sourceChannel || null, external_url: item.externalUrl || null,
+        ...(item.fileId !== undefined && { file_id: fileIds.get(item.fileId) }),
         attachments_json: item.attachments, synced_at: now, status,
         issued_at: item.issuedAt ? new Date(item.issuedAt) : null,
         expires_at: item.expiresAt ? new Date(item.expiresAt) : null,

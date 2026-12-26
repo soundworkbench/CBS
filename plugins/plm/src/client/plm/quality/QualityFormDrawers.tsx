@@ -1,6 +1,7 @@
 import { errorText } from '../../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
+import { encryptedUpload, readBlobAsBase64 } from '../vault/vaultShared.js';
+import { Checkbox, Input, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../../ui/RdSelect';
 import React, { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -11,6 +12,7 @@ import {
   updatePlmCert,
   updatePlmQualityIssue,
   updatePlmRequirement,
+  uploadPlmVaultFile,
 } from '../plmApi.js';
 import type {
   PlmCertType,
@@ -26,6 +28,7 @@ import type {
 } from '../../../shared/plm/index.js';
 import {
   CERT_TYPES,
+  CertVaultActions,
   QUALITY_SEVERITIES,
   QUALITY_STAGES,
   QUALITY_STATUS_LABELS,
@@ -375,17 +378,53 @@ export function PlmCertFormDrawer({
     existing?.expiresAt ? existing.expiresAt.slice(0, 10) : '',
   );
   const [safetyCritical, setSafetyCritical] = useState<boolean>(existing?.safetyCritical ?? true);
+  const { capabilities: { canManageVault } } = useWorkbenchCapabilities();
+  const [uploaded, setUploaded] = useState<{ fileId: string; fileName: string; sapCode: string }>();
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const fileId = uploaded?.fileId ?? existing?.fileId;
   const [note, setNote] = useState(existing?.note ?? '');
   const [saving, setSaving] = useState(false);
 
+  const uploadReport = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || uploading || saving || !canManageVault) return;
+    setUploadError('');
+    setUploading(true);
+    try {
+      const sapCode = material.trim();
+      if (!sapCode) throw new Error('请先填写归属料号 / 机型。');
+      if (!/\.(pdf|png|jpe?g)$/i.test(file.name) || !file.size || file.size > 15 * 1024 * 1024) {
+        throw new Error('请选择非空且不超过 15 MB 的 PDF、PNG 或 JPG 文件。');
+      }
+      if (await encryptedUpload(file)) throw new Error('已拦截终端加密文件，请上传授权明文。');
+      const result = await uploadPlmVaultFile({
+        sapCode, fileName: file.name, fileCategory: 'cert', mimeType: file.type || undefined,
+        contentBase64: await readBlobAsBase64(file),
+      });
+      setUploaded({ fileId: result.file.fileId, fileName: file.name, sapCode });
+    } catch (err) {
+      setUploadError(errorText(err, '原报告上传失败，请重新选择文件。'));
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (uploading || saving) return;
+    if (uploaded && uploaded.sapCode !== material.trim()) {
+      setUploadError('归属料号已变更，请重新上传原报告。');
+      return;
+    }
     if (!productName.trim() || !authority.trim() || !expiresAt) return;
     setSaving(true);
     try {
       if (existing) {
         const res = await updatePlmCert({
           certNo: existing.certNo,
+          fileId: uploaded?.fileId,
           certType,
           productName: productName.trim(),
           authority: authority.trim(),
@@ -399,6 +438,7 @@ export function PlmCertFormDrawer({
       } else {
         const res = await createPlmCert({
           certNo: certNo.trim() || undefined,
+          fileId,
           certType,
           material: material.trim(),
           productName: productName.trim(),
@@ -449,12 +489,12 @@ export function PlmCertFormDrawer({
       <div className="plm-grid-2">
         <div className="plm-field">
           <label htmlFor="plmCertMat">归属料号 / 机型</label>
-          <input
+          <Input
             id="plmCertMat"
             className="plm-input"
             type="text"
             required
-            disabled={Boolean(existing)}
+            disabled={Boolean(existing) || uploading}
             placeholder="例如：FERT... 整机料号"
             value={material}
             onChange={(e) => setMaterial(e.target.value)}
@@ -512,6 +552,26 @@ export function PlmCertFormDrawer({
         </div>
       </div>
 
+      {(canManageVault || fileId) && (
+        <div className="plm-field">
+          {canManageVault && <>
+            <label htmlFor="plmCertReport">{fileId ? '替换原报告附件' : '原报告附件（可选）'}</label>
+            <Input id="plmCertReport" type="file" accept=".pdf,.png,.jpg,.jpeg"
+              disabled={uploading || saving} onChange={uploadReport} />
+            <small className="plm-muted">{uploading ? '正在上传…' : '支持 PDF、PNG、JPG，最大 15 MB'}</small>
+          </>}
+          {uploadError && <span role="alert">{uploadError}</span>}
+          {uploaded && <div className="plm-row-actions">
+            <span className="rd-cell-clamp-2" title={uploaded.fileName}>{uploaded.fileName}</span>
+            <button type="button" className="cs-btn cs-btn--secondary" disabled={uploading || saving}
+              onClick={() => { setUploaded(undefined); setUploadError(''); }}>
+              {existing?.fileId ? '撤销替换' : '取消关联'}
+            </button>
+          </div>}
+          {fileId && <CertVaultActions key={fileId} fileId={fileId} />}
+        </div>
+      )}
+
       <label className="cs-switch-wrap">
         <Checkbox
           checked={safetyCritical}
@@ -532,7 +592,7 @@ export function PlmCertFormDrawer({
       </div>
 
       <div className="plm-detail-actions">
-        <button type="submit" className="cs-btn cs-btn--primary" disabled={saving}>
+        <button type="submit" className="cs-btn cs-btn--primary" disabled={saving || uploading}>
           {saving ? '保存中…' : existing ? '保存证书修改' : '登记认证证书'}
         </button>
         <button type="button" className="cs-btn cs-btn--secondary" onClick={onCancel}>
