@@ -1,10 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import type { APIClientLike } from '@nocobase/client';
 import { Checkbox, Switch } from '@soundworkbench/workbench-kit';
 import { Button, Input } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
-import { registerTransport } from '../api/injectAllApiClients';
-import { getAuthHeaders, PlmApiError } from '../api/workbenchApi';
+import { callShellConfig } from './platformConfigApi';
 import type { PlanChangeRules, PlanChangeRulesEnvelope } from '../ipd-ops/planChangeApi';
 
 export interface PlanChangeRulesConfigSectionProps {
@@ -41,68 +39,6 @@ const DEFAULT_RULES: PlanChangeRules = {
   checklist: ['cause', 'impact', 'correction', 'correctionDue', 'retrospective'],
 };
 
-let shellClient: APIClientLike | null = null;
-registerTransport((client) => {
-  shellClient = client;
-});
-
-function unwrapData<T>(payload: unknown): T {
-  if (payload && typeof payload === 'object' && 'data' in (payload as Record<string, unknown>)) {
-    const inner = (payload as Record<string, unknown>).data;
-    if (inner !== undefined) return inner as T;
-  }
-  return payload as T;
-}
-
-async function callShellConfig(options: {
-  action: 'platformConfigRuntime' | 'platformConfigChange';
-  method: 'GET' | 'POST';
-  params?: Record<string, string>;
-  data?: unknown;
-  signal?: AbortSignal;
-}): Promise<PlanChangeRulesEnvelope> {
-  const url = `workbenchShell:${options.action}`;
-  if (shellClient && typeof shellClient.request === 'function') {
-    try {
-      const res = await shellClient.request({
-        ...(options.signal && { signal: options.signal }),
-        url,
-        method: options.method.toLowerCase(),
-        params: options.params,
-        data: options.data,
-      });
-      return unwrapData<PlanChangeRulesEnvelope>(res.data);
-    } catch (err: any) {
-      const status = Number(err?.response?.status ?? err?.status ?? 500);
-      const raw = err?.response?.data;
-      const msg = raw?.error?.message || raw?.message || err?.message || `请求失败 (${status})`;
-      const code = raw?.error?.code || raw?.code || `SHELL_CONFIG_HTTP_${status}`;
-      throw new PlmApiError(status, code, msg);
-    }
-  }
-  const qs = options.params ? `?${new URLSearchParams(options.params).toString()}` : '';
-  const headers: Record<string, string> = { Accept: 'application/json', ...getAuthHeaders() };
-  if (options.data !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`/api/${url}${qs}`, {
-    method: options.method,
-    credentials: 'include',
-    headers,
-    signal: options.signal,
-    ...(options.data !== undefined ? { body: JSON.stringify(options.data) } : {}),
-  });
-  const text = await res.text();
-  let parsed: any = null;
-  try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
-  if (!res.ok) {
-    throw new PlmApiError(
-      res.status,
-      parsed?.error?.code || parsed?.code || `SHELL_CONFIG_HTTP_${res.status}`,
-      parsed?.error?.message || parsed?.message || `请求失败 (${res.status})`,
-    );
-  }
-  return unwrapData<PlanChangeRulesEnvelope>(parsed);
-}
-
 function clampNumber(raw: string, fallback: number, min: number, max: number): number {
   const n = Number(raw);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
@@ -120,7 +56,7 @@ export function PlanChangeRulesConfigSection({ busy = false }: PlanChangeRulesCo
     setLoading(true);
     setErrorMsg('');
     try {
-      const res = await callShellConfig({
+      const res = await callShellConfig<PlanChangeRulesEnvelope>({
         action: 'platformConfigRuntime',
         method: 'GET',
         params: { namespace: 'plm', module: 'plan_change_rules' },
@@ -172,7 +108,7 @@ export function PlanChangeRulesConfigSection({ busy = false }: PlanChangeRulesCo
     setStatusMsg('');
     setErrorMsg('');
     try {
-      const saved = await callShellConfig({
+      const saved = await callShellConfig<PlanChangeRulesEnvelope>({
         action: 'platformConfigChange',
         method: 'POST',
         data: { namespace: 'plm', module: 'plan_change_rules', expectedVersion: version, payload },

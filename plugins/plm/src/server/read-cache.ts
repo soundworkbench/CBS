@@ -223,6 +223,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
  * and should NOT invalidate the read cache.
  */
 const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
+  'pilotFieldPolicyGet',
   'testCasesImportTemplate', 'testPlanReportGet', 'testCaseAiReviewRun', 'testPlanRunEvidenceList',
   'testCasesExport',
   // `snapshot` uses dedicated `SnapshotCache` (30s TTL, singleflight, viewer/role/view isolated,
