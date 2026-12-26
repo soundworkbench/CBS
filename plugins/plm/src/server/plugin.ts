@@ -5,6 +5,7 @@ import { RdPolicyGateRegistry, type PolicyGateEvaluator } from './policy-gate';
 import { isSignoffSession, personalActions } from './plm/signoff-access';
 import { ensurePlanChangeTables, REQUESTS } from './plan-change/collections';
 import { registerPlanChangeRules } from './plan-change/rules';
+import { ensurePilotPolicyRolesExist, registerPilotFieldPolicy } from './doc-rma-pilot/field-policy';
 import { schedulePlanChangeReminders } from './plan-change/notifications';
 import { scheduleReminders } from './plm/signoff-reminders';
 import { scheduleIssueDueReminders } from './ipd-ops/issue-due-reminders';
@@ -170,6 +171,7 @@ export class PluginRdWorkbenchServer extends Plugin {
   }
 
   private unregisterRules?: () => void;
+  private unregisterPilotFieldPolicy?: () => void;
   private stopPlanChangeReminders?: () => void;
   private unregisterShell?: () => void;
   private unregisterBlueprint?: () => void;
@@ -185,7 +187,10 @@ export class PluginRdWorkbenchServer extends Plugin {
     if (this.disabled || !resourceManager) return;
     this.unregisterBlueprint ??= serverBlueprintRegistry(this.app).register(buildRdBlueprintSpec());
     this.unregisterMcp ??= serverMcpRegistry({ resourceManager }).register(createRdMcpProvider(this.db, this.readCache, this.app));
-    if (this.db.sequelize) this.unregisterRules ??= registerPlanChangeRules(this.db);
+    if (this.db.sequelize) {
+      this.unregisterRules ??= registerPlanChangeRules(this.db);
+      this.unregisterPilotFieldPolicy ??= registerPilotFieldPolicy(this.db);
+    }
     this.unregisterShell ??= registerRdShellDomain(resourceManager, this.db);
   }
 
@@ -219,6 +224,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       if (isPostgresDb(this.db)) await ensureWritebackSchema(this.db);
       await ensurePlmScaleIndexes(this.db, this.app.log);
       await ensureRdPmoRoleExists(this.db, this.app.log);
+      await ensurePilotPolicyRolesExist(this.db);
       await seedWorkbenchCollections(this.db, this.app.log);
       this.readCache.clear();
       this.snapshots.clear();
@@ -897,6 +903,8 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.stopPlanChangeReminders = undefined;
     this.unregisterRules?.();
     this.unregisterRules = undefined;
+    this.unregisterPilotFieldPolicy?.();
+    this.unregisterPilotFieldPolicy = undefined;
     this.stopDueReminders?.();
     this.stopDueReminders = undefined;
     this.stopSapRectificationScan?.();

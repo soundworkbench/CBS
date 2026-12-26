@@ -478,17 +478,26 @@ export async function ensureRdPmoRoleExists(
   db: Database,
   logger?: { info?(...args: unknown[]): void; warn?(...args: unknown[]): void },
 ): Promise<{ ensured: boolean; created: boolean }> {
+  return ensureWorkbenchRoleExists(db, RD_PMO_ROLE_SEED, logger);
+}
+
+export async function ensureWorkbenchRoleExists(
+  db: Database,
+  { name, title, description }: { name: string; title: string; description: string },
+  logger?: { info?(...args: unknown[]): void; warn?(...args: unknown[]): void },
+): Promise<{ ensured: boolean; created: boolean }> {
+  const seed = { name, title, description, default: false, hidden: false, allowConfigure: false, allowNewMenu: false };
   const rolesCol = db?.getCollection?.('roles');
   if (rolesCol?.model && typeof rolesCol.model.findOne === 'function') {
-    const findRole = () => rolesCol.model.findOne({ where: { name: RD_PMO_ROLE_SEED.name } });
+    const findRole = () => rolesCol.model.findOne({ where: { name } });
     const existing = await findRole();
     if (existing) {
       return { ensured: true, created: false };
     }
     if (typeof rolesCol.model.create === 'function') {
       try {
-        await rolesCol.model.create({ ...RD_PMO_ROLE_SEED });
-        logger?.info?.('[@soundworkbench/plugin-plm] Idempotently created missing role: rd_pmo');
+        await rolesCol.model.create({ ...seed });
+        logger?.info?.('[@soundworkbench/plugin-plm] Idempotently created missing role: ' + name);
         return { ensured: true, created: true };
       } catch (err) {
         if (isDuplicateRoleError(err) && await findRole()) {
@@ -503,15 +512,15 @@ export async function ensureRdPmoRoleExists(
     try {
       const repo = db.getRepository('roles');
       if (repo && typeof repo.findOne === 'function') {
-        const findRole = () => repo.findOne({ filter: { name: RD_PMO_ROLE_SEED.name } });
+        const findRole = () => repo.findOne({ filter: { name } });
         const existing = await findRole();
         if (existing) {
           return { ensured: true, created: false };
         }
         if (typeof repo.create === 'function') {
           try {
-            await repo.create({ values: { ...RD_PMO_ROLE_SEED } });
-            logger?.info?.('[@soundworkbench/plugin-plm] Idempotently created missing role: rd_pmo');
+            await repo.create({ values: { ...seed } });
+            logger?.info?.('[@soundworkbench/plugin-plm] Idempotently created missing role: ' + name);
             return { ensured: true, created: true };
           } catch (err) {
             if (isDuplicateRoleError(err) && await findRole()) {
@@ -523,7 +532,7 @@ export async function ensureRdPmoRoleExists(
       }
     } catch (err) {
       logger?.warn?.(
-        `[@soundworkbench/plugin-plm] Skipped rd_pmo role repo bootstrap: ${err instanceof Error ? err.message : String(err)}`,
+        `[@soundworkbench/plugin-plm] Skipped ${name} role repo bootstrap: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -535,8 +544,9 @@ export async function ensureRdPmoRoleExists(
     }
     await db.sequelize.query(
       `INSERT INTO "roles" ("name", "title", "description", "default", "hidden", "allowConfigure", "allowNewMenu", "createdAt", "updatedAt")
-       VALUES ('rd_pmo', 'PMO 治理', '研发工作台 PMO 治理与阶段评审审批角色', FALSE, FALSE, FALSE, FALSE, NOW(), NOW())
+       VALUES ($1, $2, $3, FALSE, FALSE, FALSE, FALSE, NOW(), NOW())
        ON CONFLICT ("name") DO NOTHING`,
+      { bind: [name, title, description] },
     );
     return { ensured: true, created: false };
   }

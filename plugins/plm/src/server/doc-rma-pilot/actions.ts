@@ -1,5 +1,7 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import { resolvePilotFieldPermissions } from '../../shared/doc-rma-pilot/field-policy';
+import { loadPilotFieldPolicy, pilotPolicyReaders } from './field-policy';
 import {
   getQueryString,
   getRequestBody,
@@ -56,6 +58,7 @@ export const DOC_RMA_PILOT_ACTION_NAMES = [
   'rmaConvertToIssue',
   'rmaLinkEcr',
   'pilotBatchList',
+  'pilotFieldPolicyGet',
   'pilotBatchUpsert',
   'pilotYieldTrendGet',
 ] as const;
@@ -362,6 +365,22 @@ export function createDocRmaPilotActions(
         const payload = queryId !== undefined && body.id === undefined ? { ...body, id: queryId } : body;
         const updated = await linkRmaToEcr(db, payload, actor);
         sendJson(ctx, updated);
+      } catch (err) {
+        handleDocRmaPilotActionError(ctx, err);
+      }
+      await next();
+    },
+
+    pilotFieldPolicyGet: async (ctx, next) => {
+      try {
+        ctx.set?.('Cache-Control', 'no-store');
+        if (ctx.request.method !== 'GET') throw new DocRmaPilotError('METHOD_NOT_ALLOWED', 405, '仅支持查询');
+        const actor = await resolveTrustedDocRmaActor(ctx, db);
+        if (!actor.roles.some(role => pilotPolicyReaders.includes(role))) {
+          throw new DocRmaPilotError('FORBIDDEN', 403, '无权查询样机试制字段权限');
+        }
+        const policy = await loadPilotFieldPolicy(db);
+        sendJson(ctx, { policy, effective: resolvePilotFieldPermissions(actor.roles, policy) });
       } catch (err) {
         handleDocRmaPilotActionError(ctx, err);
       }

@@ -17,6 +17,7 @@ import { configParam, setConfigParam } from './configQuery';
 import { IpdGovernanceConfigPanel } from './IpdGovernanceConfigPanel';
 import { PlmCategoryConfigPanel } from './PlmCategoryConfigPanel';
 import { PolicyMatrixConfigPanel } from './PolicyMatrixConfigPanel';
+import { PilotFieldPolicyConfigSection } from './PilotFieldPolicyConfigSection';
 import { columnWidth, invalidateConfig } from './runtime';
 
 const styles = `
@@ -110,6 +111,7 @@ const tabs = {
   categories: '物料分类',
   governance: '研发治理',
   policy: '策略矩阵',
+  pilot: '试制权限',
 };
 const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[];
 const choices = (obj: Record<string, string>) => Object.entries(obj).map(([value, label]) => ({ value, label }));
@@ -273,7 +275,8 @@ export function ConfigCenter() {
       : [];
 
   const [tab, setTab] = useState<keyof typeof tabs>(() =>
-    isPmoOnly || configParam('section') === 'governance' ? 'governance' : 'columns');
+    isPmoOnly || configParam('section') === 'governance' ? 'governance'
+      : configParam('section') === 'pilot' ? 'pilot' : 'columns');
   const [ledger, setLedger] = useState<Ledger>('projects');
   const [dict, setDict] = useState<Dictionary | keyof typeof systemDictionaries>('project_category');
   const [filter, setFilter] = useState('all');
@@ -340,11 +343,12 @@ export function ConfigCenter() {
         if (busy) return;
         clear();
         setTab(next);
-        setConfigParam('section', next === 'governance' ? next : null);
+        setConfigParam('section', next === 'governance' || next === 'pilot' ? next : null);
       }} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {message && <p role="status">{message}</p>}
-    {activeTab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
+    {activeTab === 'pilot' && isSystemAdmin ? <PilotFieldPolicyConfigSection busy={busy} />
+      : activeTab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
       {activeTab === 'governance' ? <IpdGovernanceConfigPanel
         aiPolicy={data.settings.ipd_ai_prereview_policy}
         aiVersion={data.versions.ipd_ai_prereview_policy ?? 0}
