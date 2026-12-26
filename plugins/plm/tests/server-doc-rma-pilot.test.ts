@@ -819,13 +819,23 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
       });
     });
 
+    it.each([null, ''])('clears an existing pass count with %j and records the change', async passed_qty => {
+      const { save, created, rows, audits } = await setup();
+      const res = await save({ ...batch, id: created.id, expected_lock_version: 1, passed_qty });
+      expect(res.status).toBe(200);
+      expect(rows()[0]).toMatchObject({ passed_qty: 0, first_pass_yield: 0 });
+      expect(audits()[0]).toMatchObject({ before_json: { passed_qty: 8 }, after_json: { passed_qty: 0 } });
+    });
+
     it.each([
       ['passed above built', { passed_qty: 11 }],
       ['negative passed', { passed_qty: -1 }],
+      ['fractional passed', { passed_qty: 1.5 }],
+      ['boolean passed', { passed_qty: false }],
       ['negative built', { built_qty: -1 }],
       ['fraction', { built_qty: 9.5 }],
       ['blank', { built_qty: '' }],
-      ['null', { passed_qty: null }],
+      ['null built', { built_qty: null }],
       ['above twice the plan', { planned_qty: 4 }],
     ])('rejects %s without changing or auditing the batch', async (_name, patch) => {
       const { save, created, rows, audits } = await setup();
@@ -1258,6 +1268,24 @@ describe('pilot field access, voiding and issue linkage', () => {
     return { db, tables, call };
   }
 
+  it.each([undefined, null, ''])('allows PM creation with %j passes and preserves later QA results', async passed_qty => {
+    const { call, tables } = setup();
+    const save = (role: string, body: object) => call(role, 'pilotBatchUpsert', { ...seed, ...body });
+    const created = await save('rd_pm', { passed_qty });
+    expect(created.status).toBe(201);
+    expect(tables.get('rd_pilot_batches')![0]).toMatchObject({ passed_qty: 0, first_pass_yield: 0 });
+    const id = created.body.data.id;
+    expect((await save('rd_production_mgr', { id, expected_lock_version: 1, built_qty: 8 })).status).toBe(200);
+    const edit = { id, expected_lock_version: 2, passed_qty: 6 };
+    expect((await save('rd_pm', edit)).status).toBe(403);
+    expect((await save('quality_engineer', edit)).body.data).toMatchObject({ passed_qty: 6, first_pass_yield: 75 });
+    expect((await save('rd_pm', { id, expected_lock_version: 3, passed_qty: '' })).status).toBe(403);
+    expect((await save('rd_pm', { id, expected_lock_version: 3, phase: 'DVT' })).body.data)
+      .toMatchObject({ passed_qty: 6, first_pass_yield: 75 });
+    const trend = (await call('rd_pm', 'pilotYieldTrendGet')).body.data;
+    expect(trend.byPhase).toContainEqual(expect.objectContaining({ phase: 'DVT', totalPassed: 6, weightedYield: 75 }));
+  });
+
   it('uses the current policy and compares only changed fields, including on creation', async () => {
     const { db, call } = setup();
     const save = (role: string, body: object) => call(role, 'pilotBatchUpsert', body);
@@ -1350,12 +1378,12 @@ describe('pilot batch runs', () => {
     }
   });
 
-  it('persists three runs, isolates batches, rolls back failed totals and restores manual editing after deletion', async () => {
+  async function setupRunDb() {
     const { PGlite } = await import('@electric-sql/pglite');
     const pg = new PGlite();
     const { db } = createMockDb({ userRoles: [
       { userId: 7, roleName: 'rd_builder' }, { userId: 8, roleName: 'rd_viewer' },
-      { userId: 9, roleName: 'quality_engineer' },
+      { userId: 9, roleName: 'quality_engineer' }, { userId: 10, roleName: 'rd_production_mgr' },
     ] });
     const user = { id: 7, nickname: '试产负责人' };
     db.sequelize.transaction = (fn: (tx: import('@electric-sql/pglite').Transaction) => Promise<unknown>) =>
@@ -1384,6 +1412,48 @@ describe('pilot batch runs', () => {
     const runs = async () => (await runAction(actions, 'pilotBatchRunList', {
       db, user: { id: 8 }, query: { pilot_batch_id: '1' },
     })).body.data.rows;
+    return { pg, db, actions, user, write, list, runs };
+  }
+
+  it('lets production record output before QA fills in passes and recomputes the parent yield', async () => {
+    const { pg, db, actions, list, runs } = await setupRunDb();
+    try {
+      await ensureDocRmaPilotTables(db);
+      await pg.exec(`CREATE TABLE test_audit (entry jsonb);
+        CREATE TABLE wb_platform_configs (namespace text, module text, payload jsonb);
+        INSERT INTO rd_pilot_batches(batch_code, product_sap_code, planned_qty) VALUES ('EVT-01','DEMO',100)`);
+      await pg.query("INSERT INTO wb_platform_configs VALUES ('plm','pilot_field_policy',$1)", [
+        JSON.stringify({ ...DEFAULT_PILOT_FIELD_POLICY, passed_qty_and_notes: ['test'] }),
+      ]);
+      const save = (id: number, body: object) => runAction(actions, 'pilotBatchRunUpsert', {
+        db, user: { id }, body: { pilot_batch_id: 1, run_date: '2026-12-01', built_qty: 10, ...body },
+      });
+      const created = await save(10, { expected_lock_version: 1, passed_qty: '' });
+      expect(created.status).toBe(201);
+      expect(await runs()).toMatchObject([{ passed_qty: 0, run_fpy: 0 }]);
+      expect((await list())[0]).toMatchObject({ built_qty: 10, passed_qty: 0, first_pass_yield: 0 });
+      const edit = { id: created.body.data.run_id, expected_lock_version: 2 };
+      expect((await save(10, { ...edit, passed_qty: 8 })).status).toBe(403);
+      expect((await save(10, { ...edit, passed_qty: null, notes: '复测' })).status).toBe(403);
+      for (const passed_qty of [-1, 0.5, 11, false]) {
+        expect((await save(9, { ...edit, passed_qty })).status).toBe(400);
+      }
+      expect((await save(9, { ...edit, passed_qty: 8 })).status).toBe(200);
+      expect(await runs()).toMatchObject([{ passed_qty: 8, run_fpy: 80 }]);
+      expect((await list())[0]).toMatchObject({ passed_qty: 8, first_pass_yield: 80 });
+      const resize = { ...edit, expected_lock_version: 3 };
+      expect((await save(10, { ...resize, passed_qty: null })).status).toBe(403);
+      expect((await save(10, { ...resize, built_qty: 7 })).status).toBe(400);
+      expect((await save(10, { ...resize, built_qty: 16 })).body.data).toMatchObject({ passed_qty: 8, first_pass_yield: 50 });
+      expect((await save(10, { expected_lock_version: 4, passed_qty: null, built_qty: 4 })).body.data)
+        .toMatchObject({ run_count: 2, built_qty: 20, passed_qty: 8, first_pass_yield: 40 });
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it('persists three runs, isolates batches, rolls back failed totals and restores manual editing after deletion', async () => {
+    const { pg, db, actions, user, write, list, runs } = await setupRunDb();
     const input = { pilot_batch_id: 1, run_date: '2026-12-01', built_qty: 20, passed_qty: 15, expected_lock_version: 1 };
     const edit = { id: 1, batch_code: 'EVT-01', product_sap_code: 'DEMO', phase: 'EVT', planned_qty: 100 };
     const remove = (id: number, expected_lock_version: number, pilot_batch_id = 1) =>

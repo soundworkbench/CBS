@@ -59,8 +59,8 @@ export function PilotRuns({ batch, api, access, onSaved, onRefresh }: Props) {
   }, [api, batch.id, reload]);
 
   const built = Number(draft?.built);
-  const passed = Number(draft?.passed);
-  const valid = !!draft?.date && !!draft.built && !!draft.passed && Number.isInteger(built)
+  const passed = Number(draft?.passed ?? 0);
+  const valid = !!draft?.date && !!draft.built && Number.isInteger(built)
     && Number.isInteger(passed) && passed >= 0 && passed <= built;
 
   async function save() {
@@ -99,7 +99,7 @@ export function PilotRuns({ batch, api, access, onSaved, onRefresh }: Props) {
       <div style={line}>
         <strong>分批投产记录</strong>
         {canCreate && rows && !draft && !removing && (
-          <Button type="button" size="sm" onClick={() => setDraft({ ...draftFor(), passed: passedAccess ? '' : '0' })}>
+          <Button type="button" size="sm" onClick={() => setDraft(draftFor())}>
             <Plus size={14} aria-hidden="true" />登记本次投产
           </Button>
         )}
@@ -136,7 +136,8 @@ export function PilotRuns({ batch, api, access, onSaved, onRefresh }: Props) {
                 onChange={e => setDraft({ ...draft, built: e.target.value })} />
             </label>
             <label style={LABEL_STYLE}>本次一次通过数
-              <Input type="number" disabled={!passedAccess} aria-label="本次一次通过数" required min={0} style={INPUT_STYLE} value={draft.passed}
+              <Input type="number" disabled={!passedAccess} aria-label="本次一次通过数" placeholder="选填，默认 0"
+                min={0} style={INPUT_STYLE} value={draft.passed}
                 onChange={e => setDraft({ ...draft, passed: e.target.value })} />
             </label>
           </div>
