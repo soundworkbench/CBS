@@ -558,7 +558,7 @@ describe('role drift', () => {
       ],
     });
     const visible = visibleDomains(serverWorkbenchRegistry(app).getSnapshot(), ['crm_global_viewer']);
-    expect(visible.map(domain => domain.id)).toEqual(['design', 'hub', 'crm']);
+    expect(visible.map(domain => domain.id)).toEqual(['hub', 'crm']);
     expect(visible.find(domain => domain.id === 'crm')?.menus.map(menu => menu.key)).toEqual(['crm-home']);
 
     sql.exec(`

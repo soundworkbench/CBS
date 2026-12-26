@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { designAccessRole } from '../shared/design-system';
 import { studioOrigin } from '../shared/validation-lite';
 import { id } from './admin-members';
 import { cbsToken, directoryMembership, identityFields, studioAllowed, validCbsSession } from './design-studio-access';
@@ -71,8 +72,8 @@ async function liveActor(db: McpDatabase, userId: string, state: RoleState) {
     activeFlags.some(key => flags[key] === false || flags[key] === 0)) return null;
   const assigned = grants.map(grant => grant.roleName).filter(name =>
     /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(name) && !/^(guest|anonymous|__union__)$/i.test(name));
-  const [role] = resolveGrantedRoles(activeRole, activeRoles, assigned);
-  if (!role || !await studioAllowed(db, user, role, directory, assigned)) return null;
+  const role = designAccessRole(resolveGrantedRoles(activeRole, activeRoles, assigned));
+  if (!role || !await studioAllowed(db, user, role, directory)) return null;
   const sessionVersion = JSON.stringify(sessionFields.map(key => flags[key]),
     (_, value) => typeof value === 'bigint' ? String(value) : value);
   return { userId, role, sessionVersion, displayName: user.nickname || 'User ' + userId };

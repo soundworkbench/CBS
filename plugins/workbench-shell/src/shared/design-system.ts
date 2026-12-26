@@ -31,6 +31,15 @@ export function isDesignSystemViewer(roles?: readonly string[]) {
   return roles?.includes(DESIGN_SYSTEM_VIEWER) === true;
 }
 
+export function isDesignOnlyViewer(roles?: readonly string[]) {
+  return !!roles?.length && roles.every(role => role === DESIGN_SYSTEM_VIEWER);
+}
+
+// Bind Studio sessions to an explicit design grant before considering administrator roles.
+export function designAccessRole(roles: readonly string[]) {
+  return [DESIGN_SYSTEM_VIEWER, 'root', 'admin'].find(role => roles.includes(role));
+}
+
 export function isDesignSystemPath(location: string) {
   const path = location.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') || '/';
   return path === DESIGN_SYSTEM_PATH ||

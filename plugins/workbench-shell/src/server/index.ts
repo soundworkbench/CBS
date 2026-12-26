@@ -21,10 +21,12 @@ import { z } from 'zod';
 import { canonicalLocation, isBusinessDomain, shellOrganization } from '../shared/catalog';
 import {
   createDesignSystemDomain,
+  designAccessRole,
   DESIGN_SYSTEM_DOMAIN_ID,
   designSystemDomains,
   DESIGN_SYSTEM_PATH,
-  isDesignSystemViewer,
+  isDesignOnlyViewer,
+  isDesignSystemPath,
 } from '../shared/design-system';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, workbenchDomainSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
@@ -115,6 +117,7 @@ function hasRequiredRole(entry: { requiredRoles?: string[] }, roles: readonly st
 }
 
 function isVisibleDomainItem(domainId: string, item: { path: string }, roles: readonly string[]) {
+  if (isDesignSystemPath(item.path) && !designAccessRole(roles)) return false;
   const audit = roles.some(role => ['root', 'ontology_reader', 'ontology_reviewer', 'ontology_steward'].includes(role));
   return domainId !== 'platform' || audit || !pathWithin(item.path, '/platform/audit');
 }
@@ -186,7 +189,7 @@ async function resolveDynamicMenus(
 }
 
 export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: readonly string[]): WorkbenchRegistration[] {
-  if (isDesignSystemViewer(roles)) return designSystemDomains(registrations.filter(isBusinessDomain));
+  if (isDesignOnlyViewer(roles)) return designSystemDomains(registrations.filter(isBusinessDomain));
   const catalog = shellOrganization.shell.domains;
   const domainIds = Object.keys(catalog);
   if (!domainIds.includes(DESIGN_SYSTEM_DOMAIN_ID)) {
@@ -194,7 +197,9 @@ export function visibleDomains(registrations: readonly WorkbenchRegistration[], 
     domainIds.splice(platformIndex < 0 ? domainIds.length : platformIndex, 0, DESIGN_SYSTEM_DOMAIN_ID);
   }
   const order = new Map(domainIds.map((id, index) => [id, index]));
-  return registrations.filter(isBusinessDomain).filter(domain => hasRequiredRole(domain, roles)).map(domain => ({
+  const canDesign = designAccessRole(roles);
+  return registrations.filter(isBusinessDomain).filter(domain =>
+    (domain.id !== DESIGN_SYSTEM_DOMAIN_ID || canDesign) && hasRequiredRole(domain, roles)).map(domain => ({
     ...domain,
     shortName: catalog[domain.id] ?? domain.shortName,
     menus: filterDomainMenus(domain.id, domain.menus, roles),
@@ -240,7 +245,7 @@ export function resolvePreferences(
 
 export function landingPath(domains: readonly WorkbenchDomain[], roles: string[], preferences: ShellPreferences) {
   domains = domains.filter(isBusinessDomain);
-  if (isDesignSystemViewer(roles)) return designSystemDomains(domains).length ? DESIGN_SYSTEM_PATH : '/';
+  if (isDesignOnlyViewer(roles)) return designSystemDomains(domains).length ? DESIGN_SYSTEM_PATH : '/';
   const pinned = domains.find(({ basePath }) => basePath === preferences.defaultHome);
   if (pinned) return pinned.basePath;
   const roleLanding = Object.entries(shellOrganization.shell.landingByRole)
@@ -265,7 +270,7 @@ function createPendingReader(db: SearchDatabase, registry: ReturnType<typeof ser
   let snapshot = registry.getSnapshot();
   const cache = new Map<string, PendingEntry>();
   return function read(id: string, roles: string[], domains: WorkbenchRegistration[], load: boolean) {
-    if (isDesignSystemViewer(roles)) return { count: 0, items: [] };
+    if (isDesignOnlyViewer(roles)) return { count: 0, items: [] };
     // A registration can replace its adapter without changing the domain path.
     const current = registry.getSnapshot();
     if (current !== snapshot) {
@@ -371,10 +376,12 @@ export class WorkbenchShellPlugin extends Plugin {
             ? { ...domain, menus: domain.menus.filter(item => item.key !== 'studio') }
             : domain);
         const prefs = resolvePreferences(row, availableDomains);
-        const blueprintIds = isDesignSystemViewer(roles) ? undefined
+        const blueprintIds = isDesignOnlyViewer(roles) ? undefined
           : new Set(serverBlueprintRegistry(this.app).listSummaries().map(({ id: bpId }) => bpId));
         return {
-          viewerKey: id, roles, designStudio: studio.bootstrap,
+          viewerKey: id, roles,
+          designStudio: availableDomains.some(domain => domain.id === DESIGN_SYSTEM_DOMAIN_ID)
+            ? studio.bootstrap : { enabled: false, origin: null },
           domains: availableDomains.map(domain => toPublicDomain(domain, blueprintIds)),
           defaultLandingPath: landingPath(availableDomains, roles, prefs),
           roleLandingPath: landingPath(availableDomains, roles, { ...prefs, defaultHome: null }),
@@ -383,7 +390,7 @@ export class WorkbenchShellPlugin extends Plugin {
       }),
       pending: action('GET', async (_ctx, id, roles, domains) => pendingFor(id, roles, domains, true)),
       search: action('GET', async (ctx, id, roles, domains) => {
-        if (isDesignSystemViewer(roles)) return [];
+        if (isDesignOnlyViewer(roles)) return [];
         const input = z.string().trim().max(100).safeParse(ctx.query?.q ?? '');
         if (!input.success) ctx.throw(400, 'Invalid search query');
         if (!input.data) return [];
@@ -398,7 +405,7 @@ export class WorkbenchShellPlugin extends Plugin {
         return [...tables, ...adapters].slice(0, 32);
       }),
       preferences: action('POST', async (ctx, id, roles, domains) => {
-        if (isDesignSystemViewer(roles)) return ctx.throw(403, 'Read-only role');
+        if (isDesignOnlyViewer(roles)) return ctx.throw(403, 'Read-only role');
         const input = PREF_UPDATE.safeParse(ctx.action?.params?.values);
         if (!input.success) return ctx.throw(400, 'Invalid shell preferences');
         const { favorites, defaultHome, theme } = input.data;

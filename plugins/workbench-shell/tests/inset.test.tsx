@@ -24,7 +24,7 @@ function mount(value = session, location = '/rd') {
 const galleryPath = '/design';
 const gallery = createDesignSystemDomain(true);
 const gallerySession: ShellBootstrap = {
-  ...session, roles: ['design_system_viewer', 'root'], defaultLandingPath: galleryPath,
+  ...session, roles: ['design_system_viewer'], defaultLandingPath: galleryPath,
   designStudio: { enabled: true, origin: 'https://studio.example.com' },
   domains: [...session.domains, {
     id: 'platform', shortName: 'Platform', group: 'enabling', basePath: '/platform',
@@ -51,6 +51,22 @@ it('shows only the standalone design workbench in navigation and the switcher an
   await user.click(el('.sw-nav-user'));
   expect(document.querySelector('.sw-user-menu [data-slot="settings-group"]')).toBeNull();
   expect(el('.sw-signout')).toBeTruthy();
+});
+
+it.each([
+  { roles: ['rd_member', 'design_system_viewer'] },
+  { roles: ['rd_member'] },
+])('uses the server-provided design and business domains for $roles', async ({ roles }) => {
+  const value = { ...session, roles, domains: [...session.domains, gallery] };
+  const { view, api, user } = mount(value, '/design?page=studio');
+  expect(el('main article').textContent).toBe('Content');
+  expect(el('.sw-shell-root').dataset.swDomain).toBe('design');
+  el('.sw-search-trigger');
+  await user.click(el('.sw-team-switcher'));
+  expect(Array.from(document.querySelectorAll('.sw-domain-link'), link => link.getAttribute('href')))
+    .toEqual(['/rd', '/design']);
+  view.rerender(<WorkbenchShell session={value} api={api} location="/rd"><article>Research</article></WorkbenchShell>);
+  expect(el('main article').textContent).toBe('Research');
 });
 
 it('accepts design and compatibility routes and never mounts platform or business routes', () => {
@@ -272,7 +288,7 @@ it('renders full Chinese shell labels when runtime locale is zh-CN', async () =>
   expect(el('[data-filter-domain="all"]').textContent).toContain('全部');
 });
 
-it.each(['/hub', '/hub/reports?year=2026#summary', '/planning', '/insights', '/platform'])(
+it.each(['/hub', '/hub/reports?year=2026#summary', '/planning', '/insights', '/platform', '/design', '/design?page=studio'])(
   'keeps authorized navigation and returns an rd_member from %s to their landing page', async location => {
     const navigate = vi.fn();
     const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };

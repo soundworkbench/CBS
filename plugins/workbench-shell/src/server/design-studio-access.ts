@@ -1,4 +1,4 @@
-import { DESIGN_SYSTEM_VIEWER } from '../shared/design-system';
+import { designAccessRole } from '../shared/design-system';
 import { allowlistTable } from './admin-allowlist';
 import { id } from './admin-members';
 import type { Handler, HostApp } from './index';
@@ -142,7 +142,8 @@ async function channelIdentities(db: McpDatabase, userId: string) {
 }
 
 export async function studioAllowed(db: McpDatabase, user: Record<string, unknown>, role: string,
-  directory: Record<string, unknown>[], assignedRoles: readonly string[] = []) {
+  directory: Record<string, unknown>[]) {
+  if (!designAccessRole([role])) return false;
   // The public shell defaults to a different table name. Always enforce the
   // CBS list when installed, and use the configured name on other hosts.
   let table = 'rd_access_allowlist';
@@ -183,7 +184,5 @@ export async function studioAllowed(db: McpDatabase, user: Record<string, unknow
   const rows = await db.sequelize.query(`SELECT status FROM "${table}" WHERE ${matches.join(' OR ')}`,
     { type: 'SELECT', bind });
   // Viewer and administrator exemptions never override an explicit denial.
-  if (!rows.length) return role === DESIGN_SYSTEM_VIEWER || role === 'root' || role === 'admin' ||
-    assignedRoles.includes('root') || assignedRoles.includes('admin');
   return rows.every(row => String(row.status).trim().toLowerCase() === 'active');
 }
