@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDesignSystemDomain } from '../../../plugins/workbench-shell/src/shared/design-system';
 import type { ShellBootstrap, WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
 import { WorkbenchAppShell } from '../src/App';
 import { APIClient, APIClientProvider, CurrentUserProvider } from '../src/nocobase-compat';
@@ -10,7 +11,8 @@ import { DESIGN_STUDIO_FRAME_NAME, DESIGN_STUDIO_SANDBOX } from '../src/views/De
 
 const STUDIO_ORIGIN = 'https://studio.example.com';
 const EVIL_ORIGIN = 'https://evil.example.com';
-const OTHER_ORIGIN = 'https://other.example.org';
+const OTHER_ORIGIN = 'https://other.example.com';
+const SHOWCASE_NAV_NAME = /^(?:设计系统|设计组件)$/;
 
 const hubDomain: WorkbenchDomain = {
   id: 'hub',
@@ -21,25 +23,18 @@ const hubDomain: WorkbenchDomain = {
   menus: [{ key: 'home', label: '首页', path: '/hub' }],
 };
 
-const designDomain: WorkbenchDomain = {
-  id: 'design',
-  shortName: '设计',
-  displayTitle: '设计工作台',
-  group: 'enabling',
-  layoutMode: 'inset',
-  basePath: '/design',
-  legacyPaths: ['/platform/design-system', '/platform/components'],
-  menus: [
-    { key: 'foundation', label: '基础控件', path: '/design?page=foundation' },
-    { key: 'record', label: '记录详情', path: '/design?page=record' },
-  ],
-};
+function expectNoSwitcher(container: HTMLElement) {
+  expect(container.querySelector('[data-sw-design-switcher], .sw-design-mode-bar, .sw-design-mode-tabs')).toBeNull();
+  expect(within(container).queryByRole('tablist', { name: '设计工作台视图切换' })).toBeNull();
+  expect(within(container).queryByRole('tab', { name: '线上组件与样板' })).toBeNull();
+  expect(within(container).queryByRole('tab', { name: '活体设计工坊' })).toBeNull();
+}
 
 function makeSession(designStudio?: { enabled: boolean; origin: string | null }): ShellBootstrap {
   return {
     viewerKey: 'design-member',
     roles: ['member'],
-    domains: [hubDomain, designDomain],
+    domains: [hubDomain, createDesignSystemDomain(true)],
     defaultLandingPath: '/hub',
     roleLandingPath: '/hub',
     preferences: { favorites: [], defaultHome: null, theme: 'light' },
@@ -148,16 +143,16 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
       const { ticketCalls } = stubFetch({ session: makeSession(designStudio) });
       const { findByRole, container, queryByRole } = renderShell('/design?page=studio');
 
-      const nav = await findByRole('navigation', { name: /^(?:设计系统|设计组件)$/ });
-      expect(within(nav).getByRole('link', { name: '基础控件' })).toBeTruthy();
-      expect(container.querySelector('[data-sw-design-switcher="true"]')).toBeNull();
-      expect(queryByRole('tab', { name: '活体设计工坊' })).toBeNull();
+      const nav = await findByRole('navigation', { name: SHOWCASE_NAV_NAME });
+      expect(within(nav).getByRole('link', { name: '基础控件', current: 'page' })).toBeTruthy();
+      expectNoSwitcher(container);
+      expect(queryByRole('link', { name: '设计工坊' })).toBeNull();
       expect(container.querySelector(`iframe[name="${DESIGN_STUDIO_FRAME_NAME}"]`)).toBeNull();
       expect(ticketCalls).toHaveLength(0);
     },
   );
 
-  it('shows lightweight switcher on /design and exchanges ticket via hidden POST form without leaking ticket', async () => {
+  it('opens studio from the first sidebar link and exchanges a ticket via hidden POST without leaking it', async () => {
     const submitSpy = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     const { ticketCalls } = stubFetch({
       session: makeSession({ enabled: true, origin: STUDIO_ORIGIN }),
@@ -165,21 +160,23 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
 
     const { findByRole, getByRole, container } = renderShell('/design');
 
-    const showcaseNav = await findByRole('navigation', { name: /^(?:设计系统|设计组件)$/ });
+    const showcaseNav = await findByRole('navigation', { name: SHOWCASE_NAV_NAME });
     expect(within(showcaseNav).getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
 
-    const showcaseTab = getByRole('tab', { name: '线上组件与样板' });
-    const studioTab = getByRole('tab', { name: '活体设计工坊' });
-    expect(showcaseTab.getAttribute('aria-selected')).toBe('true');
-    expect(studioTab.getAttribute('aria-selected')).toBe('false');
+    expectNoSwitcher(container);
+    const sidebar = within(getByRole('navigation', { name: '设计工作台' }));
+    const studioLink = sidebar.getByRole('link', { name: '设计工坊' });
+    expect(sidebar.getAllByRole('link')[0]).toBe(studioLink);
     expect(ticketCalls).toHaveLength(0);
 
-    fireEvent.click(studioTab);
+    fireEvent.click(studioLink);
 
     await waitFor(() => {
       expect(window.location.pathname + window.location.search).toBe('/design?page=studio');
       expect(submitSpy).toHaveBeenCalledTimes(1);
     });
+    expectNoSwitcher(container);
+    expect(container.contains(showcaseNav)).toBe(false);
 
     expect(ticketCalls).toEqual([
       {
@@ -212,27 +209,38 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
     expect(JSON.stringify(window.localStorage)).not.toContain('test-ticket-1');
     expect(JSON.stringify(window.sessionStorage)).not.toContain('test-ticket-1');
 
-    // Switch back to showcase.
-    fireEvent.click(getByRole('tab', { name: '线上组件与样板' }));
-    await waitFor(() => {
-      expect(window.location.pathname + window.location.search).toBe('/design');
+    for (const [page, label] of [
+      ['foundation', '基础控件'],
+      ['collection', '数据视图'],
+      ['record', '记录详情'],
+      ['feed', '信息流'],
+      ['metrics', '指标与对比'],
+      ['standards', '规范与能力'],
+    ]) {
+      fireEvent.click(sidebar.getByRole('link', { name: label }));
+      const nav = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
+      expect(window.location.pathname + window.location.search).toBe('/design?page=' + page);
+      expect(nav.getByRole('link', { current: 'page' }).textContent).toBe(label);
       expect(container.querySelector(`iframe[name="${DESIGN_STUDIO_FRAME_NAME}"]`)).toBeNull();
-    });
-    expect(await findByRole('navigation', { name: /^(?:设计系统|设计组件)$/ })).toBeTruthy();
+      expectNoSwitcher(container);
+    }
+    expect(ticketCalls).toHaveLength(1);
   });
 
   it('forwards artifact query param to studioTicket and hidden form', async () => {
     const submitSpy = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
-    const { ticketCalls } = stubFetch({
-      session: makeSession({ enabled: true, origin: STUDIO_ORIGIN }),
-    });
-
-    const { container } = renderShell('/design?page=studio&artifact=hero-card');
+    const session = makeSession({ enabled: true, origin: STUDIO_ORIGIN });
+    session.domains[1].menus.push({ key: 'studio', label: '设计工坊', path: '/design?page=studio' });
+    const { ticketCalls } = stubFetch({ session });
+    const { container, getByRole } = renderShell('/design?page=studio&artifact=hero-card');
 
     await waitFor(() => {
       expect(submitSpy).toHaveBeenCalledTimes(1);
     });
 
+    expectNoSwitcher(container);
+    const sidebar = within(getByRole('navigation', { name: '设计工作台' }));
+    expect(sidebar.getAllByRole('link')[0]).toBe(sidebar.getByRole('link', { name: '设计工坊' }));
     expect(ticketCalls[0]?.body).toEqual({ artifactId: 'hero-card' });
     const artifactInput = container.querySelector(
       'form[data-sw-studio-form="true"] input[name="artifactId"]',
@@ -266,12 +274,18 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
         ticketHandler: () => Response.json(payload),
       });
 
-      const { findByRole } = renderShell('/design?page=studio');
+      const { findByRole, container } = renderShell('/design?page=studio');
 
       const alert = await findByRole('alert');
       expect(alert.textContent).toContain('校验失败');
       expect(within(alert).getByRole('button', { name: '重新连接' })).toBeTruthy();
       expect(submitSpy).not.toHaveBeenCalled();
+      fireEvent.click(within(alert).getByRole('button', { name: '返回线上组件与样板' }));
+      const nav = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
+      expect(window.location.pathname + window.location.search).toBe('/design?page=foundation');
+      expect(nav.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
+      expect(container.querySelector('[data-sw-design-studio]')).toBeNull();
+      expectNoSwitcher(container);
     },
   );
 
