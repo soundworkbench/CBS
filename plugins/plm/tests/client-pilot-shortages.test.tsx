@@ -625,4 +625,79 @@ describe('Pilot Batch Material Kitting & Shortages UI', () => {
       }),
     );
   });
+
+  it('prevents stale ETA draft overwrite after 409 conflict and requires reloading latest data first', async () => {
+    const { api, fixtures } = makeMockApi('rd_buyer');
+    const updatedShortage501: PilotShortageRecord = {
+      ...fixtures.shortages[0],
+      po_number: 'PO-2026-9999',
+      follow_up_notes: '甲已更新采购单号',
+    };
+    vi.mocked(api.upsertPilotShortage)
+      .mockRejectedValueOnce(Object.assign(new Error('版本冲突，请刷新后重试'), { status: 409 }))
+      .mockResolvedValueOnce({
+        ...updatedShortage501,
+        eta_date: '2026-12-29',
+        lock_version: 5,
+      });
+
+    await renderPilot('rd_buyer', api);
+    await click(buttonByText('DVT-EX-01'));
+    await waitFor(() => {
+      expect(drawer()?.textContent).toContain('MAT-FPGA-01');
+    });
+
+    const itemCard = drawer()!.querySelector('[data-testid="pilot-shortage-item-501"]')!;
+    await click(buttonByText('更新到料', itemCard));
+
+    const etaForm = itemCard.querySelector<HTMLFormElement>('[data-testid="pilot-shortage-eta-form-501"]')!;
+    setNativeValue(etaForm.querySelector('input[aria-label="预计到料日"]')!, '2026-12-29');
+
+    // Simulate User A saving a new PO number (lock_version -> 4) before User B saves
+    vi.mocked(api.listPilotShortages).mockResolvedValueOnce({
+      lock_version: 4,
+      rows: [updatedShortage501, fixtures.shortages[1]],
+    });
+
+    await click(buttonByText('保存进度', etaForm));
+
+    // After 409 + reload: error alert must remain visible, row shows User A's PO,
+    // and ETA form blocks blind overwrite until user reloads latest data
+    await waitFor(() => {
+      expect(itemCard.textContent).toContain('PO-2026-9999');
+      expect(itemCard.querySelector('[data-testid="pilot-shortage-eta-conflict-501"]')).not.toBeNull();
+    });
+    expect(drawer()!.querySelector('[data-testid="pilot-shortage-error"]')?.textContent).toContain('版本冲突');
+    const saveBtn = buttonByText('保存进度', etaForm) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+    expect(api.upsertPilotShortage).toHaveBeenCalledTimes(1);
+    expect(api.upsertPilotShortage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: 501,
+        expected_lock_version: 3,
+        po_number: 'PO-2026-8801',
+        eta_date: '2026-12-29',
+      }),
+    );
+
+    // User clicks "加载最新数据" to merge latest server fields into the form
+    await click(buttonByText('加载最新数据', etaForm));
+    expect(itemCard.querySelector('[data-testid="pilot-shortage-eta-conflict-501"]')).toBeNull();
+    expect((etaForm.querySelector('input[aria-label="采购 PO 号"]') as HTMLInputElement).value).toBe('PO-2026-9999');
+
+    // Re-apply User B's ETA change and save with lock_version 4, preserving User A's PO
+    setNativeValue(etaForm.querySelector('input[aria-label="预计到料日"]')!, '2026-12-29');
+    await click(buttonByText('保存进度', etaForm));
+
+    expect(api.upsertPilotShortage).toHaveBeenCalledTimes(2);
+    expect(api.upsertPilotShortage).toHaveBeenLastCalledWith({
+      pilot_batch_id: 101,
+      id: 501,
+      expected_lock_version: 4,
+      po_number: 'PO-2026-9999',
+      eta_date: '2026-12-29',
+      supply_status: 'in_transit',
+      follow_up_notes: '甲已更新采购单号',
+    });
+  });
 });

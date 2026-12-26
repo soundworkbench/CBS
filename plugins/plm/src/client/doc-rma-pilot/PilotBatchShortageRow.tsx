@@ -31,10 +31,12 @@ export interface PilotBatchShortageRowProps {
   canUrge: boolean;
   canToIssue: boolean;
   etaDraft: EtaDraft | null;
+  etaConflicted: boolean;
   substituteState: SubstituteState | null;
   urgeDraft: UrgeDraft | null;
   onToggleEta: (row: PilotShortageRecord) => void;
   onEtaChange: (next: EtaDraft) => void;
+  onEtaReloadLatest: (row: PilotShortageRecord) => void;
   onEtaSubmit: (event: React.FormEvent) => void;
   onEtaCancel: () => void;
   onToggleSubstitutes: (row: PilotShortageRecord) => void;
@@ -56,10 +58,12 @@ export function PilotBatchShortageRow({
   canUrge,
   canToIssue,
   etaDraft,
+  etaConflicted,
   substituteState,
   urgeDraft,
   onToggleEta,
   onEtaChange,
+  onEtaReloadLatest,
   onEtaSubmit,
   onEtaCancel,
   onToggleSubstitutes,
@@ -215,8 +219,10 @@ export function PilotBatchShortageRow({
         <PilotBatchShortageEtaForm
           shortageId={row.id}
           draft={etaDraft}
+          conflicted={etaConflicted}
           saving={saving}
           onChange={onEtaChange}
+          onReloadLatest={() => onEtaReloadLatest(row)}
           onSubmit={onEtaSubmit}
           onCancel={onEtaCancel}
         />

@@ -59,7 +59,7 @@ export function PilotBatchShortagesSection({
   const [lockVersion, setLockVersion] = useState<number>(batch.lock_version);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [reloadTick, setReloadTick] = useState(0);
+  const [reloadState, setReloadState] = useState({ seq: 0, preserveError: false });
 
   const [showRegister, setShowRegister] = useState(false);
   const [registerDraft, setRegisterDraft] = useState<RegisterDraft>(EMPTY_REGISTER_DRAFT);
@@ -73,7 +73,9 @@ export function PilotBatchShortagesSection({
 
   useEffect(() => {
     let active = true;
-    setError('');
+    if (!reloadState.preserveError) {
+      setError('');
+    }
     api.listPilotShortages(batch.id).then(
       (res) => {
         if (!active) return;
@@ -87,7 +89,7 @@ export function PilotBatchShortagesSection({
     return () => {
       active = false;
     };
-  }, [api, batch.id, reloadTick]);
+  }, [api, batch.id, reloadState]);
 
   const summary = useMemo(() => {
     if (!rows) {
@@ -124,11 +126,16 @@ export function PilotBatchShortagesSection({
     async (nextLockVersion: number) => {
       setLockVersion(nextLockVersion);
       onLockVersionChange?.(nextLockVersion);
-      setReloadTick((n) => n + 1);
+      setReloadState((prev) => ({ seq: prev.seq + 1, preserveError: false }));
       await onRefresh();
     },
     [onLockVersionChange, onRefresh],
   );
+
+  const reloadAfterConflict = useCallback(async () => {
+    setReloadState((prev) => ({ seq: prev.seq + 1, preserveError: true }));
+    await onRefresh();
+  }, [onRefresh]);
 
   const handleRegisterSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -169,8 +176,7 @@ export function PilotBatchShortagesSection({
     } catch (err) {
       setError(errorText(err, '登记缺料失败'));
       if ((err as { status?: number })?.status === 409) {
-        setReloadTick((n) => n + 1);
-        await onRefresh();
+        await reloadAfterConflict();
       }
     } finally {
       setSaving(false);
@@ -181,25 +187,36 @@ export function PilotBatchShortagesSection({
     setError('');
     setSubstituteState(null);
     setUrgeDraft(null);
+    if (row.supply_status === 'substituted') {
+      setEtaDraft(null);
+      return;
+    }
     setEtaDraft({
       shortageId: row.id,
+      baseLockVersion: lockVersion,
       poNumber: row.po_number ?? '',
       etaDate: row.eta_date ?? '',
-      supplyStatus: row.supply_status === 'substituted' ? 'pending_po' : row.supply_status,
+      supplyStatus: row.supply_status,
       followUpNotes: row.follow_up_notes ?? '',
+      conflicted: false,
     });
   };
 
   const handleEtaSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!canUpdateEta || !etaDraft || saving) return;
+    if (etaDraft.conflicted || etaDraft.baseLockVersion !== lockVersion) {
+      setEtaDraft((prev) => (prev ? { ...prev, conflicted: true } : prev));
+      setError('该缺料记录已被他人更新，请先加载最新数据核对后再保存。');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       const result = await api.upsertPilotShortage({
         pilot_batch_id: batch.id,
         id: etaDraft.shortageId,
-        expected_lock_version: lockVersion,
+        expected_lock_version: etaDraft.baseLockVersion,
         po_number: etaDraft.poNumber.trim(),
         eta_date: etaDraft.etaDate.trim() ? etaDraft.etaDate.trim() : null,
         supply_status: etaDraft.supplyStatus,
@@ -210,8 +227,8 @@ export function PilotBatchShortagesSection({
     } catch (err) {
       setError(errorText(err, '更新到料进度失败'));
       if ((err as { status?: number })?.status === 409) {
-        setReloadTick((n) => n + 1);
-        await onRefresh();
+        setEtaDraft((prev) => (prev ? { ...prev, conflicted: true } : prev));
+        await reloadAfterConflict();
       }
     } finally {
       setSaving(false);
@@ -278,8 +295,7 @@ export function PilotBatchShortagesSection({
     } catch (err) {
       setError(errorText(err, '选用替代料失败'));
       if ((err as { status?: number })?.status === 409) {
-        setReloadTick((n) => n + 1);
-        await onRefresh();
+        await reloadAfterConflict();
       }
     } finally {
       setSaving(false);
@@ -303,8 +319,7 @@ export function PilotBatchShortagesSection({
     } catch (err) {
       setError(errorText(err, '提交催办失败'));
       if ((err as { status?: number })?.status === 409) {
-        setReloadTick((n) => n + 1);
-        await onRefresh();
+        await reloadAfterConflict();
       }
     } finally {
       setSaving(false);
@@ -326,8 +341,7 @@ export function PilotBatchShortagesSection({
     } catch (err) {
       setError(errorText(err, '转为试制问题失败'));
       if ((err as { status?: number })?.status === 409) {
-        setReloadTick((n) => n + 1);
-        await onRefresh();
+        await reloadAfterConflict();
       }
     } finally {
       setSaving(false);
@@ -405,7 +419,12 @@ export function PilotBatchShortagesSection({
 
       {!rows &&
         (error ? (
-          <Button type="button" size="sm" variant="ghost" onClick={() => setReloadTick((n) => n + 1)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setReloadState((prev) => ({ seq: prev.seq + 1, preserveError: false }))}
+          >
             重新加载
           </Button>
         ) : (
@@ -441,10 +460,15 @@ export function PilotBatchShortagesSection({
           canUrge={canUrge}
           canToIssue={canToIssue}
           etaDraft={etaDraft}
+          etaConflicted={
+            etaDraft?.shortageId === row.id &&
+            (Boolean(etaDraft.conflicted) || etaDraft.baseLockVersion !== lockVersion)
+          }
           substituteState={substituteState}
           urgeDraft={urgeDraft}
           onToggleEta={(item) => (etaDraft?.shortageId === item.id ? setEtaDraft(null) : openEtaForm(item))}
           onEtaChange={setEtaDraft}
+          onEtaReloadLatest={(item) => openEtaForm(item)}
           onEtaSubmit={(e) => void handleEtaSubmit(e)}
           onEtaCancel={() => setEtaDraft(null)}
           onToggleSubstitutes={(item) => void openSubstitutes(item)}

@@ -45,10 +45,12 @@ export const EMPTY_REGISTER_DRAFT: RegisterDraft = {
 
 export interface EtaDraft {
   shortageId: number;
+  baseLockVersion: number;
   poNumber: string;
   etaDate: string;
   supplyStatus: PilotShortageEditableSupplyStatus;
   followUpNotes: string;
+  conflicted?: boolean;
 }
 
 export interface UrgeDraft {
@@ -184,8 +186,10 @@ export function PilotBatchShortageRegisterForm({
 export interface PilotBatchShortageEtaFormProps {
   shortageId: number;
   draft: EtaDraft;
+  conflicted: boolean;
   saving: boolean;
   onChange: (next: EtaDraft) => void;
+  onReloadLatest: () => void;
   onSubmit: (event: React.FormEvent) => void;
   onCancel: () => void;
 }
@@ -193,8 +197,10 @@ export interface PilotBatchShortageEtaFormProps {
 export function PilotBatchShortageEtaForm({
   shortageId,
   draft,
+  conflicted,
   saving,
   onChange,
+  onReloadLatest,
   onSubmit,
   onCancel,
 }: PilotBatchShortageEtaFormProps) {
@@ -204,6 +210,29 @@ export function PilotBatchShortageEtaForm({
       onSubmit={onSubmit}
       style={{ display: 'grid', gap: 8, borderTop: BORDER_SUBTLE, paddingTop: 8 }}
     >
+      {conflicted && (
+        <div
+          role="alert"
+          data-testid={`pilot-shortage-eta-conflict-${shortageId}`}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: 8,
+            borderRadius: 6,
+            border: BORDER_SUBTLE,
+            color: 'var(--destructive)',
+            fontSize: 12,
+          }}
+        >
+          <span>该缺料记录已被他人更新，请先加载最新数据核对后再保存。</span>
+          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onReloadLatest}>
+            加载最新数据
+          </Button>
+        </div>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
         <label style={LABEL_STYLE}>
           PO 号
@@ -250,7 +279,7 @@ export function PilotBatchShortageEtaForm({
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
           取消
         </Button>
-        <Button type="submit" size="sm" disabled={saving}>
+        <Button type="submit" size="sm" disabled={saving || conflicted}>
           保存进度
         </Button>
       </div>
