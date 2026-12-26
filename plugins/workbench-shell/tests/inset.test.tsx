@@ -24,7 +24,7 @@ function mount(value = session, location = '/rd') {
 const galleryPath = '/design';
 const gallery = createDesignSystemDomain(true);
 const gallerySession: ShellBootstrap = {
-  ...session, roles: ['design_system_viewer', 'root'], defaultLandingPath: galleryPath,
+  ...session, roles: ['design_system_viewer'], defaultLandingPath: galleryPath,
   designStudio: { enabled: true, origin: 'https://studio.example.com' },
   domains: [...session.domains, {
     id: 'platform', shortName: 'Platform', group: 'enabling', basePath: '/platform',
@@ -52,6 +52,22 @@ it('shows only the standalone design workbench in navigation and the switcher an
   expect(document.querySelector('.sw-user-menu [data-slot="settings-group"]')).toBeNull();
   expect(el('.sw-signout')).toBeTruthy();
 });
+
+it('keeps business navigation and the design workbench together for mixed roles', async () => {
+  const { user } = mount({ ...gallerySession, roles: ['rd_pmo', 'design_system_viewer'] });
+  expect(el('main article').textContent).toBe('Content');
+  expect(el('.sw-search-trigger')).toBeTruthy();
+  await user.click(el('.sw-team-switcher'));
+  expect(Array.from(document.querySelectorAll('.sw-domain-link'), link => link.getAttribute('href')))
+    .toEqual(['/rd', '/design', '/platform']);
+});
+
+it.each(['/design', '/design?page=studio', '/platform/components', '/platform/design-system'])(
+  'denies direct design entry at %s even when the platform domain is open', location => {
+    mount({ ...gallerySession, roles: ['rd_member'], defaultLandingPath: '/rd' }, location);
+    expect(document.querySelector('main article')).toBeNull();
+    expect(el('main .sw-access-denied')).toBeTruthy();
+  });
 
 it('accepts design and compatibility routes and never mounts platform or business routes', () => {
   const { view, api } = mount(gallerySession, '/platform/components?tab=ui');

@@ -1,5 +1,5 @@
 import { createPlatformConfigRegistry } from './platform-config';
-import { isDesignSystemViewer } from './design-system';
+import { isDesignOnlyViewer } from './design-system';
 import { createWorkbenchRegistry, type WorkbenchRegistry } from './registry';
 import type { BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/blueprint';
 import { createBlueprintRegistry } from './blueprint';
@@ -106,7 +106,7 @@ export function createMcpRegistry(): McpRegistry {
   const tools = new Set<RegisteredTool>();
   function allowed(tool: RegisteredTool, actor: McpToolActor) {
     try {
-      return actor.roles.length > 0 && !isDesignSystemViewer(actor.roles) && tool.canAccess?.(actor) === true;
+      return actor.roles.length > 0 && !isDesignOnlyViewer(actor.roles) && tool.canAccess?.(actor) === true;
     } catch {
       return false;
     }

@@ -30,7 +30,7 @@ const next = async () => undefined;
 
 it.each([
   { roles: ['root'] },
-  { roles: ['member', 'ontology_reader'] },
+  { roles: ['member', 'ontology_reader', 'design_system_viewer'] },
 ])('places design immediately before platform for $roles', ({ roles }) => {
   const sharedPlatform = { ...platform, requiredRoles: ['root', 'ontology_reader'] };
   const ids = visibleDomains([sharedPlatform, hub, createDesignSystemDomain()], roles).map(domain => domain.id);
@@ -60,17 +60,27 @@ describe('design system viewer', () => {
     systemBlueprint: { route: '/blueprint/platform' },
   };
 
+  it('requires a design grant even for legacy registrations and platform links', () => {
+    expect(designDomain.requiredRoles?.slice().sort()).toEqual(['admin', role, 'root']);
+    const legacy = { ...registeredDesign, requiredRoles: undefined };
+    const domains = visibleDomains([registeredPlatform, legacy], ['ontology_reader']);
+    expect(domains.map(domain => domain.id)).toEqual(['platform']);
+    expect(domains[0]!.menus.some(item => isDesignSystemPath(item.path))).toBe(false);
+    expect(visibleDomains([registeredPlatform, legacy], ['rd_member', role]).map(domain => domain.id))
+      .toEqual(['design']);
+  });
+
   it('projects only the standalone design domain, never platform or business workbenches', () => {
     const open = ['rd', 'qms', 'crm', 'planning', 'insights', 'hub'].map(id => ({
       ...research, id, basePath: '/' + id, requiredRoles: [],
     }));
-    const roles = [role, 'root', 'ontology_reader'];
+    const roles = [role];
     const domains = visibleDomains([...open, registeredPlatform, registeredDesign], roles);
     expect(domains).toEqual([designDomain]);
     expect(domains.some(domain => domain.id === 'platform')).toBe(false);
     expect(landingPath([...open, registeredPlatform, registeredDesign], roles, { theme: 'light', favorites: [], defaultHome: '/hub' })).toBe(path);
     expect(visibleDomains([...open, registeredPlatform], [role])).toEqual([]);
-    expect(visibleDomains([registeredPlatform, registeredDesign], ['ontology_reader']).map(domain => domain.id))
+    expect(visibleDomains([registeredPlatform, registeredDesign], ['ontology_reader', role]).map(domain => domain.id))
       .toEqual(['design', 'platform']);
     expect(isDesignSystemPath('/design')).toBe(true);
     expect(isDesignSystemPath('/design?page=record')).toBe(true);
@@ -85,7 +95,7 @@ describe('design system viewer', () => {
   it('boots directly into the standalone design workbench without business reads, platform exposure, stored business links or writes', async () => {
     const query = vi.fn(async () => []);
     const upsert = vi.fn();
-    const roles = [role, 'root', 'ontology_reader'];
+    const roles = [role];
     const db = {
       sequelize: { query }, getRepository: () => ({ find: async () => roles.map(roleName => ({ roleName })) }),
       collection: () => ({ model: { upsert, findByPk: async () => ({
@@ -129,6 +139,17 @@ describe('design system viewer', () => {
     expect(await request('search')).toEqual([]);
     await expect(request('preferences')).rejects.toThrow('403');
     for (const operation of [query, adapter, pendingCountAdapter, upsert]) expect(operation).not.toHaveBeenCalled();
+
+    roles.push('ontology_reader');
+    const mixed = parseBootstrap(await request('bootstrap'));
+    expect(mixed.roles).toEqual(roles);
+    expect(mixed.domains.map(domain => domain.id)).toEqual(['design', 'platform']);
+    expect(mixed.defaultLandingPath).toBe('/platform');
+    expect(mixed.pending.count).toBe(7);
+    await request('search');
+    expect(adapter).toHaveBeenCalledWith('test', undefined, { userId: '7', roles });
+    await request('preferences');
+    expect(upsert).toHaveBeenCalledWith({ user_id: '7', theme: 'light' });
   });
 });
 
@@ -423,10 +444,10 @@ describe('shell resource authorization', () => {
     };
     await expect(accessibleDomains('member')).resolves.toEqual(['design', 'platform']);
     expect(find).toHaveBeenCalledWith({ filter: { userId: 1 }, fields: ['roleName', 'default'], raw: true });
-    await expect(accessibleDomains('planning_admin')).resolves.toEqual(['design', 'rd']);
+    await expect(accessibleDomains('planning_admin')).resolves.toEqual(['rd']);
     await expect(accessibleDomains('member', {}, true)).resolves.toEqual(['design', 'platform', 'rd']);
     await expect(accessibleDomains('member', { authTokenRole: 'member' })).rejects.toThrow('401');
-    await expect(accessibleDomains('member', { authTokenRole: 'mcp_readonly' }, true)).resolves.toEqual(['design']);
+    await expect(accessibleDomains('member', { authTokenRole: 'mcp_readonly' }, true)).resolves.toEqual([]);
     await expect(accessibleDomains('root', { isApiKey: true })).rejects.toThrow('403');
     find.mockResolvedValue([]);
     await expect(accessibleDomains('__union__', {}, true)).rejects.toThrow('403');
@@ -562,11 +583,13 @@ describe('shell resource authorization', () => {
     await actions.bootstrap!(bootstrap, next);
     expect(bootstrap.body).toMatchObject({
       data: { roles: ['ontology_reader'], domains: [
-        { id: 'design', layoutMode: 'inset', basePath: '/design' },
         { id: 'platform', layoutMode: 'inset', displayTitle: 'Ontology Workbench' },
       ],
         defaultLandingPath: '/platform', pending: { count: 3 } },
     });
+    expect((bootstrap.body as { data: ShellBootstrap }).data.domains).not.toContainEqual(
+      expect.objectContaining({ id: 'design', layoutMode: 'inset', basePath: '/design' }));
+    await expect(actions.preferences!(request('POST', { defaultHome: '/design' }), next)).rejects.toThrow('403');
     await expect(actions.preferences!(request('POST', { favorites: ['/rd/plm'] }), next)).rejects.toThrow('403');
     await expect(actions.preferences!(request('POST', { user_id: '8', theme: 'dark' }), next)).rejects.toThrow('400');
     expect(upsert).not.toHaveBeenCalled();

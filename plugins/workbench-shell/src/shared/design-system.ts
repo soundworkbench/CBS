@@ -2,6 +2,8 @@ import { inChinese } from './catalog';
 import type { WorkbenchDomain } from './registration';
 
 export const DESIGN_SYSTEM_VIEWER = 'design_system_viewer';
+// Prefer the dedicated grant when binding a studio session, regardless of DB order.
+const designRoles = [DESIGN_SYSTEM_VIEWER, 'admin', 'root'];
 export const DESIGN_SYSTEM_DOMAIN_ID = 'design';
 export const DESIGN_SYSTEM_PATH = '/design';
 export const DESIGN_SYSTEM_LEGACY_PATHS = ['/platform/design-system', '/platform/components'] as const;
@@ -9,6 +11,7 @@ export const DESIGN_SYSTEM_LEGACY_PATHS = ['/platform/design-system', '/platform
 export function createDesignSystemDomain(chinese = inChinese): WorkbenchDomain {
   return {
     id: DESIGN_SYSTEM_DOMAIN_ID,
+    requiredRoles: [...designRoles],
     group: 'enabling',
     layoutMode: 'inset',
     shortName: chinese ? '设计' : 'Design',
@@ -27,8 +30,13 @@ export function createDesignSystemDomain(chinese = inChinese): WorkbenchDomain {
   };
 }
 
-export function isDesignSystemViewer(roles?: readonly string[]) {
-  return roles?.includes(DESIGN_SYSTEM_VIEWER) === true;
+export function designAccessRole(roles: readonly string[]) {
+  return designRoles.find(role => roles.includes(role));
+}
+
+export function isDesignOnlyViewer(roles?: readonly string[]) {
+  return roles?.includes(DESIGN_SYSTEM_VIEWER) === true &&
+    roles.every(role => role === DESIGN_SYSTEM_VIEWER || /^(guest|anonymous|__union__)$/i.test(role));
 }
 
 export function isDesignSystemPath(location: string) {
@@ -55,6 +63,7 @@ export function designSystemDomains(domains: readonly WorkbenchDomain[]): Workbe
     }));
   return [{
     id: design.id,
+    requiredRoles: [...designRoles],
     group: design.group,
     ...(design.layoutMode ? { layoutMode: design.layoutMode } : {}),
     shortName: design.shortName,

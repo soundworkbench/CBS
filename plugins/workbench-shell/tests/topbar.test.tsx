@@ -257,7 +257,7 @@ it('orders business workbenches flat and places design strictly above platform i
     { id: 'design', basePath: '/design', shortName: 'Design', group: 'enabling' as const, menus: [] },
     { id: 'capability', basePath: '/capability', shortName: 'Capability', group: 'enabling' as const, menus: [] },
   ];
-  render(<WorkbenchShell session={{ ...session, domains: [...extra, ...session.domains] }}
+  render(<WorkbenchShell session={{ ...session, roles: ['admin'], domains: [...extra, ...session.domains] }}
     api={{ search: vi.fn(), signOut: vi.fn(), save: vi.fn() }} location="/hub" />);
   await userEvent.setup().click(el('.sw-team-switcher'));
   expect(Array.from(document.querySelectorAll('#sw-workbench-switcher a'), link => link.getAttribute('href')))

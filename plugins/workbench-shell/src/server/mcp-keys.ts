@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { McpToolActor } from '../shared/mcp-registry';
 import { redactText } from './mcp-privacy';
 import { activeRoleScope, resolveGrantedRoles, type RoleState } from './roles';
-import { isDesignSystemViewer } from '../shared/design-system';
+import { isDesignOnlyViewer } from '../shared/design-system';
 
 const KEYS = 'sw_mcp_api_keys';
 const LEGACY = 'rd_mcp_api_keys';
@@ -247,7 +247,7 @@ export function createMcpKeys(db: McpDatabase) {
     const roles = session ? resolveGrantedRoles(activeRole, activeRoles, assigned, isApiKey) : assigned;
     if (isApiKey || !roles.length) throw new McpError(403, 'Verified session role required');
     // Session actions also share this gate for attachments, notifications and administration.
-    if (session && purpose === 'business' && isDesignSystemViewer(roles)) throw new McpError(403, 'Read-only role');
+    if (session && purpose === 'business' && isDesignOnlyViewer(roles)) throw new McpError(403, 'Read-only role');
     return {
       userId, roles: Object.freeze(roles), numericUserId: Number.isSafeInteger(Number(userId)) ? Number(userId) : null,
       displayName: redactText(user.nickname || 'User ' + userId), keyId: '', keyName: '', keyPrefix: '',
@@ -313,7 +313,7 @@ export function createMcpKeys(db: McpDatabase) {
   }
 
   async function create(actor: McpToolActor, input: unknown, audit: McpAudit, tx: Transaction) {
-    if (isDesignSystemViewer(actor.roles)) throw new McpError(403, 'Read-only role');
+    if (isDesignOnlyViewer(actor.roles)) throw new McpError(403, 'Read-only role');
     const { name, ttlDays } = createInput.parse(input);
     // Serialize issuance for this owner across all gateway workers.
     if (sql.getDialect() === 'postgres') {

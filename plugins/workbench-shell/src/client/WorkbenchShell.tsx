@@ -20,7 +20,7 @@ import { readStorage, useMedia, writeStorage } from './shell-state';
 import { useCurrentUserContext } from '@nocobase/client';
 import { suspendRuntimeTheme } from './runtime-theme';
 import { inChinese, isBusinessDomain, workbenchScope } from '../shared/catalog';
-import { designSystemDomains, isDesignSystemPath, isDesignSystemViewer } from '../shared/design-system';
+import { DESIGN_SYSTEM_DOMAIN_ID, designAccessRole, designSystemDomains, isDesignOnlyViewer, isDesignSystemPath } from '../shared/design-system';
 import { workbenchRegistry } from '../shared/browser-registry';
 import { pendingAggregateSchema } from './recovery';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
@@ -716,11 +716,15 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
   const [error, setError] = useState(false);
   const registrations = useSyncExternalStore(workbenchRegistry.subscribe, workbenchRegistry.getSnapshot,
     workbenchRegistry.getSnapshot);
-  const galleryOnly = isDesignSystemViewer(session.roles);
+  const galleryOnly = isDesignOnlyViewer(session.roles);
   const domains = useMemo(() => galleryOnly ? designSystemDomains(session.domains)
-    : session.domains.filter(isBusinessDomain), [galleryOnly, session.domains]);
+    : session.domains.filter(domain => isBusinessDomain(domain) &&
+      (domain.id !== DESIGN_SYSTEM_DOMAIN_ID || designAccessRole(session.roles ?? []))),
+  [galleryOnly, session.domains, session.roles]);
   const prefetch = usePrefetch(domains, registrations, api);
-  const matched = domains.find(domain => galleryOnly ? isDesignSystemPath(location) : pathWithin(location, domain.basePath));
+  const matched = isDesignSystemPath(location)
+    ? domains.find(domain => domain.id === DESIGN_SYSTEM_DOMAIN_ID)
+    : domains.find(domain => pathWithin(location, domain.basePath));
   const scope = matched ? undefined : workbenchScope(location, registrations);
   const denied = galleryOnly ? !matched : !!scope && scope !== 'my';
   const home = denied && shellPath.safeParse(session.defaultLandingPath).success
@@ -814,7 +818,8 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     }
   }
   function allowed(path: string) {
-    if (galleryOnly) return shellPath.safeParse(path).success && isDesignSystemPath(path);
+    if (isDesignSystemPath(path)) return shellPath.safeParse(path).success && domains.some(domain => domain.id === DESIGN_SYSTEM_DOMAIN_ID);
+    if (galleryOnly) return false;
     return shellPath.safeParse(path).success &&
       (domains.some(domain => pathWithin(path, domain.basePath)) || pathWithin(path, '/blueprint'));
   }
@@ -1024,7 +1029,7 @@ function usePending(
   const pending = serverPending && serverPending.key === key ? serverPending.summary : initial;
   const [local, setLocal] = useState<ShellPendingSummary[]>([]);
   useBrowserEffect(() => {
-    if (isDesignSystemViewer(actor?.roles) || api.current?.() === false) return;
+    if (isDesignOnlyViewer(actor?.roles) || api.current?.() === false) return;
     let live = true;
     setLocal([]);
     const refresh = async () => {

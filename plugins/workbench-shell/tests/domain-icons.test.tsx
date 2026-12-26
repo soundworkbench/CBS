@@ -89,6 +89,7 @@ describe('Route C domain icons', () => {
 
 describe('WorkbenchShell domain icon integration', () => {
   const fullSession: ShellBootstrap = {
+    roles: ['admin'],
     domains: [
       { id: 'hub', shortName: 'Hub', displayTitle: 'Operations Hub', layoutMode: 'inset', group: 'core-process', basePath: '/hub', menus: [] },
       { id: 'insights', shortName: 'Insights', displayTitle: 'Market Insights', layoutMode: 'inset', group: 'strategy', basePath: '/insights', menus: [] },

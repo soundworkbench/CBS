@@ -187,6 +187,8 @@ describe('shell MCP resource', () => {
     expect(await session('mcpCatalog', {}, '1', role)).toEqual({ domains: [], tools: [] });
     await expect(session('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '1', role)).rejects.toThrow('403');
     expect(sql.prepare('SELECT COUNT(*) AS n FROM sw_mcp_api_keys').get()).toMatchObject({ n: 1 });
+    expect(await rpc(token, call(read.name))).toMatchObject({ status: 200 });
+    roles.set('1', [role]);
     expect(await rpc(token, { ...ping, method: 'tools/list' })).toMatchObject({ body: { result: { tools: [] } } });
     for (const name of ['old_read', read.name, write.name, 'shell_blueprints_summary']) {
       expect(await rpc(token, call(name))).toMatchObject({ status: 403 });

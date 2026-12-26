@@ -436,7 +436,11 @@ it('rechecks blueprint visibility for detail, asset and both summary transports 
 it('binds studio tickets to one exchange, a live role and artifact, and revokes only the signed-out user', async () => {
   vi.useFakeTimers();
   const shell = await studioFixture();
-  const other = { currentUser: { id: '2' }, currentRole: 'member' };
+  const designer = { ...member, currentRole: 'design_system_viewer' };
+  const admin = { ...member, currentRole: 'admin' };
+  const other = { ...designer, currentUser: { id: '2' } };
+  shell.roles.set('1', ['member', designer.currentRole, 'admin']);
+  shell.roles.set('2', [designer.currentRole]);
   const ticket = async (state: State) => {
     const ctx = await invoke(shell, 'studioTicket', state, { artifactId: 'alpha' });
     expect(ctx).toMatchObject({ status: 200, body: { ticket: expect.stringMatching(/^[a-f0-9]{64}$/),
@@ -457,23 +461,25 @@ it('binds studio tickets to one exchange, a live role and artifact, and revokes 
   const authorize = (sessionId: string, artifact = 'alpha', headers = internal) =>
     invoke(shell, 'studioAuthorize', undefined, {}, { ...headers, 'x-studio-session': sessionId,
       'x-studio-artifact': artifact, 'x-original-method': 'GET', 'x-original-uri': '/assets/frame' });
-  const first = await open(editor);
+  const first = await open(designer);
   const second = await open(other);
   await expect(authorize(first, 'alpha', { 'x-studio-internal-secret': 'test-wrong' })).rejects.toThrow(/^403$/);
   await expect(authorize(first, 'beta')).rejects.toThrow(/^403$/);
   const granted = await authorize(first);
   expect(granted.status).toBe(204);
   expect(granted.set).toHaveBeenCalledWith('X-Studio-User-Id', '1');
-  expect(granted.set).toHaveBeenCalledWith('X-Studio-Role', 'editor');
-  shell.roles.set('1', ['member']);
+  expect(granted.set).toHaveBeenCalledWith('X-Studio-Role', designer.currentRole);
+  shell.roles.set('1', ['member', 'admin']);
+  await expect(ticket(designer)).rejects.toThrow(/^403$/);
   await expect(ticket(editor)).rejects.toThrow(/^403$/);
   await expect(authorize(first)).rejects.toThrow(/^403$/);
-  const pending = await ticket(member);
-  const current = await open(member);
+  await expect(ticket(member)).rejects.toThrow(/^403$/);
+  const pending = await ticket(admin);
+  const current = await open(admin);
   await expect(invoke(shell, 'studioLogout', { ...member, isApiKey: true })).rejects.toThrow(/^403$/);
   expect((await authorize(current)).status).toBe(204);
   expect((await invoke(shell, 'studioLogout', member)).status).toBe(204);
-  shell.roles.set('1', ['member', 'editor']);
+  shell.roles.set('1', ['member', designer.currentRole, 'admin']);
   await expect(exchange(pending)).rejects.toThrow(/^401$/);
   await expect(authorize(current)).rejects.toThrow(/^401$/);
   await expect(authorize(first)).rejects.toThrow(/^401$/);
