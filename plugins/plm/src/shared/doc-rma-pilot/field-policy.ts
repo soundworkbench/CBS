@@ -72,10 +72,15 @@ export function resolvePilotFieldPermissions(
     const owners = PILOT_POSITIONS.filter(position => policy[field].includes(position.key));
     effective[field] = owners.some(position => position.roles.some(role => roles.has(role)));
     if (!effective[field]) {
-      effective.readOnlyHints[field] = owners.length
-        ? '只读，由' + owners.map(owner => owner.label).join('、') + '维护'
+      const maintainers = owners.filter(owner => owner.key !== 'admin' || owners.length === 1);
+      effective.readOnlyHints[field] = maintainers.length
+        ? '只读，由' + maintainers.map(owner => owner.label).join('、') + '维护'
         : '只读，尚未分配维护岗位';
     }
   }
   return effective;
+}
+
+export function hasPilotPosition(roles: readonly string[]) {
+  return PILOT_POSITIONS.some(position => position.roles.some(role => roles.includes(role)));
 }

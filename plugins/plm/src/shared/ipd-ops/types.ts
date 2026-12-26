@@ -259,6 +259,7 @@ export interface WritebackCapabilities {
 }
 
 export interface IpdIssueRecord extends WritebackCapabilities {
+  pilotBatchId?: number;
   priority?: IpdIssuePriority;
   productLine?: string;
   maskedCustomer?: string;

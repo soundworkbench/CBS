@@ -814,7 +814,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     for (const [name, handler] of Object.entries(actions)) {
       if (personalActions.has(name) || STATIC_BLUEPRINT_ACTIONS.includes(name) || name === 'preResearchAccess') continue;
       actions[name] = async (ctx, next) => {
-        if (!isPersonalReviewRequest(name, ctx) && await isSignoffSession(ctx, this.db)) {
+        if (!isPersonalReviewRequest(name, ctx) && await isSignoffSession(ctx, this.db, name)) {
           return sendError(ctx, 403, 'SIGNOFF_ONLY', '仅可访问本人会签记录');
         }
         const user = ctx.state?.currentUser;

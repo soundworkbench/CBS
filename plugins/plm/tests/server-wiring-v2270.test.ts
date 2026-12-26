@@ -321,14 +321,14 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     expect(source).toMatch(/^  createWave4Actions,$/m);
   });
 
-  it('registers all 113 Wave 4 actions with zero collisions, 100% loggedIn ACL, zero new public actions, and anonymous 401', async () => {
-    expect(WAVE4_LOGGED_IN_ACTION_NAMES).toHaveLength(113);
+  it('registers all 116 Wave 4 actions with zero collisions, 100% loggedIn ACL, zero new public actions, and anonymous 401', async () => {
+    expect(WAVE4_LOGGED_IN_ACTION_NAMES).toHaveLength(116);
     expect(WAVE4_LOGGED_IN_ACTION_NAMES).toEqual(expect.arrayContaining([
-      'pilotFieldPolicyGet',
+      'pilotFieldPolicyGet', 'pilotBatchVoid', 'pilotBatchIssuesList', 'pilotBatchIssueCreate',
       'pilotBatchRunList', 'pilotBatchRunUpsert', 'pilotBatchRunDelete',
     ]));
     expect(WAVE4_ALL_ACTION_NAMES).toEqual(WAVE4_LOGGED_IN_ACTION_NAMES);
-    expect(new Set(WAVE4_LOGGED_IN_ACTION_NAMES).size).toBe(113);
+    expect(new Set(WAVE4_LOGGED_IN_ACTION_NAMES).size).toBe(116);
 
     const wave3Set = new Set<string>(WAVE3_ALL_ACTION_NAMES);
     for (const act of WAVE4_LOGGED_IN_ACTION_NAMES) {

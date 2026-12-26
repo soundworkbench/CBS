@@ -118,14 +118,16 @@ export async function createIpdIssue(
   localOnly = false,
   // Only the test service supplies these IDs, after checking ownership in the same transaction.
   runEvidence?: string[],
+  // Server-only binding supplied after locking the parent. Never taken from issue input.
+  pilotBatchId?: number,
 ): Promise<IpdIssueRecord> {
-  if (transaction) return createIssueInTransaction(db, input, actor, nowMs, transaction, localOnly, runEvidence);
+  if (transaction) return createIssueInTransaction(db, input, actor, nowMs, transaction, localOnly, runEvidence, pilotBatchId);
   return runInIpdOpsTransaction(db, 'rd_ipd_issues:create', tx =>
     createIssueInTransaction(db, input, actor, nowMs, tx, localOnly));
 }
 
 async function createIssueInTransaction(db: Database, input: unknown, actor: WorkbenchActor,
-  nowMs: number, transaction: unknown, localOnly: boolean, runEvidence?: string[]): Promise<IpdIssueRecord> {
+  nowMs: number, transaction: unknown, localOnly: boolean, runEvidence?: string[], pilotBatchId?: number): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueCreateSchema.extend({
     sourceType: optionCode.default('hardware_dvt'), docLinks: docLinksSchema.optional(),
@@ -165,6 +167,7 @@ async function createIssueInTransaction(db: Database, input: unknown, actor: Wor
       const created = await model.create(
         {
           issue_code: issueCode,
+          ...(pilotBatchId != null && { pilot_batch_id: pilotBatchId }),
           source_type: data.sourceType,
           ...(data.sourceType === 'customer_complaint' && { owner_user_id: actor.userId }),
           severity: data.severity,

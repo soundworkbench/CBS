@@ -140,10 +140,14 @@ export function DocRmaPilotPanel({
   const [pilotSearchQ, setPilotSearchQ] = useState('');
   const [pilotPhaseFilter, setPilotPhaseFilter] = useState<PilotPhase | 'ALL'>('ALL');
   const [pilotStatusFilter, setPilotStatusFilter] = useState<PilotBatchStatus | 'ALL'>('ALL');
-  const pilotKey = `doc-rma-pilot:pilot:${pilotPhaseFilter}:${pilotStatusFilter}:${pilotSearchQ.trim()}`;
+  const [includeVoided, setIncludeVoided] = useState(false);
+  const pilotRequest = React.useRef(0);
+  const [pilotScope, setPilotScope] = useState(swrScopeKey);
+  const pilotKey = `doc-rma-pilot:pilot:${includeVoided ? 'with-voided:' : ''}${pilotPhaseFilter}:${pilotStatusFilter}:${pilotSearchQ.trim()}`;
   const pilotTrendKey = 'doc-rma-pilot:pilot-trend';
   const initialPilot = useSwr ? getCached<PilotBatchListResponse>(swrScopeKey, pilotKey) : undefined;
   const initialPilotTrend = useSwr ? getCached<PilotYieldTrendResponse>(swrScopeKey, pilotTrendKey) : undefined;
+  const [voidedCount, setVoidedCount] = useState(initialPilot?.voidedCount ?? 0);
   const [pilotRows, setPilotRows] = useState<PilotBatchRecord[]>(() => initialPilot?.rows ?? []);
   const [pilotProjects, setPilotProjects] = useState<PilotProjectOption[]>(() => initialPilot?.projects ?? []);
   const [pilotSummary, setPilotSummary] = useState<PilotBatchSummary>(() => initialPilot?.summary ?? EMPTY_PILOT_SUMMARY);
@@ -206,10 +210,13 @@ export function DocRmaPilotPanel({
   }, [api, rmaSearchQ, rmaStatusFilter, rmaSeverityFilter, rmaKey, swrScopeKey, useSwr]);
 
   const loadPilot = useCallback(async (forceRefresh = false) => {
+    const request = ++pilotRequest.current;
     const cachedList = useSwr && !forceRefresh ? getCached<PilotBatchListResponse>(swrScopeKey, pilotKey) : undefined;
     const cachedTrend = useSwr && !forceRefresh ? getCached<PilotYieldTrendResponse>(swrScopeKey, pilotTrendKey) : undefined;
     if (cachedList) {
+      setPilotScope(swrScopeKey);
       setPilotRows(cachedList.rows);
+      setVoidedCount(cachedList.voidedCount ?? 0);
       setPilotProjects(cachedList.projects ?? []);
       setPilotSummary(cachedList.summary);
       if (cachedTrend) setPilotTrend(cachedTrend);
@@ -220,6 +227,7 @@ export function DocRmaPilotPanel({
     try {
       const listFn = () => api.listPilotBatches({
         q: pilotSearchQ.trim() || undefined,
+        include_voided: includeVoided,
         phase: pilotPhaseFilter,
         status: pilotStatusFilter,
       });
@@ -228,16 +236,19 @@ export function DocRmaPilotPanel({
         useSwr ? swrFetch(swrScopeKey, pilotKey, listFn, { forceRefresh }) : listFn(),
         useSwr ? swrFetch(swrScopeKey, pilotTrendKey, trendFn, { forceRefresh }) : trendFn(),
       ]);
+      if (request !== pilotRequest.current) return;
+      setVoidedCount(listRes.voidedCount);
+      setPilotScope(swrScopeKey);
       setPilotRows(listRes.rows);
       setPilotProjects(listRes.projects ?? []);
       setPilotSummary(listRes.summary);
       setPilotTrend(trendRes);
     } catch (err) {
-      setErrorBanner(errorText(err, '加载样机试制批次失败'));
+      if (request === pilotRequest.current) setErrorBanner(errorText(err, '加载样机试制批次失败'));
     } finally {
-      setLoadingPilot(false);
+      if (request === pilotRequest.current) setLoadingPilot(false);
     }
-  }, [api, pilotSearchQ, pilotPhaseFilter, pilotStatusFilter, pilotKey, pilotTrendKey, swrScopeKey, useSwr]);
+  }, [api, includeVoided, pilotSearchQ, pilotPhaseFilter, pilotStatusFilter, pilotKey, pilotTrendKey, swrScopeKey, useSwr]);
 
   useEffect(() => {
     if (activeTab === 'doc_templates') void loadDocs(false);
@@ -500,10 +511,14 @@ export function DocRmaPilotPanel({
 
       {activeTab === 'pilot_batches' && (
         <PilotBatchTab
-          rows={pilotRows}
-          projects={pilotProjects}
-          summary={pilotSummary}
-          trend={pilotTrend}
+          key={swrScopeKey}
+          includeVoided={includeVoided}
+          voidedCount={pilotScope === swrScopeKey ? voidedCount : 0}
+          onIncludeVoided={setIncludeVoided}
+          rows={pilotScope === swrScopeKey ? pilotRows : []}
+          projects={pilotScope === swrScopeKey ? pilotProjects : []}
+          summary={pilotScope === swrScopeKey ? pilotSummary : EMPTY_PILOT_SUMMARY}
+          trend={pilotScope === swrScopeKey ? pilotTrend : null}
           loading={loadingPilot}
           busy={busy}
           searchQ={pilotSearchQ}

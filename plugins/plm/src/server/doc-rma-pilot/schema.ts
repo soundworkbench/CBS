@@ -308,6 +308,7 @@ export const rdPilotBatchesCollection = defineCollection({
     { name: 'idx_rd_pilot_proj_phase', fields: ['project_id', 'phase'] },
     { name: 'idx_rd_pilot_prod_sap', fields: ['product_sap_code'] },
     { name: 'idx_rd_pilot_status', fields: ['status'] },
+    { name: 'idx_rd_pilot_voided_at', fields: ['voided_at'] },
   ],
   fields: [
     {
@@ -317,6 +318,10 @@ export const rdPilotBatchesCollection = defineCollection({
       interface: 'input',
       uiSchema: { type: 'string', title: '试制批次号', 'x-component': 'Input' },
     },
+    { type: 'date', name: 'voided_at', allowNull: true, interface: 'datetime', uiSchema: { title: '作废时间' } },
+    { type: 'string', name: 'void_reason', allowNull: false, defaultValue: '', interface: 'input', uiSchema: { title: '作废原因' } },
+    { type: 'string', name: 'voided_by_user_id', allowNull: true, interface: 'input', uiSchema: { title: '作废人标识' } },
+    { type: 'string', name: 'voided_by_name', allowNull: false, defaultValue: '', interface: 'input', uiSchema: { title: '作废人' } },
     { type: 'bigInt', name: 'project_id', allowNull: true, interface: 'integer', uiSchema: { type: 'number', title: '关联项目 ID', 'x-component': 'InputNumber' } },
     {
       type: 'string',
@@ -436,6 +441,7 @@ export const DOC_RMA_PILOT_INDEX_NAMES = [
   'idx_rd_pilot_proj_phase',
   'idx_rd_pilot_prod_sap',
   'idx_rd_pilot_status',
+  'idx_rd_pilot_voided_at',
   'idx_rd_pilot_batch_runs_batch_id',
 ] as const;
 
@@ -548,6 +554,11 @@ export const DOC_RMA_PILOT_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_rd_pilot_proj_phase" ON "rd_pilot_batches" ("project_id", "phase")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_pilot_prod_sap" ON "rd_pilot_batches" ("product_sap_code")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_pilot_status" ON "rd_pilot_batches" ("status")`,
+  `ALTER TABLE "rd_pilot_batches" ADD COLUMN IF NOT EXISTS "voided_at" TIMESTAMPTZ NULL`,
+  `ALTER TABLE "rd_pilot_batches" ADD COLUMN IF NOT EXISTS "void_reason" VARCHAR(500) NOT NULL DEFAULT ''`,
+  `ALTER TABLE "rd_pilot_batches" ADD COLUMN IF NOT EXISTS "voided_by_user_id" VARCHAR(64) NULL`,
+  `ALTER TABLE "rd_pilot_batches" ADD COLUMN IF NOT EXISTS "voided_by_name" VARCHAR(120) NOT NULL DEFAULT ''`,
+  `CREATE INDEX IF NOT EXISTS "idx_rd_pilot_voided_at" ON "rd_pilot_batches" ("voided_at")`,
   `ALTER TABLE "rd_pilot_batches" ADD COLUMN IF NOT EXISTS "image_version" VARCHAR(64) NOT NULL DEFAULT ''`,
   `ALTER TABLE "rd_pilot_batches" ADD COLUMN IF NOT EXISTS "mech_rev" VARCHAR(64) NOT NULL DEFAULT ''`,
   `ALTER TABLE "rd_pilot_batches" ADD COLUMN IF NOT EXISTS "production_order_code" VARCHAR(80) NOT NULL DEFAULT ''`,

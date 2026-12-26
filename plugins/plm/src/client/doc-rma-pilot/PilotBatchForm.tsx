@@ -1,3 +1,4 @@
+import type { PilotField, PilotFieldPermissions } from '../../shared/doc-rma-pilot/field-policy';
 import { Input, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import {
@@ -8,6 +9,7 @@ import {
   PILOT_PHASE_LABELS,
   PILOT_PHASES,
   validatePilotQuantities,
+  PILOT_CREATE_DEFAULTS,
   type PilotBatchRecord,
   type PilotBatchStatus,
   type PilotBatchUpsertInput,
@@ -53,15 +55,15 @@ export const NEW_PILOT_BATCH_DRAFT: PilotBatchDraft = {
   productSap: '',
   projectId: '',
   phase: 'EVT',
-  plannedQty: '20',
-  builtQty: '20',
-  passedQty: '18',
-  hwRev: 'V1.0',
-  fwVersion: 'v1.0.0',
+  plannedQty: String(PILOT_CREATE_DEFAULTS.planned_qty),
+  builtQty: '0',
+  passedQty: '0',
+  hwRev: '',
+  fwVersion: '',
   imageVersion: '',
   mechRev: '',
   productionOrderCode: '',
-  status: 'testing',
+  status: 'planned',
   ownerName: '试产负责人',
   ownerMode: 'preset',
   notes: '',
@@ -127,6 +129,7 @@ export function parsePilotBatchDraft(
 }
 
 export interface PilotBatchFormProps {
+  access: PilotFieldPermissions;
   testId: string;
   draft: PilotBatchDraft;
   projects?: PilotProjectOption[];
@@ -142,8 +145,11 @@ export interface PilotBatchFormProps {
 
 /** Shared by batch creation and the detail drawer's edit mode. */
 export function PilotBatchForm({
-  testId, draft, projects, currentProjectName, error, busy, autoFocus, aggregated, onChange, onSubmit, onCancel,
+  access, testId, draft, projects, currentProjectName, error, busy, autoFocus, aggregated, onChange, onSubmit, onCancel,
 }: PilotBatchFormProps) {
+  const hint = (group: PilotField) => !access[group] && (
+    <span style={{ color: TEXT_MUTED, fontWeight: 400 }}> · {access.readOnlyHints[group]}</span>
+  );
   const set = (patch: Partial<PilotBatchDraft>) => onChange({ ...draft, ...patch });
   const previewYield = calculateFirstPassYield(toNumber(draft.passedQty), toNumber(draft.builtQty));
   const projectList = projects ?? [];
@@ -190,8 +196,9 @@ export function PilotBatchForm({
         </div>
       )}
       <div>
-        <label style={LABEL_STYLE}>试制批次号 *</label>
+        <label style={LABEL_STYLE}>试制批次号 *{hint('create_and_base')}</label>
         <Input
+          disabled={!access.create_and_base}
           aria-label="试制批次号"
           autoFocus={autoFocus}
           required
@@ -202,8 +209,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>产品 SAP 料号 *</label>
+        <label style={LABEL_STYLE}>产品 SAP 料号 *{hint('create_and_base')}</label>
         <Input
+          disabled={!access.create_and_base}
           aria-label="试制产品 SAP 料号"
           required
           placeholder="例如 7019991500"
@@ -213,11 +221,11 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>关联研发项目</label>
+        <label style={LABEL_STYLE}>关联研发项目{hint('create_and_base')}</label>
         <RdSelect
+          disabled={!access.create_and_base || (projectList.length === 0 && !draft.projectId)}
           aria-label="关联研发项目"
           value={draft.projectId}
-          disabled={projectList.length === 0 && !draft.projectId}
           onValueChange={(nextValue) => set({ projectId: nextValue })}
           style={INPUT_STYLE}
           options={projectOptions}
@@ -229,8 +237,9 @@ export function PilotBatchForm({
         )}
       </div>
       <div>
-        <label style={LABEL_STYLE}>试制阶段 *</label>
+        <label style={LABEL_STYLE}>试制阶段 *{hint('create_and_base')}</label>
         <RdSelect
+          disabled={!access.create_and_base}
           aria-label="试制阶段"
           value={draft.phase}
           onValueChange={(nextValue) => set({ phase: nextValue as PilotPhase })}
@@ -239,8 +248,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>计划试制数 *</label>
+        <label style={LABEL_STYLE}>计划试制数 *{hint('planned_qty')}</label>
         <Input
+          disabled={!access.planned_qty}
           aria-label="计划试制数"
           type="number"
           min={1}
@@ -251,8 +261,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>实际试制数 *</label>
+        <label style={LABEL_STYLE}>实际试制数 *{hint('built_qty')}</label>
         <Input
+          disabled={!access.built_qty}
           aria-label="实际试制数"
           readOnly={aggregated}
           type="number"
@@ -264,8 +275,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>一次通过数 *</label>
+        <label style={LABEL_STYLE}>一次通过数 *{hint('passed_qty_and_notes')}</label>
         <Input
+          disabled={!access.passed_qty_and_notes}
           aria-label="一次通过数"
           readOnly={aggregated}
           type="number"
@@ -291,8 +303,9 @@ export function PilotBatchForm({
         </div>
       )}
       <div>
-        <label style={LABEL_STYLE}>硬件版本 (Rev)</label>
+        <label style={LABEL_STYLE}>硬件版本 (Rev){hint('hw_version')}</label>
         <Input
+          disabled={!access.hw_version}
           aria-label="硬件版本"
           value={draft.hwRev}
           onChange={(e) => set({ hwRev: e.target.value })}
@@ -300,8 +313,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>固件版本</label>
+        <label style={LABEL_STYLE}>固件版本{hint('sw_versions')}</label>
         <Input
+          disabled={!access.sw_versions}
           aria-label="固件版本"
           value={draft.fwVersion}
           onChange={(e) => set({ fwVersion: e.target.value })}
@@ -309,8 +323,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>镜像版本</label>
+        <label style={LABEL_STYLE}>镜像版本{hint('sw_versions')}</label>
         <Input
+          disabled={!access.sw_versions}
           aria-label="镜像版本"
           placeholder="例如 img-v1.0.0"
           value={draft.imageVersion}
@@ -319,8 +334,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>结构版本</label>
+        <label style={LABEL_STYLE}>结构版本{hint('mech_version')}</label>
         <Input
+          disabled={!access.mech_version}
           aria-label="结构版本"
           placeholder="例如 MECH-V1.0"
           value={draft.mechRev}
@@ -329,8 +345,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>生产订单编码</label>
+        <label style={LABEL_STYLE}>生产订单编码{hint('production_order_and_status')}</label>
         <Input
+          disabled={!access.production_order_and_status}
           aria-label="生产订单编码"
           placeholder="例如 MO-202612-001"
           value={draft.productionOrderCode}
@@ -339,8 +356,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>批次状态</label>
+        <label style={LABEL_STYLE}>批次状态{hint('production_order_and_status')}</label>
         <RdSelect
+          disabled={!access.production_order_and_status}
           aria-label="批次状态"
           value={draft.status}
           onValueChange={(nextValue) => set({ status: nextValue as PilotBatchStatus })}
@@ -349,8 +367,9 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>试制责任角色</label>
+        <label style={LABEL_STYLE}>试制责任角色{hint('create_and_base')}</label>
         <RdSelect
+          disabled={!access.create_and_base}
           aria-label="试制责任角色"
           value={ownerSelectValue}
           onValueChange={(nextValue) => {
@@ -371,6 +390,7 @@ export function PilotBatchForm({
         />
         {draft.ownerMode === 'custom' && (
           <Input
+            disabled={!access.create_and_base}
             aria-label="自定义试制责任角色"
             placeholder="输入岗位角色（勿填个人联系方式）"
             value={draft.ownerName}
@@ -380,8 +400,9 @@ export function PilotBatchForm({
         )}
       </div>
       <div style={{ gridColumn: '1 / -1' }}>
-        <label style={LABEL_STYLE}>试制总结与良率异常备注</label>
+        <label style={LABEL_STYLE}>试制总结与良率异常备注{hint('passed_qty_and_notes')}</label>
         <Textarea
+          disabled={!access.passed_qty_and_notes}
           aria-label="试制总结备注"
           rows={2}
           value={draft.notes}

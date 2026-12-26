@@ -298,6 +298,7 @@ export const rdIpdIssuesCollection = defineCollection({
   fields: [
     ...softDeleteFields(),
     ...complaintColumns,
+    { name: 'pilot_batch_id', type: 'bigInt', allowNull: true, interface: 'integer', uiSchema: { title: '关联试制批次', readOnly: true } },
     ...issueCollaborationFields,
     ...workItemTrackingFields(),
     { name: 'priority', type: 'string', defaultValue: 'P1', allowNull: false,

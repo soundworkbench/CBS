@@ -1,3 +1,5 @@
+import type { PilotFieldPermissions, PilotFieldPolicy } from '../../shared/doc-rma-pilot/field-policy';
+import type { IpdIssueRecord, IpdIssueCreateInput } from '../../shared/ipd-ops';
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
 import { buildAuthHeaders } from '../part-selector/partSelectorApi';
@@ -54,6 +56,14 @@ export interface DocRmaPilotApiClient {
   upsertRmaFeedback(input: RmaUpsertInput): Promise<RmaFeedbackRecord>;
   convertRmaToIssue(input: RmaConvertToIssueInput): Promise<RmaConvertToIssueResult>;
   linkRmaToEcr(input: RmaLinkEcrInput): Promise<RmaFeedbackRecord>;
+  getPilotFieldPolicy(): Promise<{ policy: PilotFieldPolicy; effective: PilotFieldPermissions }>;
+  voidPilotBatch(input: { id: number; expected_lock_version: number; void_reason: string }): Promise<PilotBatchRecord>;
+  listPilotIssues(batchId: number): Promise<{
+    rows: IpdIssueRecord[];
+    statusLabels: Record<IpdIssueRecord['status'], string>;
+    severityLabels: Record<IpdIssueRecord['severity'], string>;
+  }>;
+  createPilotIssue(input: { pilot_batch_id: number } & Pick<IpdIssueCreateInput, 'title' | 'reproSteps' | 'severity' | 'priority'>): Promise<IpdIssueRecord>;
   listPilotBatches(filter?: PilotBatchListFilter): Promise<PilotBatchListResponse>;
   upsertPilotBatch(input: PilotBatchUpsertInput): Promise<PilotBatchRecord>;
   listPilotRuns(batchId: number): Promise<{ rows: PilotRunRecord[] }>;
@@ -255,6 +265,11 @@ export function createDocRmaPilotApi(client?: APIClientLike | null): DocRmaPilot
         params: { id: input.id },
         data: input,
       }),
+
+    getPilotFieldPolicy: () => requestDocRmaPilot(client, { action: 'pilotFieldPolicyGet' }),
+    voidPilotBatch: data => requestDocRmaPilot(client, { action: 'pilotBatchVoid', method: 'POST', data }),
+    listPilotIssues: pilot_batch_id => requestDocRmaPilot(client, { action: 'pilotBatchIssuesList', params: { pilot_batch_id } }),
+    createPilotIssue: data => requestDocRmaPilot(client, { action: 'pilotBatchIssueCreate', method: 'POST', data }),
 
     listPilotBatches: (filter = {}) =>
       requestDocRmaPilot<PilotBatchListResponse>(client, {

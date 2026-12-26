@@ -2,10 +2,11 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { calculateFirstPassYield, validatePilotQuantities, type PilotRunRecord } from '../../shared/doc-rma-pilot';
 import {
-  assertCasAffectedOne, assertDocRmaReadAuthorized, assertDocRmaWriteAuthorized, assertRecordStringsPiiFree,
+  assertCasAffectedOne, assertRecordStringsPiiFree,
   buildLockTxOpts, buildTxOpts, DocRmaPilotError, runInTransaction, sanitizePlainText, toIsoString, toPlain,
   type DocRmaPilotActor,
 } from './errors';
+import { assertPilotActive, assertPilotRead, loadPilotAccess, requireField } from './pilot-access';
 
 const positiveId = z.number().int().positive().safe();
 const target = z.object({
@@ -19,7 +20,7 @@ const upsert = target.extend({
   run_date: z.string().date(),
   built_qty: quantity,
   passed_qty: quantity,
-  notes: z.string().trim().max(4000).default(''),
+  notes: z.string().trim().max(4000).optional(),
 }).refine(data => data.passed_qty <= data.built_qty, '本次一次通过数不能大于本次实制数');
 
 async function query(db: Database, tx: unknown, sql: string, bind: unknown[]): Promise<Record<string, any>[]> {
@@ -37,7 +38,7 @@ export async function countPilotRuns(db: Database, ids: number[], tx?: unknown) 
   return counts;
 }
 
-async function getBatch(db: Database, id: number, tx?: unknown) {
+export async function getBatch(db: Database, id: number, tx?: unknown) {
   const model = db.getCollection('rd_pilot_batches')?.model;
   if (!model) throw new DocRmaPilotError('COLLECTION_MISSING', 500, '试制批次表尚未注册');
   const row = await model.findOne({ where: { id }, ...buildLockTxOpts(tx) });
@@ -55,7 +56,7 @@ function mapRun(row: Record<string, any>): PilotRunRecord {
 }
 
 export async function listPilotRuns(db: Database, batchId: string | undefined, actor: DocRmaPilotActor) {
-  assertDocRmaReadAuthorized(actor, '查询分批投产记录');
+  assertPilotRead(actor);
   const id = Number(batchId);
   if (!batchId || !/^\d+$/.test(batchId) || !positiveId.safeParse(id).success) {
     throw new DocRmaPilotError('INVALID_PILOT_BATCH', 400, '试制批次编号无效');
@@ -69,7 +70,8 @@ export async function listPilotRuns(db: Database, batchId: string | undefined, a
 export async function changePilotRun(
   db: Database, input: unknown, actor: DocRmaPilotActor, operation: 'upsert' | 'delete',
 ) {
-  assertDocRmaWriteAuthorized(actor, '维护分批投产记录');
+  const access = await loadPilotAccess(db, actor);
+  if (!access.built_qty && !access.passed_qty_and_notes) requireField(access, 'built_qty', '分批投产记录');
   const parsed = operation === 'delete' ? target.safeParse(input) : upsert.safeParse(input);
   if (!parsed.success) {
     throw new DocRmaPilotError('INVALID_PILOT_RUN', 400, '请检查投产日期与数量，单次通过数不能大于实制数');
@@ -79,6 +81,7 @@ export async function changePilotRun(
   return runInTransaction(db, async tx => {
     // All parent and child mutations take this lock first, including sequence allocation.
     const { model, batch } = await getBatch(db, batchId, tx);
+    assertPilotActive(batch);
     if (Number(batch.lock_version) !== version) {
       throw new DocRmaPilotError('OPTIMISTIC_LOCK_CONFLICT', 409, '试制批次已被修改，请刷新后重试');
     }
@@ -92,7 +95,13 @@ export async function changePilotRun(
 
     let after;
     if ('run_date' in data) {
-      const notes = sanitizePlainText(data.notes);
+      const notes = sanitizePlainText(data.notes ?? before?.notes ?? '');
+      if (!before || data.run_date !== before.run_date || data.built_qty !== Number(before.built_qty)) {
+        requireField(access, 'built_qty', '投产日期及实制数');
+      }
+      if (data.passed_qty !== Number(before?.passed_qty ?? 0) || notes !== (before?.notes ?? '')) {
+        requireField(access, 'passed_qty_and_notes', '本次一次通过数及备注');
+      }
       const creator = sanitizePlainText(actor.name);
       assertRecordStringsPiiFree({ notes, creator }, { notes: '投产备注', creator: '创建角色' });
       const values = [data.run_date, data.built_qty, data.passed_qty,
@@ -106,6 +115,8 @@ export async function changePilotRun(
               $2, $3, $4, $5, $6, $7) RETURNING *`, ...values, creator);
       assertCasAffectedOne(after ? 1 : 0, '投产记录', version);
     } else {
+      requireField(access, 'built_qty', '分批投产记录');
+      if (Number(before.passed_qty) || before.notes) requireField(access, 'passed_qty_and_notes', '本次一次通过数及备注');
       const deleted = await runQuery('DELETE FROM rd_pilot_batch_runs WHERE pilot_batch_id=$1 AND id=$2 RETURNING id', id);
       assertCasAffectedOne(deleted.length, '投产记录', version);
     }
@@ -114,6 +125,9 @@ export async function changePilotRun(
       FROM rd_pilot_batch_runs WHERE pilot_batch_id=$1`);
     const built = Number(sum.built);
     const passed = Number(sum.passed);
+    // The first run replaces manual totals, including values absent from the new run.
+    if (passed !== Number(batch.passed_qty)) requireField(access, 'passed_qty_and_notes', '累计一次通过数');
+    if (built !== Number(batch.built_qty)) requireField(access, 'built_qty', '累计实制数');
     const error = validatePilotQuantities(Number(batch.planned_qty), built, passed);
     if (error || built > 2_147_483_647) {
       throw new DocRmaPilotError('INVALID_PILOT_QUANTITIES', 400, error ?? '累计实制数超出范围');

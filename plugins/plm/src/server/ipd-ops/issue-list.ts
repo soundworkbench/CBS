@@ -26,6 +26,7 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     : undefined;
   return {
     id: Number(raw.id ?? 0),
+    ...(raw.pilot_batch_id != null && { pilotBatchId: Number(raw.pilot_batch_id) }),
     ...(raw.source_type === 'customer_complaint' && {
       productLine: normalizeComplaintLine(raw.product_line ?? ''),
       maskedCustomer: maskCustomer(raw.customer_alias),
@@ -135,7 +136,7 @@ export async function listIpdIssues(
     ? await col.model.findAll({
         raw: true,
         attributes: [
-          'id', 'deleted_at', 'source_type', 'external_record_id', 'follow_up_names', 'product_line', 'customer_alias',
+          'id', 'deleted_at', 'pilot_batch_id', 'source_type', 'external_record_id', 'follow_up_names', 'product_line', 'customer_alias',
           'custom_fields', 'collaborators', 'reported_on', 'issue_code', 'priority', 'severity', 'project_id',
           'product_code', 'title', 'repro_steps', 'root_cause', 'status', 'owner_name',
           'owner_user_id', 'owner_department_name', 'stage_name', 'due_date', 'doc_links', 'attachment_ids', 'linked_ecr_no',

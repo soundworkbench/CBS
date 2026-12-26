@@ -1,3 +1,5 @@
+import { hasPilotPosition } from '../../shared/doc-rma-pilot/field-policy';
+import { PILOT_ACTION_NAMES } from '../doc-rma-pilot/pilot-action-names';
 import { plmConstraints } from '../rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
@@ -18,16 +20,18 @@ export function forbidden(): never {
   throw new PlmServiceError('SIGNOFF_FORBIDDEN', 403, '无权访问该会签记录');
 }
 
-export async function hasRdAccount(ctx: ActionContext, db: Database) {
+export async function hasRdAccount(ctx: ActionContext, db: Database, action?: string) {
   const id = String(ctx.state?.currentUser?.id ?? '').trim();
   if (!id || ctx.state.currentUser?.isGuest || ctx.state.feishuOidcSignoff) return false;
   const result = await queryCanonicalDbRoles(db, id, ctx);
-  return result.verifiedFromDb && !result.dbQueryFailed && result.roles.some(role => plmConstraints.accounts.has(role));
+  if (!result.verifiedFromDb || result.dbQueryFailed) return false;
+  return result.roles.some(role => plmConstraints.accounts.has(role))
+    || (PILOT_ACTION_NAMES.some(name => name === action) && hasPilotPosition(result.roles));
 }
 
-export async function isSignoffSession(ctx: ActionContext, db: Database) {
+export async function isSignoffSession(ctx: ActionContext, db: Database, action?: string) {
   if (ctx.state?.feishuOidcSignoff) return true;
-  if (!ctx.state?.currentUser?.id || !isPostgresDb(db) || await hasRdAccount(ctx, db)) return false;
+  if (!ctx.state?.currentUser?.id || !isPostgresDb(db) || await hasRdAccount(ctx, db, action)) return false;
   const [rows] = await db.sequelize.query(
     'SELECT 1 FROM rd_org_directory_members WHERE linked_user_id=$1',
     { bind: [String(ctx.state.currentUser.id)] });

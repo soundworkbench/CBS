@@ -1,3 +1,4 @@
+import type { PilotFieldPermissions } from '../../shared/doc-rma-pilot/field-policy';
 import React, { useEffect, useState } from 'react';
 import { Button, Input, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { Plus } from 'lucide-react';
@@ -15,7 +16,7 @@ export type PilotRunApi = Pick<DocRmaPilotApiClient, 'listPilotRuns' | 'upsertPi
 interface Props {
   batch: PilotBatchRecord;
   api: PilotRunApi;
-  canWrite: boolean;
+  access: PilotFieldPermissions | null;
   onSaved: (result: PilotRunResult) => void;
   onRefresh: () => Promise<void>;
 }
@@ -35,7 +36,11 @@ const line: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6,
 };
 
-export function PilotRuns({ batch, api, canWrite, onSaved, onRefresh }: Props) {
+export function PilotRuns({ batch, api, access, onSaved, onRefresh }: Props) {
+  const builtAccess = !batch.voided_at && !!access?.built_qty;
+  const passedAccess = !batch.voided_at && !!access?.passed_qty_and_notes;
+  const canWrite = builtAccess || passedAccess;
+  const canCreate = builtAccess && (passedAccess || batch.run_count > 0 || !batch.passed_qty);
   const [rows, setRows] = useState<PilotRunRecord[] | null>(null);
   const [draft, setDraft] = useState<ReturnType<typeof draftFor> | null>(null);
   const [removing, setRemoving] = useState<number | null>(null);
@@ -93,8 +98,8 @@ export function PilotRuns({ batch, api, canWrite, onSaved, onRefresh }: Props) {
     <section aria-label="分批投产记录" style={{ marginTop: 16, display: 'grid', gap: 10, fontSize: 13 }}>
       <div style={line}>
         <strong>分批投产记录</strong>
-        {canWrite && rows && !draft && !removing && (
-          <Button type="button" size="sm" onClick={() => setDraft(draftFor())}>
+        {canCreate && rows && !draft && !removing && (
+          <Button type="button" size="sm" onClick={() => setDraft({ ...draftFor(), passed: passedAccess ? '' : '0' })}>
             <Plus size={14} aria-hidden="true" />登记本次投产
           </Button>
         )}
@@ -119,22 +124,24 @@ export function PilotRuns({ batch, api, canWrite, onSaved, onRefresh }: Props) {
           {!batch.run_count && batch.built_qty > 0 && (
             <span>首次登记会替代主单手填总数。请将已有产量也登记为投产记录。</span>
           )}
+          {!builtAccess && <span style={{ color: TEXT_MUTED }}>日期和实制数{access?.readOnlyHints.built_qty}</span>}
+          {!passedAccess && <span style={{ color: TEXT_MUTED }}>通过数和备注{access?.readOnlyHints.passed_qty_and_notes}</span>}
           <label style={LABEL_STYLE}>投产日期
-            <Input type="date" aria-label="投产日期" required style={INPUT_STYLE} value={draft.date}
+            <Input type="date" disabled={!builtAccess} aria-label="投产日期" required style={INPUT_STYLE} value={draft.date}
               onChange={e => setDraft({ ...draft, date: e.target.value })} />
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
             <label style={LABEL_STYLE}>本次实制数
-              <Input type="number" aria-label="本次实制数" required min={0} style={INPUT_STYLE} value={draft.built}
+              <Input type="number" disabled={!builtAccess} aria-label="本次实制数" required min={0} style={INPUT_STYLE} value={draft.built}
                 onChange={e => setDraft({ ...draft, built: e.target.value })} />
             </label>
             <label style={LABEL_STYLE}>本次一次通过数
-              <Input type="number" aria-label="本次一次通过数" required min={0} style={INPUT_STYLE} value={draft.passed}
+              <Input type="number" disabled={!passedAccess} aria-label="本次一次通过数" required min={0} style={INPUT_STYLE} value={draft.passed}
                 onChange={e => setDraft({ ...draft, passed: e.target.value })} />
             </label>
           </div>
           <span>本次直通率 {valid ? `${calculateFirstPassYield(passed, built).toFixed(2)}%` : '—'}</span>
-          <Textarea aria-label="投产备注" placeholder="投产说明或异常备注，请勿填写个人联系方式" rows={2}
+          <Textarea disabled={!passedAccess} aria-label="投产备注" placeholder="投产说明或异常备注，请勿填写个人联系方式" rows={2}
             style={INPUT_STYLE} maxLength={4000} value={draft.notes} onChange={e => setDraft({ ...draft, notes: e.target.value })} />
           <div style={{ ...line, justifyContent: 'flex-end' }}>
             <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={cancel}>取消</Button>
@@ -152,8 +159,9 @@ export function PilotRuns({ batch, api, canWrite, onSaved, onRefresh }: Props) {
               <div>
                 <Button size="sm" type="button" variant="ghost" aria-label={`编辑第 ${run.run_seq} 次投产`}
                   onClick={() => setDraft(draftFor(run))}>编辑</Button>
-                <Button size="sm" type="button" variant="ghost" aria-label={`移除第 ${run.run_seq} 次投产`}
-                  onClick={() => setRemoving(run.id)}>移除</Button>
+                {builtAccess && (passedAccess || (!run.passed_qty && !run.notes)) &&
+                  <Button size="sm" type="button" variant="ghost" aria-label={`移除第 ${run.run_seq} 次投产`}
+                  onClick={() => setRemoving(run.id)}>移除</Button>}
               </div>
             )}
           </div>
