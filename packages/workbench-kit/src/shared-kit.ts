@@ -85,6 +85,7 @@ export {
   type RecordWorkflowStep,
   type RecordWorkflowAccordionProps,
 } from './record-detail-layout'
+export * from './record-detail-module'
 export {
   RelatedRecordsSection,
   type RelatedRecordsSectionProps,

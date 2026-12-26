@@ -7,12 +7,18 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  FileText,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
+  Sparkles,
   X,
 } from 'lucide-react'
 import { Button, Checkbox } from './controls'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from './interaction'
+import { RecordDetailModules, type RecordDetailModulesProps } from './record-detail-module'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu'
 import { useControlled } from './use-controlled'
 import { cn } from './utils'
 
@@ -140,6 +146,11 @@ export interface RecordQuickActionsProps {
   className?: string
 }
 
+function quickActionIcon(icon: React.ReactNode) {
+  const text = React.isValidElement<{ children?: React.ReactNode }>(icon) ? icon.props.children : icon
+  return typeof text === 'string' && /^\p{Script=Han}$/u.test(text.trim()) ? <Sparkles size={14} /> : icon
+}
+
 export function RecordQuickActions({
   items,
   'aria-label': ariaLabel = '快捷操作',
@@ -165,7 +176,7 @@ export function RecordQuickActions({
           disabled={item.disabled}
           onClick={item.onClick}
         >
-          <span className="sw-rc-quick-circle" aria-hidden="true">{item.icon}</span>
+          <span className="sw-rc-quick-circle" aria-hidden="true">{quickActionIcon(item.icon)}</span>
           <span className="sw-rc-quick-label">{item.label}</span>
         </button>
       ))}
@@ -880,13 +891,7 @@ export function RecordWorkflowAccordion({
 /*  Code Copy Helper                                                          */
 /* -------------------------------------------------------------------------- */
 
-function CopyableRecordCode({
-  code,
-  onCopy,
-}: {
-  code: string
-  onCopy?: (code: string) => void | Promise<void>
-}) {
+function useRecordCode(code: string, onCopy?: (code: string) => void | Promise<void>) {
   const [state, setState] = React.useState<'idle' | 'copied' | 'failed'>('idle')
 
   React.useEffect(() => {
@@ -911,7 +916,12 @@ function CopyableRecordCode({
     }
   }
 
-  return (
+  const feedback = (
+    <span className="sw-rc-sr-only" aria-live="polite">
+      {state === 'copied' ? '编号已复制' : state === 'failed' ? '编号复制失败' : ''}
+    </span>
+  )
+  const button = (
     <button
       type="button"
       className="sw-rc-code-btn"
@@ -924,11 +934,9 @@ function CopyableRecordCode({
       {state === 'copied'
         ? <Check size={12} aria-hidden="true" />
         : <Copy size={12} aria-hidden="true" />}
-      <span className="sw-rc-sr-only" aria-live="polite">
-        {state === 'copied' ? '编号已复制' : state === 'failed' ? '编号复制失败' : ''}
-      </span>
     </button>
   )
+  return { button, handleCopy, feedback }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -954,7 +962,14 @@ export interface RecordDetailLayoutProps {
   actions?: React.ReactNode
   onBack(): void
   backLabel?: string
-  properties?: readonly { id: string; title: string; content: React.ReactNode }[]
+  properties?: RecordDetailModulesProps['items']
+  onOrderChange?: RecordDetailModulesProps['onOrderChange']
+  onCollapseChange?: RecordDetailModulesProps['onCollapseChange']
+  showWideViewToggle?: boolean
+  leftHeader?: React.ReactNode
+  identity?: React.ReactNode
+  identityIcon?: React.ReactNode
+  identityActions?: readonly { id: string; label: string; onSelect: () => void; disabled?: boolean }[]
   tabs: readonly RecordDetailTab[]
   activeTab?: string
   onTabChange?(id: string): void
@@ -1020,6 +1035,13 @@ export function RecordDetailLayout({
   onBack,
   backLabel = '返回',
   properties,
+  onOrderChange,
+  onCollapseChange,
+  showWideViewToggle = true,
+  leftHeader,
+  identity,
+  identityIcon,
+  identityActions,
   tabs,
   activeTab,
   onTabChange,
@@ -1047,6 +1069,8 @@ export function RecordDetailLayout({
     defaultRightCollapsed,
     onRightCollapsedChange,
   )
+  const [wide, setWide] = React.useState(false)
+  const wideView = showWideViewToggle && wide
   const expanded = rightCollapsible ? !collapsed : true
   const [localTab, setLocalTab] = React.useState(tabs[0]?.id)
   const selected = tabs.find(tab => tab.id === (activeTab ?? localTab)) ?? tabs[0]
@@ -1182,19 +1206,59 @@ export function RecordDetailLayout({
     } as React.CSSProperties
   }, [resizable, leftWidth, rightWidth])
 
+  const { button, handleCopy, feedback } = useRecordCode(code, onCopyCode)
   const codeNode = copyableCode || onCopyCode
-    ? <CopyableRecordCode code={code} onCopy={onCopyCode} />
+    ? button
     : <code translate="no">{code}</code>
 
-  const propertiesBlock = properties?.map(section => (
-    <details key={section.id} open>
-      <summary>
-        {section.title}
-        <ChevronDown size={15} aria-hidden />
-      </summary>
-      {section.content}
-    </details>
-  ))
+  const propertiesBlock = properties && properties.length > 0 && (
+    <RecordDetailModules items={properties} onOrderChange={onOrderChange} onCollapseChange={onCollapseChange} />
+  )
+
+  const backButton = (
+    <button type="button" className="sw-rc-back" onClick={onBack}>
+      <ArrowLeft size={14} aria-hidden />{backLabel}
+    </button>
+  )
+  const identityCard = (
+    <div className="sw-rc-identity" data-slot="record-detail-identity">
+      <div className="sw-rc-identity-top">
+        {leftHeader ?? backButton}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="sw-rc-identity-menu">操作<ChevronDown size={14} aria-hidden /></button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {identityActions?.length ? identityActions.map(item => (
+              <DropdownMenuItem key={item.id} onSelect={item.onSelect} disabled={item.disabled}>
+                {item.label}
+              </DropdownMenuItem>
+            )) : <DropdownMenuItem onSelect={handleCopy}>复制编号</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <header className="sw-rc-identity-name">
+        <span aria-hidden="true">{identityIcon ?? <FileText size={20} />}</span>
+        <h2 id={titleId}>{title}</h2>
+      </header>
+      {identity ?? (
+        <>
+          {subtitle && <div className="sw-rc-subtitle">{subtitle}</div>}
+          <dl className="sw-rc-identity-fields">
+            <dt>编号</dt><dd>{codeNode}</dd>
+            {status != null && <><dt>状态</dt><dd>{status}</dd></>}
+            {metric != null && <><dt>指标</dt><dd><strong>{metric}</strong></dd></>}
+          </dl>
+          {miniMetrics && miniMetrics.length > 0 && <RecordMiniMetrics items={miniMetrics} />}
+        </>
+      )}
+      {actions && (
+        <div className="sw-rc-quick-actions" role="group" aria-label="快捷操作">
+          {actions}
+        </div>
+      )}
+    </div>
+  )
 
   const centerTabs = (
     <Tabs
@@ -1205,6 +1269,15 @@ export function RecordDetailLayout({
         onTabChange?.(id)
       }}
     >
+      {showWideViewToggle && (
+        <div className="sw-rc-view-bar">
+          {wideView && preset === 'cockpit-3col' && <>{backButton}<strong>{title}</strong></>}
+          <button type="button" aria-pressed={wideView} onClick={() => setWide(!wideView)}>
+            {wideView ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+            宽屏视图
+          </button>
+        </div>
+      )}
       {preset === 'cockpit-3col' && lifecycleBar && (
         <div className="sw-rc-lifecycle-slot" data-slot="record-detail-lifecycle">
           {lifecycleBar}
@@ -1241,7 +1314,7 @@ export function RecordDetailLayout({
   )
 
   const rightRail = (
-    <aside className="sw-rc-associations" aria-label={rightAriaLabel}>
+    <aside hidden={wideView} className="sw-rc-associations" aria-label={rightAriaLabel}>
       {resizable && expanded && (
         <div
           role="separator"
@@ -1292,6 +1365,7 @@ export function RecordDetailLayout({
       className={cn('sw-rc-detail', className)}
       aria-labelledby={titleId}
     >
+      {feedback}
       {preset === 'engineering-wide' && (
         <header className="sw-rc-eng-header" data-slot="record-detail-header-summary">
           <div className="sw-rc-eng-header-main">
@@ -1348,13 +1422,14 @@ export function RecordDetailLayout({
         className="sw-rc-columns"
         style={columnsStyle}
         data-preset={preset}
+        data-wide={wideView || undefined}
         data-expanded={expanded}
         data-right-collapsed={!expanded ? 'true' : undefined}
         data-smart-collapsed={smartCollapsed && !expanded ? 'true' : undefined}
         data-resizing={draggingSide ?? undefined}
       >
         {preset === 'cockpit-3col' && (
-          <section className="sw-rc-detail-summary" aria-label="对象摘要">
+          <section hidden={wideView} className="sw-rc-detail-summary" aria-label="对象摘要">
             {resizable && (
               <div
                 role="separator"
@@ -1372,29 +1447,7 @@ export function RecordDetailLayout({
                 onKeyDown={event => handleResizeKeyDown('left', event)}
               />
             )}
-            <div className="sw-rc-identity">
-              <Button variant="ghost" size="sm" onClick={onBack}>
-                <ArrowLeft size={15} aria-hidden />
-                {backLabel}
-              </Button>
-              {codeNode}
-            </div>
-            <header>
-              <h2 id={titleId}>{title}</h2>
-              {subtitle && <div className="sw-rc-subtitle">{subtitle}</div>}
-            </header>
-            {(status != null || metric != null) && (
-              <div className="sw-rc-highlight">
-                {status}
-                {metric != null && <strong>{metric}</strong>}
-              </div>
-            )}
-            {actions && (
-              <div className="sw-rc-quick-actions" role="group" aria-label="快捷操作">
-                {actions}
-              </div>
-            )}
-            {miniMetrics && miniMetrics.length > 0 && <RecordMiniMetrics items={miniMetrics} />}
+            {identityCard}
             {propertiesBlock}
           </section>
         )}
