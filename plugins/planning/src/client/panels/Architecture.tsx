@@ -604,7 +604,7 @@ export function ArchitecturePanel({ path, container, navigate }: {
             else window.location.assign(href);
           }}
         />
-        <a href="/planning/products/catalog">查看产品树</a>
+        <a href={planningPath + '/products/catalog'}>查看产品树</a>
       </>} />
     <ProductWorkbenchLink />
     {resolving ? <Loading /> : selected ? <DataState load={line}>{(data) => data ? <ArchitectureContent views={views} container={container} key={selected} data={[{ view: selected, architecture: data }]} company={false} /> :

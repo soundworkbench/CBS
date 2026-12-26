@@ -18,7 +18,7 @@ it('shows CBBs found by shared search on the fallback shelf with the shared tabl
   };
   const api = planningApi({ request: async () => ({ data: { data: shelf } }) });
   const view = (q: string) => <ApiContext.Provider value={api}>
-    <ProductsPanel path="/planning/products/catalog/cbb" params={new URLSearchParams({ q })} />
+    <ProductsPanel path="/plan/products/catalog/cbb" params={new URLSearchParams({ q })} />
   </ApiContext.Provider>;
   const { rerender } = render(view('CBB-1'));
   expect(await screen.findByText('旧部件')).toBeTruthy();

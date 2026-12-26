@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import { errorMessage, planningApi, type HostApiClient } from '../src/client/api';
 import { PlanningWorkbenchView } from '../src/client/Workbench';
-import { prefetchPlanning } from '../src/client/viewer';
+import { planningAccess, prefetchPlanning } from '../src/client/viewer';
 import { CATALOG_LINES } from '../src/shared/legacy/catalog-version';
 import { workbenchRegistry, type PlanningViewer } from '../src/shared/shell/browser-registry';
 import { createWorkbenchRegistry } from '../../workbench-shell/src/shared/registry';
@@ -83,11 +83,11 @@ it('renders a prefetched overview synchronously, revalidates and discards a late
   expect(planningApi(client, scope('2').viewer).cached('overview', undefined)).toBeUndefined();
 });
 
-it('falls back retired mcp-credentials deep links to /planning and blocks unauthorized viewers without making a denied request', async () => {
+it('falls back retired mcp-credentials deep links to /plan and blocks unauthorized viewers without making a denied request', async () => {
   const first = scope('1', true);
   const change = publish(first.viewer);
   const request = vi.fn<HostApiClient['request']>(async () => overview('甲单元'));
-  render(page({ request }, '/planning/settings/mcp-credentials'));
+  render(page({ request }, '/plan/settings/mcp-credentials'));
   expect(await screen.findByText('甲单元')).toBeTruthy();
   expect(screen.queryByText('MCP 凭证管理')).toBeNull();
   first.end();
@@ -117,8 +117,8 @@ it('shows a Chinese network message and silently handles a canceled retry', asyn
 it('warms every permitted sidebar destination, including the budget chapter, for one login only', async () => {
   const login = scope('shared');
   const menus = planningDomain.menus.map(item => item.path);
-  const subviews = ['/planning?tab=my', '/planning?tab=comparison', '/planning?tab=materials',
-    '/planning/growth', '/planning/products/catalog/cbb'];
+  const subviews = ['/plan?tab=my', '/plan?tab=comparison', '/plan?tab=materials',
+    '/plan/growth', '/plan/products/catalog/cbb'];
   const viewer = { ...login.viewer, permissions: [...menus, ...subviews] };
   const publishViewer = publish({ ...login.viewer, permissions: menus });
   const payloads: Record<string, unknown> = {
@@ -199,7 +199,7 @@ it('runs the seven registered menu prefetches on idle and clears every projectio
       source.cached('budget', { line: 'U' }), source.cached('chapter', { line: 'U', section: '5' }),
     ];
     await waitFor(() => expect(snapshots(api).every(value => value !== undefined)).toBe(true));
-    view.rerender(page(client, '/planning/tech-tree'));
+    view.rerender(page(client, '/plan/tech-tree'));
     expect(screen.getByText('暂无技术领域。')).toBeTruthy();
     expect(screen.queryByLabelText('正在读取规划数据')).toBeNull();
     await waitFor(() => expect(request.mock.calls.filter(([options]) => options.url.endsWith(':techTree'))).toHaveLength(2));
@@ -210,4 +210,49 @@ it('runs the seven registered menu prefetches on idle and clears every projectio
     const next = scope('two');
     expect(snapshots(planningApi(client, next.viewer)).every(value => value === undefined)).toBe(true);
   } finally { cleanup(); vi.unstubAllGlobals(); }
+});
+
+it('supports legacy /planning bootstrap access and prefetch while strictly denying empty permissions or unrelated basePath', async () => {
+  const legacyDomain = { ...planningDomain, basePath: '/planning' };
+  const legacyScope = scope('legacy-1');
+  const legacyViewer: PlanningViewer = {
+    ...legacyScope.viewer,
+    permissions: ['/planning', '/planning/targets', '/planning?tab=my'],
+    bootstrap: { viewerKey: 'legacy-1', domains: [legacyDomain] },
+  };
+  expect(planningAccess(legacyViewer)).toBe(true);
+
+  const emptyPermViewer: PlanningViewer = { ...legacyViewer, permissions: [] };
+  expect(planningAccess(emptyPermViewer)).toBe(false);
+
+  const otherBaseViewer: PlanningViewer = {
+    ...legacyScope.viewer,
+    permissions: ['/other', '/plan', '/planning'],
+    bootstrap: { viewerKey: 'legacy-1', domains: [{ ...planningDomain, basePath: '/other' }] },
+  };
+  expect(planningAccess(otherBaseViewer)).toBe(false);
+
+  const change = publish(legacyViewer);
+  const request = vi.fn<HostApiClient['request']>(async ({ url }) => {
+    if (url.endsWith(':overview')) return response({ company: { id: 'CO' } });
+    if (url.endsWith(':units')) return response([{ id: 'U' }]);
+    return response([]);
+  });
+  const client = { request };
+  await prefetchPlanning(client, '/planning');
+  await prefetchPlanning(client, '/planning/targets');
+  await prefetchPlanning(client, '/planning?tab=my');
+  const api = planningApi(client, legacyViewer);
+  expect(api.cached('overview', undefined)).toBeDefined();
+  expect(api.cached('annualState', { line: 'CO' })).toBeDefined();
+  expect(api.cached('targets', { line: 'U' })).toBeDefined();
+  expect(api.cached('annualMy', undefined)).toBeDefined();
+
+  const callsAfterLegacy = request.mock.calls.length;
+  change(emptyPermViewer);
+  await prefetchPlanning(client, '/planning');
+  change(otherBaseViewer);
+  await prefetchPlanning(client, '/other');
+  expect(request).toHaveBeenCalledTimes(callsAfterLegacy);
+  legacyScope.end();
 });

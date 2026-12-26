@@ -45,7 +45,7 @@ it('shows platform names and order on the company diagram', async () => {
     { code: 'X', label: '新增线', view: 'x', prefix: 'X' },
     { code: 'L2', label: '新乙线', view: 'line2', prefix: 'P2' },
   ];
-  mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     productLines,
     companyArchitecture: [...productLines].reverse().map(({ view }) => ({
       view, architecture: { baseline: [node('family', view, view)], owner: emptyOwner, revision: 1 },
@@ -80,7 +80,7 @@ it('orders companyArchitecture strictly by ARCHITECTURE_VIEWS on both server and
 
   // Even if client receives scrambled data, it still sorts by ARCHITECTURE_VIEWS
   const scrambledClientData = [serverResult[3], serverResult[1], serverResult[4], serverResult[0], serverResult[2]];
-  mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: scrambledClientData,
   });
 
@@ -165,7 +165,7 @@ it('filters NEW- classifications and CBB-SAP- parts in company view, merges same
   expect(localFamily?.view).toBe('line1');
 
   // UI verification for company view
-  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  const { unmount } = mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: companyData,
   });
   const companyRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -186,7 +186,7 @@ it('filters NEW- classifications and CBB-SAP- parts in company view, merges same
   unmount();
 
   // Single-line view preserves ALL NEW- classifications and CBB-SAP- parts intact
-  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture/line1" />, {
     architecture: { baseline: line1Baseline, owner: emptyOwner, revision: 1 },
   });
   const lineRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -257,7 +257,7 @@ it('consumes techTree in company view for tech platforms and domain-grouped core
     ],
   };
 
-  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  const { unmount } = mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: companyData,
     techTree,
   });
@@ -303,7 +303,7 @@ it('consumes techTree in company view for tech platforms and domain-grouped core
   unmount();
 
   // Fallback when techTree fails to load: gracefully renders deduplicated graph nodes without blocking
-  mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: companyData,
   }, ['techTree']);
   const fallbackRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -381,7 +381,7 @@ it('re-attaches dotted sub-items under filtered NEW- parent groups to canonical 
   expect(orphanGraph.nodes.find(item => item.id === 'A99.1')?.parent).toBeNull();
 
   // UI verification for company view: zero untitled orphan columns, A7.7 rendered inside A7 column
-  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  const { unmount } = mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: companyData,
   });
   const companyRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -406,7 +406,7 @@ it('re-attaches dotted sub-items under filtered NEW- parent groups to canonical 
   expect(lineGraph.nodes.find(item => item.id === 'NEW-AG-CUSTOM')).toBeTruthy();
   expect(lineGraph.nodes.find(item => item.id === 'A7.7')?.parent).toBe('NEW-AG-CUSTOM');
 
-  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture/line1" />, {
     architecture: { baseline: line1Baseline, owner: emptyOwner, revision: 1 },
   });
   const lineRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -448,7 +448,7 @@ it('falls back to original graph core_tech nodes when techTree.domains is non-em
   expect(coreTechs.map(item => item.name)).toEqual(['低噪采集技术']);
 
   // UI-level verification
-  mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: companyData,
     techTree: emptyTechDomainsTree,
   });

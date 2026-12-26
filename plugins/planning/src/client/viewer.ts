@@ -17,8 +17,10 @@ export function useViewer() {
 export function planningAccess(viewer: PlanningViewer) {
   if (!viewer.viewerKey.trim() || viewer.viewerKey !== viewer.bootstrap.viewerKey ||
       viewer.signal.aborted || !viewer.isCurrent()) return false;
-  const domain = viewer.bootstrap.domains.find(item => item.id === 'planning' && item.basePath === planningPath);
-  return Boolean(domain && viewer.permissions.includes(planningPath));
+  const domain = viewer.bootstrap.domains.find(
+    item => item.id === 'planning' && (item.basePath === planningPath || item.basePath === '/planning'),
+  );
+  return Boolean(domain && (viewer.permissions.includes(planningPath) || viewer.permissions.includes(domain.basePath)));
 }
 
 export async function prefetchPlanning(client: HostApiClient, path: string, idle = false) {
@@ -29,10 +31,13 @@ export async function prefetchPlanning(client: HostApiClient, path: string, idle
     const data = idle ? api.cached(action, args) : undefined;
     return data === undefined ? api.read(action, args) : Promise.resolve(data);
   };
-  // Older shells may still prefetch a trailing-slash URL.
+  // Older shells may still prefetch a trailing-slash URL or legacy /planning prefix.
   const destination = path.replace(/\/$/, '');
   if (!viewer.permissions.includes(destination)) return;
-  switch (destination) {
+  const target = destination === '/planning' || destination.startsWith('/planning/') || destination.startsWith('/planning?')
+    ? planningPath + destination.slice('/planning'.length)
+    : destination;
+  switch (target) {
     case planningPath: {
       const { company } = await warm('overview', undefined);
       if (company) await warm('annualState', { line: company.id });
@@ -58,8 +63,8 @@ export async function prefetchPlanning(client: HostApiClient, path: string, idle
     case planningPath + '/targets':
     case planningPath + '/growth':
     case planningPath + '/budget': {
-      const targets = destination === planningPath + '/targets';
-      const budget = destination === planningPath + '/budget';
+      const targets = target === planningPath + '/targets';
+      const budget = target === planningPath + '/budget';
       async function loadUnit() {
         const [unit] = await warm('units', undefined);
         if (!unit) return;
