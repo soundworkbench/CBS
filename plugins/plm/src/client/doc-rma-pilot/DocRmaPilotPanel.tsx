@@ -37,6 +37,7 @@ import {
 } from './docRmaPilotStyles';
 import { DocTemplateTab } from './DocTemplateTab';
 import { PilotBatchTab } from './PilotBatchTab';
+import type { PilotShortageStatus } from './pilotBatchGridColumns';
 import { RmaFeedbackTab } from './RmaFeedbackTab';
 
 export type DocRmaPilotTabKey = 'doc_templates' | 'rma_feedback' | 'pilot_batches';
@@ -71,6 +72,7 @@ const EMPTY_PILOT_SUMMARY: PilotBatchSummary = {
   avgFirstPassYield: 0,
   passedBatchCount: 0,
   holdBatchCount: 0,
+  blockingShortageBatchCount: 0,
 };
 
 async function copyToClipboard(text: string): Promise<boolean> {
@@ -140,6 +142,7 @@ export function DocRmaPilotPanel({
   const [pilotSearchQ, setPilotSearchQ] = useState('');
   const [pilotPhaseFilter, setPilotPhaseFilter] = useState<PilotPhase | 'ALL'>('ALL');
   const [pilotStatusFilter, setPilotStatusFilter] = useState<PilotBatchStatus | 'ALL'>('ALL');
+  const [pilotShortageStatusFilter, setPilotShortageStatusFilter] = useState<PilotShortageStatus | 'ALL'>('ALL');
   const [includeVoided, setIncludeVoided] = useState(false);
   const pilotRequest = React.useRef(0);
   const [pilotScope, setPilotScope] = useState(swrScopeKey);
@@ -524,9 +527,11 @@ export function DocRmaPilotPanel({
           searchQ={pilotSearchQ}
           phaseFilter={pilotPhaseFilter}
           statusFilter={pilotStatusFilter}
+          shortageStatusFilter={pilotShortageStatusFilter}
           onSearchChange={setPilotSearchQ}
           onPhaseChange={setPilotPhaseFilter}
           onStatusChange={setPilotStatusFilter}
+          onShortageStatusChange={setPilotShortageStatusFilter}
           onCreateBatch={handleSavePilot}
           onUpdateBatch={handleSavePilot}
           runApi={api}
