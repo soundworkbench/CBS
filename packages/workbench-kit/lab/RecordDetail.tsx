@@ -616,15 +616,7 @@ export function RecordDetailSample() {
         {
           id: 'overview',
           label: '概览',
-          content: (
-            <div className="lab-detail-pane">
-              <SignoffChecklist
-                title="立项交付与一票否决清单"
-                items={signoffs}
-                onStatusChange={updateSignoffStatus}
-              />
-            </div>
-          ),
+          content: null,
         },
         {
           id: 'deliverables',
@@ -716,7 +708,7 @@ export function RecordDetailSample() {
             />
           )}
           miniMetrics={projectMetrics}
-          properties={[
+          leftModules={[
             {
               id: 'prj-base',
               title: '基础属性',
@@ -734,6 +726,16 @@ export function RecordDetailSample() {
                       ),
                     },
                     { label: '产品线', value: '声学计量仪器' },
+                  ]}
+                />
+              ),
+            },
+            {
+              id: 'prj-plan',
+              title: '计划与预算',
+              content: (
+                <RecordPropertyGroup
+                  items={[
                     {
                       label: '目标发布',
                       value: editableValues.projectDate,
@@ -768,6 +770,18 @@ export function RecordDetailSample() {
               onAction={() => setActiveTab('project', 'overview')}
             />
           ) : undefined}
+          centerModules={tabByObject.project === 'overview' ? [
+            {
+              id: 'signoff',
+              title: '立项交付与一票否决清单',
+              content: <SignoffChecklist items={signoffs} onStatusChange={updateSignoffStatus} />,
+            },
+            {
+              id: 'updates',
+              title: '最近动态',
+              content: <TimelineList items={projectHistory.slice(0, 2)} label="最近两次推进记录" />,
+            },
+          ] : undefined}
           tabs={tabs}
           activeTab={tabByObject.project}
           onTabChange={id => setActiveTab('project', id)}
@@ -775,8 +789,8 @@ export function RecordDetailSample() {
             <ActivityComposer actor="声学计量组" onSubmit={entry => appendEntry('project', entry)} />
           ) : undefined}
           alertCount={vetoCount}
-          related={(
-            <>
+          rightModules={[
+            { id: 'review', title: '评审准备', content: (
               <RecordRelatedGroup
                 title="待补齐前置项"
                 items={[
@@ -789,52 +803,60 @@ export function RecordDetailSample() {
                   },
                 ]}
               />
-              <RecordRelatedGroup
-                title="关联产品"
-                items={[
-                  {
-                    id: 'rel-prd',
-                    code: 'PRD-CRY2623',
-                    title: 'CRY2623 工业声学成像仪',
-                    meta: '量产主力机型 · 共享校准底座',
-                    status: <StatusPill tone="ok">MP</StatusPill>,
-                    onClick: () => jumpTo('product', '已跳转至关联产品：CRY2623 工业声学成像仪'),
-                  },
-                ]}
-              />
-              <RecordRelatedGroup
-                title="核心物料"
-                items={[
-                  {
-                    id: 'rel-mat',
-                    code: 'MAT-MEMS-402',
-                    title: '高灵敏度 MEMS 声学传感器',
-                    meta: '二供验证中 · 6 周交期',
-                    status: <StatusPill tone="warn">单一主供</StatusPill>,
-                    onClick: () => jumpTo('part', '已跳转至核心物料：高灵敏度 MEMS 声学传感器'),
-                  },
-                ]}
-              />
-              <RecordRelatedGroup
-                title="关联商机"
-                items={[
-                  {
-                    id: 'rel-opp',
-                    code: 'OPP-2026-205',
-                    title: '某头部客户声学成像仪采购',
-                    meta: '蓝海消费电子集团 · 52 万元',
-                    onClick: () => jumpTo('deal', '已跳转至关联商机：某头部客户声学成像仪采购'),
-                  },
-                ]}
-              />
-              <RecordRelatedGroup
-                title="关联变更单"
-                items={[]}
-                emptyActionLabel="添加变更单"
-                onEmptyAction={() => setNotice('已触发「添加变更单」关联选择器')}
-              />
-            </>
-          )}
+            ) },
+            { id: 'links', title: '产品与供应链', content: (
+              <>
+                <RecordRelatedGroup
+                  title="关联产品"
+                  items={[
+                    {
+                      id: 'rel-prd',
+                      code: 'PRD-CRY2623',
+                      title: 'CRY2623 工业声学成像仪',
+                      meta: '量产主力机型 · 共享校准底座',
+                      status: <StatusPill tone="ok">MP</StatusPill>,
+                      onClick: () => jumpTo('product', '已跳转至关联产品：CRY2623 工业声学成像仪'),
+                    },
+                  ]}
+                />
+                <RecordRelatedGroup
+                  title="核心物料"
+                  items={[
+                    {
+                      id: 'rel-mat',
+                      code: 'MAT-MEMS-402',
+                      title: '高灵敏度 MEMS 声学传感器',
+                      meta: '二供验证中 · 6 周交期',
+                      status: <StatusPill tone="warn">单一主供</StatusPill>,
+                      onClick: () => jumpTo('part', '已跳转至核心物料：高灵敏度 MEMS 声学传感器'),
+                    },
+                  ]}
+                />
+              </>
+            ) },
+            { id: 'business', title: '商机与变更', content: (
+              <>
+                <RecordRelatedGroup
+                  title="关联商机"
+                  items={[
+                    {
+                      id: 'rel-opp',
+                      code: 'OPP-2026-205',
+                      title: '某头部客户声学成像仪采购',
+                      meta: '蓝海消费电子集团 · 52 万元',
+                      onClick: () => jumpTo('deal', '已跳转至关联商机：某头部客户声学成像仪采购'),
+                    },
+                  ]}
+                />
+                <RecordRelatedGroup
+                  title="关联变更单"
+                  items={[]}
+                  emptyActionLabel="添加变更单"
+                  onEmptyAction={() => setNotice('已触发「添加变更单」关联选择器')}
+                />
+              </>
+            ) },
+          ]}
         />
       )
     }

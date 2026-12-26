@@ -69,6 +69,8 @@
   --sw-control-height: 32px;
   --sw-detail-left-w: 256px;
   --sw-detail-right-w: 272px;
+  --sw-detail-canvas: #f5f7fa;
+  --sw-detail-card: #ffffff;
   --wb-drawer-width: 480px;
   --sw-status-l1-bg: #f4f5f8;
   --sw-status-l1-border: #e3e6ee;
@@ -155,6 +157,8 @@
   --sw-status-danger-border: #5a3339;
   --sw-status-danger-text: #f0a3aa;
   --sw-track: hsl(240 5% 9%);
+  --sw-detail-canvas: var(--sw-muted-surface, hsl(225 18% 8%));
+  --sw-detail-card: var(--sw-surface, hsl(225 18% 12%));
   --primary: var(--sw-accent, #9D8EFF);
   --primary-foreground: var(--sw-muted-surface, hsl(225 18% 8%));
   --ring: var(--sw-accent, #9D8EFF);
