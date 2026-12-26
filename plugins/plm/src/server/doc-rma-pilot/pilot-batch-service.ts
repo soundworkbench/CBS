@@ -5,6 +5,7 @@ import { boundProjectCodes } from './pilot-project';
 import { countPilotRuns } from './pilot-run-service';
 import {
   calculateFirstPassYield,
+  normalizePilotPassedQty,
   PILOT_BATCH_FIELDS, PILOT_CREATE_DEFAULTS, PILOT_BATCH_STATUSES,
   PILOT_PHASE_ORDER,
   PILOT_PHASES,
@@ -47,7 +48,7 @@ const PilotBatchUpsertSchema = z.object({
   phase: z.enum(PILOT_PHASES),
   planned_qty: quantity.optional(),
   built_qty: quantity.optional(),
-  passed_qty: quantity.optional(),
+  passed_qty: z.preprocess(normalizePilotPassedQty, quantity).optional(),
   hw_rev: z.string().trim().max(64).optional(),
   fw_version: z.string().trim().max(64).optional(),
   image_version: z.string().trim().max(64).optional(),

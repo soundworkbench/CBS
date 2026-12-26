@@ -57,7 +57,7 @@ export const NEW_PILOT_BATCH_DRAFT: PilotBatchDraft = {
   phase: 'EVT',
   plannedQty: String(PILOT_CREATE_DEFAULTS.planned_qty),
   builtQty: '0',
-  passedQty: '0',
+  passedQty: '',
   hwRev: '',
   fwVersion: '',
   imageVersion: '',
@@ -99,7 +99,7 @@ export function parsePilotBatchDraft(
 ): { input: PilotBatchUpsertInput; error: null } | { input: null; error: string } {
   const planned = toNumber(draft.plannedQty);
   const built = toNumber(draft.builtQty);
-  const passed = toNumber(draft.passedQty);
+  const passed = Number(draft.passedQty ?? 0);
   const qtyError = validatePilotQuantities(planned, built, passed);
   if (qtyError) return { input: null, error: qtyError };
   const projectId = draft.projectId.trim() ? Number(draft.projectId) : null;
@@ -151,7 +151,7 @@ export function PilotBatchForm({
     <span style={{ color: TEXT_MUTED, fontWeight: 400 }}> · {access.readOnlyHints[group]}</span>
   );
   const set = (patch: Partial<PilotBatchDraft>) => onChange({ ...draft, ...patch });
-  const previewYield = calculateFirstPassYield(toNumber(draft.passedQty), toNumber(draft.builtQty));
+  const previewYield = calculateFirstPassYield(Number(draft.passedQty ?? 0), toNumber(draft.builtQty));
   const projectList = projects ?? [];
   const hasSelectedInList = !draft.projectId || projectList.some((p) => String(p.id) === draft.projectId);
   const projectOptions = [
@@ -275,14 +275,14 @@ export function PilotBatchForm({
         />
       </div>
       <div>
-        <label style={LABEL_STYLE}>一次通过数 *{hint('passed_qty_and_notes')}</label>
+        <label style={LABEL_STYLE}>一次通过数{hint('passed_qty_and_notes')}</label>
         <Input
           disabled={!access.passed_qty_and_notes}
           aria-label="一次通过数"
           readOnly={aggregated}
           type="number"
           min={0}
-          required
+          placeholder="选填，默认 0"
           value={draft.passedQty}
           onChange={(e) => set({ passedQty: e.target.value })}
           style={INPUT_STYLE}

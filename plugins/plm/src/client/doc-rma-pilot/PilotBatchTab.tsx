@@ -190,7 +190,7 @@ export function PilotBatchTab({
     try {
       await onCreateBatch(parsed.input);
       setShowCreate(false);
-      setCreateDraft((draft) => ({ ...draft, batchCode: '', notes: '' }));
+      setCreateDraft((draft) => ({ ...draft, batchCode: '', passedQty: '', notes: '' }));
     } catch (err) {
       setCreateError(errorText(err, '保存试制批次失败'));
     }

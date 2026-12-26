@@ -176,6 +176,11 @@ export function calculateFirstPassYield(passedQty: number, builtQty: number): nu
   return Math.round(pct * 100) / 100;
 }
 
+// An omitted value preserves an existing count on edit. An explicit blank clears it.
+export function normalizePilotPassedQty(value: unknown) {
+  return value === null || (typeof value === 'string' && !value.trim()) ? 0 : value;
+}
+
 export function validatePilotQuantities(
   plannedQty: number,
   builtQty: number,
@@ -390,8 +395,11 @@ export interface PilotRunDeleteInput {
   expected_lock_version: number;
 }
 
-export interface PilotRunUpsertInput extends PilotRunValues, Omit<PilotRunDeleteInput, 'id'> {
+type PilotPassedQtyInput = number | '' | null;
+
+export interface PilotRunUpsertInput extends Omit<PilotRunValues, 'passed_qty'>, Omit<PilotRunDeleteInput, 'id'> {
   id?: number;
+  passed_qty?: PilotPassedQtyInput;
 }
 
 export const PILOT_BATCH_FIELDS = {
@@ -479,7 +487,7 @@ export interface PilotBatchUpsertInput {
   phase: PilotPhase;
   planned_qty: number;
   built_qty?: number;
-  passed_qty?: number;
+  passed_qty?: PilotPassedQtyInput;
   hw_rev?: string;
   fw_version?: string;
   image_version?: string;

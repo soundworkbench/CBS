@@ -1,6 +1,8 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
-import { calculateFirstPassYield, validatePilotQuantities, type PilotRunRecord } from '../../shared/doc-rma-pilot';
+import {
+  calculateFirstPassYield, normalizePilotPassedQty, validatePilotQuantities, type PilotRunRecord,
+} from '../../shared/doc-rma-pilot';
 import {
   assertCasAffectedOne, assertRecordStringsPiiFree,
   buildLockTxOpts, buildTxOpts, DocRmaPilotError, runInTransaction, sanitizePlainText, toIsoString, toPlain,
@@ -19,9 +21,9 @@ const upsert = target.extend({
   id: positiveId.optional(),
   run_date: z.string().date(),
   built_qty: quantity,
-  passed_qty: quantity,
+  passed_qty: z.preprocess(normalizePilotPassedQty, quantity).optional(),
   notes: z.string().trim().max(4000).optional(),
-}).refine(data => data.passed_qty <= data.built_qty, '本次一次通过数不能大于本次实制数');
+}).refine(data => (data.passed_qty ?? 0) <= data.built_qty, '本次一次通过数不能大于本次实制数');
 
 async function query(db: Database, tx: unknown, sql: string, bind: unknown[]): Promise<Record<string, any>[]> {
   const [rows] = await db.sequelize.query(sql, { bind, ...buildTxOpts(tx) });
@@ -95,17 +97,22 @@ export async function changePilotRun(
 
     let after;
     if ('run_date' in data) {
+      const previousPassed = Number(before?.passed_qty ?? 0);
+      const runPassed = data.passed_qty ?? previousPassed;
+      if (data.passed_qty === undefined && previousPassed > data.built_qty) {
+        throw new DocRmaPilotError('INVALID_PILOT_RUN', 400, '本次一次通过数不能大于本次实制数');
+      }
       const notes = sanitizePlainText(data.notes ?? before?.notes ?? '');
       if (!before || data.run_date !== before.run_date || data.built_qty !== Number(before.built_qty)) {
         requireField(access, 'built_qty', '投产日期及实制数');
       }
-      if (data.passed_qty !== Number(before?.passed_qty ?? 0) || notes !== (before?.notes ?? '')) {
+      if (runPassed !== previousPassed || notes !== (before?.notes ?? '')) {
         requireField(access, 'passed_qty_and_notes', '本次一次通过数及备注');
       }
       const creator = sanitizePlainText(actor.name);
       assertRecordStringsPiiFree({ notes, creator }, { notes: '投产备注', creator: '创建角色' });
-      const values = [data.run_date, data.built_qty, data.passed_qty,
-        calculateFirstPassYield(data.passed_qty, data.built_qty), notes];
+      const values = [data.run_date, data.built_qty, runPassed,
+        calculateFirstPassYield(runPassed, data.built_qty), notes];
       [after] = id
         ? await runQuery(`UPDATE rd_pilot_batch_runs SET run_date=$2, built_qty=$3, passed_qty=$4,
             run_fpy=$5, notes=$6, updated_at=NOW() WHERE pilot_batch_id=$1 AND id=$7 RETURNING *`, ...values, id)

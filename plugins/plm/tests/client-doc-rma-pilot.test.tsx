@@ -469,6 +469,53 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   };
   const runField = (label: string) => document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
 
+  it.each(['rd_pm', 'rd_builder'])('saves a blank pass count as zero for %s', async role => {
+    const api = await renderPilot(role);
+    await click(buttonByText('新建试制批次'));
+    setNativeValue(runField('试制批次号'), 'EVT-NEW-01');
+    setNativeValue(runField('试制产品 SAP 料号'), 'DEMO');
+    const passed = runField('一次通过数');
+    expect(passed.required).toBe(false);
+    expect(passed.placeholder).toBe('选填，默认 0');
+    expect(passed.disabled).toBe(role === 'rd_pm');
+    expect(container.textContent).not.toContain('一次通过数 *');
+    if (!passed.disabled) {
+      setNativeValue(runField('实际试制数'), '10');
+      setNativeValue(passed, '8');
+      setNativeValue(passed, '');
+    }
+    expect(container.querySelector('[data-testid="pilot-preview-fpy"]')?.textContent).toBe('0.0%');
+    await click(buttonByText('保存试制批次'));
+    expect(api.upsertPilotBatch).toHaveBeenCalledWith(expect.objectContaining({
+      batch_code: 'EVT-NEW-01', built_qty: role === 'rd_pm' ? 0 : 10, passed_qty: 0,
+    }));
+  });
+
+  it('saves a run before testing and allows passes to be entered later', async () => {
+    const api = await renderPilot('rd_builder');
+    await click(buttonByText('EVT-1500-01'));
+    await click(buttonByText('登记本次投产'));
+    setNativeValue(runField('本次实制数'), '12');
+    const passed = runField('本次一次通过数');
+    expect(passed.required).toBe(false);
+    expect(passed.placeholder).toBe('选填，默认 0');
+    expect(drawer()?.textContent).toContain('本次直通率 0.00%');
+    const totals = { run_id: 31, built_qty: 12, passed_qty: 0, first_pass_yield: 0, lock_version: 2,
+      run_count: 1, remaining_qty: 8 };
+    vi.mocked(api.upsertPilotRun).mockResolvedValueOnce(totals);
+    vi.mocked(api.listPilotRuns).mockResolvedValueOnce({ rows: [{ ...run, passed_qty: 0, run_fpy: 0, notes: '' }] });
+    await click(buttonByText('保存投产记录'));
+    expect(api.upsertPilotRun).toHaveBeenCalledWith(expect.objectContaining({ built_qty: 12, passed_qty: 0 }));
+    expect(drawer()?.textContent).toContain('累计直通率 0.0%');
+    await click(document.querySelector('[aria-label="编辑第 1 次投产"]'));
+    setNativeValue(runField('本次一次通过数'), '9');
+    vi.mocked(api.upsertPilotRun).mockResolvedValueOnce({ ...totals, passed_qty: 9, first_pass_yield: 75, lock_version: 3 });
+    await click(buttonByText('保存投产记录'));
+    expect(api.upsertPilotRun).toHaveBeenLastCalledWith(expect.objectContaining({ id: 31, expected_lock_version: 2, passed_qty: 9 }));
+    expect(drawer()?.textContent).toContain('累计直通率 75.0%');
+    expect(api.getPilotYieldTrend).toHaveBeenCalledTimes(3);
+  });
+
   it('registers, edits and removes a run and refreshes the drawer, list and phase yield', async () => {
     const api = await renderPilot('rd_builder');
     const { pilotList, pilotTrend } = makeFixtures();
