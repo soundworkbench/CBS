@@ -17,6 +17,7 @@ import { configParam, setConfigParam } from './configQuery';
 import { IpdGovernanceConfigPanel } from './IpdGovernanceConfigPanel';
 import { PlmCategoryConfigPanel } from './PlmCategoryConfigPanel';
 import { PolicyMatrixConfigPanel } from './PolicyMatrixConfigPanel';
+import { PilotFieldPolicyConfigSection } from './PilotFieldPolicyConfigSection';
 import { columnWidth, invalidateConfig } from './runtime';
 
 const styles = `
@@ -365,7 +366,9 @@ export function ConfigCenter() {
         gtmVersion={data.versions.gtm_policy ?? 0}
         busy={busy}
         onSavePolicy={savePolicy}
-      /></> : activeTab === 'history' ? <section className={panel}>
+      />
+      <PilotFieldPolicyConfigSection busy={busy} />
+      </> : activeTab === 'history' ? <section className={panel}>
         <div className={row}>
           <RdSelect aria-label="按模块筛选" className="w-44" value={filter} onValueChange={setFilter}
             options={[{ value: 'all', label: '全部模块' }, ...choices(modules)]} />

@@ -321,13 +321,14 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     expect(source).toMatch(/^  createWave4Actions,$/m);
   });
 
-  it('registers all 112 Wave 4 actions with zero collisions, 100% loggedIn ACL, zero new public actions, and anonymous 401', async () => {
-    expect(WAVE4_LOGGED_IN_ACTION_NAMES).toHaveLength(112);
+  it('registers all 113 Wave 4 actions with zero collisions, 100% loggedIn ACL, zero new public actions, and anonymous 401', async () => {
+    expect(WAVE4_LOGGED_IN_ACTION_NAMES).toHaveLength(113);
     expect(WAVE4_LOGGED_IN_ACTION_NAMES).toEqual(expect.arrayContaining([
+      'pilotFieldPolicyGet',
       'pilotBatchRunList', 'pilotBatchRunUpsert', 'pilotBatchRunDelete',
     ]));
     expect(WAVE4_ALL_ACTION_NAMES).toEqual(WAVE4_LOGGED_IN_ACTION_NAMES);
-    expect(new Set(WAVE4_LOGGED_IN_ACTION_NAMES).size).toBe(112);
+    expect(new Set(WAVE4_LOGGED_IN_ACTION_NAMES).size).toBe(113);
 
     const wave3Set = new Set<string>(WAVE3_ALL_ACTION_NAMES);
     for (const act of WAVE4_LOGGED_IN_ACTION_NAMES) {
@@ -355,7 +356,7 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
       expect(publicSet.has(act)).toBe(false);
     }
 
-    // P1-1: Verify ALL 112 Wave 4 actions reject anonymous AND DB guest-only sessions with 401
+    // P1-1: Verify ALL Wave 4 actions reject anonymous AND DB guest-only sessions with 401
     db.collection({ name: 'rolesUsers', fields: [] });
     await db.getCollection('rolesUsers').model.create({ userId: 7001, roleName: 'guest' });
 
@@ -368,7 +369,7 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     }
 
     // P1-1 (incremental): When BOTH primary (`rolesUsers`) and secondary (`users`) DB role queries
-    // throw exceptions, ALL 112 Wave 4 actions MUST fail closed (503, NEVER 200) even with data in DB.
+    // throw exceptions, ALL Wave 4 actions MUST fail closed (503, NEVER 200) even with data in DB.
     await db.getCollection('rd_tech_trl_assessments').model.create({
       tech_code: 'TECH-SYN-01', tech_name: '合成技术项', tech_domain: 'acoustic',
       current_trl: 6, target_trl_for_npi: 6, risk_flag: 'ready',
