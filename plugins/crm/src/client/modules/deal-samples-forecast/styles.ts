@@ -259,18 +259,29 @@ export const dealSamplesForecastStyles = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 13px;
+  line-height: 1.5;
   color: var(--muted-foreground, var(--sw-muted-text));
 }
 
+.sw-crm-dsf-legend > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .sw-crm-dsf-swatch {
-  display: inline-block;
+  flex: none;
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  margin-right: 4px;
-  vertical-align: middle;
 }
 
 .sw-crm-dsf-swatch-weighted {

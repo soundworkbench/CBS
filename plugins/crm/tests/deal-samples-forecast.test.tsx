@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   CONTROL_LEVELS,
   DEAL_COLUMNS,
@@ -354,6 +354,33 @@ describe('DealForecastDrawer & DealsPage drilldown', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('renders both forecast labels in a wrapping legend with space between rows and items', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse(makeForecastResponse()));
+    render(
+      <DealForecastDrawer
+        open
+        query={{ view: 'personal' }}
+        onClose={() => {}}
+        onDrilldown={() => {}}
+      />,
+    );
+
+    const legend = await screen.findByRole('list', { name: '加权预测图例' });
+    const items = within(legend).getAllByRole('listitem');
+    expect(items.map(item => item.textContent?.trim())).toEqual([
+      '加权预测额',
+      '预估总额减加权预测额（柱顶标预估总额）',
+    ]);
+    const style = window.getComputedStyle(legend);
+    expect(style.display).toBe('flex');
+    expect(style.flexWrap).toBe('wrap');
+    expect(style.gap).toBe('8px 16px');
+    for (const item of items) {
+      expect(window.getComputedStyle(item).whiteSpace).toBe('normal');
+      expect(item.querySelector('[aria-hidden="true"]')).toBeTruthy();
+    }
   });
 
   it('shows warning when probability config is invalid and separates 403 forbidden state', async () => {
