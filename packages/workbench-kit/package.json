@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --no-cache",
     "build:lab": "node scripts/build-lab.mjs",
-    "build": "esbuild src/index.tsx src/runtime.ts src/patterns.tsx src/records.tsx src/media.ts src/viewer.ts src/table.tsx src/grid.tsx src/charts.tsx src/blueprint/index.ts src/aria/index.ts src/showcase.tsx --bundle --packages=external --outdir=dist --splitting --format=esm --platform=browser --target=es2020"
+    "build": "esbuild src/index.tsx src/runtime.ts src/patterns.tsx src/records.tsx src/media.ts src/viewer.ts src/table.tsx src/grid.tsx src/charts.tsx src/motion.tsx src/dnd.tsx src/upload.tsx src/blueprint/index.ts src/aria/index.ts src/showcase.tsx --bundle --packages=external --outdir=dist --splitting --format=esm --platform=browser --target=es2020"
   },
   "exports": {
     ".": "./src/index.tsx",
@@ -25,6 +25,9 @@
     "./table": "./src/table.tsx",
     "./grid": "./src/grid.tsx",
     "./charts": "./src/charts.tsx",
+    "./motion": "./src/motion.tsx",
+    "./dnd": "./src/dnd.tsx",
+    "./upload": "./src/upload.tsx",
     "./runtime": "./src/runtime.ts",
     "./blueprint": "./src/blueprint/index.ts",
     "./blueprint.css": "./src/blueprint/blueprint.css",
