@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button, Input, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { LayoutGrid, ListChecks, Maximize2, Plus, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { RdSelect } from '../../ui/RdSelect';
@@ -11,6 +11,7 @@ import type {
 
 export interface StandupHeaderBarProps {
   board: StandupBoardData;
+  loading?: boolean;
   currentLineLabel: string;
   notice: string;
   projection: boolean;
@@ -34,11 +35,12 @@ export interface StandupHeaderBarProps {
   onChangeLayout: (next: StandupLayout) => void;
   onBatchAction: (action: 'clean_closed_must_talk' | 'reset_today_passed') => void;
   onSelectPerson: (ownerName: string | null) => void;
-  onSaveFocus: (items: string[]) => Promise<boolean>;
+  onSaveFocus: (items: string[], expectedLineCode?: string) => Promise<boolean>;
 }
 
 export function StandupHeaderBar({
   board,
+  loading = false,
   currentLineLabel,
   notice,
   projection,
@@ -65,22 +67,34 @@ export function StandupHeaderBar({
   onSaveFocus,
 }: StandupHeaderBarProps) {
   const [editingFocus, setEditingFocus] = useState(false);
+  const [editingLineCode, setEditingLineCode] = useState<string | null>(null);
   const [focusDraft, setFocusDraft] = useState<string[]>(['', '', '']);
   const [focusBusy, setFocusBusy] = useState(false);
 
+  useEffect(() => {
+    setEditingFocus(false);
+    setEditingLineCode(null);
+    setFocusDraft(['', '', '']);
+  }, [board.lineCode]);
+
   function openFocusEditor() {
+    if (loading) return;
     const items = board.settings.focusItems ?? [];
     setFocusDraft([items[0] ?? '', items[1] ?? '', items[2] ?? '']);
+    setEditingLineCode(board.lineCode);
     setEditingFocus(true);
   }
 
   async function submitFocus() {
-    if (focusBusy) return;
+    if (focusBusy || loading || !editingLineCode || editingLineCode !== board.lineCode) return;
     setFocusBusy(true);
     try {
       const cleaned = focusDraft.map(s => s.trim()).filter(Boolean).slice(0, 3);
-      const ok = await onSaveFocus(cleaned);
-      if (ok) setEditingFocus(false);
+      const ok = await onSaveFocus(cleaned, editingLineCode);
+      if (ok) {
+        setEditingFocus(false);
+        setEditingLineCode(null);
+      }
     } finally {
       setFocusBusy(false);
     }
@@ -104,6 +118,8 @@ export function StandupHeaderBar({
             value={board.lineCode}
             onValueChange={next => {
               setEditingFocus(false);
+              setEditingLineCode(null);
+              setFocusDraft(['', '', '']);
               onChangeLine(next);
             }}
             options={board.productLines.map(l => ({
@@ -193,7 +209,7 @@ export function StandupHeaderBar({
             <StatusPill tone="neutral">{board.settings.weekStart} 当周</StatusPill>
           </div>
           {board.capabilities.canManageStandup && !editingFocus && (
-            <Button type="button" size="sm" variant="ghost" onClick={openFocusEditor}>
+            <Button type="button" size="sm" variant="ghost" disabled={loading} onClick={openFocusEditor}>
               编辑重点
             </Button>
           )}
@@ -205,7 +221,7 @@ export function StandupHeaderBar({
               <Input
                 key={idx}
                 aria-label={`本周重点 ${idx + 1}`}
-                disabled={focusBusy}
+                disabled={focusBusy || loading}
                 maxLength={80}
                 value={val}
                 onChange={e => setFocusDraft(prev => prev.map((item, i) => i === idx ? e.target.value : item))}
@@ -213,10 +229,24 @@ export function StandupHeaderBar({
               />
             ))}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Button type="button" size="sm" variant="ghost" disabled={focusBusy} onClick={() => setEditingFocus(false)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={focusBusy}
+                onClick={() => {
+                  setEditingFocus(false);
+                  setEditingLineCode(null);
+                }}
+              >
                 取消
               </Button>
-              <Button type="button" size="sm" disabled={focusBusy} onClick={() => void submitFocus()}>
+              <Button
+                type="button"
+                size="sm"
+                disabled={focusBusy || loading || editingLineCode !== board.lineCode}
+                onClick={() => void submitFocus()}
+              >
                 {focusBusy ? '保存中…' : '保存重点'}
               </Button>
             </div>

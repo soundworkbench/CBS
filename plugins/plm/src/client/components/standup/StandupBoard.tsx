@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Skeleton } from '@soundworkbench/workbench-kit/patterns';
 import type { RdProject } from '../../../shared/types';
 import { errorText } from '../../api/feedback';
@@ -52,6 +52,7 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
   const [activeItemKey, setActiveItemKey] = useState<string | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [quickTaskOpen, setQuickTaskOpen] = useState(false);
+  const loadSeqRef = useRef(0);
 
   const templateMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -60,17 +61,20 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
   }, [snapshotProjects]);
 
   const loadBoard = useCallback(async (targetLine?: string, silent = false) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     setError('');
     try {
       const data = await fetchStandupBoard(targetLine);
+      if (seq !== loadSeqRef.current) return;
       setBoard(data);
       setLineCode(data.lineCode);
       writeStoredStandupLine(data.lineCode);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(errorText(err, '产线早会数据加载失败，请稍后重试'));
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -104,17 +108,19 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
     });
   }
 
-  async function handleSaveFocus(focusItems: string[]): Promise<boolean> {
-    if (!board) return false;
+  async function handleSaveFocus(focusItems: string[], expectedLineCode?: string): Promise<boolean> {
+    if (!board || loading) return false;
+    if (expectedLineCode && expectedLineCode !== board.lineCode) return false;
+    const targetLineCode = board.lineCode;
     setError('');
     try {
       const saved = await saveStandupFocusApi({
-        lineCode: board.lineCode,
+        lineCode: targetLineCode,
         lockVersion: board.settings.lockVersion,
         weekStart: board.settings.weekStart,
         focusItems,
       });
-      setBoard(prev => prev ? {
+      setBoard(prev => (prev && prev.lineCode === targetLineCode ? {
         ...prev,
         settings: {
           weekStart: saved.weekStart,
@@ -123,7 +129,7 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
           excludedProjectIds: saved.excludedProjectIds,
           lockVersion: saved.lockVersion,
         },
-      } : prev);
+      } : prev));
       setNotice('本周重点已保存');
       return true;
     } catch (err) {
@@ -345,6 +351,7 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
     >
       <StandupHeaderBar
         board={board}
+        loading={loading}
         currentLineLabel={currentLineLabel}
         notice={notice}
         projection={projection}

@@ -381,4 +381,54 @@ describe('项目例会（产线早会 + 项目周会）', () => {
     expect(card.querySelector('.swb-standup-row')).not.toBeNull();
     expect(card.querySelector('.swb-standup-cell-title')).not.toBeNull();
   });
+
+  it('产线切换请求未返回期间禁止编辑旧产线重点，切换完成后不将旧草稿覆盖到新产线', async () => {
+    let resolveIot: ((value: { data: StandupBoardData }) => void) | null = null;
+    const iotPromise = new Promise<{ data: StandupBoardData }>(resolve => {
+      resolveIot = resolve;
+    });
+    const request = vi.fn().mockImplementation(async (cfg: { url: string; params?: { lineCode?: string }; data?: Record<string, unknown> }) => {
+      if (cfg.url === 'plmWorkbench:ipdStandupBoardGet' && cfg.params?.lineCode === 'IOT') {
+        return iotPromise;
+      }
+      if (cfg.url === 'plmWorkbench:ipdStandupBoardGet') {
+        return { data: createBoard() };
+      }
+      return { data: {} };
+    });
+    setIpdApiClient({ request } as any);
+
+    renderMeetings();
+    await screen.findByText('主控板电源纹波排查');
+
+    await chooseOption(screen.getByRole('combobox', { name: '切换产品线' }), 'IOT');
+
+    const editBtn = screen.getByRole('button', { name: '编辑重点' }) as HTMLButtonElement;
+    expect(editBtn.disabled).toBe(true);
+    fireEvent.click(editBtn);
+    expect(screen.queryByRole('button', { name: '保存重点' })).toBeNull();
+
+    resolveIot!({
+      data: createBoard({
+        lineCode: 'IOT',
+        settings: {
+          weekStart: '2026-12-21',
+          focusItems: ['智能硬件线原重点'],
+          pinnedProjectIds: [],
+          excludedProjectIds: [],
+          lockVersion: 5,
+        },
+        projects: [],
+        kpis: { projects: 0, red: 0, overdue: 0, mustTalk: 0, passed: 0, pending: 0 },
+        people: [],
+      }),
+    });
+
+    expect(await screen.findByText('1. 智能硬件线原重点')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '保存重点' })).toBeNull();
+    expect((screen.getByRole('button', { name: '编辑重点' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({
+      url: 'plmWorkbench:ipdStandupSettingsSave',
+    }));
+  });
 });
