@@ -1,3 +1,4 @@
+import { changePilotRun, listPilotRuns } from './pilot-run-service';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
@@ -57,6 +58,9 @@ export const DOC_RMA_PILOT_ACTION_NAMES = [
   'rmaLinkEcr',
   'pilotBatchList',
   'pilotBatchUpsert',
+  'pilotBatchRunList',
+  'pilotBatchRunUpsert',
+  'pilotBatchRunDelete',
   'pilotYieldTrendGet',
 ] as const;
 
@@ -233,6 +237,21 @@ export function createDocRmaPilotActions(
   plugin: DocRmaPilotPluginLike,
 ): Record<DocRmaPilotActionName, ResourcerActionHandler> {
   const db = resolvePluginDb(plugin);
+  const runAction = (operation: 'list' | 'upsert' | 'delete'): ResourcerActionHandler => async (ctx, next) => {
+    try {
+      const actor = await resolveTrustedDocRmaActor(ctx, db);
+      if (operation === 'list') {
+        sendJson(ctx, await listPilotRuns(db, getQueryString(ctx, 'pilot_batch_id'), actor));
+      } else {
+        const body = getRequestBody(ctx);
+        const result = await changePilotRun(db, body, actor, operation);
+        sendJson(ctx, result, operation === 'upsert' && !body.id ? 201 : 200);
+      }
+    } catch (err) {
+      handleDocRmaPilotActionError(ctx, err);
+    }
+    await next();
+  };
 
   return {
     docTemplateList: async (ctx, next) => {
@@ -400,6 +419,10 @@ export function createDocRmaPilotActions(
       }
       await next();
     },
+
+    pilotBatchRunList: runAction('list'),
+    pilotBatchRunUpsert: runAction('upsert'),
+    pilotBatchRunDelete: runAction('delete'),
 
     pilotYieldTrendGet: async (ctx, next) => {
       try {

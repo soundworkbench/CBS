@@ -1237,3 +1237,110 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
     expect(blockedLegacyConvert.body.error.code).toBe('PII_VIOLATION');
   });
 });
+
+describe('pilot batch runs', () => {
+  it('enforces the existing write gate before validation for both run mutations', async () => {
+    const { db } = createMockDb({ userRoles: [{ userId: 8, roleName: 'rd_viewer' }] });
+    const actions = createDocRmaPilotActions(db);
+    for (const action of ['pilotBatchRunUpsert', 'pilotBatchRunDelete']) {
+      const denied = await runAction(actions, action, { db, user: { id: 8 }, currentRole: 'rd_member' });
+      expect(denied.status).toBe(403);
+    }
+  });
+
+  it('persists three runs, isolates batches, rolls back failed totals and restores manual editing after deletion', async () => {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const pg = new PGlite();
+    const { db } = createMockDb({ userRoles: [
+      { userId: 7, roleName: 'rd_member' }, { userId: 8, roleName: 'rd_viewer' },
+    ] });
+    const user = { id: 7, nickname: '试产负责人' };
+    db.sequelize.transaction = (fn: (tx: import('@electric-sql/pglite').Transaction) => Promise<unknown>) =>
+      pg.transaction(fn);
+    db.sequelize.query = async (sql: string, opts: any = {}) =>
+      [(await (opts.transaction ?? pg).query(sql, opts.bind)).rows, {}];
+    const parent = db.getCollection('rd_pilot_batches').model;
+    parent.findAll = async () => (await pg.query('SELECT * FROM rd_pilot_batches ORDER BY id')).rows;
+    parent.findOne = async ({ where, transaction, lock }: any) =>
+      (await (transaction ?? pg).query('SELECT * FROM rd_pilot_batches WHERE id=$1' + (lock ? ' FOR UPDATE' : ''), [where.id])).rows[0];
+    parent.update = async (values: Record<string, unknown>, { where, transaction }: any) => {
+      const fields = Object.keys(values).map((k, i) => `"${k}"=$${i + 3}`);
+      const res = await transaction.query(
+        `UPDATE rd_pilot_batches SET ${fields.join(',')} WHERE id=$1 AND lock_version=$2`,
+        [where.id, where.lock_version, ...Object.values(values)],
+      );
+      return [res.affectedRows];
+    };
+    const audit = db.collection({ name: 'rd_access_audit_logs' }).model;
+    audit.create = async (row: unknown, { transaction }: any) =>
+      transaction.query('INSERT INTO test_audit (entry) VALUES ($1)', [JSON.stringify(row)]);
+    const actions = createDocRmaPilotActions(db);
+    const write = (body: Record<string, unknown>, name = 'pilotBatchRunUpsert') =>
+      runAction(actions, name, { db, user, body });
+    const list = async () => (await runAction(actions, 'pilotBatchList', { db, user })).body.data.rows;
+    const runs = async () => (await runAction(actions, 'pilotBatchRunList', {
+      db, user: { id: 8 }, query: { pilot_batch_id: '1' },
+    })).body.data.rows;
+    const input = { pilot_batch_id: 1, run_date: '2026-12-01', built_qty: 20, passed_qty: 15, expected_lock_version: 1 };
+    const edit = { id: 1, batch_code: 'EVT-01', product_sap_code: 'DEMO', phase: 'EVT', planned_qty: 100 };
+    const remove = (id: number, expected_lock_version: number, pilot_batch_id = 1) =>
+      write({ pilot_batch_id, id, expected_lock_version }, 'pilotBatchRunDelete');
+    try {
+      await ensureDocRmaPilotTables(db);
+      await ensureDocRmaPilotTables(db);
+      await pg.exec(`CREATE TABLE test_audit (entry jsonb);
+        INSERT INTO rd_pilot_batches(batch_code, product_sap_code, planned_qty, built_qty, passed_qty)
+        VALUES ('EVT-01','DEMO',100,10,8), ('EVT-02','DEMO',100,0,0)`);
+      expect((await write({ ...input, passed_qty: 21 })).status).toBe(400);
+      expect((await write({ ...input, run_date: '2026-02-30' })).status).toBe(400);
+      expect((await write({ ...input, notes: 'demo@example.com' })).body.error.code).toBe('PII_VIOLATION');
+      expect((await write({ ...input, pilot_batch_id: 999 })).status).toBe(404);
+      expect((await write(input)).status).toBe(201);
+      expect((await write(input)).status).toBe(409);
+      expect((await write({ ...input, expected_lock_version: 2, built_qty: 30, passed_qty: 27 })).status).toBe(201);
+      expect((await list())[0]).toMatchObject({ run_count: 2, built_qty: 50, passed_qty: 42, remaining_qty: 50 });
+      expect((await write({ ...input, expected_lock_version: 3, built_qty: 50, passed_qty: 48 })).status).toBe(201);
+      const totals = { run_count: 3, built_qty: 100, passed_qty: 90, first_pass_yield: 90, remaining_qty: 0, lock_version: 4 };
+      expect(await list()).toMatchObject([totals, { run_count: 0, remaining_qty: 100 }]);
+      const { plmTools } = await import('../src/server/mcp/tools/plm-tools');
+      const tool = plmTools.find(t => t.name === 'plm_prototypes_list')!;
+      expect(tool.actionKind).toBe('read');
+      const mcp = await tool.execute(db, { q: 'EVT-01' }, {} as any, new AbortController().signal);
+      expect(mcp.data).toMatchObject({ items: [totals] });
+      const [first, second, third] = await runs();
+      expect([first, second, third]).toMatchObject([
+        { run_seq: 1, run_fpy: 75 }, { run_seq: 2, run_fpy: 90 }, { run_seq: 3, run_fpy: 96 },
+      ]);
+      expect((await remove(second.id, 1, 2)).status).toBe(404);
+      expect((await write({ ...edit, expected_lock_version: 4, built_qty: 1, passed_qty: 1 },
+        'pilotBatchUpsert')).body.error.code).toBe('PILOT_TOTALS_READ_ONLY');
+      expect((await write({ ...input, expected_lock_version: 4, built_qty: 101 })).status).toBe(400);
+      expect(await runs()).toHaveLength(3);
+      expect((await write({ ...input, id: second.id, expected_lock_version: 4, built_qty: 22, passed_qty: 21 })).status).toBe(200);
+      expect((await list())[0]).toMatchObject({ built_qty: 92, passed_qty: 84, first_pass_yield: 91.3, remaining_qty: 8 });
+      expect((await write({ ...edit, expected_lock_version: 5, summary_notes: '已核对' }, 'pilotBatchUpsert')).body.data)
+        .toMatchObject({ first_pass_yield: 91.3, run_count: 3 });
+      expect((await remove(second.id, 6)).status).toBe(200);
+      expect((await list())[0]).toMatchObject({ run_count: 2, built_qty: 70, passed_qty: 63, first_pass_yield: 90, remaining_qty: 30 });
+      expect(await runs()).toMatchObject([{ run_seq: 1 }, { run_seq: 3 }]);
+      const trend = await runAction(actions, 'pilotYieldTrendGet', { db, user });
+      expect(trend.body.data.byPhase[0]).toMatchObject({ totalBuilt: 70, totalPassed: 63, weightedYield: 90 });
+      expect((await remove(third.id, 7)).status).toBe(200);
+      expect((await remove(first.id, 8)).body.data).toMatchObject({ run_count: 0, built_qty: 0, passed_qty: 0, remaining_qty: 100 });
+      expect((await write({ ...edit, expected_lock_version: 9, built_qty: 12, passed_qty: 9 }, 'pilotBatchUpsert')).body.data)
+        .toMatchObject({ run_count: 0, built_qty: 12, passed_qty: 9, first_pass_yield: 75 });
+      const ledger = await pg.query("SELECT entry FROM test_audit WHERE entry->>'target_identifier'='pilotBatchRunDelete'");
+      expect(ledger.rows).toHaveLength(3);
+      expect(ledger.rows).toContainEqual(expect.objectContaining({ entry: expect.objectContaining({
+        before_json: expect.objectContaining({ run: expect.objectContaining({ id: second.id }) }),
+        after_json: expect.objectContaining({ built_qty: 70, run: null }),
+      }) }));
+      await write({ ...input, expected_lock_version: 10 });
+      expect(await runs()).toHaveLength(1);
+      await pg.exec('DELETE FROM rd_pilot_batches WHERE id=1');
+      expect((await pg.query('SELECT * FROM rd_pilot_batch_runs')).rows).toHaveLength(0);
+    } finally {
+      await pg.close();
+    }
+  });
+});

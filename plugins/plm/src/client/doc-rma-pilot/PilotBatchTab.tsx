@@ -8,6 +8,7 @@ import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { errorText } from '../api/feedback';
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { PilotRuns, type PilotRunApi } from './PilotRuns';
 import { Pencil, Plus, TrendingUp } from 'lucide-react';
 import {
   DOC_RMA_PILOT_WRITE_ROLES,
@@ -57,6 +58,8 @@ export interface PilotBatchTabProps {
   onStatusChange: (val: PilotBatchStatus | 'ALL') => void;
   /** Both save callbacks reject on failure, so the form keeps its input. */
   onCreateBatch: (input: PilotBatchUpsertInput) => Promise<unknown>;
+  runApi: PilotRunApi;
+  onRefreshRuns: () => Promise<void>;
   onUpdateBatch?: (input: PilotBatchUpsertInput) => Promise<PilotBatchRecord>;
 }
 
@@ -96,6 +99,8 @@ export function PilotBatchTab({
   onStatusChange,
   onCreateBatch,
   onUpdateBatch,
+  runApi,
+  onRefreshRuns,
 }: PilotBatchTabProps) {
   const canWrite = useWorkbenchRoleAccess(DOC_RMA_PILOT_WRITE_ROLES);
   useLayoutEffect(() => {
@@ -179,6 +184,10 @@ export function PilotBatchTab({
     patchEdit((current) => ({ ...current, error: parsed.error }));
     if (!parsed.input) return;
     try {
+      if (record.run_count > 0) {
+        delete parsed.input.built_qty;
+        delete parsed.input.passed_qty;
+      }
       const saved = await onUpdateBatch({
         ...parsed.input,
         id: record.id,
@@ -417,6 +426,7 @@ export function PilotBatchTab({
             <PilotBatchForm
               testId="pilot-batch-edit-form"
               autoFocus
+              aggregated={edit.record.run_count > 0}
               draft={edit.draft}
               projects={projects}
               currentProjectName={edit.record.project_name}
@@ -448,6 +458,18 @@ export function PilotBatchTab({
                 ) : null,
               )}
             </dl>
+          )}
+          {!edit && (
+            <PilotRuns
+              key={`${selected.id}-${selected.lock_version}`}
+              batch={selected}
+              api={runApi}
+              canWrite={canWrite}
+              onSaved={(totals) => setOpened((current) =>
+                current?.id === selected.id && current.lock_version < totals.lock_version
+                  ? { ...selected, ...totals } : current)}
+              onRefresh={onRefreshRuns}
+            />
           )}
         </DetailDrawer>
       )}

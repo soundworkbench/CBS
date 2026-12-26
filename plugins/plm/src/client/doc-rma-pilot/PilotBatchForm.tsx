@@ -134,6 +134,7 @@ export interface PilotBatchFormProps {
   error: string | null;
   busy: boolean;
   autoFocus?: boolean;
+  aggregated?: boolean;
   onChange: (draft: PilotBatchDraft) => void;
   onSubmit: () => void;
   onCancel: () => void;
@@ -141,7 +142,7 @@ export interface PilotBatchFormProps {
 
 /** Shared by batch creation and the detail drawer's edit mode. */
 export function PilotBatchForm({
-  testId, draft, projects, currentProjectName, error, busy, autoFocus, onChange, onSubmit, onCancel,
+  testId, draft, projects, currentProjectName, error, busy, autoFocus, aggregated, onChange, onSubmit, onCancel,
 }: PilotBatchFormProps) {
   const set = (patch: Partial<PilotBatchDraft>) => onChange({ ...draft, ...patch });
   const previewYield = calculateFirstPassYield(toNumber(draft.passedQty), toNumber(draft.builtQty));
@@ -253,6 +254,7 @@ export function PilotBatchForm({
         <label style={LABEL_STYLE}>实际试制数 *</label>
         <Input
           aria-label="实际试制数"
+          readOnly={aggregated}
           type="number"
           min={0}
           required
@@ -265,6 +267,7 @@ export function PilotBatchForm({
         <label style={LABEL_STYLE}>一次通过数 *</label>
         <Input
           aria-label="一次通过数"
+          readOnly={aggregated}
           type="number"
           min={0}
           required
@@ -282,6 +285,11 @@ export function PilotBatchForm({
           {previewYield.toFixed(1)}%
         </div>
       </div>
+      {aggregated && (
+        <div style={{ gridColumn: '1 / -1', fontSize: 12, color: TEXT_MUTED }}>
+          已启用分批投产记录，由各次投产自动汇总
+        </div>
+      )}
       <div>
         <label style={LABEL_STYLE}>硬件版本 (Rev)</label>
         <Input

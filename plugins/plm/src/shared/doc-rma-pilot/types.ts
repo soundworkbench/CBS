@@ -366,7 +366,36 @@ export interface RmaLinkEcrInput {
   expected_lock_version: number;
 }
 
+export interface PilotRunValues {
+  run_date: string;
+  built_qty: number;
+  passed_qty: number;
+  notes: string;
+}
+
+export interface PilotRunRecord extends PilotRunValues {
+  id: number;
+  pilot_batch_id: number;
+  run_seq: number;
+  run_fpy: number;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PilotRunDeleteInput {
+  id: number;
+  pilot_batch_id: number;
+  expected_lock_version: number;
+}
+
+export interface PilotRunUpsertInput extends PilotRunValues, Omit<PilotRunDeleteInput, 'id'> {
+  id?: number;
+}
+
 export interface PilotBatchRecord {
+  run_count: number;
+  remaining_qty: number;
   id: number;
   batch_code: string;
   project_id: number | null;
@@ -390,6 +419,10 @@ export interface PilotBatchRecord {
   created_at: string;
   updated_at: string;
 }
+
+export type PilotRunResult = Pick<PilotBatchRecord,
+  'run_count' | 'remaining_qty' | 'built_qty' | 'passed_qty' | 'first_pass_yield' | 'lock_version'
+> & { run_id: number };
 
 export interface PilotBatchListFilter {
   q?: string;
@@ -422,8 +455,8 @@ export interface PilotBatchUpsertInput {
   product_sap_code: string;
   phase: PilotPhase;
   planned_qty: number;
-  built_qty: number;
-  passed_qty: number;
+  built_qty?: number;
+  passed_qty?: number;
   hw_rev?: string;
   fw_version?: string;
   image_version?: string;

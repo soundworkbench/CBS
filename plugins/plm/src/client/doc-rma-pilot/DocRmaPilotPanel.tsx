@@ -514,6 +514,11 @@ export function DocRmaPilotPanel({
           onStatusChange={setPilotStatusFilter}
           onCreateBatch={handleSavePilot}
           onUpdateBatch={handleSavePilot}
+          runApi={api}
+          onRefreshRuns={() => {
+            invalidateSwr('doc-rma-pilot:pilot');
+            return loadPilot(true);
+          }}
         />
       )}
     </section>
