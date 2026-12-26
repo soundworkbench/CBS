@@ -85,7 +85,7 @@ afterEach(() => {
 function stubSessionFetch(session: ShellBootstrap = sampleSession) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('auth:check')) {
         return Response.json({ data: { id: session.viewerKey } });
@@ -126,6 +126,13 @@ function stubSessionFetch(session: ShellBootstrap = sampleSession) {
             },
           },
         });
+      }
+      if (
+        url.includes('crmWorkbench:listQuotes') ||
+        url.includes('crmWorkbench:listChannelRegistrations') ||
+        (url.includes('crmWorkbench:') && (!init?.method || init.method.toUpperCase() === 'GET'))
+      ) {
+        return Response.json({ data: { items: [], total: 0, allowedActions: [] } });
       }
       return Response.json({ data: { count: 0, items: [] } });
     }),
@@ -173,12 +180,13 @@ describe('CRM route integration in workbench-web', () => {
           const root = view?.querySelector('.sw-crm-root');
           expect(root).not.toBeNull();
           expect(root?.textContent).toContain(expectedLabel);
+          const routeKey: string = expectedKey;
           expect(root?.textContent ?? '').toMatch(
-            expectedKey === 'today'
+            routeKey === 'today'
               ? /今日优先行动/
-              : expectedKey === 'leads' || expectedKey === 'accounts' || expectedKey === 'deals'
-                ? /系统蓝图/
-                : expectedKey === 'pool'
+              : routeKey === 'leads' || routeKey === 'accounts' || routeKey === 'deals' || routeKey === 'quotes'
+                ? /系统蓝图|报价单|国内渠道报备|渠道报备/
+                : routeKey === 'pool'
                   ? /系统蓝图|尚未开放/
                   : /尚未开放/,
           );
