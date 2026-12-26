@@ -248,7 +248,7 @@ export function registerReadAccess(plugin: Plugin) {
       if (ctx.state?.currentUser?.id && needsAccount) {
         const allowed = isQmsBridgeAction
           ? await hasQmsBridgeAccount(ctx, plugin.db)
-          : await hasRdAccount(ctx, plugin.db) ||
+          : await hasRdAccount(ctx, plugin.db, isWorkbench ? action : undefined) ||
             (isWorkbench && (action === 'meegleWritebackStatus' || complaintSyncActions.includes(action))
               && await hasMeegleSyncAccount(ctx, plugin.db));
         if (!allowed) return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');

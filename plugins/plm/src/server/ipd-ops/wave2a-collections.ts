@@ -522,6 +522,8 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
 
   ...complaintDdl,
   // Additive nullable columns on rd_ipd_issues
+  `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "pilot_batch_id" BIGINT NULL`,
+  `DO $$ BEGIN IF to_regclass('rd_ipd_issues') IS NOT NULL THEN CREATE INDEX IF NOT EXISTS "idx_rd_ipd_issues_pilot_batch_id" ON "rd_ipd_issues" ("pilot_batch_id") WHERE "pilot_batch_id" IS NOT NULL; END IF; END $$`,
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "source_system" VARCHAR(32) NOT NULL DEFAULT 'native'`,
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "external_work_item_id" VARCHAR(128)`,
   `ALTER TABLE IF EXISTS "rd_ipd_issues" ADD COLUMN IF NOT EXISTS "external_item_type" VARCHAR(32)`,

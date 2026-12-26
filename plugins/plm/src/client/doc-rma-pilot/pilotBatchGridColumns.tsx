@@ -165,12 +165,12 @@ export function buildPilotBatchColumns(
     width: 156,
     minWidth: 132,
     filter: true,
-    filterValueGetter: (row) => `${PILOT_BATCH_STATUS_LABELS[row.status]} ${row.owner_name}`,
+    filterValueGetter: (row) => `${row.voided_at ? '已作废' : PILOT_BATCH_STATUS_LABELS[row.status]} ${row.owner_name}`,
     render: (row) => (
       <div style={{ lineHeight: 1.35 }}>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <StatusDot color={PILOT_STATUS_DOT_COLOR[row.status]} />
-          <span>{PILOT_BATCH_STATUS_LABELS[row.status]}</span>
+          {!row.voided_at && <StatusDot color={PILOT_STATUS_DOT_COLOR[row.status]} />}
+          <span>{row.voided_at ? '已作废' : PILOT_BATCH_STATUS_LABELS[row.status]}</span>
         </div>
         <div style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 2 }}>{row.owner_name}</div>
       </div>

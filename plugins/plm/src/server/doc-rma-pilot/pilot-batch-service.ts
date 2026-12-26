@@ -1,9 +1,11 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
+import { assertPilotActive, checkBatchChanges, loadPilotAccess } from './pilot-access';
+import { boundProjectCodes } from './pilot-project';
 import { countPilotRuns } from './pilot-run-service';
 import {
   calculateFirstPassYield,
-  PILOT_BATCH_STATUSES,
+  PILOT_BATCH_FIELDS, PILOT_CREATE_DEFAULTS, PILOT_BATCH_STATUSES,
   PILOT_PHASE_ORDER,
   PILOT_PHASES,
   PRODUCT_SAP_CODE_REGEX,
@@ -20,7 +22,6 @@ import {
 } from '../../shared/doc-rma-pilot/index';
 import {
   assertCasAffectedOne,
-  assertDocRmaWriteAuthorized,
   assertRecordStringsPiiFree,
   buildLockTxOpts,
   buildTxOpts,
@@ -44,7 +45,7 @@ const PilotBatchUpsertSchema = z.object({
   project_id: z.union([z.coerce.number().int().positive(), z.null()]).optional(),
   product_sap_code: z.string().trim().min(2, '请填写产品 SAP 料号').max(80),
   phase: z.enum(PILOT_PHASES),
-  planned_qty: quantity,
+  planned_qty: quantity.optional(),
   built_qty: quantity.optional(),
   passed_qty: quantity.optional(),
   hw_rev: z.string().trim().max(64).optional(),
@@ -85,6 +86,11 @@ export function mapPilotBatchRow(
     batch_code: String(raw.batch_code ?? ''),
     project_id: projectId,
     project_name: projectName,
+    project_work_item_id: raw.project_work_item_id ?? null,
+    voided_at: toIsoString(raw.voided_at) || null,
+    void_reason: String(raw.void_reason ?? ''),
+    voided_by_user_id: raw.voided_by_user_id == null ? null : String(raw.voided_by_user_id),
+    voided_by_name: String(raw.voided_by_name ?? ''),
     product_sap_code: String(raw.product_sap_code ?? ''),
     phase: (raw.phase || 'EVT') as PilotPhase,
     planned_qty: Number(raw.planned_qty ?? 0),
@@ -157,7 +163,7 @@ export async function listPilotBatches(
   const phase = (filter.phase ?? '').trim();
   const status = (filter.status ?? '').trim();
 
-  const rows = all.filter((item) => {
+  const matched = all.filter((item) => {
     if (filter.project_id !== undefined && item.project_id !== filter.project_id) return false;
     if (prodSap && item.product_sap_code.toLowerCase() !== prodSap) return false;
     if (phase && phase !== 'ALL' && item.phase !== phase) return false;
@@ -178,7 +184,11 @@ export async function listPilotBatches(
     return true;
   });
 
-  const counts = await countPilotRuns(db, rows.map((row) => row.id));
+  const active = matched.filter(item => !item.voided_at);
+  const rows = filter.include_voided ? matched : active;
+  const [counts, codes] = await Promise.all([
+    countPilotRuns(db, rows.map(row => row.id)), boundProjectCodes(db, rows),
+  ]);
   let totalPlanned = 0;
   let totalBuilt = 0;
   let totalPassed = 0;
@@ -187,6 +197,8 @@ export async function listPilotBatches(
 
   for (const r of rows) {
     r.run_count = counts.get(r.id) ?? 0;
+    r.project_work_item_id = codes.get(r.project_id ?? 0) ?? null;
+    if (r.voided_at) continue;
     totalPlanned += r.planned_qty;
     totalBuilt += r.built_qty;
     totalPassed += r.passed_qty;
@@ -197,6 +209,7 @@ export async function listPilotBatches(
   return {
     rows,
     total: rows.length,
+    voidedCount: matched.length - active.length,
     summary: {
       totalPlanned,
       totalBuilt,
@@ -210,6 +223,8 @@ export async function listPilotBatches(
 }
 
 const PILOT_WRITE_FIELD_LABELS: Record<string, string> = {
+  project_id: '关联研发项目', phase: '试制阶段', status: '批次状态',
+  planned_qty: '计划试制数', built_qty: '实际试制数', passed_qty: '一次通过数',
   batch_code: '试制批次号',
   product_sap_code: '产品 SAP 料号',
   hw_rev: '硬件版本',
@@ -273,7 +288,10 @@ export async function upsertPilotBatch(
   input: unknown,
   actor: DocRmaPilotActor,
 ): Promise<PilotBatchRecord> {
-  assertDocRmaWriteAuthorized(actor, '维护样机试制批次');
+  const access = await loadPilotAccess(db, actor);
+  if (!Object.values(PILOT_BATCH_FIELDS).some(field => access[field])) {
+    throw new DocRmaPilotError('FORBIDDEN', 403, '当前角色无权编辑试制批次');
+  }
 
   const parsed = PilotBatchUpsertSchema.safeParse(input);
   if (!parsed.success) {
@@ -282,11 +300,8 @@ export async function upsertPilotBatch(
     });
   }
   const data = parsed.data;
-  const quantities = (built = data.built_qty, passed = data.passed_qty) => {
-    if (built === undefined || passed === undefined) {
-      throw new DocRmaPilotError('INVALID_PILOT_QUANTITIES', 400, '请填写实际试制数和一次通过数');
-    }
-    const error = validatePilotQuantities(data.planned_qty, built, passed);
+  const quantities = (built: number, passed: number) => {
+    const error = validatePilotQuantities(sharedWritePayload.planned_qty, built, passed);
     if (error) throw new DocRmaPilotError('INVALID_PILOT_QUANTITIES', 400, error);
     return { built_qty: built, passed_qty: passed, first_pass_yield: calculateFirstPassYield(passed, built) };
   };
@@ -306,7 +321,7 @@ export async function upsertPilotBatch(
     project_id: data.project_id ?? null,
     product_sap_code: cleanSapCode,
     phase: data.phase,
-    planned_qty: data.planned_qty,
+    planned_qty: data.planned_qty ?? PILOT_CREATE_DEFAULTS.planned_qty,
     hw_rev: cleanHwRev,
     fw_version: cleanFwVersion,
     image_version: cleanImageVersion,
@@ -329,12 +344,24 @@ export async function upsertPilotBatch(
 
   return runInTransaction(db, async (tx) => {
     const projectNameById = new Map<number, string>();
+    let project_work_item_id: string | null = null;
     const rememberProject = (projRow: unknown, projectId: number) => {
       const plain = toPlain(projRow);
+      project_work_item_id = String(plain.work_item_id ?? '').trim() || null;
       const label = String(plain.name ?? '').trim() || String(plain.work_item_id ?? '').trim();
       if (label) projectNameById.set(projectId, label);
     };
-    if (data.project_id !== null && data.project_id !== undefined) {
+    const existingRow = data.id === undefined ? null :
+      await model.findOne({ where: { id: data.id }, ...buildLockTxOpts(tx) });
+    if (data.id !== undefined && !existingRow) {
+      throw new DocRmaPilotError('PILOT_BATCH_NOT_FOUND', 404, `未找到试制批次 #${data.id}`);
+    }
+    const existing = toPlain(existingRow);
+    assertPilotActive(existing);
+    const before = existingRow ? mapPilotBatchRow(existing) : undefined;
+    if (before && data.planned_qty === undefined) sharedWritePayload.planned_qty = before.planned_qty;
+    if (data.project_id != null && data.project_id !== before?.project_id) {
+      checkBatchChanges(access, { project_id: data.project_id }, PILOT_WRITE_FIELD_LABELS, before);
       const projCol = db.getCollection('rd_projects');
       if (!projCol?.model) {
         throw new DocRmaPilotError('PROJECTS_COLLECTION_MISSING', 500, 'rd_projects 项目表尚未注册，拒绝绑定试制项目');
@@ -346,7 +373,8 @@ export async function upsertPilotBatch(
       rememberProject(projRow, data.project_id);
     }
     if (data.id === undefined) {
-      const totals = quantities();
+      const totals = quantities(data.built_qty ?? 0, data.passed_qty ?? 0);
+      checkBatchChanges(access, { ...sharedWritePayload, ...totals }, PILOT_WRITE_FIELD_LABELS);
       const dup = await model.findOne({
         where: { batch_code: cleanBatchCode },
         ...buildLockTxOpts(tx),
@@ -366,14 +394,9 @@ export async function upsertPilotBatch(
       };
       assertRecordStringsPiiFree(createPayload, PILOT_WRITE_FIELD_LABELS);
       const created = await model.create(createPayload, buildTxOpts(tx));
-      return mapPilotBatchRow(toPlain(created), projectNameById);
+      return mapPilotBatchRow({ ...toPlain(created), project_work_item_id }, projectNameById);
     }
 
-    const existingRow = await model.findOne({ where: { id: data.id }, ...buildLockTxOpts(tx) });
-    if (!existingRow) {
-      throw new DocRmaPilotError('PILOT_BATCH_NOT_FOUND', 404, `未找到试制批次 #${data.id}`);
-    }
-    const existing = toPlain(existingRow);
     const currentLock = Number(existing.lock_version ?? 1);
     if (data.expected_lock_version === undefined || data.expected_lock_version !== currentLock) {
       throw new DocRmaPilotError(
@@ -386,7 +409,8 @@ export async function upsertPilotBatch(
 
     const runCount = (await countPilotRuns(db, [data.id], tx)).get(data.id) ?? 0;
     if (runCount) {
-      if (data.built_qty !== undefined || data.passed_qty !== undefined) {
+      if ((data.built_qty !== undefined && data.built_qty !== before?.built_qty)
+          || (data.passed_qty !== undefined && data.passed_qty !== before?.passed_qty)) {
         throw new DocRmaPilotError('PILOT_TOTALS_READ_ONLY', 409, '已启用分批投产记录，由各次投产自动汇总');
       }
       // A smaller plan must still accommodate the actual output. Preserve the stored one-decimal FPY.
@@ -394,6 +418,7 @@ export async function upsertPilotBatch(
     }
 
     if (cleanBatchCode !== existing.batch_code) {
+      checkBatchChanges(access, { batch_code: cleanBatchCode }, PILOT_WRITE_FIELD_LABELS, before);
       const dup = await model.findOne({ where: { batch_code: cleanBatchCode }, ...buildLockTxOpts(tx) });
       if (dup && Number(toPlain(dup).id) !== data.id) {
         throw new DocRmaPilotError('DUPLICATE_PILOT_BATCH_CODE', 409, `试制批次号已存在：${cleanBatchCode}`);
@@ -403,7 +428,7 @@ export async function upsertPilotBatch(
     const updatePayload: Record<string, unknown> = {
       batch_code: cleanBatchCode,
       ...sharedWritePayload,
-      ...(runCount ? {} : quantities()),
+      ...(runCount ? {} : quantities(data.built_qty ?? Number(existing.built_qty), data.passed_qty ?? Number(existing.passed_qty))),
       lock_version: currentLock + 1,
       updated_at: nowIso,
     };
@@ -411,6 +436,7 @@ export async function upsertPilotBatch(
     for (const key of OPTIONAL_WRITE_FIELDS) {
       if (data[key] === undefined) delete updatePayload[key];
     }
+    checkBatchChanges(access, updatePayload, PILOT_WRITE_FIELD_LABELS, before);
     assertRecordStringsPiiFree(updatePayload, PILOT_WRITE_FIELD_LABELS);
     const updateRes = await model.update(updatePayload, {
       where: { id: data.id, lock_version: currentLock },
@@ -425,13 +451,11 @@ export async function upsertPilotBatch(
         ? Number(refreshedPlain.project_id)
         : null;
     if (finalProjectId !== null && !projectNameById.has(finalProjectId)) {
-      const projCol = db.getCollection('rd_projects');
-      if (projCol?.model) {
-        const projRow = await projCol.model.findOne({ where: { id: finalProjectId }, ...buildTxOpts(tx) });
-        if (projRow) rememberProject(projRow, finalProjectId);
-      }
+      project_work_item_id = (await boundProjectCodes(db, [refreshedPlain], tx)).get(finalProjectId) ?? null;
+      const visible = await db.getCollection('rd_projects')?.model.findAll({ where: { id: [finalProjectId] }, ...buildTxOpts(tx) });
+      if (visible?.length) rememberProject(visible[0], finalProjectId);
     }
-    const updated = mapPilotBatchRow({ ...refreshedPlain, run_count: runCount }, projectNameById);
+    const updated = mapPilotBatchRow({ ...refreshedPlain, project_work_item_id, run_count: runCount }, projectNameById);
     await auditPilotBatchUpdate(db, tx, actor, mapPilotBatchRow(existing), updated, nowIso);
     return updated;
   });
@@ -449,6 +473,7 @@ export async function getPilotYieldTrend(
 
   const matched = all
     .filter((b) => {
+      if (b.voided_at) return false;
       if (filter.project_id !== undefined && b.project_id !== filter.project_id) return false;
       if (prodSap && b.product_sap_code.toLowerCase() !== prodSap) return false;
       return true;

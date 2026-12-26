@@ -1,3 +1,4 @@
+import type { PilotField } from './field-policy';
 // ==================== Controlled Doc Templates, RMA Quality Loop & Pilot Batches ====================
 
 export const DOC_CATEGORIES = [
@@ -393,7 +394,27 @@ export interface PilotRunUpsertInput extends PilotRunValues, Omit<PilotRunDelete
   id?: number;
 }
 
+export const PILOT_BATCH_FIELDS = {
+  batch_code: 'create_and_base', project_id: 'create_and_base', product_sap_code: 'create_and_base',
+  phase: 'create_and_base', owner_name: 'create_and_base',
+  production_order_code: 'production_order_and_status', status: 'production_order_and_status',
+  planned_qty: 'planned_qty', built_qty: 'built_qty', passed_qty: 'passed_qty_and_notes',
+  summary_notes: 'passed_qty_and_notes', fw_version: 'sw_versions', image_version: 'sw_versions',
+  hw_rev: 'hw_version', mech_rev: 'mech_version',
+} as const satisfies Record<string, PilotField>;
+
+// Match the database defaults for fields not assigned to the batch creator.
+export const PILOT_CREATE_DEFAULTS = {
+  planned_qty: 10, built_qty: 0, passed_qty: 0, status: 'planned', production_order_code: '',
+  hw_rev: '', fw_version: '', image_version: '', mech_rev: '', summary_notes: '',
+} as const;
+
 export interface PilotBatchRecord {
+  project_work_item_id?: string | null;
+  voided_at?: string | null;
+  void_reason?: string;
+  voided_by_user_id?: string | null;
+  voided_by_name?: string;
   run_count: number;
   remaining_qty: number;
   id: number;
@@ -425,6 +446,7 @@ export type PilotRunResult = Pick<PilotBatchRecord,
 > & { run_id: number };
 
 export interface PilotBatchListFilter {
+  include_voided?: boolean;
   q?: string;
   project_id?: number;
   product_sap_code?: string;
@@ -442,6 +464,7 @@ export interface PilotBatchSummary {
 }
 
 export interface PilotBatchListResponse {
+  voidedCount: number;
   rows: PilotBatchRecord[];
   total: number;
   summary: PilotBatchSummary;

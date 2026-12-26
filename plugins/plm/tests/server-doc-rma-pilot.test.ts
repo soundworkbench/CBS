@@ -1,4 +1,9 @@
 import fs from 'node:fs';
+import { forProjectViewer } from '../src/server/project-scope';
+import { hasRdAccount } from '../src/server/plm/signoff-access';
+import { DEFAULT_PILOT_FIELD_POLICY } from '../src/shared/doc-rma-pilot/field-policy';
+import { IPD_OPS_WAVE2A_DDL_STATEMENTS } from '../src/server/ipd-ops/wave2a-collections';
+import { WRITE_INVALIDATION_NAMESPACES } from '../src/server/read-cache';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -626,7 +631,7 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
 
   it('validates pilot batch quantities (passed > built / built > 2x planned), computes FPY, and builds yield trend', async () => {
     const { db } = createMockDb({
-      userRoles: [{ userId: 7, roleName: 'rd_member' }],
+      userRoles: [{ userId: 7, roleName: 'rd_builder' }],
       projects: [{ id: 101, work_item_id: 'PRJ-LAB1500', name: 'LAB1500 研发项目' }],
     });
     const actions = createDocRmaPilotActions({ db });
@@ -755,7 +760,7 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
     async function setup() {
       const { db, tables } = createMockDb({
         userRoles: [
-          { userId: 7, roleName: 'rd_member' },
+          { userId: 7, roleName: 'rd_builder' },
           { userId: 8, roleName: 'rd_viewer' },
           { userId: 9, roleName: 'mcp_readonly' },
         ],
@@ -862,7 +867,7 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
 
     it('persists image_version, mech_rev, production_order_code, supports MO search, returns project options & project_name, and enforces Zero-PII', async () => {
       const { db, tables } = createMockDb({
-        userRoles: [{ userId: 7, roleName: 'rd_member' }],
+        userRoles: [{ userId: 7, roleName: 'rd_builder' }],
         projects: [
           { id: 101, work_item_id: 'PRJ-LAB1500', name: 'LAB1500 研发项目', status: 'open' },
           { id: 102, work_item_id: 'PRJ-DEL', name: '已删项目', status: 'archived', deleted_at: '2026-12-01T00:00:00.000Z' },
@@ -1164,7 +1169,7 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
     // P2-1: pilotBatchUpsert with non-existent project_id -> 404 PROJECT_NOT_FOUND
     const missingProj = await runAction(actions, 'pilotBatchUpsert', {
       db,
-      user: { id: 5, nickname: '试产负责人' },
+      user: { id: 1, nickname: '试产负责人' },
       body: {
         batch_code: 'EVT-NOPROJ-01',
         project_id: 99999,
@@ -1238,6 +1243,103 @@ describe('Server Schema, RBAC, Doc Numbering, RMA & Pilot Batches', () => {
   });
 });
 
+describe('pilot field access, voiding and issue linkage', () => {
+  const seed = { batch_code: 'EVT-DEMO', phase: 'EVT', product_sap_code: 'DEMO', project_id: 42 };
+  function setup() {
+    const roles = ['rd_pm', 'rd_pmc', 'rd_production_mgr', 'hw_engineer', 'me_engineer', 'quality_engineer',
+      'rd_eng_supervisor', 'rd_member', 'admin'];
+    const { db, tables } = createMockDb({
+      userRoles: roles.map((roleName, i) => ({ userId: i + 1, roleName })),
+      projects: [{ id: 42, work_item_id: 'PRJ-42', name: '样机项目' }],
+    });
+    db.collection({ name: 'rd_access_audit_logs' });
+    const call = (role: string, name: string, body = {}, query = {}, source = db) =>
+      runAction(createDocRmaPilotActions(source), name, { db: source, user: { id: roles.indexOf(role) + 1 }, body, query });
+    return { db, tables, call };
+  }
+
+  it('uses the current policy and compares only changed fields, including on creation', async () => {
+    const { db, call } = setup();
+    const save = (role: string, body: object) => call(role, 'pilotBatchUpsert', body);
+    expect((await save('rd_member', seed)).status).toBe(403);
+    expect((await save('rd_pm', { ...seed, planned_qty: 18 })).status).toBe(403);
+    const created = (await save('rd_pm', seed)).body.data;
+    expect(created).toMatchObject({ planned_qty: 10, built_qty: 0, project_work_item_id: 'PRJ-42' });
+    const base = { ...seed, id: created.id, expected_lock_version: 1, planned_qty: 10, production_order_code: 'MO-1' };
+    const denied = await save('hw_engineer', base);
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.message).toContain('生产订单编码（由PMC维护）');
+    expect((await save('rd_pmc', base)).status).toBe(200);
+    expect((await save('hw_engineer', { ...base, expected_lock_version: 2, hw_rev: 'A1' })).status).toBe(200);
+    expect((await save('me_engineer', { ...base, expected_lock_version: 3, mech_rev: 'B2' })).status).toBe(200);
+    expect((await save('quality_engineer', { ...base, expected_lock_version: 4, fw_version: 'v3' })).status).toBe(200);
+    const query = db.sequelize.query;
+    db.sequelize.query = async (sql: string) => sql.includes('wb_platform_configs')
+      ? [[{ payload: { ...DEFAULT_PILOT_FIELD_POLICY, planned_qty: [] } }]] : query(sql);
+    expect((await save('rd_production_mgr', { ...base, expected_lock_version: 5, planned_qty: 15 })).status).toBe(403);
+    expect((await save('rd_production_mgr', { ...base, expected_lock_version: 5, built_qty: 6 })).body.data)
+      .toMatchObject({ built_qty: 6, hw_rev: 'A1', mech_rev: 'B2', fw_version: 'v3' });
+    for (const id of [2, 3, 7]) {
+      const ctx = { state: { currentUser: { id } } } as any;
+      expect(await hasRdAccount(ctx, db, 'pilotBatchList')).toBe(true);
+      expect(await hasRdAccount(ctx, db, 'docTemplateList')).toBe(false);
+    }
+  });
+
+  it('keeps voided rows for history, rejects subsequent writes and excludes them from all aggregates', async () => {
+    const { tables, call } = setup();
+    const batch = { ...seed, planned_qty: 20, built_qty: 18, passed_qty: 15, status: 'passed' };
+    const { id } = (await call('admin', 'pilotBatchUpsert', batch)).body.data;
+    await call('rd_pm', 'pilotBatchUpsert', { ...seed, batch_code: 'EVT-NEXT' });
+    const body = { id, expected_lock_version: 1, void_reason: '更换工艺方案' };
+    const cancel = (patch = {}) => call('rd_eng_supervisor', 'pilotBatchVoid', { ...body, ...patch });
+    expect((await call('rd_pmc', 'pilotBatchVoid', body)).status).toBe(403);
+    expect((await cancel({ void_reason: ' ' })).status).toBe(400);
+    expect((await cancel({ void_reason: 'demo@example.com' })).status).toBe(400);
+    expect((await cancel({ expected_lock_version: 3 })).status).toBe(409);
+    expect((await cancel()).body.data).toMatchObject({ lock_version: 2, voided_by_user_id: '7', void_reason: body.void_reason });
+    expect((await cancel({ expected_lock_version: 2 })).status).toBe(409);
+    expect(tables.get('rd_access_audit_logs')).toMatchObject([{ target_identifier: 'pilotBatchVoid', after_json: { id } }]);
+    expect(tables.get('rd_pilot_batches')).toHaveLength(2);
+    const list = async (query = {}) => (await call('rd_pmc', 'pilotBatchList', {}, query)).body.data;
+    expect(await list()).toMatchObject({ total: 1, voidedCount: 1 });
+    expect(await list({ include_voided: 'true' })).toMatchObject({
+      total: 2, voidedCount: 1, summary: { totalPlanned: 10, totalBuilt: 0, totalPassed: 0, avgFirstPassYield: 0, passedBatchCount: 0 },
+    });
+    expect((await call('rd_pmc', 'pilotYieldTrendGet')).body.data.points).toMatchObject([{ batch_code: 'EVT-NEXT' }]);
+    expect((await call('admin', 'pilotBatchUpsert', { ...batch, id, expected_lock_version: 2 })).status).toBe(409);
+    const run = { id: 1, pilot_batch_id: id, expected_lock_version: 2 };
+    expect((await call('rd_pmc', 'pilotBatchRunDelete', run)).status).toBe(409);
+    expect((await call('rd_pmc', 'pilotBatchRunUpsert', { ...run, run_date: '2026-12-01', built_qty: 2, passed_qty: 2 })).status).toBe(409);
+    expect((await call('rd_pmc', 'pilotBatchIssueCreate', { pilot_batch_id: id, title: '复测' })).status).toBe(409);
+  });
+
+  it('binds issues to scoped batches without granting the creator access to the parent project', async () => {
+    const { db, tables, call } = setup();
+    const { id } = (await call('rd_pm', 'pilotBatchUpsert', seed)).body.data;
+    const reader = () => forProjectViewer(db, { userId: '2', roles: ['rd_pmc'] });
+    const linked = { pilot_batch_id: id, title: '测试异常' };
+    const create = (input: object) => call('rd_pmc', 'pilotBatchIssueCreate', input, {}, reader());
+    expect((await call('rd_member', 'pilotBatchIssueCreate', linked)).status).toBe(403);
+    expect((await create({ ...linked, projectId: 'OTHER' })).status).toBe(400);
+    const saved = await create(linked);
+    expect(saved.status).toBe(201);
+    expect(saved.body.data).toMatchObject({ pilotBatchId: id, productCode: 'DEMO', projectId: 'PRJ-42',
+      sourceType: 'hardware_dvt', stageName: 'EVT', status: 'open' });
+    expect(tables.get('rd_ipd_issues')).toMatchObject([{ pilot_batch_id: id, source_system: 'native' }]);
+    const other = (await call('rd_pm', 'pilotBatchUpsert', { ...seed, project_id: null, batch_code: 'DVT-NEXT' })).body.data;
+    expect((await create({ ...linked, pilot_batch_id: other.id })).body.data.projectId).toBe('PILOT-BATCH');
+    await db.getCollection('rd_ipd_issues').model.create({ project_id: 'PRJ-42', title: '独立项目问题' });
+    const listed = await call('rd_pmc', 'pilotBatchIssuesList', {}, { pilot_batch_id: String(id) }, reader());
+    expect(listed.body.data.rows).toMatchObject([{ pilotBatchId: id, title: '测试异常' }]);
+    expect((await reader().getCollection('rd_ipd_issues')!.model.findAll()).length).toBe(2);
+    expect(await reader().getCollection('rd_projects')!.model.findAll()).toHaveLength(0);
+    expect((await call('rd_pmc', 'pilotBatchList', {}, {}, reader())).body.data.rows)
+      .toContainEqual(expect.objectContaining({ id, project_work_item_id: 'PRJ-42' }));
+    expect(WRITE_INVALIDATION_NAMESPACES.pilotBatchIssueCreate).toEqual(expect.arrayContaining(['ipd', 'plm']));
+  });
+});
+
 describe('pilot batch runs', () => {
   it('enforces the existing write gate before validation for both run mutations', async () => {
     const { db } = createMockDb({ userRoles: [{ userId: 8, roleName: 'rd_viewer' }] });
@@ -1252,7 +1354,8 @@ describe('pilot batch runs', () => {
     const { PGlite } = await import('@electric-sql/pglite');
     const pg = new PGlite();
     const { db } = createMockDb({ userRoles: [
-      { userId: 7, roleName: 'rd_member' }, { userId: 8, roleName: 'rd_viewer' },
+      { userId: 7, roleName: 'rd_builder' }, { userId: 8, roleName: 'rd_viewer' },
+      { userId: 9, roleName: 'quality_engineer' },
     ] });
     const user = { id: 7, nickname: '试产负责人' };
     db.sequelize.transaction = (fn: (tx: import('@electric-sql/pglite').Transaction) => Promise<unknown>) =>
@@ -1288,6 +1391,11 @@ describe('pilot batch runs', () => {
     try {
       await ensureDocRmaPilotTables(db);
       await ensureDocRmaPilotTables(db);
+      await pg.exec('CREATE TABLE rd_ipd_issues (id BIGSERIAL PRIMARY KEY)');
+      const statements = IPD_OPS_WAVE2A_DDL_STATEMENTS.filter(sql => sql.includes('pilot_batch_id'));
+      for (const sql of [...statements, ...statements]) await pg.exec(sql);
+      const indexes = await pg.query("SELECT indexname FROM pg_indexes WHERE indexname IN ('idx_rd_pilot_voided_at','idx_rd_ipd_issues_pilot_batch_id')");
+      expect(indexes.rows).toHaveLength(2);
       await pg.exec(`CREATE TABLE test_audit (entry jsonb);
         INSERT INTO rd_pilot_batches(batch_code, product_sap_code, planned_qty, built_qty, passed_qty)
         VALUES ('EVT-01','DEMO',100,10,8), ('EVT-02','DEMO',100,0,0)`);
@@ -1337,6 +1445,14 @@ describe('pilot batch runs', () => {
       }) }));
       await write({ ...input, expected_lock_version: 10 });
       expect(await runs()).toHaveLength(1);
+      const [last] = await runs();
+      const qa = (patch: object, action = 'pilotBatchRunUpsert') =>
+        runAction(actions, action, { db, user: { id: 9 }, body: patch });
+      const target = { id: last.id, pilot_batch_id: 1, expected_lock_version: 11 };
+      expect((await qa(target, 'pilotBatchRunDelete')).status).toBe(403);
+      expect((await qa({ ...input, ...target, built_qty: 25 })).status).toBe(403);
+      expect((await qa({ ...input, ...target, passed_qty: 19, notes: '复测' })).status).toBe(200);
+      expect(await runs()).toMatchObject([{ built_qty: 20, passed_qty: 19, notes: '复测' }]);
       await pg.exec('DELETE FROM rd_pilot_batches WHERE id=1');
       expect((await pg.query('SELECT * FROM rd_pilot_batch_runs')).rows).toHaveLength(0);
     } finally {

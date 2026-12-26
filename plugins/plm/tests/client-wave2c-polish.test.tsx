@@ -140,7 +140,9 @@ const filters = { loading: false, busy: false, searchQ: '', onSearchChange: vi.f
 it('hides empty pilot baselines, opens notes on row click and restores populated columns', async () => {
   const props: PilotBatchTabProps = {
     ...filters, trend: null, phaseFilter: 'ALL', onPhaseChange: vi.fn(), onCreateBatch: vi.fn(),
-    runApi: { listPilotRuns: vi.fn().mockResolvedValue({ rows: [] }), upsertPilotRun: vi.fn(), deletePilotRun: vi.fn() },
+    includeVoided: false, voidedCount: 0, onIncludeVoided: vi.fn(),
+    runApi: { getPilotFieldPolicy: vi.fn().mockResolvedValue({ effective: null }), voidPilotBatch: vi.fn(),
+      listPilotIssues: vi.fn().mockResolvedValue({ rows: [] }), createPilotIssue: vi.fn(), listPilotRuns: vi.fn().mockResolvedValue({ rows: [] }), upsertPilotRun: vi.fn(), deletePilotRun: vi.fn() },
     onRefreshRuns: vi.fn(),
     summary: { totalPlanned: 5, totalBuilt: 5, totalPassed: 4, avgFirstPassYield: 80, passedBatchCount: 0, holdBatchCount: 0 },
     rows: [{ ...audit, batch_code: 'EVT-1', product_sap_code: 'LAB-1', project_id: 2, project_name: null, phase: 'EVT',

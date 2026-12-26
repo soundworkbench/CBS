@@ -1,3 +1,4 @@
+import { hasPilotPosition } from '../shared/doc-rma-pilot/field-policy';
 import { plmConstraints } from './rbac-policy';
 import { COMPLAINT_ALL_VIEW_ROLES, WORKBENCH_WRITE_ALLOWED_ROLES } from '../shared/access-control/roles';
 import type { Database } from '@nocobase/database';
@@ -38,7 +39,7 @@ const scopeFields = new Map<string, string[]>([
   ['rd_test_plan_rounds', ['plan_id']],
   ['rd_test_cases', ['project_id', 'deleted_at']],
   ['rd_feishu_approval_cards', ['target_id', 'target_type']],
-  ['rd_ipd_issues', ['source_type', 'owner_user_id', 'owner_name', 'owner_department_name', 'collaborators']],
+  ['rd_ipd_issues', ['pilot_batch_id', 'source_type', 'owner_user_id', 'owner_name', 'owner_department_name', 'collaborators']],
   ['rd_ipd_tasks', ['deleted_at', 'assignee_user_id', 'assignee_name', 'assignee_department_name']],
   ['rd_workflow_nodes', ['archived']],
 ]);
@@ -145,7 +146,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
       'created_by_user_id', 'owner', 'pm', ...identities]),
     rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'deleted_at', 'owner_role', ...identities]),
     rows('rd_ipd_risks', ['project_id', 'deleted_at', 'owner_department_name', ...identities]),
-    rows('rd_ipd_issues', ['project_id', 'deleted_at', 'source_type', 'owner_department_name', ...identities]),
+    rows('rd_ipd_issues', ['pilot_batch_id', 'project_id', 'deleted_at', 'source_type', 'owner_department_name', ...identities]),
     rows('rd_plm_quality_issues', ['project_work_item_id', ...identities]),
     rows('rd_test_plans', ['id', 'project_id', 'plan_code', 'owner_role', ...identities]),
     rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
@@ -158,7 +159,8 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   }
   for (const plan of tests) plans.set(str(plan.id), str(plan.project_id));
   for (const row of [...risks, ...issues, ...nodes.filter(node => !node.archived), ...defects, ...tests]) {
-    if (row.deleted_at || complaint(row)) continue;
+    // A pilot issue's creator may collaborate across projects without joining the project.
+    if (row.deleted_at || complaint(row) || row.pilot_batch_id != null) continue;
     // Template-generated nodes copy the role label into owner_name before assignment.
     const assigned = row.owner_role && row.owner_name === row.owner_role ? { ...row, owner_name: '' } : row;
     if (participates(assigned, viewer) || (!row.owner_name && participates(row.legacy_identity ?? row.raw_json ?? {}, viewer))
@@ -298,6 +300,8 @@ export class ProjectScope {
 
   async allows(table: string, row: Row, transaction?: object): Promise<boolean> {
     if (table === 'rd_workflow_nodes' && row.archived === true) return false;
+    if ((table === 'rd_pilot_batches' || (table === 'rd_ipd_issues' && row.pilot_batch_id != null))
+        && this.viewer.userId && hasPilotPosition(this.viewer.roles)) return true;
     const key = projectKeys.get(table);
     if (transaction && key && this.txCreatedProjectCodes.get(transaction)?.has(str(row[key]))) return true;
     const { codes, internal, plans, displayName } = await this.visible();

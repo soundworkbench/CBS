@@ -1,9 +1,14 @@
+import { PILOT_ACTION_NAMES } from './pilot-action-names';
 import { changePilotRun, listPilotRuns } from './pilot-run-service';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import { resolvePilotFieldPermissions } from '../../shared/doc-rma-pilot/field-policy';
-import { loadPilotFieldPolicy, pilotPolicyReaders } from './field-policy';
+import { IpdOpsServiceError } from '../ipd-ops/errors';
+import { assertPilotRead, pilotPermissions } from './pilot-access';
+import { createPilotIssue, listPilotIssues, voidPilotBatch } from './pilot-operations';
+import { loadPilotFieldPolicy } from './field-policy';
 import {
+  extractRoleNames,
+  READONLY_ROLE_NAMES,
   getQueryString,
   getRequestBody,
   hydrateNocoBaseAuthIfNeeded,
@@ -58,13 +63,7 @@ export const DOC_RMA_PILOT_ACTION_NAMES = [
   'rmaFeedbackUpsert',
   'rmaConvertToIssue',
   'rmaLinkEcr',
-  'pilotBatchList',
-  'pilotFieldPolicyGet',
-  'pilotBatchUpsert',
-  'pilotBatchRunList',
-  'pilotBatchRunUpsert',
-  'pilotBatchRunDelete',
-  'pilotYieldTrendGet',
+  ...PILOT_ACTION_NAMES,
 ] as const;
 
 export type DocRmaPilotActionName = (typeof DOC_RMA_PILOT_ACTION_NAMES)[number];
@@ -224,7 +223,7 @@ async function resolveTrustedDocRmaActor(
 }
 
 function handleDocRmaPilotActionError(ctx: ActionContext, error: unknown): void {
-  if (error instanceof DocRmaPilotError) {
+  if (error instanceof DocRmaPilotError || error instanceof IpdOpsServiceError) {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
   }
@@ -240,9 +239,19 @@ export function createDocRmaPilotActions(
   plugin: DocRmaPilotPluginLike,
 ): Record<DocRmaPilotActionName, ResourcerActionHandler> {
   const db = resolvePluginDb(plugin);
+  async function pilotActor(ctx: ActionContext) {
+    const actor = await resolveTrustedDocRmaActor(ctx, db);
+    const active = extractRoleNames(ctx, { dbRoles: actor.roles });
+    // Keep the union of verified positions for ordinary sessions, never widen pinned or read-only sessions.
+    if (ctx.state.authTokenRole || ctx.state.isApiKey || ctx.state.sourceChannel === 'mcp' ||
+        ctx.state.currentRole === '__union__' || (active.length && active.every(role => READONLY_ROLE_NAMES.has(role)))) {
+      actor.roles = active;
+    }
+    return actor;
+  }
   const runAction = (operation: 'list' | 'upsert' | 'delete'): ResourcerActionHandler => async (ctx, next) => {
     try {
-      const actor = await resolveTrustedDocRmaActor(ctx, db);
+      const actor = await pilotActor(ctx);
       if (operation === 'list') {
         sendJson(ctx, await listPilotRuns(db, getQueryString(ctx, 'pilot_batch_id'), actor));
       } else {
@@ -394,12 +403,10 @@ export function createDocRmaPilotActions(
       try {
         ctx.set?.('Cache-Control', 'no-store');
         if (ctx.request.method !== 'GET') throw new DocRmaPilotError('METHOD_NOT_ALLOWED', 405, '仅支持查询');
-        const actor = await resolveTrustedDocRmaActor(ctx, db);
-        if (!actor.roles.some(role => pilotPolicyReaders.includes(role))) {
-          throw new DocRmaPilotError('FORBIDDEN', 403, '无权查询样机试制字段权限');
-        }
+        const actor = await pilotActor(ctx);
+        assertPilotRead(actor);
         const policy = await loadPilotFieldPolicy(db);
-        sendJson(ctx, { policy, effective: resolvePilotFieldPermissions(actor.roles, policy) });
+        sendJson(ctx, { policy, effective: pilotPermissions(actor, policy) });
       } catch (err) {
         handleDocRmaPilotActionError(ctx, err);
       }
@@ -408,9 +415,10 @@ export function createDocRmaPilotActions(
 
     pilotBatchList: async (ctx, next) => {
       try {
-        const actor = await resolveTrustedDocRmaActor(ctx, db);
-        assertDocRmaReadAuthorized(actor, '查询样机试制批次台账');
+        const actor = await pilotActor(ctx);
+        assertPilotRead(actor);
         const result = await listPilotBatches(db, {
+          include_voided: ['true', '1'].includes(getQueryString(ctx, 'include_voided') ?? ''),
           q: getQueryString(ctx, 'q'),
           project_id: parseOptionalInt(getQueryString(ctx, 'project_id')),
           product_sap_code: getQueryString(ctx, 'product_sap_code'),
@@ -426,7 +434,7 @@ export function createDocRmaPilotActions(
 
     pilotBatchUpsert: async (ctx, next) => {
       try {
-        const actor = await resolveTrustedDocRmaActor(ctx, db);
+        const actor = await pilotActor(ctx);
         const body = getRequestBody(ctx);
         const queryId = parseOptionalInt(getQueryString(ctx, 'id'));
         const payload = queryId !== undefined && body.id === undefined ? { ...body, id: queryId } : body;
@@ -439,14 +447,44 @@ export function createDocRmaPilotActions(
       await next();
     },
 
+    pilotBatchVoid: async (ctx, next) => {
+      try {
+        const actor = await pilotActor(ctx);
+        sendJson(ctx, await voidPilotBatch(db, getRequestBody(ctx), actor));
+      } catch (err) {
+        handleDocRmaPilotActionError(ctx, err);
+      }
+      await next();
+    },
+
+    pilotBatchIssuesList: async (ctx, next) => {
+      try {
+        const actor = await pilotActor(ctx);
+        sendJson(ctx, await listPilotIssues(db, getQueryString(ctx, 'pilot_batch_id'), actor));
+      } catch (err) {
+        handleDocRmaPilotActionError(ctx, err);
+      }
+      await next();
+    },
+
+    pilotBatchIssueCreate: async (ctx, next) => {
+      try {
+        const actor = await pilotActor(ctx);
+        sendJson(ctx, await createPilotIssue(db, getRequestBody(ctx), actor), 201);
+      } catch (err) {
+        handleDocRmaPilotActionError(ctx, err);
+      }
+      await next();
+    },
+
     pilotBatchRunList: runAction('list'),
     pilotBatchRunUpsert: runAction('upsert'),
     pilotBatchRunDelete: runAction('delete'),
 
     pilotYieldTrendGet: async (ctx, next) => {
       try {
-        const actor = await resolveTrustedDocRmaActor(ctx, db);
-        assertDocRmaReadAuthorized(actor, '查询样机试制良率爬坡趋势');
+        const actor = await pilotActor(ctx);
+        assertPilotRead(actor);
         const result = await getPilotYieldTrend(db, {
           project_id: parseOptionalInt(getQueryString(ctx, 'project_id')),
           product_sap_code: getQueryString(ctx, 'product_sap_code'),

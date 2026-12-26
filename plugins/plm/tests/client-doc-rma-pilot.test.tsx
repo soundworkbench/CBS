@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { IPD_ISSUE_SEVERITY_LABELS, IPD_ISSUE_STATUS_LABELS } from '../src/shared/ipd-ops/types';
+import { DEFAULT_PILOT_FIELD_POLICY, resolvePilotFieldPermissions } from '../src/shared/doc-rma-pilot/field-policy';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import { act } from 'react-dom/test-utils';
@@ -184,6 +186,7 @@ function makeFixtures(): {
   };
 
   const pilotList: PilotBatchListResponse = {
+    voidedCount: 0,
     rows: [
       {
         id: 21,
@@ -292,6 +295,12 @@ function makeMockApi(): { api: DocRmaPilotApiClient; fixtures: ReturnType<typeof
     upsertRmaFeedback: vi.fn().mockResolvedValue(fixtures.rmaList.rows[0]),
     convertRmaToIssue: vi.fn().mockResolvedValue(fixtures.convertedRma),
     linkRmaToEcr: vi.fn().mockResolvedValue({ ...fixtures.rmaList.rows[0], linked_ecr_id: 88, lock_version: 2 }),
+    getPilotFieldPolicy: vi.fn().mockResolvedValue({
+      policy: DEFAULT_PILOT_FIELD_POLICY, effective: resolvePilotFieldPermissions(['rd_builder']),
+    }),
+    voidPilotBatch: vi.fn(),
+    listPilotIssues: vi.fn().mockResolvedValue({ rows: [], severityLabels: IPD_ISSUE_SEVERITY_LABELS, statusLabels: IPD_ISSUE_STATUS_LABELS }),
+    createPilotIssue: vi.fn(),
     listPilotBatches: vi.fn().mockResolvedValue(fixtures.pilotList),
     listPilotRuns: vi.fn().mockResolvedValue({ rows: [] }),
     upsertPilotRun: vi.fn(),
@@ -370,6 +379,9 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   async function renderPilot(role: string, onToast?: (msg: string) => void) {
     const { api } = makeMockApi();
     const roles = [role];
+    vi.mocked(api.getPilotFieldPolicy).mockResolvedValue({
+      policy: DEFAULT_PILOT_FIELD_POLICY, effective: resolvePilotFieldPermissions(roles),
+    });
     const profile = { userId: '12', roles, ...computeWorkbenchCapabilities(roles, { rolesVerifiedFromDb: true }) };
     await act(async () => {
       root.render(
@@ -391,7 +403,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     expect(container.querySelector('[data-testid="pilot-batch-create-form"]')).toBeNull();
   });
 
-  it.each(['rd_builder', 'rd_member'])('shows FPY and creation for %s and blocks passed_qty > built_qty', async (role) => {
+  it.each(['rd_builder', 'admin'])('shows FPY and creation for %s and blocks passed_qty > built_qty', async (role) => {
     const api = await renderPilot(role);
 
     expect(container.querySelector('[data-testid="pilot-avg-fpy"]')?.textContent).toBe('92.0%');
@@ -458,7 +470,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   const runField = (label: string) => document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
 
   it('registers, edits and removes a run and refreshes the drawer, list and phase yield', async () => {
-    const api = await renderPilot('rd_member');
+    const api = await renderPilot('rd_builder');
     const { pilotList, pilotTrend } = makeFixtures();
     await click(buttonByText('EVT-1500-01'));
     expect(api.listPilotRuns).toHaveBeenCalledWith(21);
@@ -509,7 +521,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   });
 
   it('locks the aggregate quantities and omits them from the parent request', async () => {
-    const api = await renderPilot('rd_member');
+    const api = await renderPilot('rd_builder');
     const { pilotList } = makeFixtures();
     const batch = { ...pilotList.rows[0], run_count: 1, lock_version: 2 };
     vi.mocked(api.listPilotBatches).mockResolvedValue({ ...pilotList, rows: [batch] });
@@ -528,6 +540,82 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     expect(request.expected_lock_version).toBe(2);
   });
 
+  it('disables fields outside the hardware position and shows the responsible position', async () => {
+    const api = await renderPilot('hw_engineer');
+    expect(api.getPilotFieldPolicy).toHaveBeenCalledTimes(1);
+    expect(buttonByText('新建试制批次')).toBeUndefined();
+    await click(buttonByText('EVT-1500-01'));
+    expect(buttonByText('登记本次投产')).toBeUndefined();
+    expect(buttonByText('作废')).toBeUndefined();
+    await click(buttonByText('编辑'));
+    expect(field('硬件版本').disabled).toBe(false);
+    for (const name of ['生产订单编码', '试制批次号', '实际试制数', '一次通过数', '固件版本', '结构版本']) {
+      expect(field(name).disabled).toBe(true);
+    }
+    expect(drawer()?.textContent).toContain('由PMC维护');
+  });
+
+  it('allows QA to edit only pass count and notes on a production run', async () => {
+    const api = await renderPilot('quality_engineer');
+    vi.mocked(api.listPilotRuns).mockResolvedValueOnce({ rows: [run] });
+    await click(buttonByText('EVT-1500-01'));
+    expect(buttonByText('登记本次投产')).toBeUndefined();
+    expect(buttonByText('移除')).toBeUndefined();
+    await click(document.querySelector('[aria-label="编辑第 1 次投产"]'));
+    expect(runField('本次实制数').disabled).toBe(true);
+    expect(runField('投产日期').disabled).toBe(true);
+    expect(runField('本次一次通过数').disabled).toBe(false);
+    expect(runField('投产备注').disabled).toBe(false);
+  });
+
+  it('registers an issue inline and updates the counts without another drawer', async () => {
+    const api = await renderPilot('rd_pmc');
+    const issue = { id: 12, title: '电源异常', severity: 'S2', status: 'open' };
+    vi.mocked(api.listPilotIssues).mockResolvedValueOnce({
+      rows: [{ ...issue, id: 11, status: 'closed' } as any],
+      severityLabels: IPD_ISSUE_SEVERITY_LABELS, statusLabels: IPD_ISSUE_STATUS_LABELS,
+    });
+    vi.mocked(api.createPilotIssue).mockResolvedValueOnce(issue as any);
+    await click(buttonByText('EVT-1500-01'));
+    expect(api.listPilotIssues).toHaveBeenCalledWith(21);
+    expect(drawer()?.textContent).toContain('未关闭 0 · 已闭环 1');
+    await click(buttonByText('登记问题'));
+    expect(document.querySelectorAll('[data-slot="detail-drawer"]')).toHaveLength(1);
+    setNativeValue(runField('问题标题'), issue.title);
+    await click(buttonByText('保存问题'));
+    expect(api.createPilotIssue).toHaveBeenCalledWith({ pilot_batch_id: 21, title: issue.title, severity: 'S2', reproSteps: '' });
+    expect(drawer()?.textContent).toContain('未关闭 1 · 已闭环 1');
+  });
+
+  it('requires a reason in the supervisor dialog and keeps the voided batch read-only', async () => {
+    const api = await renderPilot('rd_eng_supervisor');
+    const { pilotList } = makeFixtures();
+    const saved = { ...pilotList.rows[0], lock_version: 2, void_reason: '计划取消', voided_at: '2026-12-01' };
+    vi.mocked(api.voidPilotBatch).mockResolvedValueOnce(saved);
+    await click(buttonByText('EVT-1500-01'));
+    expect(buttonByText('编辑')).toBeUndefined();
+    await click(buttonByText('作废'));
+    expect((buttonByText('确认作废') as HTMLButtonElement).disabled).toBe(true);
+    setNativeValue(runField('作废原因'), saved.void_reason);
+    await click(buttonByText('确认作废'));
+    expect(api.voidPilotBatch).toHaveBeenCalledWith({ id: 21, expected_lock_version: 1, void_reason: saved.void_reason });
+    expect(drawer()?.textContent).toContain('计划取消');
+    expect(buttonByText('登记问题')).toBeUndefined();
+    expect(buttonByText('作废')).toBeUndefined();
+  });
+
+  it('lets administrators inspect voided history without any mutation controls', async () => {
+    const api = await renderPilot('admin');
+    const { pilotList } = makeFixtures();
+    vi.mocked(api.listPilotBatches).mockResolvedValueOnce({ ...pilotList, voidedCount: 1,
+      rows: [{ ...pilotList.rows[0], voided_at: '2026-12-01', void_reason: '测试取消' }] });
+    await click(buttonByText('显示已作废'));
+    expect(api.listPilotBatches).toHaveBeenLastCalledWith(expect.objectContaining({ include_voided: true }));
+    await click(buttonByText('EVT-1500-01'));
+    expect(drawer()?.textContent).toContain('测试取消');
+    for (const action of ['编辑', '登记本次投产', '登记问题', '作废']) expect(buttonByText(action)).toBeUndefined();
+  });
+
   it('hides the pilot edit entry from rd_viewer while keeping the drawer readable', async () => {
     const api = await renderPilot('rd_viewer');
     vi.mocked(api.listPilotRuns).mockResolvedValueOnce({ rows: [run] });
@@ -541,7 +629,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
 
   it('prefills the edit form, previews FPY, then refreshes list, KPI, trend and drawer after saving', async () => {
     const onToast = vi.fn();
-    const api = await renderPilot('rd_member', onToast);
+    const api = await renderPilot('rd_builder', onToast);
     await click(buttonByText('EVT-1500-01'));
     await click(buttonByText('编辑'));
 
@@ -640,7 +728,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   it('supports legacy custom owner role compatibility, empty project list friendly hint, and production order search placeholder', async () => {
     const { api, fixtures } = makeMockApi();
     vi.mocked(api.listPilotBatches).mockResolvedValue({ ...fixtures.pilotList, projects: [] });
-    const roles = ['rd_member'];
+    const roles = ['rd_builder'];
     const profile = { userId: '12', roles, ...computeWorkbenchCapabilities(roles, { rolesVerifiedFromDb: true }) };
     await act(async () => {
       root.render(
@@ -670,7 +758,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   });
 
   it('keeps the edit input and original lock version when another member saved first', async () => {
-    const api = await renderPilot('rd_member');
+    const api = await renderPilot('rd_builder');
     await click(buttonByText('EVT-1500-01'));
     await click(buttonByText('编辑'));
     setNativeValue(field('试制总结备注'), '我的备注');
@@ -697,7 +785,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
   });
 
   it('keeps an unsaved pilot edit open until it is canceled', async () => {
-    await renderPilot('rd_member');
+    await renderPilot('rd_builder');
     await click(buttonByText('EVT-1500-01'));
     await click(buttonByText('编辑'));
     setNativeValue(field('试制总结备注'), '未保存');

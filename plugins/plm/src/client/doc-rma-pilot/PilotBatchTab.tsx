@@ -4,16 +4,20 @@ import {
   type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
-import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
+import type { PilotFieldPermissions } from '../../shared/doc-rma-pilot/field-policy';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import type { DocRmaPilotApiClient } from './docRmaPilotApi';
+import { PilotBatchIssuesSection } from './PilotBatchIssuesSection';
+import { PilotBatchVoidDialog } from './PilotBatchVoidDialog';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { errorText } from '../api/feedback';
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PilotRuns, type PilotRunApi } from './PilotRuns';
 import { Pencil, Plus, TrendingUp } from 'lucide-react';
 import {
-  DOC_RMA_PILOT_WRITE_ROLES,
   PILOT_BATCH_STATUS_LABELS,
   PILOT_PHASE_LABELS,
+  PILOT_BATCH_FIELDS,
   type PilotBatchRecord,
   type PilotBatchStatus,
   type PilotBatchSummary,
@@ -58,7 +62,10 @@ export interface PilotBatchTabProps {
   onStatusChange: (val: PilotBatchStatus | 'ALL') => void;
   /** Both save callbacks reject on failure, so the form keeps its input. */
   onCreateBatch: (input: PilotBatchUpsertInput) => Promise<unknown>;
-  runApi: PilotRunApi;
+  runApi: PilotRunApi & Pick<DocRmaPilotApiClient, 'getPilotFieldPolicy' | 'voidPilotBatch' | 'listPilotIssues' | 'createPilotIssue'>;
+  includeVoided: boolean;
+  voidedCount: number;
+  onIncludeVoided: (value: boolean) => void;
   onRefreshRuns: () => Promise<void>;
   onUpdateBatch?: (input: PilotBatchUpsertInput) => Promise<PilotBatchRecord>;
 }
@@ -99,10 +106,23 @@ export function PilotBatchTab({
   onStatusChange,
   onCreateBatch,
   onUpdateBatch,
-  runApi,
+  runApi, includeVoided, voidedCount, onIncludeVoided,
   onRefreshRuns,
 }: PilotBatchTabProps) {
-  const canWrite = useWorkbenchRoleAccess(DOC_RMA_PILOT_WRITE_ROLES);
+  const { userId, roles } = useWorkbenchCapabilities();
+  const roleKey = [...roles].sort().join(',');
+  const [access, setAccess] = useState<PilotFieldPermissions | null>(null);
+  const [policyError, setPolicyError] = useState('');
+  React.useEffect(() => {
+    let active = true;
+    setAccess(null);
+    setPolicyError('');
+    runApi.getPilotFieldPolicy().then(
+      result => { if (active) setAccess(result.effective); },
+      err => { if (active) setPolicyError(errorText(err, '加载字段权限失败，当前仅可查看')); },
+    );
+    return () => { active = false; };
+  }, [runApi, userId, roleKey]);
   useLayoutEffect(() => {
     ensureKitRecordsStyles();
   }, []);
@@ -128,6 +148,8 @@ export function PilotBatchTab({
   // A saved record can leave the filtered list. Keep the drawer on its newest known version.
   const live = rows.find((item) => item.id === opened?.id);
   const selected = live && opened && live.lock_version >= opened.lock_version ? live : opened;
+
+  const canWrite = access && !selected?.voided_at && Object.values(PILOT_BATCH_FIELDS).some(field => access[field]);
 
   const openRow = useCallback(
     (row: PilotBatchRecord) => {
@@ -161,7 +183,7 @@ export function PilotBatchTab({
   }, []);
 
   const handleCreate = async () => {
-    if (!canWrite) return;
+    if (!access?.create_and_base) return;
     const parsed = parsePilotBatchDraft(createDraft);
     setCreateError(parsed.error);
     if (!parsed.input) return;
@@ -327,8 +349,10 @@ export function PilotBatchTab({
         </div>
       )}
 
-      {canWrite && showCreate && (
+      {policyError && <div role="alert">{policyError}</div>}
+      {access?.create_and_base && showCreate && (
         <PilotBatchForm
+          access={access}
           testId="pilot-batch-create-form"
           draft={createDraft}
           projects={projects}
@@ -362,25 +386,31 @@ export function PilotBatchTab({
         onFilterValuesChange={handleFilterValuesChange}
         onClearAllFilters={handleClearAllFilters}
         actions={
-          canWrite ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="default"
-              onClick={() => {
-                setShowCreate((prev) => !prev);
-                setCreateError(null);
-              }}
-            >
-              <Plus size={13} />
-              {showCreate ? '收起新建' : '新建试制批次'}
+          <>
+            <Button type="button" size="sm" variant="ghost" aria-pressed={includeVoided}
+              onClick={() => onIncludeVoided(!includeVoided)}>
+              {includeVoided ? '隐藏已作废' : '显示已作废'}（{voidedCount}）
             </Button>
-          ) : undefined
+            {access?.create_and_base && (
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                onClick={() => {
+                  setShowCreate((prev) => !prev);
+                  setCreateError(null);
+                }}
+              >
+                <Plus size={13} />
+                {showCreate ? '收起新建' : '新建试制批次'}
+              </Button>
+            )}
+          </>
         }
         loading={loading}
         loadingMessage="正在加载样机试制批次台账..."
         emptyTitle="暂无样机试制批次记录"
-        emptyDescription={canWrite ? '可点击上方「新建试制批次」登记 EVT/DVT/PVT 试制数据。' : undefined}
+        emptyDescription={access?.create_and_base ? '可点击上方「新建试制批次」登记 EVT/DVT/PVT 试制数据。' : undefined}
         activeId={selected ? String(selected.id) : null}
         onActiveIdChange={handleActiveIdChange}
       />
@@ -400,30 +430,43 @@ export function PilotBatchTab({
           size="sm"
           nonModal
           headerExtra={
-            canWrite && onUpdateBatch && !edit ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="cs-sheet-ghost-action"
-                onClick={() =>
-                  setEdit({
-                    session: ++editSession.current,
-                    record: selected,
-                    draft: toPilotBatchDraft(selected),
-                    error: null,
-                  })
-                }
-              >
-                <Pencil size={14} aria-hidden="true" />
-                <span>编辑</span>
-              </Button>
-            ) : undefined
+            <>
+              {access?.void_batch && !selected.voided_at && !edit && (
+                <PilotBatchVoidDialog key={selected.id + '-' + selected.lock_version} batch={selected} api={runApi}
+                  onSaved={saved => setOpened(current => current?.id === saved.id ? { ...saved, project_name: selected.project_name } : current)}
+                  onRefresh={onRefreshRuns} />
+              )}
+              {canWrite && onUpdateBatch && !edit && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="cs-sheet-ghost-action"
+                  onClick={() =>
+                    setEdit({
+                      session: ++editSession.current,
+                      record: selected,
+                      draft: toPilotBatchDraft(selected),
+                      error: null,
+                    })
+                  }
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                  <span>编辑</span>
+                </Button>
+              )}
+            </>
           }
           footer={<span className="cs-node-meta">试制责任角色 · {selected.owner_name}</span>}
         >
-          {canWrite && edit ? (
+          {selected.voided_at && (
+            <div role="status" style={{ padding: 10, background: SURFACE_MUTED, overflowWrap: 'anywhere' }}>
+              <strong>已作废</strong> · {selected.void_reason}
+            </div>
+          )}
+          {access && canWrite && edit ? (
             <PilotBatchForm
+              access={access}
               testId="pilot-batch-edit-form"
               autoFocus
               aggregated={edit.record.run_count > 0}
@@ -459,17 +502,21 @@ export function PilotBatchTab({
               )}
             </dl>
           )}
-          {!edit && (
-            <PilotRuns
-              key={`${selected.id}-${selected.lock_version}`}
-              batch={selected}
-              api={runApi}
-              canWrite={canWrite}
-              onSaved={(totals) => setOpened((current) =>
-                current?.id === selected.id && current.lock_version < totals.lock_version
-                  ? { ...selected, ...totals } : current)}
-              onRefresh={onRefreshRuns}
-            />
+          {(!edit || selected.voided_at) && (
+            <>
+              <PilotRuns
+                key={`${selected.id}-${selected.lock_version}`}
+                batch={selected}
+                api={runApi}
+                access={access}
+                onSaved={(totals) => setOpened((current) =>
+                  current?.id === selected.id && current.lock_version < totals.lock_version
+                    ? { ...selected, ...totals } : current)}
+                onRefresh={onRefreshRuns}
+              />
+              <PilotBatchIssuesSection key={selected.id} batchId={selected.id} api={runApi}
+                canCreate={!selected.voided_at && !!access?.manage_issues} />
+            </>
           )}
         </DetailDrawer>
       )}
