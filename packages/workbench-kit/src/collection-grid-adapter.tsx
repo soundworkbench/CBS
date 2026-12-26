@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { RotateCcw, X } from 'lucide-react'
+import { IconRotateCcw, IconX } from './collection-icons'
 import type {
   CellKeyDownEvent,
   CellValueChangedEvent,
@@ -974,12 +974,12 @@ export function CollectionGridList<T>({
                   aria-label={`清除${pill.label}筛选`}
                   onClick={() => clearColumnFilter(pill.colId)}
                 >
-                  <X size={13} aria-hidden />
+                  <IconX size={13} aria-hidden />
                 </button>
               </span>
             ))}
             <Button size="sm" variant="ghost" onClick={resetAllColumnFilters}>
-              <RotateCcw size={13} aria-hidden />
+              <IconRotateCcw size={13} aria-hidden />
               清除筛选
             </Button>
           </div>

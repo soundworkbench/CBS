@@ -18,6 +18,7 @@ export {
 } from './record-detail-modules'
 export * from './saved-views-bar'
 export * from './collection-view'
+export * from './collection-filter-rail'
 export * from './activity-composer'
 export * from './inline-quick-edit'
 export {

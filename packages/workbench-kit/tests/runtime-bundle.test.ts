@@ -17,7 +17,7 @@ const auditBundle: (slug: string, meta: object, bytes: number, provider?: string
 it('provides the record components through the shell AMD runtime', () => {
   for (const name of [
     'HierarchyTreeTable', 'HeatmapMatrix', 'GanttTimeline', 'FormField', 'FormSection',
-    'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'CategoryTreeSidebar', 'SavedViewsBar',
+    'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'CollectionFilterRail', 'AllFiltersPanel', 'CategoryTreeSidebar', 'SavedViewsBar',
     'InlineStatusSelect', 'RecordCard', 'RecordCollectionView', 'StageKanbanBoard', 'TimelineList',
     'RecordDetailLayout', 'CollapsibleModuleCard', 'RecordDetailStepper', 'RecordQuickActions', 'RecordMiniMetrics',
     'RecordPropertyGroup', 'RecordFocusBanner', 'RecordRelatedGroup', 'RecordWorkflowAccordion',
