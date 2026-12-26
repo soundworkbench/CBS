@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { CircleDot } from 'lucide-react'
+import { CircleDot, Compass } from 'lucide-react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { resolveWorkbenchNavIcon, WorkbenchSidebarNav } from '../src/navigation'
 import { SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON, SidebarProvider } from '../src/ui/sidebar'
@@ -157,6 +157,14 @@ it('maps semantic icons for all domains without falling back to CircleDot placeh
     expect(resolveWorkbenchNavIcon(icon, key), `${key}/${icon}`).not.toBe(CircleDot)
   }
   expect(resolveWorkbenchNavIcon(undefined, 'unknown-custom-key')).toBe(CircleDot)
+})
+
+it('maps plan alias to the same Compass icon as planning', () => {
+  const planningIcon = resolveWorkbenchNavIcon('planning')
+  expect(planningIcon).toBe(Compass)
+  expect(resolveWorkbenchNavIcon('plan')).toBe(planningIcon)
+  expect(resolveWorkbenchNavIcon(undefined, 'plan')).toBe(planningIcon)
+  expect(resolveWorkbenchNavIcon(' PLAN ')).toBe(planningIcon)
 })
 
 it('respects defaultCollapsed: true unless a child is active and auto-expands on route change', () => {

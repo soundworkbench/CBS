@@ -70,6 +70,7 @@ const iconMap = new Map<string, LucideIcon>([
   ['radar', Radar],
   ['insights', Radar],
   ['compass', Compass],
+  ['plan', Compass],
   ['planning', Compass],
   ['target', Target],
   ['targets', Target],
