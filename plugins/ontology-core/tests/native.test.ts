@@ -222,8 +222,9 @@ it('loads the built server in CJS and registers the custom resource and native p
   const find = vi.fn().mockResolvedValue([
     { roleName: 'planning_admin' }, { roleName: 'root', default: true }, { roleName: 'mcp_readonly' },
   ]);
+  const query = vi.fn();
   class ServerPlugin {
-    db = { collection, sequelize: {}, getRepository: () => ({ find }) };
+    db = { collection, sequelize: { getDialect: () => 'postgres', query }, getRepository: () => ({ find }) };
     app = { resourceManager: { use, define }, acl: { allow } };
   }
   const cjs = {
@@ -299,6 +300,22 @@ it('loads the built server in CJS and registers the custom resource and native p
   await expect(session(request({ currentRole: 'root', isApiKey: true }), next)).rejects.toThrow('403');
   find.mockResolvedValueOnce([]);
   await expect(session(request({ currentRole: 'root' }), next)).rejects.toThrow('403');
+
+  const evidence = {
+    ...request({ currentRole: 'ontology_reader' }, 'ontology_reader'),
+    action: { params: { values: { table: 'rd_plm_bom_rows', key: 'bom_key', value: 'BOM' } } },
+  };
+  find.mockResolvedValueOnce([{ roleName: 'ontology_reader' }, { roleName: 'root' }]);
+  query.mockResolvedValueOnce([{ name: 'id' }, { name: 'bom_key' }, { name: 'feishu_proj_id' }])
+    .mockResolvedValueOnce([{ name: 'work_item_id' }, { name: 'deleted_at' }])
+    .mockResolvedValueOnce([{ name: 'project_id' }, { name: 'user_id' }])
+    .mockResolvedValueOnce(Array.from({ length: 101 }, (_, id) => ({ id, bom_key: 'BOM' })));
+  await define.mock.calls[0]![0].actions.getRdEvidence(evidence, next);
+  expect(query).toHaveBeenLastCalledWith(expect.stringContaining('"rd_ipd_project_team_members"'), {
+    type: 'SELECT', replacements: { value: 'BOM', actorId: '1' },
+  });
+  expect(evidence.body).toMatchObject({ meta: { truncated: true } });
+  expect(JSON.parse(JSON.stringify(evidence.body)).data).toHaveLength(100);
 
   const designRole = 'design_system_viewer';
   find.mockResolvedValue([{ roleName: designRole }, { roleName: 'root' }]);
