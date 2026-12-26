@@ -813,4 +813,139 @@ describe('Pilot Batch Material Kitting & Shortages UI', () => {
       expect(drawer()!.querySelector('[data-testid="pilot-shortage-error"]')?.textContent).toContain('版本冲突');
     });
   });
+
+  it('waits for refreshed shortage rows before advancing lock_version or reopening ETA after save', async () => {
+    const { api, fixtures } = makeMockApi('rd_buyer');
+    const savedShortage501: PilotShortageRecord = {
+      ...fixtures.shortages[0],
+      po_number: 'PO-2026-9999',
+    };
+    vi.mocked(api.upsertPilotShortage)
+      .mockResolvedValueOnce({ ...savedShortage501, lock_version: 4 })
+      .mockResolvedValueOnce({ ...savedShortage501, eta_date: '2026-12-29', lock_version: 5 });
+
+    await renderPilot('rd_buyer', api);
+    await click(buttonByText('DVT-EX-01'));
+    await waitFor(() => {
+      expect(drawer()?.textContent).toContain('PO-2026-8801');
+    });
+
+    const itemCard = drawer()!.querySelector('[data-testid="pilot-shortage-item-501"]')!;
+    await click(buttonByText('更新到料', itemCard));
+    const etaForm = itemCard.querySelector<HTMLFormElement>('[data-testid="pilot-shortage-eta-form-501"]')!;
+    setNativeValue(etaForm.querySelector('input[aria-label="采购 PO 号"]')!, 'PO-2026-9999');
+
+    // Batch refresh finishes immediately with lock_version 4, while shortage list reload is still in flight
+    vi.mocked(api.listPilotBatches).mockResolvedValueOnce({
+      ...fixtures.pilotList,
+      rows: [
+        { ...fixtures.pilotList.rows[0], lock_version: 4 },
+        ...fixtures.pilotList.rows.slice(1),
+      ],
+    });
+    let resolveShortages!: (value: { lock_version: number; rows: PilotShortageRecord[] }) => void;
+    vi.mocked(api.listPilotShortages).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveShortages = resolve;
+      }),
+    );
+
+    await click(buttonByText('保存进度', etaForm));
+
+    // While shortage reload is pending, action button stays disabled so stale PO cannot bind to version 4
+    await waitFor(() => {
+      expect(itemCard.querySelector('[data-testid="pilot-shortage-eta-form-501"]')).toBeNull();
+    });
+    const reopenBtn = buttonByText('更新到料', itemCard) as HTMLButtonElement;
+    expect(reopenBtn.disabled).toBe(true);
+
+    // Resolve shortage reload with PO-2026-9999 and lock_version 4
+    await act(async () => {
+      resolveShortages({
+        lock_version: 4,
+        rows: [savedShortage501, fixtures.shortages[1]],
+      });
+    });
+
+    await waitFor(() => {
+      expect((buttonByText('更新到料', itemCard) as HTMLButtonElement).disabled).toBe(false);
+      expect(itemCard.textContent).toContain('PO-2026-9999');
+    });
+
+    // Reopen ETA form and only edit eta_date: PO must remain PO-2026-9999 with lock_version 4
+    await click(buttonByText('更新到料', itemCard));
+    const reopenedForm = itemCard.querySelector<HTMLFormElement>('[data-testid="pilot-shortage-eta-form-501"]')!;
+    expect((reopenedForm.querySelector('input[aria-label="采购 PO 号"]') as HTMLInputElement).value).toBe('PO-2026-9999');
+    setNativeValue(reopenedForm.querySelector('input[aria-label="预计到料日"]')!, '2026-12-29');
+
+    vi.mocked(api.listPilotShortages).mockResolvedValueOnce({
+      lock_version: 5,
+      rows: [{ ...savedShortage501, eta_date: '2026-12-29' }, fixtures.shortages[1]],
+    });
+    await click(buttonByText('保存进度', reopenedForm));
+
+    expect(api.upsertPilotShortage).toHaveBeenLastCalledWith({
+      pilot_batch_id: 101,
+      id: 501,
+      expected_lock_version: 4,
+      po_number: 'PO-2026-9999',
+      eta_date: '2026-12-29',
+      supply_status: 'in_transit',
+      follow_up_notes: '等待清关放行',
+    });
+  });
+
+  it('keeps stale lock_version bound to stale rows when post-save shortage reload fails', async () => {
+    const { api, fixtures } = makeMockApi('rd_buyer');
+    vi.mocked(api.upsertPilotShortage)
+      .mockResolvedValueOnce({ ...fixtures.shortages[0], po_number: 'PO-2026-9999', lock_version: 4 })
+      .mockRejectedValueOnce(Object.assign(new Error('版本冲突，请刷新后重试'), { status: 409 }));
+
+    await renderPilot('rd_buyer', api);
+    await click(buttonByText('DVT-EX-01'));
+    await waitFor(() => {
+      expect(drawer()?.textContent).toContain('PO-2026-8801');
+    });
+
+    const itemCard = drawer()!.querySelector('[data-testid="pilot-shortage-item-501"]')!;
+    await click(buttonByText('更新到料', itemCard));
+    const etaForm = itemCard.querySelector<HTMLFormElement>('[data-testid="pilot-shortage-eta-form-501"]')!;
+    setNativeValue(etaForm.querySelector('input[aria-label="采购 PO 号"]')!, 'PO-2026-9999');
+
+    // Batch refresh returns version 4, but shortage reload fails
+    vi.mocked(api.listPilotBatches).mockResolvedValueOnce({
+      ...fixtures.pilotList,
+      rows: [
+        { ...fixtures.pilotList.rows[0], lock_version: 4 },
+        ...fixtures.pilotList.rows.slice(1),
+      ],
+    });
+    vi.mocked(api.listPilotShortages).mockRejectedValueOnce(new Error('网络波动'));
+
+    await click(buttonByText('保存进度', etaForm));
+    await waitFor(() => {
+      expect(drawer()!.querySelector('[data-testid="pilot-shortage-error"]')?.textContent).toContain('网络波动');
+    });
+
+    // Reopen ETA form while rendered row still has old PO-2026-8801:
+    // submitting must send expected_lock_version 3 (not 4), so server rejects with 409 instead of overwriting PO
+    await click(buttonByText('更新到料', itemCard));
+    const reopenedForm = itemCard.querySelector<HTMLFormElement>('[data-testid="pilot-shortage-eta-form-501"]')!;
+    setNativeValue(reopenedForm.querySelector('input[aria-label="预计到料日"]')!, '2026-12-29');
+
+    vi.mocked(api.listPilotShortages).mockResolvedValueOnce({
+      lock_version: 4,
+      rows: [{ ...fixtures.shortages[0], po_number: 'PO-2026-9999' }, fixtures.shortages[1]],
+    });
+    await click(buttonByText('保存进度', reopenedForm));
+
+    expect(api.upsertPilotShortage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: 501,
+        expected_lock_version: 3,
+        po_number: 'PO-2026-8801',
+        eta_date: '2026-12-29',
+      }),
+    );
+  });
 });

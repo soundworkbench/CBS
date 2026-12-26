@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import { Plus } from 'lucide-react';
 import type { PilotBatchRecord } from '../../shared/doc-rma-pilot/index';
@@ -55,11 +55,14 @@ export function PilotBatchShortagesSection({
   const canUrge = !isVoided && !!access?.urge_shortage;
   const canToIssue = !isVoided && !!access?.manage_issues;
 
-  const [rows, setRows] = useState<PilotShortageRecord[] | null>(null);
-  const [lockVersion, setLockVersion] = useState<number>(batch.lock_version);
+  const [snapshot, setSnapshot] = useState<{
+    rows: PilotShortageRecord[];
+    lockVersion: number;
+  } | null>(null);
+  const rows = snapshot?.rows ?? null;
+  const lockVersion = snapshot?.lockVersion ?? batch.lock_version;
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [reloadState, setReloadState] = useState({ seq: 0, preserveError: false });
 
   const [showRegister, setShowRegister] = useState(false);
   const [registerDraft, setRegisterDraft] = useState<RegisterDraft>(EMPTY_REGISTER_DRAFT);
@@ -67,29 +70,37 @@ export function PilotBatchShortagesSection({
   const [substituteState, setSubstituteState] = useState<SubstituteState | null>(null);
   const [urgeDraft, setUrgeDraft] = useState<UrgeDraft | null>(null);
 
-  useEffect(() => {
-    setLockVersion(batch.lock_version);
-  }, [batch.lock_version]);
+  const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
-    let active = true;
-    if (!reloadState.preserveError) {
-      setError('');
-    }
-    api.listPilotShortages(batch.id).then(
-      (res) => {
-        if (!active) return;
-        setRows(res.rows);
-        setLockVersion(res.lock_version);
-      },
-      (err) => {
-        if (active) setError(errorText(err, '加载物料齐套与缺料明细失败'));
-      },
-    );
+    mountedRef.current = true;
     return () => {
-      active = false;
+      mountedRef.current = false;
     };
-  }, [api, batch.id, reloadState]);
+  }, []);
+
+  const loadShortages = useCallback(
+    async (options?: { preserveError?: boolean }) => {
+      const seq = ++loadSeqRef.current;
+      if (!options?.preserveError) {
+        setError('');
+      }
+      try {
+        const res = await api.listPilotShortages(batch.id);
+        if (!mountedRef.current || seq !== loadSeqRef.current) return;
+        setSnapshot({ rows: res.rows, lockVersion: res.lock_version });
+      } catch (err) {
+        if (!mountedRef.current || seq !== loadSeqRef.current) return;
+        setError(errorText(err, '加载物料齐套与缺料明细失败'));
+      }
+    },
+    [api, batch.id],
+  );
+
+  useEffect(() => {
+    void loadShortages({ preserveError: false });
+  }, [loadShortages]);
 
   const summary = useMemo(() => {
     if (!rows) {
@@ -124,18 +135,15 @@ export function PilotBatchShortagesSection({
 
   const syncAfterMutation = useCallback(
     async (nextLockVersion: number) => {
-      setLockVersion(nextLockVersion);
       onLockVersionChange?.(nextLockVersion);
-      setReloadState((prev) => ({ seq: prev.seq + 1, preserveError: false }));
-      await onRefresh();
+      await Promise.all([loadShortages({ preserveError: false }), onRefresh()]);
     },
-    [onLockVersionChange, onRefresh],
+    [loadShortages, onLockVersionChange, onRefresh],
   );
 
   const reloadAfterConflict = useCallback(async () => {
-    setReloadState((prev) => ({ seq: prev.seq + 1, preserveError: true }));
-    await onRefresh();
-  }, [onRefresh]);
+    await Promise.all([loadShortages({ preserveError: true }), onRefresh()]);
+  }, [loadShortages, onRefresh]);
 
   const handleRegisterSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -422,7 +430,7 @@ export function PilotBatchShortagesSection({
             type="button"
             size="sm"
             variant="ghost"
-            onClick={() => setReloadState((prev) => ({ seq: prev.seq + 1, preserveError: false }))}
+            onClick={() => void loadShortages({ preserveError: false })}
           >
             重新加载
           </Button>
