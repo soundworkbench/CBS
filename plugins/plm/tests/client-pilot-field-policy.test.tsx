@@ -42,17 +42,27 @@ it('从策略矩阵打开试制字段权限，按加载的版本保存勾选，�
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: runtime, method: 'get', params: key }));
   const cell = await pilot.findByLabelText(checkbox);
   expect(cell.getAttribute('aria-checked')).toBe('false');
+  const toggle = pilot.getByLabelText('缺料催办同步通知飞书');
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(pilot.getByLabelText('采购 · 登记与修改缺料需求、缺口及阻塞标记').hasAttribute('disabled')).toBe(true);
+  expect(pilot.getByLabelText('采购 · 回填采购单号、预计到料日、进度与备注').getAttribute('aria-checked')).toBe('true');
+  expect(pilot.getByLabelText('PMC · 选用已批准替代料').getAttribute('aria-checked')).toBe('true');
+  expect(pilot.getByLabelText('工程主管 · 催办紧急缺料').getAttribute('aria-checked')).toBe('true');
   fireEvent.click(cell);
   await waitFor(() => expect(pilot.getByLabelText(checkbox).getAttribute('aria-checked')).toBe('true'));
+  fireEvent.click(pilot.getByLabelText('缺料催办同步通知飞书'));
+  expect(pilot.getByLabelText('缺料催办同步通知飞书').getAttribute('aria-checked')).toBe('true');
+  expect(pilot.getByLabelText(checkbox).getAttribute('aria-checked')).toBe('true');
   fireEvent.click(pilot.getByRole('button', { name: '保存权限' }));
   expect(await pilot.findByText('v8')).toBeTruthy();
   expect(request).toHaveBeenCalledWith(expect.objectContaining({
     url: change, method: 'post', data: {
-      ...key, expectedVersion: 7, payload: { ...DEFAULT_PILOT_FIELD_POLICY, create_and_base: ['pm', 'pmc', 'admin'] },
+      ...key, expectedVersion: 7, payload: { ...DEFAULT_PILOT_FIELD_POLICY, shortageFeishuNotifyEnabled: true, create_and_base: ['pm', 'pmc', 'admin'] },
     },
   }));
   fireEvent.click(pilot.getByRole('button', { name: '恢复默认' }));
   expect(await pilot.findByText('v9')).toBeTruthy();
+  expect(pilot.getByLabelText('缺料催办同步通知飞书').getAttribute('aria-checked')).toBe('false');
   expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
     url: change, method: 'post', data: { ...key, expectedVersion: 8, payload: DEFAULT_PILOT_FIELD_POLICY },
   }));

@@ -1,3 +1,4 @@
+import { attachShortageSummary } from './shortage-summary';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { assertPilotActive, checkBatchChanges, loadPilotAccess } from './pilot-access';
@@ -187,8 +188,8 @@ export async function listPilotBatches(
 
   const active = matched.filter(item => !item.voided_at);
   const rows = filter.include_voided ? matched : active;
-  const [counts, codes] = await Promise.all([
-    countPilotRuns(db, rows.map(row => row.id)), boundProjectCodes(db, rows),
+  const [counts, codes, blockingShortageBatchCount] = await Promise.all([
+    countPilotRuns(db, rows.map(row => row.id)), boundProjectCodes(db, rows), attachShortageSummary(db, rows),
   ]);
   let totalPlanned = 0;
   let totalBuilt = 0;
@@ -218,6 +219,7 @@ export async function listPilotBatches(
       avgFirstPassYield: calculateFirstPassYield(totalPassed, totalBuilt),
       passedBatchCount,
       holdBatchCount,
+      blockingShortageBatchCount,
     },
     projects,
   };

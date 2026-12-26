@@ -418,6 +418,12 @@ export const PILOT_CREATE_DEFAULTS = {
 } as const;
 
 export interface PilotBatchRecord {
+  shortage_status?: 'kitted' | 'partial_shortage' | 'blocking_shortage';
+  shortage_count?: number;
+  blocking_shortage_count?: number;
+  overdue_shortage_count?: number;
+  latest_eta_date?: string | null;
+  kitable_qty?: number;
   project_work_item_id?: string | null;
   voided_at?: string | null;
   void_reason?: string;
@@ -469,6 +475,7 @@ export interface PilotBatchSummary {
   avgFirstPassYield: number;
   passedBatchCount: number;
   holdBatchCount: number;
+  blockingShortageBatchCount?: number;
 }
 
 export interface PilotBatchListResponse {

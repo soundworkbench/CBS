@@ -45,9 +45,12 @@ export async function loadPilotFieldPolicy(db: Database): Promise<PilotFieldPoli
 
 export async function ensurePilotPolicyRolesExist(db: Database) {
   for (const position of PILOT_POSITIONS) {
-    if (position.key !== 'pmc' && position.key !== 'production' && position.key !== 'supervisor') continue;
+    if (position.key !== 'pmc' && position.key !== 'production' && position.key !== 'supervisor' && position.key !== 'buyer') continue;
     await ensureWorkbenchRoleExists(db, {
       name: position.roles[0], title: position.label, description: '样机试制' + position.label,
     });
   }
+  await ensureWorkbenchRoleExists(db, {
+    name: 'quality_engineer', title: '质量/测试工程师', description: '样机试制质量与测试',
+  });
 }
