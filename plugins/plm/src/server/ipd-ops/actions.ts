@@ -46,6 +46,12 @@ import { listIpdReviewCriteria, listIpdReviewFlows } from './reviews-service';
 import { convertIpdRiskToTask } from './risk-conversion';
 import { createIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
 import { getIpdScheduleWeeklyLoad } from './schedule-service';
+import { CollabOpsError } from '../collab-ops/errors';
+import { IpdServiceError } from '../ipd/ipd-error';
+import type { StandupViewer } from './standup-data';
+import {
+  getStandupBoard, saveStandupFocus, saveStandupScope, markStandupItem, quickUpdateStandupItem, createStandupAction,
+} from './standup-service';
 import { getRdDashboard } from './rd-dashboard-service';
 import { createIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
 import { runIssueDueReminders } from './issue-due-reminders';
@@ -97,7 +103,7 @@ function handleIpdOpsActionError(ctx: ActionContext, error: unknown): void {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
   }
-  if (error instanceof PlmServiceError) {
+  if (error instanceof PlmServiceError || error instanceof IpdServiceError || error instanceof CollabOpsError) {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
   }
@@ -180,6 +186,28 @@ function createLinkActions(db: Database): Record<string, ResourcerActionHandler>
   };
 }
 
+function standupAction(db: Database, run: (db: Database, input: unknown, viewer: StandupViewer) => Promise<unknown>,
+  read = false): ResourcerActionHandler {
+  return async (ctx, next) => {
+    try {
+      if (!read && ctx.request?.method?.toUpperCase() !== 'POST') {
+        throw new IpdOpsServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST 提交');
+      }
+      const roles = await resolveLiveRoleNames(ctx, db, { requireActiveRole: !read });
+      const user = ctx.state?.currentUser;
+      if (!user?.id || user.isGuest) throw new AccessControlError('UNAUTHORIZED', 401, '请先登录研发工作台');
+      const input = read ? { lineCode: getQueryString(ctx, 'lineCode') } : getRequestBody(ctx);
+      sendJson(ctx, await run(db, input, {
+        userId: String(user.id), roles, role: getActorFromContext(ctx, roles).role,
+        displayName: user.nickname || user.username, tenantId: String(ctx.state.tenantId ?? ''),
+      }), run === createStandupAction ? 201 : 200);
+    } catch (error) {
+      handleIpdOpsActionError(ctx, error);
+    }
+    await next();
+  };
+}
+
 export function createIpdOpsActions(
   db: Database,
   options: CreateIpdOpsActionsOptions = {},
@@ -188,6 +216,12 @@ export function createIpdOpsActions(
     ...createDeleteActions(db, handleIpdOpsActionError),
     ...createLinkActions(db),
     ...createComplaintActions(db, handleIpdOpsActionError),
+    ipdStandupBoardGet: standupAction(db, getStandupBoard, true),
+    ipdStandupFocusSave: standupAction(db, saveStandupFocus),
+    ipdStandupScopeSave: standupAction(db, saveStandupScope),
+    ipdStandupItemMark: standupAction(db, markStandupItem),
+    ipdStandupItemQuickUpdate: standupAction(db, quickUpdateStandupItem),
+    ipdStandupActionCreate: standupAction(db, createStandupAction),
     ipdRdDashboard: async (ctx, next) => {
       try {
         const roles = await requireIpdWave2aRole(ctx, db, 'ipd.read', '研发看板', 'FORBIDDEN_READ_ROLE');

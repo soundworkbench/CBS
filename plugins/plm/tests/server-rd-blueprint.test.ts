@@ -53,8 +53,8 @@ it('aligns all 29 modules with the owner menu and platform and keeps every view 
   const flat = flattenBlueprintTree(spec.nodes);
   expect(flat.filter(item => item.depth === 0)).toHaveLength(5);
   expect(flat.filter(item => item.depth === 1)).toHaveLength(30);
-  expect(flat.filter(item => item.depth === 2)).toHaveLength(97);
-  expect(flat.filter(item => item.isLeaf)).toHaveLength(205);
+  expect(flat.filter(item => item.depth === 2)).toHaveLength(98);
+  expect(flat.filter(item => item.isLeaf)).toHaveLength(206);
   expect(flat.filter(({ node }) => node.id.endsWith('-area-mcp'))).toHaveLength(0);
   expect(flat.filter(({ node, isLeaf }) => isLeaf && node.viewForm === '个人 MCP')).toHaveLength(0);
   expect(flat.filter(({ node, isLeaf }) => isLeaf && node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
@@ -190,12 +190,12 @@ it('maps every registered tool once under its business module with the correct w
     const names = item.node.entryCoverage!.mcp!;
     return names === '不适用' ? [] : names.split(',').map(name => ({ ...item, name: name.trim() }));
   });
-  expect(bound).toHaveLength(73);
+  expect(bound).toHaveLength(76);
   expect(bound.map(({ name }) => name).sort()).toEqual(MCP_TOOLS.map(t => t.name).sort());
   const ownerOnlyCount = MCP_TOOLS.filter(t => t.ownerOnly).length;
   const regularCount = MCP_TOOLS.length - ownerOnlyCount;
   expect(ownerOnlyCount).toBe(4);
-  expect(regularCount).toBe(69);
+  expect(regularCount).toBe(72);
   expect(bound.filter(({ name }) => name.startsWith('rd_pre_research_'))).toHaveLength(4);
   const accessMcpLeaf = leaves.find(({ node }) => node.id === 'access-mcp-catalog-auth')?.node;
   expect(accessMcpLeaf?.contract?.observableBehaviors?.[0]).toContain(`${regularCount} 项常规工具与 ${ownerOnlyCount} 项负责人专属的预研工具`);
@@ -314,6 +314,7 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
       ['projects-weekly-snapshot', ['projects-weekly-board']],
       ['weekly-board-grouping', ['weekly-grouping-layout']],
       ['weekly-board-filtering', ['weekly-filter-scope']],
+      ['weekly-standup', ['weekly-standup-board']],
     ],
     [
       ['tasks-wbs-hierarchy', ['tasks-wbs-tree-manage', 'tasks-req-hierarchy']],
@@ -358,10 +359,10 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
   ]);
   const flat = flattenBlueprintTree(modules);
   const leaves = flat.filter(item => item.isLeaf);
-  expect(flat.filter(item => item.depth === 1)).toHaveLength(33);
-  expect(leaves).toHaveLength(47);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(34);
+  expect(leaves).toHaveLength(48);
   expect(leaves.flatMap(({ node }) => node.entryCoverage!.mcp === '不适用' ? [] : node.entryCoverage!.mcp!.split(', ')))
-    .toHaveLength(43);
+    .toHaveLength(46);
   for (const [id, drawer] of [
     ['tests-suite-batch-plan', '用例详情'], ['tests-step-execution', '计划执行'], ['timesheet-quick-daily-log', '工时编辑'],
   ]) {
@@ -399,6 +400,7 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
       'projects-node-skill-pack',
       'ipd_node_skills_list, ipd_node_skill_upsert, ipd_node_task_pack_get, ipd_events_poll, ipd_event_ack',
     ],
+    ['weekly-standup-board', 'plm_standup_board_get, plm_standup_focus_save, plm_standup_item_mark'],
     ['tasks-wbs-tree-manage', 'ipd_tasks_list, ipd_task_create, ipd_task_update, ipd_member_directory_list'],
     ['tasks-req-hierarchy', 'ipd_requirements_list, ipd_requirement_upsert'],
     ['risks-ledger-mitigation', 'ipd_risks_list, ipd_risk_upsert'],
@@ -678,11 +680,11 @@ const projectsBatch3bPartial = [
   'tests-rtm-gap-fill', 'tests-coverage-csv-export', 'reviews-ai-precheck', 'timesheet-quick-daily-log',
 ];
 
-it('keeps all 163 implemented v7.0 actions at L1 until live re-verification and leaves zero standalone MCP leaves', () => {
+it('keeps all 167 implemented v7.0 actions at L1 until live re-verification and leaves zero standalone MCP leaves', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(205);
+  expect(count).toBe(206);
   expect(leaves.filter(({ node }) => node.viewForm === '个人 MCP')).toHaveLength(0);
   expect(leaves.filter(({ node }) => node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
   expect(leaves.filter(({ node }) => node.entryCoverage!.page === '仅通过 MCP 调用')).toHaveLength(0);
@@ -742,13 +744,13 @@ it('keeps all 163 implemented v7.0 actions at L1 until live re-verification and 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: 166,
+    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: 167,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(166);
+  expect(metrics.l1UnitOnlyCount).toBe(167);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 0, needsEvidenceCount: 166, tabCompliantModules: count,
+    verifiedCount: 0, needsEvidenceCount: 167, tabCompliantModules: count,
   })]);
 });

@@ -247,6 +247,7 @@ export async function updateWorkflowNode(
   rawInput: UpdateWorkflowNodeInput,
   actor: IpdActor,
   verifiedWriteRole?: string,
+  outer?: unknown,
 ): Promise<UpdateWorkflowNodeResult> {
   const parsed = UpdateWorkflowNodeInputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -486,6 +487,7 @@ export async function updateWorkflowNode(
       lock_version: nextLockVersion,
     };
     if (input.status !== undefined) patch.status = input.status;
+    if (input.note !== undefined) patch.note = input.note;
     if (input.ownerRole !== undefined) {
       patch.owner_role = input.ownerRole;
       if (input.ownerName === undefined) {
@@ -503,7 +505,6 @@ export async function updateWorkflowNode(
     if (input.isTailoredOut !== undefined) patch.is_tailored_out = input.isTailoredOut;
 
     if (localReview) {
-      if (input.note !== undefined) patch.note = input.note;
       const localNodeKeys = [
         'planned_start', 'planned_end', 'actual_start', 'actual_end',
         'owner_role', 'owner_name', 'status', 'note',
@@ -529,7 +530,6 @@ export async function updateWorkflowNode(
       const raw = parseJsonObject<Record<string, unknown>>(node.raw_json) ?? {};
       node.planned_start ??= raw.es ?? null;
       node.planned_end ??= raw.ef ?? null;
-      if (input.note !== undefined) patch.note = input.note;
       if (input.status !== undefined) {
         patch.status = input.status === 'done' ? 'finished' :
           input.status === 'in_progress' ? 'doing' : input.status;
@@ -626,7 +626,7 @@ export async function updateWorkflowNode(
       auditLog: mapAuditRow(toPlainRow(createdAudit)),
       idempotentReplay: false,
     };
-  });
+  }, outer);
 }
 
 // The caller holds the project, node and deliverable locks in this transaction.

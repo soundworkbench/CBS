@@ -248,7 +248,7 @@ export async function createComment(
   db: Database,
   rawInput: unknown,
   actor: CollabActor,
-  options: FeishuDispatchOptions & { baseUrl?: string } = {},
+  options: FeishuDispatchOptions & { baseUrl?: string; transaction?: unknown } = {},
 ): Promise<CommentCreateResponse> {
   if (!actor.userId) {
     throw new CollabOpsError('UNAUTHORIZED', 401, '请先登录后再发表评论');
@@ -281,7 +281,7 @@ export async function createComment(
   let reviewProject;
   if (input.entityType === 'review_node') {
     if (!input.projectId) throw new CollabOpsError('INVALID_COMMENT_SCOPE', 400, '节点评论必须指定所属项目');
-    reviewProject = await assertReviewProjectWritable(db, input.projectId);
+    reviewProject = await assertReviewProjectWritable(db, input.projectId, options.transaction);
   }
 
   // Reject PII in raw input before sanitization so email/phone inside tags cannot bypass audit
@@ -339,15 +339,18 @@ export async function createComment(
     is_deleted: false,
     created_at: now,
     updated_at: now,
-  });
+  }, { transaction: options.transaction });
 
   const comment = { ...mapCommentRow(created), entityId: input.entityId };
   if (reviewProject) {
-    notifyReviewComment(db, {
+    const notify = () => notifyReviewComment(db, {
       project: reviewProject, nodeKey: parseReviewNodeCommentId(input.entityId)![1],
       commentId: String(comment.id), authorId: comment.authorUserId, authorName: comment.authorName,
       body: cleanBody, mentions, dryRun: input.dryRun,
     });
+    const tx = options.transaction as { afterCommit?: (callback: () => void) => void } | undefined;
+    if (tx?.afterCommit) tx.afterCommit(notify);
+    else notify();
     return { comment, dispatches: [], policySnapshot: toPolicySnapshot(readFeishuGuardPolicy(options.env)) };
   }
   const deepLink = buildEntityDeepLink(comment.entityType, comment.entityId, {

@@ -250,6 +250,7 @@ export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
     ...FORMAL_REVIEW_COLLECTIONS.map(collection => collection.name),
     ...QMS_PRIVATE_TABLES,
     'rd_project_weekly_snapshots',
+    'rd_standup_line_settings', 'rd_standup_item_marks',
     ...IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,
     'rd_saved_views',
     'rd_approval_delegations',

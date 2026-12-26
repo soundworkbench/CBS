@@ -1,4 +1,4 @@
-type Source = 'index' | 'pre-research' | 'extended-domain-tools' | 'plm-tools' | 'ipd-agent' | 'engineering';
+type Source = 'standup' | 'index' | 'pre-research' | 'extended-domain-tools' | 'plm-tools' | 'ipd-agent' | 'engineering';
 type Unit = `server-${string}.test.ts`;
 
 function operation(source: Source, write: boolean, suite?: Unit) {
@@ -114,7 +114,14 @@ export const toolCases: Record<string, ToolCase[]> = {
     saveNode('ipd_event_ack', '确认事件消费', '保存首次确认时间和摘要。',
       '重复确认并重新拉取。', '禁止确认其他项目成员的受限事件。'),
   ],
-  weekly: [],
+  weekly: [
+    operation('standup', false, 'server-standup.test.ts')('plm_standup_board_get', '读取产线早会', '仅汇总本产线可见项目和关联事项。',
+      '分别用项目成员和管理员读取早会，核对项目与点名统计。', '不得从置顶设置或统计推断其他项目。'),
+    operation('standup', true, 'server-standup.test.ts')('plm_standup_focus_save', '保存早会重点', '管理者按当前版本提交本周重点。',
+      '用同一版本连续提交两次。', '旧版本不得覆盖已保存的重点。'),
+    operation('standup', true, 'server-standup.test.ts')('plm_standup_item_mark', '标记早会议题', '必聊跨日保留，已过按上海日期重置。',
+      '标记议题并在次日重新读取。', '批量重置不得影响不可见项目。'),
+  ],
   tasks: [
     read('ipd_tasks_list', '查询阶段任务树', '按项目与阶段返回任务及子任务清单。',
       '在同阶段放入多种优先级任务，指定优先级复查。', '子任务不能泄露其他项目内容。', blueprintEvidence),
