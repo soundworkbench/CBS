@@ -305,6 +305,12 @@ function makeMockApi(): { api: DocRmaPilotApiClient; fixtures: ReturnType<typeof
     listPilotRuns: vi.fn().mockResolvedValue({ rows: [] }),
     upsertPilotRun: vi.fn(),
     deletePilotRun: vi.fn(),
+    listPilotShortages: vi.fn().mockResolvedValue({ lock_version: 1, rows: [] }),
+    upsertPilotShortage: vi.fn(),
+    listPilotShortageSubstitutes: vi.fn().mockResolvedValue({ lock_version: 1, ex_proof_locked: false, rows: [] }),
+    applyPilotShortageSubstitute: vi.fn(),
+    urgePilotShortage: vi.fn(),
+    convertPilotShortageToIssue: vi.fn(),
     upsertPilotBatch: vi.fn().mockResolvedValue(fixtures.pilotList.rows[0]),
     getPilotYieldTrend: vi.fn().mockResolvedValue(fixtures.pilotTrend),
   };
@@ -574,7 +580,7 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     vi.mocked(api.listPilotBatches).mockResolvedValue({ ...pilotList, rows: [batch] });
     vi.mocked(api.upsertPilotBatch).mockResolvedValue({ ...batch, lock_version: 3 });
     await click(buttonByText('刷新'));
-    expect(container.textContent).toContain('分 1 次 · 已齐套');
+    expect(container.textContent).toContain('分 1 次 · 已投满');
     await click(buttonByText('EVT-1500-01'));
     await click(buttonByText('编辑'));
     expect(field('实际试制数').readOnly).toBe(true);

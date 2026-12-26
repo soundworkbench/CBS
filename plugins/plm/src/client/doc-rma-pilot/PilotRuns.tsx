@@ -63,6 +63,18 @@ export function PilotRuns({ batch, api, access, onSaved, onRefresh }: Props) {
   const valid = !!draft?.date && !!draft.built && Number.isInteger(built)
     && Number.isInteger(passed) && passed >= 0 && passed <= built;
 
+  const editingRun = draft?.id ? rows?.find((r) => r.id === draft.id) : undefined;
+  const parsedBuiltForPreview = draft && draft.built !== '' && Number.isFinite(built) && built >= 0 ? built : 0;
+  const projectedBuilt = !draft
+    ? batch.built_qty
+    : batch.run_count === 0
+      ? parsedBuiltForPreview
+      : batch.built_qty - (editingRun?.built_qty ?? 0) + parsedBuiltForPreview;
+  const overKitableWarning = !!draft
+    && (batch.blocking_shortage_count ?? 0) > 0
+    && typeof batch.kitable_qty === 'number'
+    && projectedBuilt > batch.kitable_qty;
+
   async function save() {
     if (!canWrite || saving || (!removing && !draft)) return;
     setError('');
@@ -106,7 +118,7 @@ export function PilotRuns({ batch, api, access, onSaved, onRefresh }: Props) {
       </div>
       <div style={{ backgroundColor: SURFACE_MUTED, padding: 10, borderRadius: 8 }}>
         <div style={line}>
-          <span>已实制 {batch.built_qty} / 计划 {batch.planned_qty} 台（{batch.remaining_qty ? `剩余 ${batch.remaining_qty} 台` : '已齐套'}）</span>
+          <span>已实制 {batch.built_qty} / 计划 {batch.planned_qty} 台（{batch.remaining_qty ? `剩余 ${batch.remaining_qty} 台` : '已投满'}）</span>
           <strong>累计直通率 {batch.first_pass_yield.toFixed(1)}%</strong>
         </div>
         <div style={{ marginTop: 8, height: 5, borderRadius: 8, overflow: 'hidden', backgroundColor: 'var(--border)' }}>
@@ -144,6 +156,23 @@ export function PilotRuns({ batch, api, access, onSaved, onRefresh }: Props) {
           <span>本次直通率 {valid ? `${calculateFirstPassYield(passed, built).toFixed(2)}%` : '—'}</span>
           <Textarea disabled={!passedAccess} aria-label="投产备注" placeholder="投产说明或异常备注，请勿填写个人联系方式" rows={2}
             style={INPUT_STYLE} maxLength={4000} value={draft.notes} onChange={e => setDraft({ ...draft, notes: e.target.value })} />
+          {overKitableWarning && (
+            <div
+              role="status"
+              data-testid="pilot-run-over-kitable-warning"
+              style={{
+                border: '1px solid var(--destructive)',
+                borderRadius: 8,
+                padding: '8px 10px',
+                backgroundColor: SURFACE_MUTED,
+                color: 'var(--destructive)',
+                fontSize: 12,
+                fontWeight: 500,
+              }}
+            >
+              警示：当前存在 {batch.blocking_shortage_count} 项阻塞缺料，预计累计实制 {projectedBuilt} 台已超过当前可齐套数 {batch.kitable_qty} 台（不阻断保存，请确认投产齐套风险）。
+            </div>
+          )}
           <div style={{ ...line, justifyContent: 'flex-end' }}>
             <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={cancel}>取消</Button>
             <Button type="submit" size="sm" disabled={saving}>保存投产记录</Button>
