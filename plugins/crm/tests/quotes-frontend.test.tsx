@@ -127,14 +127,18 @@ describe('CRM Quotes & Domestic Channel Registration Frontend (7B)', () => {
   afterEach(() => {
     cleanup();
     globalThis.fetch = originalFetch;
+    window.history.replaceState({}, '', '/');
   });
 
-  it('loads personal listDeals options and selects the associated deal in a new quote', async () => {
+  it.each([
+    { source: 'top-level', response: { rows: [], total: 0, allowedActions: ['list', 'save'] } },
+    { source: 'meta', response: { data: [], meta: { count: 0, allowedActions: ['save', 'list'] } } },
+  ])('loads personal listDeals options and selects the associated deal with $source permissions', async ({ response }) => {
     const requests: URL[] = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost');
       if (url.pathname === '/api/crmQuotes:list') {
-        return jsonResponse({ rows: [], total: 0, allowedActions: ['list', 'save'] });
+        return jsonResponse(response);
       }
       if (url.pathname === '/api/crmWorkbench:listDeals') {
         requests.push(url);
@@ -159,6 +163,42 @@ describe('CRM Quotes & Domestic Channel Registration Frontend (7B)', () => {
     expect(await screen.findByRole('option', { name: '项目乙' })).toBeTruthy();
     fireEvent.click(screen.getByRole('option', { name: '项目甲 (客户甲)' }));
     expect(await screen.findByText('关联客户：客户甲')).toBeTruthy();
+  });
+
+  it('allows changing the preselected deal on a direct link when meta grants save', async () => {
+    window.history.replaceState({}, '', '/crm/quotes?create=1&dealId=101');
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/crmQuotes:list')) {
+        return jsonResponse({ data: [], meta: { allowedActions: ['save', 'list'] } });
+      }
+      if (url.includes('/api/crmWorkbench:listDeals')) {
+        return jsonResponse({ items: [
+          { id: '101', name: '项目甲', account: { name: '客户甲', masked: false } },
+          { id: '102', name: '项目乙', account: { name: '客户乙', masked: false } },
+        ] });
+      }
+      return jsonResponse({ rows: [], total: 0 });
+    }) as typeof fetch;
+
+    render(<QuotesPage />);
+    expect(await screen.findByText('关联客户：客户甲')).toBeTruthy();
+    fireEvent.click(screen.getByRole('combobox', { name: '关联商机' }));
+    fireEvent.click(await screen.findByRole('option', { name: '项目乙 (客户乙)' }));
+    expect(await screen.findByText('关联客户：客户乙')).toBeTruthy();
+  });
+
+  it('keeps list rows visible and honors empty meta permissions over top-level save', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/crmQuotes:list')) {
+        return jsonResponse({ data: [draftQuote], meta: { count: 1, allowedActions: [] }, allowedActions: ['save'] });
+      }
+      return jsonResponse({ items: [] });
+    }) as typeof fetch;
+
+    render(<QuotesPage />);
+    expect(await screen.findByText(draftQuote.quoteNo)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '新建报价' })).toBeNull();
   });
 
   it('keeps quotes visible and offers a retry when the deal request fails', async () => {

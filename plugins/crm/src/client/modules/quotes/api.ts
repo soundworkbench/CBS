@@ -301,14 +301,26 @@ async function requestJson<T>(
   return payload as T;
 }
 
-export function listQuotes(
+export async function listQuotes(
   query: { page?: number; pageSize?: number } = {},
   signal?: AbortSignal,
 ): Promise<QuoteListResponse> {
-  return requestJson<QuoteListResponse>(
+  const payload = await requestJson<Partial<QuoteListResponse> & {
+    data?: QuoteRecord[] | { rows?: QuoteRecord[]; total?: number };
+    meta?: { allowedActions?: string[]; total?: number; count?: number };
+  }>(
     `/api/crmQuotes:list${toQueryString({ page: query.page ?? 1, pageSize: query.pageSize ?? 50 })}`,
     { signal },
   );
+  const data = payload?.data;
+  const list = Array.isArray(data) ? { rows: data, total: payload?.total } : data ?? payload;
+  const rows = list?.rows ?? [];
+  const allowedActions = payload?.meta?.allowedActions ?? payload?.allowedActions;
+  return {
+    rows,
+    total: payload?.meta?.total ?? payload?.meta?.count ?? list?.total ?? rows.length,
+    allowedActions: Array.isArray(allowedActions) ? allowedActions : [],
+  };
 }
 
 export function getQuote(id: string, signal?: AbortSignal): Promise<QuoteRecord> {

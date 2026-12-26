@@ -176,6 +176,7 @@ export function DealForecastDrawer({
 
     return {
       data: chartRows,
+      legend: { enabled: false },
       series: [
         {
           type: 'bar',
@@ -328,17 +329,6 @@ export function DealForecastDrawer({
                     />
                   </div>
 
-                  <div className="sw-crm-dsf-legend">
-                    <span>
-                      <span className="sw-crm-dsf-swatch sw-crm-dsf-swatch-weighted" aria-hidden />
-                      加权预测额
-                    </span>
-                    <span>
-                      <span className="sw-crm-dsf-swatch sw-crm-dsf-swatch-remainder" aria-hidden />
-                      预估总额减加权预测额（柱顶标预估总额）
-                    </span>
-                  </div>
-
                   {chartRows.length === 0 ? (
                     <EmptyState
                       title="暂无在途商机预测"
@@ -351,6 +341,17 @@ export function DealForecastDrawer({
                         options={chartOptions}
                         height={240}
                       />
+
+                      <ul className="sw-crm-dsf-legend" aria-label="加权预测图例">
+                        <li>
+                          <span className="sw-crm-dsf-swatch sw-crm-dsf-swatch-weighted" aria-hidden />
+                          加权预测额
+                        </li>
+                        <li>
+                          <span className="sw-crm-dsf-swatch sw-crm-dsf-swatch-remainder" aria-hidden />
+                          预估总额减加权预测额（柱顶标预估总额）
+                        </li>
+                      </ul>
 
                       <div className="sw-crm-dsf-period-list">
                         {chartRows.map(row => {
