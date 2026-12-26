@@ -33,7 +33,7 @@ export const RD_MENU_LABELS = {
   dev: {
     'rd-dashboard': '研发看板',
     projects: '项目清单',
-    weekly: '项目周会',
+    weekly: '项目例会',
     tasks: '研发任务',
     risks: '项目风险',
     issues: '问题缺陷',
@@ -56,7 +56,7 @@ export const RD_MENU_LABELS = {
   ipd: {
     'rd-dashboard': '研发看板',
     projects: '项目清单',
-    weekly: '项目周会',
+    weekly: '项目例会',
     tasks: '研发任务',
     requirements: '创意需求',
     risks: '项目风险',
@@ -128,7 +128,7 @@ export const RD_SHELL_DOMAIN = {
       children: [
         { key: 'rd-dashboard', label: '研发看板', path: '/plm/ipd/rd-dashboard' },
         { key: 'projects', label: '项目清单', path: '/plm/ipd/projects' },
-        { key: 'weekly', label: '项目周会', path: '/plm/ipd/weekly' },
+        { key: 'weekly', label: '项目例会', path: '/plm/ipd/weekly' },
         { key: 'tasks', label: '研发任务', path: '/plm/ipd/tasks' },
         { key: 'risks', label: '项目风险', path: '/plm/ipd/risks' },
         { key: 'issues', label: '问题缺陷', path: '/plm/ipd/issues' },

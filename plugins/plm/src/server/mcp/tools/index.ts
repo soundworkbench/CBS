@@ -18,6 +18,7 @@ import {
   loadRuntimeMcpRolePolicy,
   normalizeNodeKey,
 } from './ipd-agent';
+import { standupTools } from './standup';
 import { engineeringTools } from './engineering';
 import { parseVaultFileNote } from '../../../shared/plm/vault';
 import { forProjectViewer, projectScope } from '../../project-scope';
@@ -301,6 +302,7 @@ const definitions: readonly McpToolDefinition[] = [
   ...ipdAgentTools,
   ...ipdReviewEventTools,
   ...engineeringTools,
+  ...standupTools,
   // ==================== 1. IPD Projects & Nodes (Read) ====================
   {
     name: 'ipd_projects_list',

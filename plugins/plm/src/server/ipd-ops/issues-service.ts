@@ -219,6 +219,7 @@ export async function updateIpdIssue(
   id: number,
   input: unknown,
   actor: WorkbenchActor,
+  outer?: unknown,
 ): Promise<IpdIssueRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_ISSUE_ID', 400, '问题 ID 无效');
@@ -233,7 +234,7 @@ export async function updateIpdIssue(
     });
   }
   const data = parsed.data;
-  const checkSource = await optionGuard(db, 'issue_source', data.sourceType);
+  const checkSource = await optionGuard(db, 'issue_source', data.sourceType, outer);
   const model = getIssuesModel(db);
 
   return runInIpdOpsTransaction(db, `rd_ipd_issues:${id}`, async transaction => {
@@ -347,7 +348,7 @@ export async function updateIpdIssue(
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     const result = mapIssueRow(refreshed ? toPlain(refreshed) : after);
     return { ...result, ...hint };
-  });
+  }, outer);
 }
 
 export async function transitionIpdIssue(
@@ -355,6 +356,7 @@ export async function transitionIpdIssue(
   id: number,
   input: unknown,
   actor: WorkbenchActor,
+  outer?: unknown,
 ): Promise<IpdIssueRecord> {
   assertZeroPiiWorkItemPayload(input, '研发问题/客诉');
   const parsed = IpdIssueTransitionSchema.safeParse(input);
@@ -372,7 +374,7 @@ export async function transitionIpdIssue(
       ...(parsed.data.forceClose !== undefined ? { forceClose: parsed.data.forceClose } : {}),
       lockVersion: parsed.data.lockVersion,
     },
-    actor,
+    actor, outer,
   );
 }
 

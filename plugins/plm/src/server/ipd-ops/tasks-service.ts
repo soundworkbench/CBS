@@ -436,6 +436,7 @@ export async function updateIpdTask(
   nowMs = Date.now(),
   // The MCP tool sends its own reminder, which its caller can turn off.
   sendAssignmentNotice = false,
+  outer?: unknown,
 ): Promise<IpdTaskRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_TASK_ID', 400, '任务 ID 无效');
@@ -451,9 +452,9 @@ export async function updateIpdTask(
   const data = parsed.data;
   const model = getTasksModel(db);
 
-  const checkType = await optionGuard(db, 'task_type', data.taskType);
+  const checkType = await optionGuard(db, 'task_type', data.taskType, outer);
   // Resolve project lock scope before opening serialized transaction
-  const preRow = await model.findOne({ where: { id } });
+  const preRow = await model.findOne({ where: { id }, transaction: outer });
   if (!preRow) {
     throw new IpdOpsServiceError('TASK_NOT_FOUND', 404, `未找到研发任务 #${id}`);
   }
@@ -622,7 +623,7 @@ export async function updateIpdTask(
     if (sendAssignmentNotice) notifyAssignees(db, transaction, 'task', actor, [{ before: existingPlain, after }]);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     return refreshed ? mapTaskRow(toPlain(refreshed)) : mapTaskRow({ ...toPlain(row), ...updates });
-  });
+  }, outer);
 }
 
 export { deleteIpdTask } from './soft-delete';

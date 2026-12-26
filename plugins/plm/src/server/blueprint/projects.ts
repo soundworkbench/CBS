@@ -114,7 +114,7 @@ export function projects() {
         ),
       ]),
 
-    feature('weekly', '项目周会', '周会看板', ['本周进展', '历史快照'],
+    feature('weekly', '项目例会', '例会看板', ['本周进展', '历史快照', '产线早会'],
       'client/components/WeeklyBoard.tsx', [
         area('projects-weekly-snapshot', '周会看板与历史快照',
           leaf('projects-weekly-board', '周会进展填报与历史回看', 'client-weekly.test.tsx',
@@ -148,6 +148,17 @@ export function projects() {
               '周会状态区分填报情况，本台显式拆分未填写与不需要周会。',
               '会议评审联动项目档案，本台从周会行直达对应项目详情。',
             )),
+        ),
+        area('weekly-standup', '产线早会与行动跟进',
+          leaf('weekly-standup-board', '产线早会看板', 'server-standup.test.ts',
+            '按产线聚合可见项目的阶段、计划完成率和未关闭风险，列出本周重点、必聊事项和责任人。',
+            '切换成员和产线，核对六项统计与项目明细，保存重点并在上海零点前后检查已过标记。',
+            '不得返回不可见项目，评审只允许补充备注，不得通过早会改变签批结果。',
+            delivery(
+              '传统例会依赖手工汇总，早会从项目计划与五类事项实时计算异常。',
+              '云端会议按人分配任务，早会按责任人统计尚未讨论的异常并支持创建行动项。',
+              '智能看板标注风险等级，早会合并进度预警与未关闭风险并保留较严等级。',
+            ), ['plm_standup_board_get', 'plm_standup_focus_save', 'plm_standup_item_mark']),
         ),
       ]),
 

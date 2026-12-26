@@ -252,6 +252,7 @@ export async function updateIpdRisk(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
+  outer?: unknown,
 ): Promise<IpdRiskRecord> {
   if (!Number.isInteger(id) || id <= 0) {
     throw new IpdOpsServiceError('INVALID_RISK_ID', 400, '风险 ID 无效');
@@ -265,7 +266,7 @@ export async function updateIpdRisk(
     });
   }
   const data = parsed.data;
-  const checkType = await optionGuard(db, 'risk_type', data.riskType);
+  const checkType = await optionGuard(db, 'risk_type', data.riskType, outer);
   const model = getRisksModel(db);
 
   return runInIpdOpsTransaction(db, `rd_ipd_risks:${id}`, async (transaction) => {
@@ -352,7 +353,7 @@ export async function updateIpdRisk(
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     const result = mapRiskRow(refreshed ? toPlain(refreshed) : after);
     return { ...result, ...hint };
-  });
+  }, outer);
 }
 
 export { deleteIpdRisk } from './soft-delete';
