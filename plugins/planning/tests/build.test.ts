@@ -124,13 +124,15 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
       const { default: Plugin, WorkbenchRegistration, PlanningWorkbenchView: View } = factory(...dependencies.map(id => provided[id] ?? load(id)));
       const contract = workbenchRegistrationSchema.parse(WorkbenchRegistration);
       expect(contract).toMatchObject({
-        id: 'planning', shortName: '规划', group: 'strategy', basePath: '/planning',
+        id: 'planning', shortName: '规划', group: 'strategy', basePath: '/plan',
         layoutMode: 'inset', displayTitle: '规划工作台', legacyPaths,
       });
+      expect(contract.legacyPaths).toContain('/planning');
+      expect(contract.legacyPaths?.length ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(20);
       expect(contract.menus.map(({ label, path }) => [label, planningDestination(path)])).toEqual([
-        ['年度计划', '/planning'], ['三年规划', '/planning/targets'], ['细腰架构', '/planning/products/architecture'],
-        ['产品树', '/planning/products/catalog'], ['技术树', '/planning/tech-tree'],
-        ['市场总览', '/planning/markets'], ['预算编制', '/planning/budget'],
+        ['年度计划', '/plan'], ['三年规划', '/plan/targets'], ['细腰架构', '/plan/products/architecture'],
+        ['产品树', '/plan/products/catalog'], ['技术树', '/plan/tech-tree'],
+        ['市场总览', '/plan/markets'], ['预算编制', '/plan/budget'],
       ]);
       expect(contract.menus.filter(item => 'children' in item)).toEqual([]);
       expect(contract.menus.map(item => item.path)).toEqual(planningDomain.menus.map(item => item.path));
@@ -144,13 +146,13 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
       }
       expect(browserRegistry.getSnapshot()[0].searchAdapter).toBeUndefined();
       expect(browserRegistry.getSnapshot()[0].pendingCountAdapter).toBeUndefined();
-      const props = { client: plugin.app.apiClient, location: { pathname: '/planning', search: '', hash: '' } };
+      const props = { client: plugin.app.apiClient, location: { pathname: '/plan', search: '', hash: '' } };
       expect(renderToStaticMarkup(React.createElement(View, props)).match(/aria-label="规划工作台菜单"/g)).toHaveLength(1);
     }, { amd: true });
     const loadClient = async () => {
       routes.length = 0;
       await runInNewContext(code, { define, console, URLSearchParams, window: { __SW_WORKBENCH_SHELL__: browserRegistry } });
-      expect(routes).toEqual(['/planning/*', ...legacyPaths.map((path) => path + '/*')]);
+      expect(routes).toEqual(['/plan/*', ...legacyPaths.map((path) => path + '/*')]);
     };
     expect(browserRegistry.supportsPrefetch).toBe(true);
     await loadClient();
@@ -161,26 +163,27 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
 }, 60_000);
 
 it('preserves legacy deep links and switches them to the matching W2 panel', () => {
-  expect(planningDestination('/legacy-1/products/tree', '?line=L3', '#item')).toBe('/planning/products/catalog?line=L3#item');
-  expect(planningDestination('/legacy-12/P1/3', '?step=paths', '#3.3')).toBe('/planning/annual/P1/3?step=paths#3.3');
-  expect(planningDestination('/legacy-8')).toBe('/planning/products/architecture/line4');
-  expect(planningDestination('/legacy-2')).toBe('/planning/targets');
-  expect(planningDestination('/legacy-12')).toBe('/planning');
-  expect(planningDestination('/planning/overview', '?line=P1')).toBe('/planning?line=P1');
-  expect(planningDestination('/legacy-12/company/2', '', '#2.1')).toBe('/planning/annual/CO/2#2.1');
-  expect(planningDestination('/planning/annual/IN', '', '#3.1')).toBe('/planning/annual/IN#3.1');
-  expect(planningDestination('/legacy-11')).toBe('/planning/tech-tree');
-  expect(planningDestination('/planning/markets')).toBe('/planning/markets');
-  for (const path of ['/planning', '/planning/targets', '/planning/products/catalog']) {
+  expect(planningDestination('/legacy-1/products/tree', '?line=L3', '#item')).toBe('/plan/products/catalog?line=L3#item');
+  expect(planningDestination('/legacy-12/P1/3', '?step=paths', '#3.3')).toBe('/plan/annual/P1/3?step=paths#3.3');
+  expect(planningDestination('/legacy-8')).toBe('/plan/products/architecture/line4');
+  expect(planningDestination('/legacy-2')).toBe('/plan/targets');
+  expect(planningDestination('/legacy-12')).toBe('/plan');
+  expect(planningDestination('/planning/overview', '?line=P1')).toBe('/plan?line=P1');
+  expect(planningDestination('/plan/overview', '?line=P1')).toBe('/plan?line=P1');
+  expect(planningDestination('/legacy-12/company/2', '', '#2.1')).toBe('/plan/annual/CO/2#2.1');
+  expect(planningDestination('/planning/annual/IN', '', '#3.1')).toBe('/plan/annual/IN#3.1');
+  expect(planningDestination('/legacy-11')).toBe('/plan/tech-tree');
+  expect(planningDestination('/planning/markets')).toBe('/plan/markets');
+  for (const path of ['/plan', '/plan/targets', '/plan/products/catalog']) {
     expect(planningDestination(path + '/')).toBe(path);
   }
   for (const [legacy, tab] of [['my', 'my'], ['target-comparison', 'comparison'], ['materials', 'materials']]) {
-    expect(planningDestination('/planning/annual/' + legacy, '?line=P1', '#detail')).toBe('/planning?line=P1&tab=' + tab + '#detail');
+    expect(planningDestination('/planning/annual/' + legacy, '?line=P1', '#detail')).toBe('/plan?line=P1&tab=' + tab + '#detail');
   }
-  expect(planningDestination('/planning/targets', '?tab=growth', '#detail')).toBe('/planning/targets?tab=growth#detail');
-  expect(planningDestination('/planning/products/cbb', '?q=120')).toBe('/planning/products/catalog/cbb?q=120');
-  expect(planningDestination('/planning/growth', '?line=P1')).toBe('/planning/growth?line=P1');
-  expect(planningDestination('/planning/products/catalog/cbb', '?q=120')).toBe('/planning/products/catalog/cbb?q=120');
+  expect(planningDestination('/planning/targets', '?tab=growth', '#detail')).toBe('/plan/targets?tab=growth#detail');
+  expect(planningDestination('/planning/products/cbb', '?q=120')).toBe('/plan/products/catalog/cbb?q=120');
+  expect(planningDestination('/planning/growth', '?line=P1')).toBe('/plan/growth?line=P1');
+  expect(planningDestination('/planning/products/catalog/cbb', '?q=120')).toBe('/plan/products/catalog/cbb?q=120');
 });
 
 it('registers with a pre-inset shell without losing menus or adapters', async () => {
@@ -310,11 +313,17 @@ async function verifyServerLifecycle(code: string) {
     tabCompliantModules: 37,
   })]);
   await expect(registered.searchAdapter?.('甲线')).resolves.toEqual([{
-    id: 'unit:P1', label: '甲线规划', path: '/planning/annual/P1', detail: '规划单元',
+    id: 'unit:P1', label: '甲线规划', path: '/plan/annual/P1', detail: '规划单元',
   }, {
-    id: 'chapter:P1:3.1', label: '甲线目标', path: '/planning/annual/P1#3.1', detail: '甲线规划 · 3.1',
+    id: 'chapter:P1:3.1', label: '甲线目标', path: '/plan/annual/P1#3.1', detail: '甲线规划 · 3.1',
   }]);
-  await expect(registered.pendingCountAdapter?.()).resolves.toMatchObject({ count: 2 });
+  await expect(registered.pendingCountAdapter?.()).resolves.toMatchObject({
+    count: 2,
+    items: expect.arrayContaining([
+      expect.objectContaining({ id: 'draft-review', path: '/plan/budget?status=review' }),
+      expect.objectContaining({ id: 'section-confirmation', path: '/plan/budget?status=confirmation' }),
+    ]),
+  });
   await plugin.afterDisable();
   expect(configs.list('planning')).toEqual([]);
   expect(registry.getSnapshot()).toEqual([]);

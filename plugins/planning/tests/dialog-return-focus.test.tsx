@@ -144,7 +144,7 @@ it('restores focus to trigger button when TableEditor dialog closes via Cancel b
 
 it('restores focus to trigger button when Budget AiDownload dialog closes', async () => {
   const container = createBoundary();
-  mount(<BudgetPanel unit={unit} params={new URLSearchParams()} path="/planning/budget" container={container} />, {
+  mount(<BudgetPanel unit={unit} params={new URLSearchParams()} path="/plan/budget" container={container} />, {
     budget: {
       sections: [chapter],
       versions: [],

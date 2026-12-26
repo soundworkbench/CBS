@@ -84,7 +84,7 @@ it('uses one catalog for the page, both MCP versions, empty lines and safe searc
     deprecated_notice: expect.any(String),
   });
   expect(await searchPlanning(query, refs, 'X-', 1)).toEqual([{
-    id: 'model:L1:A+1', label: '当前型号', path: '/planning/products/catalog?line=L1&model=A%2B1', detail: 'X-1',
+    id: 'model:L1:A+1', label: '当前型号', path: '/plan/products/catalog?line=L1&model=A%2B1', detail: 'X-1',
   }]);
   expect(await searchPlanning(query, refs, '存档型号')).toEqual([]);
   expect(await searchPlanning(query, refs, '无关型号')).toEqual([]);

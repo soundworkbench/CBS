@@ -61,7 +61,7 @@ it('short-circuits empty input and stops querying once the requested limit is fu
   for (const text of ['', '  \n\t　']) expect(await search(text)).toEqual([]);
   expect(await search('测试', 0)).toEqual([]);
   expect(stats().calls).toBe(0);
-  expect(await search(' 单元别名 ', 1)).toEqual([{ id: 'unit:U1', label: '测试单元1', detail: '规划单元', path: '/planning/annual/U1' }]);
+  expect(await search(' 单元别名 ', 1)).toEqual([{ id: 'unit:U1', label: '测试单元1', detail: '规划单元', path: '/plan/annual/U1' }]);
   expect(stats().calls).toBe(1);
 });
 
@@ -69,10 +69,10 @@ it('preserves owner edits and active version precedence across lines', async () 
   const { search } = measuredSearch();
   for (const text of ['隐藏', '过时版本', '不搜索备注', '新增产品']) expect(await search(text)).toEqual([]);
   expect(await search('最终版本', 1)).toEqual([
-    { id: 'model:L1:P2', label: '最终版本', path: '/planning/products/catalog?line=L1&model=P2', detail: 'P1-2' },
+    { id: 'model:L1:P2', label: '最终版本', path: '/plan/products/catalog?line=L1&model=P2', detail: 'P1-2' },
   ]);
   expect(await search('新增改名', 1)).toEqual([
-    { id: 'model:L1:A+1', label: '新增改名', path: '/planning/products/catalog?line=L1&model=A%2B1', detail: '产品型号' },
+    { id: 'model:L1:A+1', label: '新增改名', path: '/plan/products/catalog?line=L1&model=A%2B1', detail: '产品型号' },
   ]);
   expect((await search('p1-', 2)).map(({ id }) => id)).toEqual(['model:L1:P2', 'model:L1:P3']);
   expect(await search('测试组件9')).toEqual([]);
@@ -108,7 +108,7 @@ it('charges the limit only for shell-safe results when two units share an alias'
            ('F2','RF2','公开单元','function',2,'["共同别名"]')`);
   const { search, stats } = measuredSearch();
   expect(await search('共同别名', 1)).toEqual([
-    { id: 'unit:F2', label: '公开单元', path: '/planning/annual/F2', detail: '规划单元' },
+    { id: 'unit:F2', label: '公开单元', path: '/plan/annual/F2', detail: '规划单元' },
   ]);
   expect(stats().calls).toBe(1);
 });
@@ -120,7 +120,7 @@ it('matches both stored and displayed zeroes in chapter numbers', async () => {
   const { search } = measuredSearch();
   for (const q of ['0.1', '〇.1']) {
     expect(await search(q, 1)).toEqual([
-      { id: 'chapter:U1:〇.1', label: '导言', path: '/planning/annual/U1#0.1', detail: '测试单元1 · 〇.1' },
+      { id: 'chapter:U1:〇.1', label: '导言', path: '/plan/annual/U1#0.1', detail: '测试单元1 · 〇.1' },
     ]);
   }
 });

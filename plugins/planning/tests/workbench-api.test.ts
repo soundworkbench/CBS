@@ -258,8 +258,8 @@ describe('planning workbench NocoBase actions', () => {
     const shelf = await invoke('cbb', {}, { handler: host.cbb });
     expect(shelf).toMatchObject({ available: true, items: Array.from({ length: 30 }, () => ({ grade: 'A级', finished: 1, boms: 1 })) });
     await expect(invoke('search', { q: '部件', limit: '2' }, { handler: host.search })).resolves.toEqual([
-      { id: 'cbb:C1', label: '部件 1', detail: 'C1', path: '/planning/products/catalog/cbb?q=C1' },
-      { id: 'cbb:C10', label: '部件 10', detail: 'C10', path: '/planning/products/catalog/cbb?q=C10' },
+      { id: 'cbb:C1', label: '部件 1', detail: 'C1', path: '/plan/products/catalog/cbb?q=C1' },
+      { id: 'cbb:C10', label: '部件 10', detail: 'C10', path: '/plan/products/catalog/cbb?q=C10' },
     ]);
     await expect(invoke('search', { q: '部件 9' }, { handler: host.search })).resolves.toEqual([]);
     await expect(invoke('search', { q: '旧 CBB' }, { handler: host.search })).resolves.toEqual([]);
@@ -275,7 +275,7 @@ describe('planning workbench NocoBase actions', () => {
     await expect(invoke('search', input, { id: 4, role: 'member' })).rejects.toMatchObject({ status: 403 });
     await expect(invoke('search', input, { id: 4, role: 'root', authTokenRole: 'member' })).rejects.toMatchObject({ status: 403 });
     await expect(invoke('search', input)).resolves.toEqual([
-      { id: 'chapter:P1:3.1', label: '三年目标', path: '/planning/annual/P1#3.1', detail: '甲线 · 3.1' },
+      { id: 'chapter:P1:3.1', label: '三年目标', path: '/plan/annual/P1#3.1', detail: '甲线 · 3.1' },
     ]);
     await expect(invoke('search', { q: 'private-identity' })).resolves.toEqual([]);
     await expect(invoke('search', { q: '3.1', limit: '1' })).resolves.toHaveLength(1);
@@ -285,9 +285,9 @@ describe('planning workbench NocoBase actions', () => {
     await expect(invoke('growth', { line: 'P1' })).resolves.toMatchObject({
       reconciliation: [{ forecast: 85, target: 100, difference: -15 }], sections: expect.arrayContaining([expect.objectContaining({ number: '5.1' })]),
     });
-    await expect(invoke('search', { q: '甲线' })).resolves.toEqual([expect.objectContaining({ path: '/planning/annual/P1' })]);
-    await expect(invoke('search', { q: 'P1-1' })).resolves.toEqual([expect.objectContaining({ path: '/planning/products/catalog?line=L1&model=P1' })]);
-    await expect(invoke('search', { q: 'CBB' })).resolves.toEqual([expect.objectContaining({ path: '/planning/products/catalog/cbb?q=CBB-1' })]);
+    await expect(invoke('search', { q: '甲线' })).resolves.toEqual([expect.objectContaining({ path: '/plan/annual/P1' })]);
+    await expect(invoke('search', { q: 'P1-1' })).resolves.toEqual([expect.objectContaining({ path: '/plan/products/catalog?line=L1&model=P1' })]);
+    await expect(invoke('search', { q: 'CBB' })).resolves.toEqual([expect.objectContaining({ path: '/plan/products/catalog/cbb?q=CBB-1' })]);
     await expect(invoke('pendingCount')).resolves.toMatchObject({
       count: 1, items: [expect.objectContaining({ id: 'section-confirmation', count: 1 })],
     });

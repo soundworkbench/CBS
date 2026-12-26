@@ -80,7 +80,7 @@ it('uses an 架构范围 Select instead of >4 RouteTabs and navigates to matchin
     { view: 'line1', architecture: { baseline: [node('cbb', 'C1', '通用部件')], owner: emptyOwner, revision: 1 } },
   ];
   const { container, rerender } = mount(
-    <ArchitecturePanel path="/planning/products/architecture" navigate={navigate} />,
+    <ArchitecturePanel path="/plan/products/architecture" navigate={navigate} />,
     { companyArchitecture: companyData, architecture: { baseline: [node('cbb', 'C1', '通用部件')], owner: emptyOwner, revision: 1 } },
   );
 
@@ -93,7 +93,7 @@ it('uses an 架构范围 Select instead of >4 RouteTabs and navigates to matchin
 
   const firstLine = ARCHITECTURE_VIEWS[0];
   await chooseOption('架构范围', firstLine.label);
-  expect(navigate).toHaveBeenCalledWith('/planning/products/architecture/' + firstLine.view);
+  expect(navigate).toHaveBeenCalledWith('/plan/products/architecture/' + firstLine.view);
 
   rerender(
     <ApiContext.Provider value={planningApi({
@@ -101,13 +101,13 @@ it('uses an 架构范围 Select instead of >4 RouteTabs and navigates to matchin
         data: { data: url.endsWith(':architecture') ? { baseline: [node('cbb', 'C1', '通用部件')], owner: emptyOwner, revision: 1 } : companyData },
       })),
     })}>
-      <ArchitecturePanel path={'/planning/products/architecture/' + firstLine.view} navigate={navigate} />
+      <ArchitecturePanel path={'/plan/products/architecture/' + firstLine.view} navigate={navigate} />
     </ApiContext.Provider>,
   );
   await screen.findByRole('region', { name: '细腰架构' });
   expect(screen.getByRole('combobox', { name: '架构范围' }).textContent).toContain(firstLine.label);
   await chooseOption('架构范围', '公司');
-  expect(navigate).toHaveBeenCalledWith('/planning/products/architecture');
+  expect(navigate).toHaveBeenCalledWith('/plan/products/architecture');
 });
 
 it('uses version Select, omits toolbar 清除高亮, preserves kinds across mode switches, and preserves selection by key across mode and version switches', async () => {
@@ -129,7 +129,7 @@ it('uses version Select, omits toolbar 清除高亮, preserves kinds across mode
     node('core_tech', 'T1', '核心算法'),
   ];
 
-  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture/line1" />, {
     architecture: {
       baseline,
       owner: { counts: { added: 1, changed: 1, removed: 0, stale: 0, total: 2 }, nodes: ownerNodes, stale: [] },
@@ -216,7 +216,7 @@ it('converges budget categories to <= 4 without 待确认 and switches chapters 
 
   const boundary = createBoundary();
   const { request } = mount(
-    <BudgetPanel unit={unit} params={new URLSearchParams()} path="/planning/budget" container={boundary} />,
+    <BudgetPanel unit={unit} params={new URLSearchParams()} path="/plan/budget" container={boundary} />,
     {
       budget: { sections: budgetSections, checks: [], draftReviews: [], versions: [], canSaveVersion: false },
       chapter: (params?: { section?: string }) => chaptersByNumber[params?.section ?? '5.7'],
@@ -255,7 +255,7 @@ it('converges budget categories to <= 4 without 待确认 and switches chapters 
 it('auto-selects 待确认 status filter on ?status=confirmation deep link', async () => {
   const boundary = createBoundary();
   mount(
-    <BudgetPanel unit={unit} params={new URLSearchParams('status=confirmation')} path="/planning/budget" container={boundary} />,
+    <BudgetPanel unit={unit} params={new URLSearchParams('status=confirmation')} path="/plan/budget" container={boundary} />,
     {
       budget: { sections: budgetSections, checks: [], draftReviews: [], versions: [], canSaveVersion: false },
       chapter: (params?: { section?: string }) => chaptersByNumber[params?.section ?? '5.8'],

@@ -90,29 +90,29 @@ it('resolves product deep links and renamed lines from the platform without fetc
     { code: 'Z.6:A', label: '新增线', view: 'z.6:a', prefix: 'Z.6:A' },
   ];
   const navigate = vi.fn();
-  const tree = mount(<ProductsPanel path="/planning/products/catalog" params={new URLSearchParams('line=Z.6%3AA')}
+  const tree = mount(<ProductsPanel path="/plan/products/catalog" params={new URLSearchParams('line=Z.6%3AA')}
     navigate={navigate} />, { productLines, catalog: null });
   await screen.findByText('该产品线暂无产品。');
   expect(screen.getByRole('combobox', { name: '目录产品线' }).textContent).toContain('Z.6:A 新增线');
   expect(tree.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'Z.6:A' } }));
   expect(tree.request).not.toHaveBeenCalledWith(expect.objectContaining({ params: { productLine: 'L1' } }));
   await chooseOption('目录产品线', 'L2 新乙线');
-  expect(navigate).toHaveBeenCalledWith('/planning/products/catalog?line=L2');
+  expect(navigate).toHaveBeenCalledWith('/plan/products/catalog?line=L2');
   tree.unmount();
 
-  const diagram = mount(<ArchitecturePanel path="/planning/products/architecture/z.6:a" navigate={navigate} />,
+  const diagram = mount(<ArchitecturePanel path="/plan/products/architecture/z.6:a" navigate={navigate} />,
     { productLines, architecture: null });
   await screen.findByText('该视图尚未导入细腰架构基线。');
   expect(screen.getByRole('combobox', { name: '架构范围' }).textContent).toContain('新增线');
   expect(diagram.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:architecture', params: { view: 'z.6:a' } }));
   expect(diagram.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:companyArchitecture' }));
   await chooseOption('架构范围', '新乙线');
-  expect(navigate).toHaveBeenCalledWith('/planning/products/architecture/line2');
+  expect(navigate).toHaveBeenCalledWith('/plan/products/architecture/line2');
 });
 
 it('switches architecture versions, filters nodes and links a catalog model to its read-only references', async () => {
   const node = { kind: 'cbb', id: 'C1', name: '基线部件', note: '', parent: null, platforms: [], status: '' };
-  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture/line3" />, {
+  const { unmount } = mount(<ArchitecturePanel path="/plan/products/architecture/line3" />, {
     architecture: { baseline: [node], owner: { counts: { added: 0, changed: 1, removed: 0 }, nodes: [{ ...node, name: '负责人部件', change: 'changed', was: { name: node.name } }] }, revision: 1 },
   });
   await screen.findByRole('button', { name: '基线部件' });
@@ -138,7 +138,7 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   const productBoundary = document.createElement('div');
   productBoundary.className = 'wb-plan-root';
   document.body.append(productBoundary);
-  const { request } = mount(<ProductsPanel container={productBoundary} path="/planning/products/catalog" params={new URLSearchParams('line=L2')} />, {
+  const { request } = mount(<ProductsPanel container={productBoundary} path="/plan/products/catalog" params={new URLSearchParams('line=L2')} />, {
     catalog: { families, series: [], products: [{ ...model, name: '负责人型号', change: 'changed', was: { name: '测试型号' } }],
       counts: { added: 0, changed: 1, removed: 0 }, baseline: { families, series: [], products: [model] } },
     productReference: { ontologyAvailable: true, rdAvailable: true, models: [{ code: 'TX-1', sap: 'SAP001', status: '现售' }], rdNodes: [] },
@@ -156,7 +156,7 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   expect(screen.queryByRole('dialog')).toBeNull();
   productBoundary.remove();
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'L2' } }));
-  expect(screen.getByRole('link', { name: 'CBB 货架' }).getAttribute('href')).toBe('/planning/products/catalog/cbb');
+  expect(screen.getByRole('link', { name: 'CBB 货架' }).getAttribute('href')).toBe('/plan/products/catalog/cbb');
 });
 
 it('filters growth reconciliation and summarizes same-year values without treating missing amounts as zero', async () => {
@@ -176,7 +176,7 @@ it('edits an annual table in the scoped dialog and submits the displayed revisio
   document.body.append(boundary);
   try {
     const saved = { ...table, revision: 3, rows: table.rows.map((row) => ({ ...row, cells: ['测试科目', '350'] })) };
-    const { request } = mount(<BudgetPanel unit={unit} params={new URLSearchParams('section=5.7')} path="/planning/budget" container={boundary} />, {
+    const { request } = mount(<BudgetPanel unit={unit} params={new URLSearchParams('section=5.7')} path="/plan/budget" container={boundary} />, {
       budget: { sections: [chapter], checks: [{ id: 'C1', title: '四要素', result: '自查', summary: '测试', items: [] }], versions: [], canSaveVersion: true },
       chapter, saveTable: saved,
     });
@@ -223,7 +223,7 @@ it('leaves navigation to the shared shell and renders one header, four metrics a
     sections: [{ number: '2.1', title: '收入目标', group: '三年目标', status: '待销售提供' }],
     tiers: [{ year: 2027, tier: '达标', amount, unit: '万元', source: '测试' }],
   });
-  const { container } = workbench('/planning', {
+  const { container } = workbench('/plan', {
     overview: { company: planningUnit('CO', '公司', 100), years: [2027, 2028, 2029],
       lines: [planningUnit('P1', '甲类产品', 40), planningUnit('P2', '乙类产品', 25), planningUnit('PX', '丙类产品', 20)] },
     annualState: { status: 'draft', version: 0 },
@@ -243,7 +243,7 @@ it('leaves navigation to the shared shell and renders one header, four metrics a
   expect(container.querySelectorAll('.plan-metrics > .sw-card.border-border')).toHaveLength(4);
   expect(container.querySelector('.plan-metrics .cs-dot')).toBeNull();
   expect(screen.getAllByText('待销售 1')).toHaveLength(4);
-  expect(screen.getByRole('link', { name: '甲类产品' }).getAttribute('href')).toBe('/planning/annual/P1');
+  expect(screen.getByRole('link', { name: '甲类产品' }).getAttribute('href')).toBe('/plan/annual/P1');
   fireEvent.change(screen.getByRole('searchbox', { name: '筛选规划单元' }), { target: { value: '乙类' } });
   expect(screen.getByText('显示 1 / 4 个规划单元')).toBeTruthy();
   expect(screen.getByText('25%')).toBeTruthy();
@@ -254,15 +254,15 @@ it('leaves navigation to the shared shell and renders one header, four metrics a
 });
 
 it('loads the legacy growth route under the three-year tabs and keeps the requested unit', async () => {
-  workbench('/planning/growth', { units: [unit], growth: { reconciliation: [], sections: [] } }, '?line=P1');
+  workbench('/plan/growth', { units: [unit], growth: { reconciliation: [], sections: [] } }, '?line=P1');
   const tabs = await screen.findByRole('navigation', { name: '三年目标视图' });
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('三年规划');
-  expect(within(tabs).getByRole('link', { name: '增量路径' }).getAttribute('href')).toBe('/planning/targets?line=P1&tab=growth');
+  expect(within(tabs).getByRole('link', { name: '增量路径' }).getAttribute('href')).toBe('/plan/targets?line=P1&tab=growth');
   expect(within(tabs).getByRole('link', { name: '增量路径' }).getAttribute('aria-current')).toBe('page');
 });
 
 it('never fills a late shell slot and follows class and attribute theme changes', async () => {
-  const { container } = workbench('/planning/growth', { units: [unit], growth: { reconciliation: [], sections: [] } });
+  const { container } = workbench('/plan/growth', { units: [unit], growth: { reconciliation: [], sections: [] } });
   const shell = container.querySelector('.sw-shell-root')!;
   const root = container.querySelector('.wb-plan-root')!;
   const html = document.documentElement;
@@ -332,17 +332,17 @@ function mountNavigation(initial: string) {
 }
 
 it('switches all annual and three-year views in one row without expanding the sidebar', async () => {
-  const { checkActive, sidebar } = mountNavigation('/planning');
+  const { checkActive, sidebar } = mountNavigation('/plan');
   expect(sidebar.getAllByRole('link').map(link => link.textContent)).toEqual([
     '年度计划', '三年规划', '细腰架构', '产品树', '技术树', '市场总览', '预算编制',
   ]);
   let tabs = checkActive('年度计划', '总览');
   expect(tabs.getAllByRole('link').map(link => link.textContent)).toEqual(['总览', '我的', '目标对照', '支撑资料']);
   for (const [name, href, content] of [
-    ['我的', '/planning?tab=my', '暂无本人负责的规划单元。'],
-    ['目标对照', '/planning?tab=comparison', '暂无收入目标。'],
-    ['支撑资料', '/planning?tab=materials', '暂无已迁入的支撑资料。'],
-    ['总览', '/planning', '暂无可用的年度规划。'],
+    ['我的', '/plan?tab=my', '暂无本人负责的规划单元。'],
+    ['目标对照', '/plan?tab=comparison', '暂无收入目标。'],
+    ['支撑资料', '/plan?tab=materials', '暂无已迁入的支撑资料。'],
+    ['总览', '/plan', '暂无可用的年度规划。'],
   ]) {
     const link = tabs.getByRole('link', { name });
     expect(link.getAttribute('href')).toBe(href);
@@ -355,21 +355,21 @@ it('switches all annual and three-year views in one row without expanding the si
   tabs = checkActive('三年规划', '三年目标');
   expect(tabs.getAllByRole('link').map(link => link.textContent)).toEqual(['三年目标', '增量路径']);
   const growth = tabs.getByRole('link', { name: '增量路径' });
-  expect(growth.getAttribute('href')).toBe('/planning/targets?tab=growth');
+  expect(growth.getAttribute('href')).toBe('/plan/targets?tab=growth');
   fireEvent.click(growth);
   await screen.findByRole('searchbox', { name: '筛选对账' });
   const targets = checkActive('三年规划', '增量路径').getByRole('link', { name: '三年目标' });
-  expect(targets.getAttribute('href')).toBe('/planning/targets');
+  expect(targets.getAttribute('href')).toBe('/plan/targets');
   fireEvent.click(targets);
   await screen.findByText('收入目标趋势');
   checkActive('三年规划', '三年目标');
 });
 
 it('highlights the three-year link for legacy growth and clears it on leaving', async () => {
-  const { checkActive, sidebar } = mountNavigation('/planning/growth?line=P1');
+  const { checkActive, sidebar } = mountNavigation('/plan/growth?line=P1');
   await screen.findByRole('searchbox', { name: '筛选对账' });
   const target = checkActive('三年规划', '增量路径').getByRole('link', { name: '三年目标' });
-  expect(target.getAttribute('href')).toBe('/planning/targets?line=P1');
+  expect(target.getAttribute('href')).toBe('/plan/targets?line=P1');
   fireEvent.click(sidebar.getByRole('link', { name: '年度计划' }));
   await screen.findByText('暂无可用的年度规划。');
   checkActive('年度计划', '总览');
@@ -379,12 +379,12 @@ it('keeps seven standalone navigation links and highlights the legacy growth vie
   const client = { request: async ({ url }: { url: string }) => ({
     data: { data: url.endsWith(':units') ? [unit] : { reconciliation: [], sections: [] } },
   }) };
-  render(<PlanningWorkbenchView client={client} location={{ pathname: '/planning/growth', search: '', hash: '' }} />);
+  render(<PlanningWorkbenchView client={client} location={{ pathname: '/plan/growth', search: '', hash: '' }} />);
   const menu = screen.getByRole('navigation', { name: '规划工作台菜单' });
   expect(within(menu).getAllByRole('link')).toHaveLength(7);
   expect(within(menu).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
-    '/planning', '/planning/targets', '/planning/products/architecture', '/planning/products/catalog',
-    '/planning/tech-tree', '/planning/markets', '/planning/budget',
+    '/plan', '/plan/targets', '/plan/products/architecture', '/plan/products/catalog',
+    '/plan/tech-tree', '/plan/markets', '/plan/budget',
   ]);
   expect(within(menu).getByRole('link', { name: '三年规划' }).getAttribute('aria-current')).toBe('page');
   await screen.findByRole('searchbox');
@@ -393,7 +393,8 @@ it('keeps seven standalone navigation links and highlights the legacy growth vie
 it.each([
   ['/planning/settings/mcp-credentials', ''], ['/planning/annual/mcp-guide', ''],
   ['/planning/annual/mcp-credentials', ''], ['/planning', '?credentials=1'],
-])('falls back retired MCP credential link %s%s to /planning overview without rendering legacy credentials page', async (pathname, search) => {
+  ['/plan/settings/mcp-credentials', ''], ['/plan', '?credentials=1'],
+])('falls back retired MCP credential link %s%s to /plan overview without rendering legacy credentials page', async (pathname, search) => {
   const { client } = workbench(pathname, {
     overview: { years: [2027], lines: [{ id: 'A', name: '甲单元', sections: [], tiers: [], status: 'draft' }] },
   }, search);
@@ -412,7 +413,7 @@ it('opens the annual chapter directory and full row details for a reader', async
   const description = '保留完整长文、不截断，并展示所有字段。\n第二行。';
   const readOnly = { ...sections.find(({ number }) => number === '5.7'), providers: ['财务'],
     tables: [{ ...table, editable: false, rows: [{ ...table.rows[0], cells: ['测试科目', description] }] }] };
-  const { client } = workbench('/planning/annual/IN', {
+  const { client } = workbench('/plan/annual/IN', {
     annualWorkspace: { unit: line, sections, owner: '测试负责人', draftCount: 2 },
     annualState: { status: 'draft', version: 0, canSubmit: false },
     chapter: readOnly,
@@ -448,7 +449,7 @@ it('ranks market gaps, switches measure, and expands both axes without inflating
     global_market_size_yi: 0.025, serviceable_market_size_yi: 5, our_revenue_2025_yi: 0,
     competitor_revenue_allocated_yi: 4, competitor_count: 9, coverage_gap: true, our_solutions_on_sale: 0, our_solutions_planned: 1,
   };
-  const { container } = workbench('/planning/markets', {
+  const { container } = workbench('/plan/markets', {
     marketDetail: { ...primary, solutions: [{ id: 'S', name: '器件规划方案', status: '规划' }],
       parentCompetitors: [{ company_id: 'C', name: '在位对手', allocated_revenue_yi: 4 }] },
     marketCells1: { rows: [primary, { ...primary, cell_key: 'A|J', industry_id: 'J', industry_name: '消费电子', competitor_count: 5 }] },
@@ -481,7 +482,7 @@ it('ranks market gaps, switches measure, and expands both axes without inflating
 });
 
 it('shows historical technology statuses and links to the CBB shelf from the page header', async () => {
-  const { client } = workbench('/planning/tech-tree', {
+  const { client } = workbench('/plan/tech-tree', {
     techTree: { domains: [{ id: 'A', name: '示例', technologies: [{ id: 't', name: '示例仿真', statuses: ['需迭代'], subtechnologies: [] }] }],
       platforms: [{ id: 'P', name: '测试平台', technologies: ['示例仿真'] }] },
   });
@@ -493,20 +494,20 @@ it('shows historical technology statuses and links to the CBB shelf from the pag
   expect(screen.getByText('没有匹配的记录')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重置' }));
   expect(screen.getByText('1 个领域 · 1 项技术')).toBeTruthy();
-  expect(screen.getByRole('link', { name: '查看 CBB 货架' }).getAttribute('href')).toBe('/planning/products/catalog/cbb');
+  expect(screen.getByRole('link', { name: '查看 CBB 货架' }).getAttribute('href')).toBe('/plan/products/catalog/cbb');
   expect(client.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:cbb' }));
 });
 
 it('links personal todos and opens migrated support documents under the annual tabs', async () => {
-  const mine = workbench('/planning', {
+  const mine = workbench('/plan', {
     annualMy: { units: [{ unit, chapters: [chapter] }], collaborations: [] },
   }, '?tab=my', false);
   const tabs = screen.getByRole('navigation', { name: '年度计划视图' });
   expect(within(tabs).getAllByRole('link').map((link) => link.textContent)).toEqual(['总览', '我的', '目标对照', '支撑资料']);
   const link = await screen.findByRole('link', { name: '5.7 年度预算' });
-  expect(link.getAttribute('href')).toBe('/planning/annual/P1#5.7');
+  expect(link.getAttribute('href')).toBe('/plan/annual/P1#5.7');
   mine.unmount();
-  workbench('/planning', {
+  workbench('/plan', {
     annualMaterials: [{ id: 'guide', kind: 'document', title: '填报手册' }],
     annualMaterial: { title: '填报手册', markdown: `## 填报说明
 
@@ -552,7 +553,7 @@ it('renders three planned years and a static financial table without grid contro
 });
 
 it('keeps a single catalog tab row and one active sidebar link on line changes and shelf round trips', async () => {
-  const { client, checkActive, sidebar } = mountNavigation('/planning/products/catalog');
+  const { client, checkActive, sidebar } = mountNavigation('/plan/products/catalog');
   const lines = await screen.findByRole('combobox', { name: '目录产品线' });
   expect(lines.textContent).toContain('L1');
   await chooseOption('目录产品线', 'L2 乙线');
@@ -563,12 +564,12 @@ it('keeps a single catalog tab row and one active sidebar link on line changes a
   const tabs = checkActive('产品树', '产品树');
   expect(tabs.getAllByRole('link').map(link => link.textContent)).toEqual(['产品树', 'CBB 货架']);
   const shelf = tabs.getByRole('link', { name: 'CBB 货架' });
-  expect(shelf.getAttribute('href')).toBe('/planning/products/catalog/cbb');
+  expect(shelf.getAttribute('href')).toBe('/plan/products/catalog/cbb');
   fireEvent.click(shelf);
   await screen.findByRole('search', { name: '查询核心 CBB' });
   expect(screen.queryByRole('combobox', { name: '目录产品线' })).toBeNull();
   const tree = checkActive('产品树', 'CBB 货架').getByRole('link', { name: '产品树' });
-  expect(tree.getAttribute('href')).toBe('/planning/products/catalog');
+  expect(tree.getAttribute('href')).toBe('/plan/products/catalog');
   fireEvent.click(tree);
   await screen.findByRole('combobox', { name: '目录产品线' });
   checkActive('产品树', '产品树');
@@ -590,7 +591,7 @@ it('traces both directions without crossing sibling branches, filters and ranks 
     node('cbb', 'C1', '通用部件', ['core_tech:T']),
     node('core_tech', 'T', '底层算法'),
   ];
-  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture/line1" />, {
     architecture: { baseline, owner: { counts: {}, nodes: [] }, revision: 1 },
   });
   const browser = await screen.findByRole('region', { name: '细腰架构' });
@@ -641,7 +642,7 @@ it('traces both directions without crossing sibling branches, filters and ranks 
 });
 
 it('expands technology rows, filters descendants with ancestors and shows linked product counts', async () => {
-  workbench('/planning/tech-tree', {
+  workbench('/plan/tech-tree', {
     techTree: { domains: [{ id: 'D', name: '控制领域', technologies: [
       { id: 'T', name: '控制技术', statuses: ['已成熟', '规划方向'], productCount: 2, subtechnologies: [
         { id: 'S1', name: '信号校准' }, { id: 'S2', name: '信号采样' },
@@ -710,7 +711,7 @@ it('limits the product tree by level and hides model attributes without losing t
     series: [{ id: 'S', family: 'F', name: '测试系列' }],
     products: [{ id: 'P', name: '样例型号', family: 'F', series: 'S', code: 'X-1', status: '规划方向', maturity: 'M1' }],
   };
-  mount(<ProductsPanel path="/planning/products/catalog" params={new URLSearchParams()} container={document.body} />, {
+  mount(<ProductsPanel path="/plan/products/catalog" params={new URLSearchParams()} container={document.body} />, {
     catalog: { ...baseline, baseline, counts: { added: 0, changed: 0, removed: 0 } },
   });
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -738,7 +739,7 @@ it('renders the static target comparison table without toolbar chrome while righ
     tier, year: 2027, values: [{ amount: 20 + index }], company: { amount: 30 + index, prefill: true },
     total: { amount: 20 + index }, difference: { amount: -10 },
   }));
-  workbench('/planning', { targetComparison: { lines: [unit], rows } }, '?tab=comparison');
+  workbench('/plan', { targetComparison: { lines: [unit], rows } }, '?tab=comparison');
   const comparison = within(await screen.findByRole('table', { name: '达标与挑战目标对照' }));
   expect(screen.queryByRole('searchbox')).toBeNull();
   expect(screen.queryByRole('button', { name: /^情景/ })).toBeNull();
@@ -783,7 +784,7 @@ it('filters an annual chapter without changing row identity or the fields in its
       ...Array.from({ length: 9 }, (_, index) => fillerRow(index + 1)),
     ],
   };
-  workbench('/planning/annual/P1', {
+  workbench('/plan/annual/P1', {
     annualWorkspace: { unit, sections: [chapter], draftCount: 0 },
     annualState: { status: 'draft', version: 0 }, chapter: { ...chapter, tables: [ledger] },
   });
@@ -857,7 +858,7 @@ it('renders seven-layer hourglass diagrams for company and line views with conne
   expect(merged.products(mergedTechPlatform).map(item => item.id).sort()).toEqual(['AS2', 'S1', 'S2']);
 
   // Company view: 7 layers with exact widths, 6 trapezoid connectors, family-only layer 3, product-line waist layer 4, zero bottom duplicates, no "支撑 0 款" badge
-  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  const { unmount } = mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: companyData,
   });
   const companyRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -908,9 +909,9 @@ it('renders seven-layer hourglass diagrams for company and line views with conne
   // Clicking a product line waist card highlights its upstream/downstream chain, dims other line, and links to single-line view
   fireEvent.click(within(companySections[3]).getByRole('button', { name: '甲线' }));
   const lineSheet = screen.getByRole('dialog', { name: '甲线' });
-  expect(within(lineSheet).getByRole('link', { name: '进入甲线视图' }).getAttribute('href')).toBe('/planning/products/architecture/line1');
+  expect(within(lineSheet).getByRole('link', { name: '进入甲线视图' }).getAttribute('href')).toBe('/plan/products/architecture/line1');
   fireEvent.click(within(lineSheet).getByRole('button', { name: '关闭详情' }));
-  expect(screen.getByRole('link', { name: '进入甲线视图' }).getAttribute('href')).toBe('/planning/products/architecture/line1');
+  expect(screen.getByRole('link', { name: '进入甲线视图' }).getAttribute('href')).toBe('/plan/products/architecture/line1');
   expect(within(companySections[3]).getByRole('button', { name: '甲线' }).getAttribute('aria-pressed')).toBe('true');
   expect(within(companySections[3]).getByRole('button', { name: '乙线' }).dataset.dimmed).toBe('true');
   expect(within(companyRegion).getByRole('button', { name: '汽车行业' }).dataset.related).toBe('true');
@@ -935,7 +936,7 @@ it('renders seven-layer hourglass diagrams for company and line views with conne
   const extraAssets = Array.from({ length: 12 }, (_, index) =>
     node('asset', `EX${index + 1}`, `扩展配套${index + 1}`, { parent: 'F1' }),
   );
-  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture/line1" />, {
     architecture: { baseline: [...line1Baseline, ...extraAssets], owner: { counts: { added: 0, changed: 0, removed: 0 }, nodes: [] }, revision: 1 },
   });
   const lineRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -1015,7 +1016,7 @@ it('deduplicates same-name cross-line industry/application groups with different
   expect(applications.every(item => item.parent === 'AG-TEST-1')).toBe(true);
 
   // Company view DOM renders exactly 1 column for 消费电子 & 1 column for 终端测试, without inline single-row column forcing
-  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+  const { unmount } = mount(<ArchitecturePanel path="/plan/products/architecture" />, {
     companyArchitecture: companyData,
   });
   const companyRegion = await screen.findByRole('region', { name: '细腰架构' });
@@ -1048,7 +1049,7 @@ it('deduplicates same-name cross-line industry/application groups with different
     }
   }
 
-  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+  mount(<ArchitecturePanel path="/plan/products/architecture/line1" />, {
     architecture: { baseline: line1Baseline, owner: { counts: { added: 0, changed: 0, removed: 0 }, nodes: [] }, revision: 1 },
   });
   const lineRegion = await screen.findByRole('region', { name: '细腰架构' });

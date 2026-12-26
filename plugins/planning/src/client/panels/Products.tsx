@@ -420,7 +420,7 @@ export function ProductsPanel({ path, params, navigate }: {
             if (navigate) navigate(href);
             else window.location.assign(href);
           }} />}
-        <a href="/planning/products/architecture">查看细腰架构</a>
+        <a href={planningPath + '/products/architecture'}>查看细腰架构</a>
       </>} />
     {!shelf && <ProductWorkbenchLink />}
     <RouteTabs label="产品目录与 CBB">

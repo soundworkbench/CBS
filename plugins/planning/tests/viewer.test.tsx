@@ -83,7 +83,7 @@ it('renders a prefetched overview synchronously, revalidates and discards a late
   expect(planningApi(client, scope('2').viewer).cached('overview', undefined)).toBeUndefined();
 });
 
-it('falls back retired mcp-credentials deep links to /planning and blocks unauthorized viewers without making a denied request', async () => {
+it('falls back retired mcp-credentials deep links to /plan and blocks unauthorized viewers without making a denied request', async () => {
   const first = scope('1', true);
   const change = publish(first.viewer);
   const request = vi.fn<HostApiClient['request']>(async () => overview('甲单元'));
@@ -117,8 +117,8 @@ it('shows a Chinese network message and silently handles a canceled retry', asyn
 it('warms every permitted sidebar destination, including the budget chapter, for one login only', async () => {
   const login = scope('shared');
   const menus = planningDomain.menus.map(item => item.path);
-  const subviews = ['/planning?tab=my', '/planning?tab=comparison', '/planning?tab=materials',
-    '/planning/growth', '/planning/products/catalog/cbb'];
+  const subviews = ['/plan?tab=my', '/plan?tab=comparison', '/plan?tab=materials',
+    '/plan/growth', '/plan/products/catalog/cbb'];
   const viewer = { ...login.viewer, permissions: [...menus, ...subviews] };
   const publishViewer = publish({ ...login.viewer, permissions: menus });
   const payloads: Record<string, unknown> = {
@@ -199,7 +199,7 @@ it('runs the seven registered menu prefetches on idle and clears every projectio
       source.cached('budget', { line: 'U' }), source.cached('chapter', { line: 'U', section: '5' }),
     ];
     await waitFor(() => expect(snapshots(api).every(value => value !== undefined)).toBe(true));
-    view.rerender(page(client, '/planning/tech-tree'));
+    view.rerender(page(client, '/plan/tech-tree'));
     expect(screen.getByText('暂无技术领域。')).toBeTruthy();
     expect(screen.queryByLabelText('正在读取规划数据')).toBeNull();
     await waitFor(() => expect(request.mock.calls.filter(([options]) => options.url.endsWith(':techTree'))).toHaveLength(2));

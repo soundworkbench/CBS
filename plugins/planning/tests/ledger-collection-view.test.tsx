@@ -223,7 +223,7 @@ describe('Annual review queue static table (P39)', () => {
       <div className="sw-shell-root">
         <PlanningWorkbenchView
           client={client}
-          location={{ pathname: '/planning/budget', search: '?status=review', hash: '' }}
+          location={{ pathname: '/plan/budget', search: '?status=review', hash: '' }}
         />
       </div>,
     );
@@ -240,9 +240,9 @@ describe('Annual review queue static table (P39)', () => {
     // Displays real fields: 规划单元 (linked) and 单元编号
     expect(table.getByRole('columnheader', { name: '规划单元' })).toBeTruthy();
     expect(table.getByRole('columnheader', { name: '单元编号' })).toBeTruthy();
-    expect(table.getByRole('link', { name: '甲线' }).getAttribute('href')).toBe('/planning/annual/P1');
+    expect(table.getByRole('link', { name: '甲线' }).getAttribute('href')).toBe('/plan/annual/P1');
     expect(table.getByText('P1')).toBeTruthy();
-    expect(table.getByRole('link', { name: '公司总览' }).getAttribute('href')).toBe('/planning/annual/CO');
+    expect(table.getByRole('link', { name: '公司总览' }).getAttribute('href')).toBe('/plan/annual/CO');
     expect(table.getByText('CO')).toBeTruthy();
   });
 });
