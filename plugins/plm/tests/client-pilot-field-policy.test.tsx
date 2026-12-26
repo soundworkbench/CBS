@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { APIClientLike } from '@nocobase/client';
 import { ConfigCenter } from '../src/client/admin-config/ConfigCenter';
 import { PilotFieldPolicyConfigSection } from '../src/client/admin-config/PilotFieldPolicyConfigSection';
@@ -22,7 +22,7 @@ const runtime = 'workbenchShell:platformConfigRuntime';
 const change = 'workbenchShell:platformConfigChange';
 const checkbox = 'PMC · 新建与基础字段';
 
-it('从配置中心打开矩阵，按加载的版本保存勾选，再按新版本恢复默认', async () => {
+it('从策略矩阵打开试制字段权限，按加载的版本保存勾选，再按新版本恢复默认', async () => {
   const request = vi.fn(async ({ url, data }: { url: string; data?: { expectedVersion: number; payload: PilotFieldPolicy } }) => {
     if (url === 'plmWorkbench:adminConfigList') {
       return { data: { settings: defaults(), versions: {}, counts: {}, history: [] } };
@@ -35,26 +35,28 @@ it('从配置中心打开矩阵，按加载的版本保存勾选，再按新版�
   injectAllWorkbenchApiClients(client);
   setAccessControlApiClient(client);
   render(<ConfigCenter />);
-  fireEvent.click(screen.getByRole('tab', { name: '试制权限' }));
-  await screen.findByRole('grid');
+  expect(screen.getAllByRole('tab')).toHaveLength(6);
+  fireEvent.click(screen.getByRole('tab', { name: '策略矩阵' }));
+  const pilot = within(await screen.findByRole('region', { name: '样机试制字段权限' }));
+  await pilot.findByRole('grid');
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: runtime, method: 'get', params: key }));
-  const cell = await screen.findByLabelText(checkbox);
+  const cell = await pilot.findByLabelText(checkbox);
   expect(cell.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(cell);
-  await waitFor(() => expect(screen.getByLabelText(checkbox).getAttribute('aria-checked')).toBe('true'));
-  fireEvent.click(screen.getByRole('button', { name: '保存权限' }));
-  expect(await screen.findByText('v8')).toBeTruthy();
+  await waitFor(() => expect(pilot.getByLabelText(checkbox).getAttribute('aria-checked')).toBe('true'));
+  fireEvent.click(pilot.getByRole('button', { name: '保存权限' }));
+  expect(await pilot.findByText('v8')).toBeTruthy();
   expect(request).toHaveBeenCalledWith(expect.objectContaining({
     url: change, method: 'post', data: {
       ...key, expectedVersion: 7, payload: { ...DEFAULT_PILOT_FIELD_POLICY, create_and_base: ['pm', 'pmc', 'admin'] },
     },
   }));
-  fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
-  expect(await screen.findByText('v9')).toBeTruthy();
+  fireEvent.click(pilot.getByRole('button', { name: '恢复默认' }));
+  expect(await pilot.findByText('v9')).toBeTruthy();
   expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
     url: change, method: 'post', data: { ...key, expectedVersion: 8, payload: DEFAULT_PILOT_FIELD_POLICY },
   }));
-  await waitFor(() => expect(screen.getByLabelText(checkbox).getAttribute('aria-checked')).toBe('false'));
+  await waitFor(() => expect(pilot.getByLabelText(checkbox).getAttribute('aria-checked')).toBe('false'));
 });
 
 it('加载失败禁止写入，冲突后保留旧版本并允许重新加载', async () => {

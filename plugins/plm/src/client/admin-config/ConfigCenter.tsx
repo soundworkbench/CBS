@@ -111,7 +111,6 @@ const tabs = {
   categories: '物料分类',
   governance: '研发治理',
   policy: '策略矩阵',
-  pilot: '试制权限',
 };
 const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[];
 const choices = (obj: Record<string, string>) => Object.entries(obj).map(([value, label]) => ({ value, label }));
@@ -275,8 +274,7 @@ export function ConfigCenter() {
       : [];
 
   const [tab, setTab] = useState<keyof typeof tabs>(() =>
-    isPmoOnly || configParam('section') === 'governance' ? 'governance'
-      : configParam('section') === 'pilot' ? 'pilot' : 'columns');
+    isPmoOnly || configParam('section') === 'governance' ? 'governance' : 'columns');
   const [ledger, setLedger] = useState<Ledger>('projects');
   const [dict, setDict] = useState<Dictionary | keyof typeof systemDictionaries>('project_category');
   const [filter, setFilter] = useState('all');
@@ -343,12 +341,11 @@ export function ConfigCenter() {
         if (busy) return;
         clear();
         setTab(next);
-        setConfigParam('section', next === 'governance' || next === 'pilot' ? next : null);
+        setConfigParam('section', next === 'governance' ? next : null);
       }} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {message && <p role="status">{message}</p>}
-    {activeTab === 'pilot' && isSystemAdmin ? <PilotFieldPolicyConfigSection busy={busy} />
-      : activeTab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
+    {activeTab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
       {activeTab === 'governance' ? <IpdGovernanceConfigPanel
         aiPolicy={data.settings.ipd_ai_prereview_policy}
         aiVersion={data.versions.ipd_ai_prereview_policy ?? 0}
@@ -369,7 +366,9 @@ export function ConfigCenter() {
         gtmVersion={data.versions.gtm_policy ?? 0}
         busy={busy}
         onSavePolicy={savePolicy}
-      /></> : activeTab === 'history' ? <section className={panel}>
+      />
+      <PilotFieldPolicyConfigSection busy={busy} />
+      </> : activeTab === 'history' ? <section className={panel}>
         <div className={row}>
           <RdSelect aria-label="按模块筛选" className="w-44" value={filter} onValueChange={setFilter}
             options={[{ value: 'all', label: '全部模块' }, ...choices(modules)]} />
