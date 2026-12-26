@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Input, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { Columns2, Maximize2, Minimize2, Plus, RefreshCw, Rows3, Settings2 } from 'lucide-react';
+import { LayoutGrid, ListChecks, Maximize2, Plus, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { RdSelect } from '../../ui/RdSelect';
 import type {
   StandupBoardData,
@@ -125,12 +125,12 @@ export function StandupHeaderBar({
             variant={projection ? 'default' : 'secondary'}
             onClick={onToggleProjection}
           >
-            {projection ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
+            {projection ? <X size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
             {projection ? '退出投屏' : '投屏模式'}
           </Button>
           {board.capabilities.canManageStandup && (
             <Button type="button" size="sm" variant="secondary" onClick={onOpenScope}>
-              <Settings2 size={14} aria-hidden="true" />
+              <SlidersHorizontal size={14} aria-hidden="true" />
               纳管项目
             </Button>
           )}
@@ -288,7 +288,7 @@ export function StandupHeaderBar({
             variant={layout === 'single' ? 'default' : 'secondary'}
             onClick={() => onChangeLayout('single')}
           >
-            <Rows3 size={14} aria-hidden="true" />
+            <ListChecks size={14} aria-hidden="true" />
             单栏全宽
           </Button>
           <Button
@@ -297,7 +297,7 @@ export function StandupHeaderBar({
             variant={layout === 'double' ? 'default' : 'secondary'}
             onClick={() => onChangeLayout('double')}
           >
-            <Columns2 size={14} aria-hidden="true" />
+            <LayoutGrid size={14} aria-hidden="true" />
             双栏紧凑
           </Button>
         </div>
