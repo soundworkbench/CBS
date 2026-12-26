@@ -53,7 +53,7 @@ function DesignRouteContent({ studioOrigin }: { studioOrigin: string | null }) {
           onFallbackToShowcase={() => navigate('/design?page=foundation')}
         />
       ) : (
-        <DesignShowcaseView />
+        <DesignShowcaseView embedded />
       )}
     </div>
   );
@@ -66,7 +66,7 @@ export default function DesignShowcaseRoute() {
   if (!inRouter) {
     return (
       <div className="sw-design-route" data-sw-view="components">
-        <DesignShowcaseView />
+        <DesignShowcaseView embedded />
       </div>
     );
   }
