@@ -43,6 +43,114 @@ export class DocRmaPilotApiError extends Error {
   }
 }
 
+export type PilotShortageSupplyStatus =
+  | 'pending_po'
+  | 'in_transit'
+  | 'iqc_pending'
+  | 'arrived'
+  | 'substituted';
+
+export type PilotShortageEditableSupplyStatus = Exclude<PilotShortageSupplyStatus, 'substituted'>;
+
+export interface PilotShortageUrgeEntry {
+  at: string;
+  by_name: string;
+  note: string;
+}
+
+export interface PilotShortageRecord {
+  id: number;
+  pilot_batch_id: number;
+  material_sap_code: string;
+  material_name: string;
+  material_spec: string;
+  required_qty: number;
+  shortage_qty: number;
+  is_blocking: boolean;
+  supply_status: PilotShortageSupplyStatus;
+  po_number: string;
+  eta_date: string | null;
+  follow_up_notes: string;
+  substitute_sap_code: string | null;
+  substitute_name: string | null;
+  substitute_note: string | null;
+  linked_issue_id: number | null;
+  urge_count: number;
+  last_urged_at: string | null;
+  last_urged_by_name: string | null;
+  last_urge_note: string | null;
+  urge_history_json: PilotShortageUrgeEntry[] | string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  days_overdue?: number;
+  is_overdue?: boolean;
+  ex_proof_locked?: boolean;
+}
+
+export interface PilotShortageListResponse {
+  lock_version: number;
+  rows: PilotShortageRecord[];
+}
+
+export interface PilotShortageUpsertInput {
+  pilot_batch_id: number;
+  id?: number;
+  expected_lock_version: number;
+  material_sap_code?: string;
+  material_name?: string;
+  material_spec?: string;
+  required_qty?: number;
+  shortage_qty?: number;
+  is_blocking?: boolean;
+  po_number?: string;
+  eta_date?: string | null;
+  follow_up_notes?: string;
+  supply_status?: PilotShortageEditableSupplyStatus;
+}
+
+export type PilotShortageMutationResult = PilotShortageRecord & {
+  lock_version: number;
+};
+
+export interface PilotShortageSubstituteCandidate {
+  source: 'bom' | 'avl';
+  substitute_sap_code: string;
+  substitute_name: string;
+}
+
+export interface PilotShortageSubstitutesResponse {
+  lock_version: number;
+  ex_proof_locked: boolean;
+  rows: PilotShortageSubstituteCandidate[];
+}
+
+export interface PilotShortageApplySubstituteInput {
+  pilot_batch_id: number;
+  id: number;
+  expected_lock_version: number;
+  substitute_sap_code: string;
+  substitute_name?: string;
+  substitute_note?: string;
+}
+
+export interface PilotShortageUrgeInput {
+  pilot_batch_id: number;
+  id: number;
+  expected_lock_version: number;
+  note?: string;
+}
+
+export type PilotShortageUrgeResult = PilotShortageMutationResult & {
+  delivery?: { inbox: number; feishu: number; failed: number };
+};
+
+export interface PilotShortageToIssueInput {
+  pilot_batch_id: number;
+  id: number;
+  expected_lock_version: number;
+}
+
 export interface DocRmaPilotApiClient {
   listDocTemplates(filter?: DocTemplateListFilter): Promise<DocTemplateListResponse>;
   upsertDocTemplate(input: DocTemplateUpsertInput): Promise<DocTemplateRecord>;
@@ -69,6 +177,20 @@ export interface DocRmaPilotApiClient {
   listPilotRuns(batchId: number): Promise<{ rows: PilotRunRecord[] }>;
   upsertPilotRun(input: PilotRunUpsertInput): Promise<PilotRunResult>;
   deletePilotRun(input: PilotRunDeleteInput): Promise<PilotRunResult>;
+  listPilotShortages(batchId: number): Promise<PilotShortageListResponse>;
+  upsertPilotShortage(input: PilotShortageUpsertInput): Promise<PilotShortageMutationResult>;
+  listPilotShortageSubstitutes(input: {
+    pilot_batch_id: number;
+    id?: number;
+    material_sap_code?: string;
+  }): Promise<PilotShortageSubstitutesResponse>;
+  applyPilotShortageSubstitute(
+    input: PilotShortageApplySubstituteInput,
+  ): Promise<PilotShortageMutationResult>;
+  urgePilotShortage(input: PilotShortageUrgeInput): Promise<PilotShortageUrgeResult>;
+  convertPilotShortageToIssue(
+    input: PilotShortageToIssueInput,
+  ): Promise<PilotShortageMutationResult>;
   getPilotYieldTrend(filter?: {
     project_id?: number;
     product_sap_code?: string;
@@ -294,6 +416,48 @@ export function createDocRmaPilotApi(client?: APIClientLike | null): DocRmaPilot
 
     deletePilotRun: (data) =>
       requestDocRmaPilot(client, { action: 'pilotBatchRunDelete', method: 'POST', data }),
+
+    listPilotShortages: (batchId) =>
+      requestDocRmaPilot<PilotShortageListResponse>(client, {
+        action: 'pilotBatchShortageList',
+        method: 'GET',
+        params: { pilot_batch_id: batchId },
+      }),
+
+    upsertPilotShortage: (data) =>
+      requestDocRmaPilot<PilotShortageMutationResult>(client, {
+        action: 'pilotBatchShortageUpsert',
+        method: 'POST',
+        data,
+      }),
+
+    listPilotShortageSubstitutes: (input) =>
+      requestDocRmaPilot<PilotShortageSubstitutesResponse>(client, {
+        action: 'pilotBatchShortageSubstitutes',
+        method: 'GET',
+        params: input as Record<string, unknown>,
+      }),
+
+    applyPilotShortageSubstitute: (data) =>
+      requestDocRmaPilot<PilotShortageMutationResult>(client, {
+        action: 'pilotBatchShortageApplySubstitute',
+        method: 'POST',
+        data,
+      }),
+
+    urgePilotShortage: (data) =>
+      requestDocRmaPilot<PilotShortageUrgeResult>(client, {
+        action: 'pilotBatchShortageUrge',
+        method: 'POST',
+        data,
+      }),
+
+    convertPilotShortageToIssue: (data) =>
+      requestDocRmaPilot<PilotShortageMutationResult>(client, {
+        action: 'pilotBatchShortageToIssue',
+        method: 'POST',
+        data,
+      }),
 
     getPilotYieldTrend: (filter = {}) =>
       requestDocRmaPilot<PilotYieldTrendResponse>(client, {
