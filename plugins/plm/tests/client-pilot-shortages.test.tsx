@@ -338,9 +338,12 @@ async function renderPilot(role: string, customApi?: DocRmaPilotApiClient) {
       </AccessControlProvider>,
     );
   });
-  await waitFor(() => {
-    expect(container.textContent).toContain('DVT-EX-01');
-  });
+  await waitFor(
+    () => {
+      expect(container.textContent).toContain('DVT-EX-01');
+    },
+    { timeout: 5000 },
+  );
   return { api: usedApi, fixtures };
 }
 
@@ -698,6 +701,116 @@ describe('Pilot Batch Material Kitting & Shortages UI', () => {
       eta_date: '2026-12-29',
       supply_status: 'in_transit',
       follow_up_notes: '甲已更新采购单号',
+    });
+  });
+
+  it('does not advance local lock_version when querying substitutes so ETA update still triggers 409 conflict and refreshes', async () => {
+    const { api, fixtures } = makeMockApi('rd_buyer');
+    const updatedShortage501: PilotShortageRecord = {
+      ...fixtures.shortages[0],
+      po_number: 'PO-2026-9999',
+      follow_up_notes: '甲已更新采购单号',
+    };
+    vi.mocked(api.listPilotShortageSubstitutes).mockResolvedValueOnce({
+      lock_version: 4,
+      ex_proof_locked: false,
+      rows: [{ source: 'bom', substitute_sap_code: 'MAT-FPGA-ALT', substitute_name: '替代逻辑芯片B' }],
+    });
+    vi.mocked(api.upsertPilotShortage).mockRejectedValueOnce(
+      Object.assign(new Error('版本冲突，请刷新后重试'), { status: 409 }),
+    );
+
+    await renderPilot('rd_buyer', api);
+    await click(buttonByText('DVT-EX-01'));
+    await waitFor(() => {
+      expect(drawer()?.textContent).toContain('PO-2026-8801');
+    });
+
+    const itemCard = drawer()!.querySelector('[data-testid="pilot-shortage-item-501"]')!;
+    // User B queries substitutes while server has already moved to lock_version 4
+    await click(buttonByText('查替代料', itemCard));
+    await waitFor(() => {
+      expect(itemCard.textContent).toContain('MAT-FPGA-ALT');
+    });
+
+    // User B then opens ETA form (still showing old PO-2026-8801) and submits
+    await click(buttonByText('更新到料', itemCard));
+    const etaForm = itemCard.querySelector<HTMLFormElement>('[data-testid="pilot-shortage-eta-form-501"]')!;
+    setNativeValue(etaForm.querySelector('input[aria-label="预计到料日"]')!, '2026-12-29');
+
+    vi.mocked(api.listPilotShortages).mockResolvedValueOnce({
+      lock_version: 4,
+      rows: [updatedShortage501, fixtures.shortages[1]],
+    });
+    const refreshCallsBefore = vi.mocked(api.listPilotBatches).mock.calls.length;
+
+    await click(buttonByText('保存进度', etaForm));
+
+    // Must submit expected_lock_version: 3 (bound to rendered row), never 4 from substitutes response
+    expect(api.upsertPilotShortage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pilot_batch_id: 101,
+        id: 501,
+        expected_lock_version: 3,
+        po_number: 'PO-2026-8801',
+        eta_date: '2026-12-29',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(itemCard.textContent).toContain('PO-2026-9999');
+      expect(itemCard.querySelector('[data-testid="pilot-shortage-eta-conflict-501"]')).not.toBeNull();
+    });
+    expect(drawer()!.querySelector('[data-testid="pilot-shortage-error"]')?.textContent).toContain('版本冲突');
+    expect(vi.mocked(api.listPilotBatches).mock.calls.length).toBeGreaterThan(refreshCallsBefore);
+  });
+
+  it('uses rendered row lock_version when applying substitute and refreshes details on 409 conflict', async () => {
+    const { api, fixtures } = makeMockApi('rd_pmc');
+    const updatedShortage501: PilotShortageRecord = {
+      ...fixtures.shortages[0],
+      po_number: 'PO-2026-9999',
+    };
+    vi.mocked(api.listPilotShortageSubstitutes).mockResolvedValueOnce({
+      lock_version: 4,
+      ex_proof_locked: false,
+      rows: [{ source: 'bom', substitute_sap_code: 'MAT-FPGA-ALT', substitute_name: '替代逻辑芯片B' }],
+    });
+    vi.mocked(api.applyPilotShortageSubstitute).mockRejectedValueOnce(
+      Object.assign(new Error('版本冲突，请刷新后重试'), { status: 409 }),
+    );
+
+    await renderPilot('rd_pmc', api);
+    await click(buttonByText('DVT-EX-01'));
+    await waitFor(() => {
+      expect(drawer()?.textContent).toContain('PO-2026-8801');
+    });
+
+    const itemCard = drawer()!.querySelector('[data-testid="pilot-shortage-item-501"]')!;
+    await click(buttonByText('查替代料', itemCard));
+    await waitFor(() => {
+      expect(itemCard.textContent).toContain('MAT-FPGA-ALT');
+    });
+
+    vi.mocked(api.listPilotShortages).mockResolvedValueOnce({
+      lock_version: 4,
+      rows: [updatedShortage501, fixtures.shortages[1]],
+    });
+
+    await click(buttonByText('选用替代救火', itemCard));
+
+    expect(api.applyPilotShortageSubstitute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pilot_batch_id: 101,
+        id: 501,
+        expected_lock_version: 3,
+        substitute_sap_code: 'MAT-FPGA-ALT',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(itemCard.textContent).toContain('PO-2026-9999');
+      expect(drawer()!.querySelector('[data-testid="pilot-shortage-error"]')?.textContent).toContain('版本冲突');
     });
   });
 });

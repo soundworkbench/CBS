@@ -256,7 +256,6 @@ export function PilotBatchShortagesSection({
         pilot_batch_id: batch.id,
         id: row.id,
       });
-      setLockVersion(res.lock_version);
       setSubstituteState({
         shortageId: row.id,
         loading: false,
