@@ -8,6 +8,7 @@ export const CRM_PAGES = [
   { key: 'leads', path: '/crm/leads', label: '线索', description: '从线索采集、查重到分派和转化。' },
   { key: 'accounts', path: '/crm/accounts', label: '客户', description: '查看客户档案、联系人与协作记录。' },
   { key: 'deals', path: '/crm/deals', label: '商机', description: '跟踪商机阶段、协作事项与销售预测。' },
+  { key: 'quotes', path: '/crm/quotes', label: '报价与报备', description: '管理报价单审批与国内渠道项目报备。' },
   { key: 'pool', path: '/crm/pool', label: '公海', description: '了解客户保护、认领与退回规则。' },
 ] as const;
 

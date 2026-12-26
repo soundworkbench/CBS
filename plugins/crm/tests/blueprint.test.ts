@@ -218,12 +218,12 @@ it('passes the shared contract and tab metrics without claiming completion', () 
   expect(registry.get('crm')).toBeNull();
 });
 
-it('registers five marketing menus and preserves the blueprint through the shell path filter', async () => {
+it('registers six marketing menus and preserves the blueprint through the shell path filter', async () => {
   const registry = createWorkbenchRegistry();
   const remove = registry.register(CRM_WORKBENCH_REGISTRATION);
   const [domain] = registry.getSnapshot();
   expect(domain).toMatchObject({ id: 'crm', displayTitle: '销售工作台', shortName: '销售', basePath: '/crm' });
-  expect(domain.menus.map(menu => menu.label)).toEqual(['今日聚焦', '线索', '客户', '商机', '公海']);
+  expect(domain.menus.map(menu => menu.label)).toEqual(['今日聚焦', '线索', '客户', '商机', '报价与报备', '公海']);
   expect(domain.menus.every(menu => menu.group === '营销')).toBe(true);
   for (const term of ['蓝图', '系统蓝图']) {
     expect(searchCrm(term)[0].path).toBe('/blueprint/crm');

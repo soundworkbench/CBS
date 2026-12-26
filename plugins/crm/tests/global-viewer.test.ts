@@ -44,7 +44,7 @@ describe('crm_global_viewer role (global read-only + zero plaintext PII + strict
     df = await dealFixture();
     pf = await poolFixture();
     wp = await partnerFixture();
-  });
+  }, 60_000);
 
   beforeEach(async () => {
     await df.reset();

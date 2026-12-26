@@ -607,17 +607,15 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
               value={displayMode}
               onChange={setDisplayMode}
             />
-            {displayMode !== 'board' && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setForecastOpen(true)}
-              >
-                <BarChart3 size={14} aria-hidden />
-                <span>预测下钻</span>
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setForecastOpen(true)}
+            >
+              <BarChart3 size={14} aria-hidden />
+              <span>预测下钻</span>
+            </Button>
             {displayMode === 'table' && (
               <Popover>
                 <PopoverTrigger asChild>
@@ -1100,7 +1098,6 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
             readOnly={readOnly}
             onSelectDeal={deal => setDrawerDealId(deal.id)}
             onMoveDeal={(deal, toStage) => void handleStageChange(deal, toStage)}
-            onOpenForecast={() => setForecastOpen(true)}
           />
         ))}
 

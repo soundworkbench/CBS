@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { workbenchRegistry } from '../../workbench-shell/src/shared/browser-registry';
 import CrmClient from '../src/client';
+import { CRM_PAGES } from '../src/shared/shell-domain';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
 vi.mock('@crm/style', () => ({ default: '' }));
@@ -22,6 +23,8 @@ it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals and /crm/pool w
   client.app = { router: { add: (_, { path, Component }) => { routes.set(path, Component); } } };
   await client.load();
   try {
+    expect(CRM_PAGES).toHaveLength(6);
+    expect(CRM_PAGES.map(page => page.path)).toContain('/crm/quotes');
     expect(routes.size).toBe(8);
     const AccountRoute = routes.get('/crm/accounts/:accountId')!;
     expect(renderToStaticMarkup(<AccountRoute />)).not.toContain('尚未开放');
@@ -58,6 +61,7 @@ it('mounts /crm/leads, /crm/accounts, and lazy-loaded /crm/deals and /crm/pool w
     const Redirect = routes.get('/crm/blueprint')!;
     expect(renderToStaticMarkup(<Redirect />)).toContain('href="/blueprint/crm"');
     expect(workbenchRegistry.getSnapshot().map(item => item.id)).toContain('crm');
+    expect(workbenchRegistry.getSnapshot()[0]?.menus.map(menu => menu.path)).toContain('/crm/quotes');
   } finally {
     await client.afterDisable();
   }

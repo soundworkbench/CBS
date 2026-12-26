@@ -369,11 +369,14 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认建档' }));
     await screen.findByText(/已建档客户「示例新建客户」/);
 
+    // Header exposes masked export button even before selecting any rows
+    fireEvent.click(screen.getByRole('button', { name: '脱敏导出' }));
+    await screen.findByText(/已生成脱敏导出文件 crm-accounts-2026-12-23.csv/);
+
     // Multi-select floats BulkActionBar for batch transfer + masked export
     fireEvent.click(screen.getByRole('checkbox', { name: '选择客户 示例声学研究院' }));
     await screen.findByRole('button', { name: '批量交接负责人' });
-    fireEvent.click(screen.getByRole('button', { name: '脱敏导出' }));
-    await screen.findByText(/已生成脱敏导出文件 crm-accounts-2026-12-23.csv/);
+    expect(screen.getAllByRole('button', { name: '脱敏导出' })).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: '批量交接负责人' }));
     fireEvent.change(screen.getByLabelText('目标负责人编号 *'), { target: { value: '25' } });

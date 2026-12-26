@@ -63,6 +63,8 @@ export default class CrmClient extends Plugin {
               <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
             ) : page.key === 'deals' ? (
               <DeferredDealsPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
+            ) : page.key === 'quotes' ? (
+              <DeferredQuotesPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
             ) : page.key === 'pool' ? (
               <DeferredPoolPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} />
             ) : (
@@ -89,7 +91,6 @@ export default class CrmClient extends Plugin {
         </div>
       ),
     });
-    router.add('crm-quotes', { path: '/crm/quotes', Component: () => <div className="sw-crm-root"><style>{styles}</style><DeferredQuotesPage onOpenBlueprint={() => openBlueprint(false)} onOpenAccount={open} /></div> });
     this.unregister?.();
     this.unregister = workbenchRegistry.register(CRM_WORKBENCH_REGISTRATION);
   }
