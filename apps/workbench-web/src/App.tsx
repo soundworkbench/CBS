@@ -95,6 +95,17 @@ function PlmLegacyRedirect({ targetBasePath = '/plm' }: { targetBasePath?: strin
   return <Navigate to={`${normalizedTarget}${suffix}${location.search}${location.hash}`} replace />;
 }
 
+function PlanLegacyRedirect({ targetBasePath = '/plan' }: { targetBasePath?: string }) {
+  const location = useLocation();
+  const normalizedTarget = targetBasePath.replace(/\/+$/, '') || '/plan';
+  let rawSuffix = '';
+  if (location.pathname === '/planning' || location.pathname.startsWith('/planning/')) {
+    rawSuffix = location.pathname.slice('/planning'.length);
+  }
+  const suffix = rawSuffix === '/' ? '' : rawSuffix;
+  return <Navigate to={`${normalizedTarget}${suffix}${location.search}${location.hash}`} replace />;
+}
+
 function safeDecodeUriComponent(value: string): string {
   try {
     return decodeURIComponent(value);
@@ -509,6 +520,15 @@ function AuthenticatedWorkbenchAppShell() {
     return <PlmLegacyRedirect targetBasePath={rdLegacyTarget} />;
   }
 
+  const planningDomain = effectiveSession.domains.find((d) => d.id === 'planning');
+  const planningUsesPlan = planningDomain?.basePath === '/plan';
+  const isPlanningPath =
+    location.pathname === '/planning' || location.pathname.startsWith('/planning/');
+
+  if (planningUsesPlan && isPlanningPath) {
+    return <PlanLegacyRedirect targetBasePath="/plan" />;
+  }
+
   const isDesignLegacyPath =
     location.pathname === '/platform/design-system' ||
     location.pathname.startsWith('/platform/design-system/') ||
@@ -567,7 +587,11 @@ function AuthenticatedWorkbenchAppShell() {
         <Route path="/blueprint" element={<BlueprintView />} />
         <Route path="/blueprint/:workbenchId" element={<BlueprintView />} />
         <Route path="/hub/*" element={<HubView />} />
-        <Route path="/planning/*" element={<PlanningView />} />
+        <Route path="/plan/*" element={<PlanningView />} />
+        <Route
+          path="/planning/*"
+          element={planningUsesPlan ? <PlanLegacyRedirect targetBasePath="/plan" /> : <PlanningView />}
+        />
         <Route path="/insights/*" element={<InsightsView />} />
         <Route path="/plm/*" element={<RdView />} />
         <Route
