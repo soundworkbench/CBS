@@ -1,3 +1,4 @@
+import { pilotShortageStatements } from './shortage-schema';
 import { defineCollection, type CollectionOptions, type Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
 
@@ -443,6 +444,7 @@ export const DOC_RMA_PILOT_INDEX_NAMES = [
   'idx_rd_pilot_status',
   'idx_rd_pilot_voided_at',
   'idx_rd_pilot_batch_runs_batch_id',
+  'idx_rd_pilot_shortages_batch',
 ] as const;
 
 export const DOC_RMA_PILOT_DDL_STATEMENTS: readonly string[] = [
@@ -535,7 +537,7 @@ export const DOC_RMA_PILOT_DDL_STATEMENTS: readonly string[] = [
   CONSTRAINT "chk_rd_pilot_qty_bounds" CHECK ("planned_qty" >= 1 AND "built_qty" >= 0 AND "passed_qty" >= 0 AND "passed_qty" <= "built_qty" AND "built_qty" <= "planned_qty" * 2),
   CONSTRAINT "chk_rd_pilot_yield_pct" CHECK ("first_pass_yield" >= 0 AND "first_pass_yield" <= 100)
 )`,
-  // Private detail table: only accessible through the scoped parent batch actions.
+  ...pilotShortageStatements,
   `CREATE TABLE IF NOT EXISTS "rd_pilot_batch_runs" (
   "id" BIGSERIAL PRIMARY KEY,
   "pilot_batch_id" BIGINT NOT NULL REFERENCES "rd_pilot_batches" ("id") ON DELETE CASCADE,

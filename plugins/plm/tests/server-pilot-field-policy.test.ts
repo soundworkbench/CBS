@@ -16,15 +16,18 @@ describe('试制岗位权限', () => {
   const all = [
     'create_and_base', 'production_order_and_status', 'planned_qty', 'built_qty',
     'passed_qty_and_notes', 'sw_versions', 'hw_version', 'mech_version', 'void_batch', 'manage_issues',
+    'register_shortage', 'update_shortage_eta', 'apply_shortage_substitute', 'urge_shortage',
   ];
   it.each([
-    { aliases: ['rd_pm', 'pdt_manager', 'project_manager'], fields: ['create_and_base', 'manage_issues'] },
-    { aliases: ['rd_pmc'], fields: ['production_order_and_status', 'planned_qty', 'built_qty', 'passed_qty_and_notes', 'manage_issues'] },
-    { aliases: ['rd_production_mgr'], fields: ['planned_qty', 'built_qty', 'passed_qty_and_notes', 'manage_issues'] },
+    { aliases: ['rd_pm', 'pdt_manager', 'project_manager'], fields: ['create_and_base', 'manage_issues', 'urge_shortage'] },
+    { aliases: ['rd_pmc'], fields: ['production_order_and_status', 'planned_qty', 'built_qty', 'passed_qty_and_notes', 'manage_issues',
+      'register_shortage', 'update_shortage_eta', 'apply_shortage_substitute', 'urge_shortage'] },
+    { aliases: ['rd_production_mgr'], fields: ['planned_qty', 'built_qty', 'passed_qty_and_notes', 'manage_issues', 'register_shortage', 'urge_shortage'] },
     { aliases: ['qa_lead', 'quality_engineer', 'test_engineer'], fields: ['passed_qty_and_notes', 'sw_versions', 'manage_issues'] },
     { aliases: ['hw_engineer', 'hardware_engineer'], fields: ['hw_version', 'manage_issues'] },
     { aliases: ['me_engineer', 'structure_engineer'], fields: ['mech_version', 'manage_issues'] },
-    { aliases: ['rd_eng_supervisor'], fields: ['void_batch', 'manage_issues'] },
+    { aliases: ['rd_eng_supervisor'], fields: ['void_batch', 'manage_issues', 'urge_shortage'] },
+    { aliases: ['rd_buyer'], fields: ['update_shortage_eta'] },
     { aliases: ['root', 'admin', 'rd_admin', 'rd_builder', 'plm_admin'], fields: all },
   ])('默认权限匹配 $aliases', ({ aliases, fields }) => {
     expect(PILOT_FIELDS).toEqual(all);
@@ -37,6 +40,13 @@ describe('试制岗位权限', () => {
     }
   });
 
+  it('升级完整旧配置，保留撤销项，拒绝残缺的新配置', () => {
+    const legacy = Object.fromEntries(all.slice(0, 10).map(field => [field, []]));
+    expect(normalizePilotFieldPolicy(legacy)).toEqual({ ...DEFAULT_PILOT_FIELD_POLICY, ...legacy });
+    expect(() => normalizePilotFieldPolicy({ ...legacy, register_shortage: [] })).toThrow();
+    expect(DEFAULT_PILOT_FIELD_POLICY.shortageFeishuNotifyEnabled).toBe(false);
+  });
+
   it('多岗取并集，空授权不回填，提示随配置更新', () => {
     const custom = normalizePilotFieldPolicy({
       ...DEFAULT_PILOT_FIELD_POLICY, hw_version: [], void_batch: ['pmc', 'pm'],
@@ -44,7 +54,7 @@ describe('试制岗位权限', () => {
     expect(custom.void_batch).toEqual(['pm', 'pmc']);
     const result = resolvePilotFieldPermissions(['project_manager', 'test_engineer', 'hw_engineer'], custom);
     expect(PILOT_FIELDS.filter(key => result[key])).toEqual([
-      'create_and_base', 'passed_qty_and_notes', 'sw_versions', 'void_batch', 'manage_issues',
+      'create_and_base', 'passed_qty_and_notes', 'sw_versions', 'void_batch', 'manage_issues', 'urge_shortage',
     ]);
     expect(result.readOnlyHints.hw_version).toContain('尚未分配');
     const viewer = resolvePilotFieldPermissions(['rd_viewer', 'unknown'], custom);
@@ -63,6 +73,8 @@ describe('试制岗位权限', () => {
     expect(config.editableRoles).not.toContain('rd_pmc');
     expect(config.readRoles).toContain('rd_pmc');
     expect(config.validate({})).toBe(false);
+    expect(config.validate({ ...DEFAULT_PILOT_FIELD_POLICY, register_shortage: ['buyer'] })).toBe(false);
+    expect(config.validate({ ...DEFAULT_PILOT_FIELD_POLICY, shortageFeishuNotifyEnabled: 1 })).toBe(false);
     for (const patch of [{ extra: true }, { void_batch: ['guest'] }, { planned_qty: ['test', 'test'] }, { built_qty: true }]) {
       expect(config.validate({ ...DEFAULT_PILOT_FIELD_POLICY, ...patch })).toBe(false);
     }
@@ -97,11 +109,13 @@ describe('试制岗位权限', () => {
     const db = { getCollection: (name: string) => name === 'roles' ? { model } : undefined } as unknown as Database;
     await ensurePilotPolicyRolesExist(db);
     await ensurePilotPolicyRolesExist(db);
-    expect(model.create).toHaveBeenCalledTimes(2);
+    expect(model.create).toHaveBeenCalledTimes(4);
     expect(records).toMatchObject([
       { name: 'rd_pmc', title: '现有岗位' },
       { name: 'rd_production_mgr', title: '生产经理', default: false, allowConfigure: false },
       { name: 'rd_eng_supervisor', title: '工程主管', default: false, allowConfigure: false },
+      { name: 'rd_buyer', title: '采购', default: false, allowConfigure: false },
+      { name: 'quality_engineer', title: '质量/测试工程师', default: false, allowConfigure: false },
     ]);
   });
 

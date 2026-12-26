@@ -1,3 +1,4 @@
+import { PILOT_SHORTAGE_ACTION_NAMES } from './doc-rma-pilot/pilot-action-names';
 import { planChangeActions } from './plan-change/actions';
 import { ACCESS_CONTROL_ACTION_NAMES } from './access-control/actions';
 import { PART_SELECTOR_ACTION_NAMES } from './part-selector/actions';
@@ -116,7 +117,7 @@ export const LOGGED_IN_ACTIONS = [
   ...WAVE2_LOGGED_IN_ACTION_NAMES,
   // Wave 3 (Workbox, Power UX, Collab-Ops, Unified Defect Bridge, Feishu Approval, BOM Substitute & Firmware BOM)
   ...WAVE3_LOGGED_IN_ACTION_NAMES,
-  // Wave 3C + Wave 4 + Wave 4B (12 modules, 104 actions; ZERO public actions)
+  // Wave 3C + Wave 4 + Wave 4B (12 modules, ZERO public actions)
   ...WAVE4_LOGGED_IN_ACTION_NAMES,
   'businessCasesTransition',
   ...V2272_LOGGED_IN_ACTION_NAMES,
@@ -156,6 +157,7 @@ export const PUBLIC_CALLBACK_ACTIONS = [
 // Only handlers with configurable role checks need a policy snapshot. In particular, static
 // blueprints and unrelated cached summaries must never depend on the platform config table.
 export const PLM_POLICY_ACTIONS: ReadonlySet<string> = new Set([
+  ...PILOT_SHORTAGE_ACTION_NAMES,
   ...planChangeActions,
   ...ACCESS_CONTROL_ACTION_NAMES,
   ...configActions, ...complaintActions, ...reminderActions, ...PART_SELECTOR_ACTION_NAMES,

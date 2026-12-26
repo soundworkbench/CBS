@@ -20,6 +20,10 @@ const labels: Record<PilotField, [string, string]> = {
   mech_version: ['结构版本', '结构版本'],
   void_batch: ['软作废', '软作废'],
   manage_issues: ['关联问题', '关联试制问题'],
+  register_shortage: ['登记缺料', '登记与修改缺料需求、缺口及阻塞标记'],
+  update_shortage_eta: ['到料跟进', '回填采购单号、预计到料日、进度与备注'],
+  apply_shortage_substitute: ['选用替代料', '选用已批准替代料'],
+  urge_shortage: ['缺料催办', '催办紧急缺料'],
 };
 
 type Snapshot = { value: PilotFieldPolicy; version: number };
@@ -65,7 +69,8 @@ export function PilotFieldPolicyConfigSection({ busy = false }: { busy?: boolean
         render: position => (
           <span className="inline-flex w-full items-center justify-center" title={description}>
             <Checkbox aria-label={position.label + ' · ' + description}
-              checked={draft?.value[field].includes(position.key) ?? false} disabled={disabled}
+              checked={draft?.value[field].includes(position.key) ?? false}
+              disabled={disabled || (field === 'register_shortage' && position.key === 'buyer')}
               onCheckedChange={checked => {
                 setMessage('');
                 setDraft(current => {
@@ -114,6 +119,17 @@ export function PilotFieldPolicyConfigSection({ busy = false }: { busy?: boolean
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">勾选后该岗位可编辑对应字段或执行操作。兼任多个岗位时，权限合并生效。恢复默认会直接保存。</p>
+      <label className="inline-flex items-center gap-2 text-sm">
+        <Checkbox aria-label="缺料催办同步通知飞书" disabled={disabled}
+          checked={draft?.value.shortageFeishuNotifyEnabled ?? false}
+          onCheckedChange={checked => {
+            setMessage('');
+            setDraft(current => current && !disabled
+              ? { ...current, value: { ...current.value, shortageFeishuNotifyEnabled: checked === true } }
+              : current);
+          }} />
+        缺料催办同步通知飞书
+      </label>
       {error && <div role="alert" className="rd-config-row text-sm text-destructive">
         {error}
         <Button variant="outline" size="sm" disabled={busy || saving} onClick={() => {

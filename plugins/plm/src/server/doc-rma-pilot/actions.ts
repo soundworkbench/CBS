@@ -1,3 +1,4 @@
+import { changePilotShortage, readPilotShortages } from './shortage-service';
 import { PILOT_ACTION_NAMES } from './pilot-action-names';
 import { changePilotRun, listPilotRuns } from './pilot-run-service';
 import type { Database } from '@nocobase/database';
@@ -249,6 +250,38 @@ export function createDocRmaPilotActions(
     }
     return actor;
   }
+  const shortageAction = (operation: 'list' | 'substitutes' | 'upsert' | 'apply' | 'urge' | 'issue'):
+    ResourcerActionHandler => async (ctx, next) => {
+    try {
+      const actor = await pilotActor(ctx);
+      const read = operation === 'list' || operation === 'substitutes';
+      if (ctx.request.method !== (read ? 'GET' : 'POST')) {
+        throw new DocRmaPilotError('METHOD_NOT_ALLOWED', 405, read ? '仅支持 GET 查询' : '仅支持 POST 写入');
+      }
+      if (read) {
+        const batchId = getQueryString(ctx, 'pilotBatchId') ?? getQueryString(ctx, 'pilot_batch_id');
+        const candidate = operation === 'substitutes' ? {
+          id: getQueryString(ctx, 'id') ?? getQueryString(ctx, 'shortageId'),
+          material: getQueryString(ctx, 'material_sap_code') ?? getQueryString(ctx, 'materialSapCode'),
+        } : undefined;
+        sendJson(ctx, await readPilotShortages(db, actor, batchId, candidate));
+      } else {
+        const body = { ...getRequestBody(ctx) };
+        for (const [alias, key] of [['pilotBatchId', 'pilot_batch_id'], ['shortageId', 'id'], ['expectedLockVersion', 'expected_lock_version']]) {
+          if (alias in body && !(key in body)) {
+            body[key] = body[alias];
+            delete body[alias];
+          }
+        }
+        const result = await changePilotShortage(db, body, actor, operation);
+        sendJson(ctx, result, operation === 'upsert' && !body.id ? 201 : 200);
+      }
+    } catch (err) {
+      handleDocRmaPilotActionError(ctx, err);
+    }
+    await next();
+  };
+
   const runAction = (operation: 'list' | 'upsert' | 'delete'): ResourcerActionHandler => async (ctx, next) => {
     try {
       const actor = await pilotActor(ctx);
@@ -476,6 +509,13 @@ export function createDocRmaPilotActions(
       }
       await next();
     },
+
+    pilotBatchShortageList: shortageAction('list'),
+    pilotBatchShortageSubstitutes: shortageAction('substitutes'),
+    pilotBatchShortageUpsert: shortageAction('upsert'),
+    pilotBatchShortageApplySubstitute: shortageAction('apply'),
+    pilotBatchShortageUrge: shortageAction('urge'),
+    pilotBatchShortageToIssue: shortageAction('issue'),
 
     pilotBatchRunList: runAction('list'),
     pilotBatchRunUpsert: runAction('upsert'),

@@ -187,6 +187,8 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
   docTemplateList: { namespaces: ['plm'] },
   docNoSequenceList: { namespaces: ['plm'] },
   rmaFeedbackList: { namespaces: ['overview', 'plm', 'ipd'] },
+  pilotBatchShortageList: { namespaces: ['plm', 'projects'], methodFilter: 'GET_ONLY' },
+  pilotBatchShortageSubstitutes: { namespaces: ['plm', 'projects'], methodFilter: 'GET_ONLY' },
   pilotBatchIssuesList: { namespaces: ['plm', 'ipd', 'projects'] },
   pilotBatchList: { namespaces: ['plm', 'projects'] },
   pilotYieldTrendGet: { namespaces: ['plm', 'projects'] },
@@ -506,6 +508,10 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   pilotBatchVoid: ['plm', 'projects'],
   pilotBatchRunUpsert: ['plm', 'projects'],
   pilotBatchRunDelete: ['plm', 'projects'],
+  pilotBatchShortageUpsert: ['plm', 'projects'],
+  pilotBatchShortageApplySubstitute: ['plm', 'projects'],
+  pilotBatchShortageUrge: ['plm', 'projects', 'inbox'],
+  pilotBatchShortageToIssue: ['ipd', 'projects', 'inbox', 'overview', 'plm', 'insights', 'tests'],
   pilotBatchIssueCreate: ['ipd', 'projects', 'inbox', 'overview', 'plm', 'insights', 'tests'],
   dfmeaCreate: ['plm', 'projects'],
   dfmeaUpdate: ['plm', 'projects'],
@@ -964,7 +970,7 @@ export class RdReadCache {
           ? JSON.stringify(bomCatalogParams(ctx))
           : canonicalizeActionParams(ctx, spec.includeBodyKeys);
         cacheKey = `${actionName}|${scope.keyPrefix}|${paramsKey}`;
-        if (actionName === 'ipdProjectDetail') cacheKey += `|${shanghaiDay(now)}`;
+        if (['ipdProjectDetail', 'pilotBatchList', 'pilotBatchShortageList'].includes(actionName)) cacheKey += `|${shanghaiDay(now)}`;
       } catch {
         await handler(ctx, next);
         return;
