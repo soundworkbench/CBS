@@ -1,23 +1,19 @@
 import {
   CollectionView,
-  DetailDrawer,
   type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import type { PilotFieldPermissions } from '../../shared/doc-rma-pilot/field-policy';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import type { DocRmaPilotApiClient } from './docRmaPilotApi';
-import { PilotBatchIssuesSection } from './PilotBatchIssuesSection';
-import { PilotBatchShortagesSection, type PilotShortageApi } from './PilotBatchShortagesSection';
-import { PilotBatchVoidDialog } from './PilotBatchVoidDialog';
+import { PilotBatchDetailDrawer, type PilotBatchEdit } from './PilotBatchDetailDrawer';
+import type { PilotShortageApi } from './PilotBatchShortagesSection';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { errorText } from '../api/feedback';
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { PilotRuns, type PilotRunApi } from './PilotRuns';
-import { Pencil, Plus, TrendingUp } from 'lucide-react';
+import type { PilotRunApi } from './PilotRuns';
+import { Plus, TrendingUp } from 'lucide-react';
 import {
-  PILOT_BATCH_STATUS_LABELS,
-  PILOT_PHASE_LABELS,
   PILOT_BATCH_FIELDS,
   type PilotBatchRecord,
   type PilotBatchStatus,
@@ -74,14 +70,6 @@ export interface PilotBatchTabProps {
   onIncludeVoided: (value: boolean) => void;
   onRefreshRuns: () => Promise<void>;
   onUpdateBatch?: (input: PilotBatchUpsertInput) => Promise<PilotBatchRecord>;
-}
-
-interface PilotBatchEdit {
-  session: number;
-  /** Version the edit started from. Its lock version detects concurrent changes. */
-  record: PilotBatchRecord;
-  draft: PilotBatchDraft;
-  error: string | null;
 }
 
 const LIST_ONLY_MODES = ['list'] as const;
@@ -454,131 +442,51 @@ export function PilotBatchTab({
       />
 
       {selected && (
-        <DetailDrawer
-          open
-          onOpenChange={(next) => {
-            if (!next) {
-              setEdit(null);
-              setOpened(null);
-            }
+        <PilotBatchDetailDrawer
+          selected={selected}
+          access={access}
+          canWrite={!!canWrite}
+          edit={edit}
+          busy={busy}
+          projects={projects}
+          hasUpdateHandler={!!onUpdateBatch}
+          runApi={runApi}
+          issuesRefreshKey={issuesRefreshKey}
+          onClose={() => {
+            setEdit(null);
+            setOpened(null);
           }}
-          recordKey={`batch_code-${selected.id}${edit ? `-edit-${edit.session}` : ''}`}
-          title={selected.batch_code}
-          description={`试制批次 · ${PILOT_PHASE_LABELS[selected.phase]} · ${PILOT_BATCH_STATUS_LABELS[selected.status]}`}
-          size="sm"
-          nonModal
-          headerExtra={
-            <>
-              {access?.void_batch && !selected.voided_at && !edit && (
-                <PilotBatchVoidDialog key={selected.id + '-' + selected.lock_version} batch={selected} api={runApi}
-                  onSaved={saved => setOpened(current => current?.id === saved.id ? { ...saved, project_name: selected.project_name } : current)}
-                  onRefresh={onRefreshRuns} />
-              )}
-              {canWrite && onUpdateBatch && !edit && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="cs-sheet-ghost-action"
-                  onClick={() =>
-                    setEdit({
-                      session: ++editSession.current,
-                      record: selected,
-                      draft: toPilotBatchDraft(selected),
-                      error: null,
-                    })
-                  }
-                >
-                  <Pencil size={14} aria-hidden="true" />
-                  <span>编辑</span>
-                </Button>
-              )}
-            </>
+          onStartEdit={() =>
+            setEdit({
+              session: ++editSession.current,
+              record: selected,
+              draft: toPilotBatchDraft(selected),
+              error: null,
+            })
           }
-          footer={<span className="cs-node-meta">试制责任角色 · {selected.owner_name}</span>}
-        >
-          {selected.voided_at && (
-            <div role="status" style={{ padding: 10, background: SURFACE_MUTED, overflowWrap: 'anywhere' }}>
-              <strong>已作废</strong> · {selected.void_reason}
-            </div>
-          )}
-          {access && canWrite && edit ? (
-            <PilotBatchForm
-              access={access}
-              testId="pilot-batch-edit-form"
-              autoFocus
-              aggregated={edit.record.run_count > 0}
-              draft={edit.draft}
-              projects={projects}
-              currentProjectName={edit.record.project_name}
-              error={edit.error}
-              busy={busy}
-              onChange={(draft) => setEdit((current) => current && { ...current, draft })}
-              onSubmit={() => void handleUpdate()}
-              onCancel={() => setEdit(null)}
-            />
-          ) : (
-            <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
-              {[
-                ['产品 SAP 料号', selected.product_sap_code],
-                ['关联研发项目', selected.project_name || (selected.project_id ? `#${selected.project_id}` : null)],
-                ['计划 / 实制 / 通过', `${selected.planned_qty} / ${selected.built_qty} / ${selected.passed_qty}`],
-                ['一次直通率', `${selected.first_pass_yield.toFixed(1)}%`],
-                ['硬件版本', selected.hw_rev],
-                ['固件版本', selected.fw_version],
-                ['镜像版本', selected.image_version],
-                ['结构版本', selected.mech_rev],
-                ['生产订单编码', selected.production_order_code],
-                ['试制总结', selected.summary_notes],
-              ].map(([label, value]) =>
-                value ? (
-                  <div key={label} className="cs-node-row">
-                    <dt className="cs-node-meta">{label}</dt>
-                    <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{value}</dd>
-                  </div>
-                ) : null,
-              )}
-            </dl>
-          )}
-          {(!edit || selected.voided_at) && (
-            <>
-              {runApi.listPilotShortages &&
-                runApi.upsertPilotShortage &&
-                runApi.listPilotShortageSubstitutes &&
-                runApi.applyPilotShortageSubstitute &&
-                runApi.urgePilotShortage &&
-                runApi.convertPilotShortageToIssue && (
-                  <PilotBatchShortagesSection
-                    key={`shortages-${selected.id}`}
-                    batch={selected}
-                    api={runApi as PilotShortageApi}
-                    access={access}
-                    onLockVersionChange={(lockVersion) =>
-                      setOpened((current) =>
-                        current?.id === selected.id && current.lock_version < lockVersion
-                          ? { ...selected, lock_version: lockVersion }
-                          : current,
-                      )
-                    }
-                    onRefresh={onRefreshRuns}
-                    onIssueCreated={() => setIssuesRefreshKey((n) => n + 1)}
-                  />
-                )}
-              <PilotRuns
-                key={`${selected.id}-${selected.lock_version}`}
-                batch={selected}
-                api={runApi}
-                access={access}
-                onSaved={(totals) => setOpened((current) =>
-                  current?.id === selected.id && current.lock_version < totals.lock_version
-                    ? { ...selected, ...totals } : current)}
-                onRefresh={onRefreshRuns}
-              />
-              <PilotBatchIssuesSection key={`${selected.id}-${issuesRefreshKey}`} batchId={selected.id} api={runApi}
-                canCreate={!selected.voided_at && !!access?.manage_issues} />
-            </>
-          )}
-        </DetailDrawer>
+          onEditDraftChange={(draft) => setEdit((current) => current && { ...current, draft })}
+          onUpdate={() => void handleUpdate()}
+          onCancelEdit={() => setEdit(null)}
+          onVoidSaved={(saved) =>
+            setOpened((current) => (current?.id === saved.id ? { ...saved, project_name: selected.project_name } : current))
+          }
+          onShortageLockVersionChange={(lockVersion) =>
+            setOpened((current) =>
+              current?.id === selected.id && current.lock_version < lockVersion
+                ? { ...selected, lock_version: lockVersion }
+                : current,
+            )
+          }
+          onRunsSaved={(totals) =>
+            setOpened((current) =>
+              current?.id === selected.id && current.lock_version < totals.lock_version
+                ? { ...selected, ...totals }
+                : current,
+            )
+          }
+          onRefreshRuns={onRefreshRuns}
+          onIssueCreated={() => setIssuesRefreshKey((n) => n + 1)}
+        />
       )}
     </div>
   );
