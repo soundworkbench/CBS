@@ -55,10 +55,10 @@ const ALL_DOMAINS = [
     displayTitle: 'Strategy Planning',
     layoutMode: 'inset',
     group: 'strategy',
-    basePath: '/planning',
+    basePath: '/plan',
     menus: [
-      { key: 'overview', label: 'Planning Overview', path: '/planning' },
-      { key: 'annual', label: 'Annual Plan', path: '/planning/annual' },
+      { key: 'overview', label: 'Planning Overview', path: '/plan' },
+      { key: 'annual', label: 'Annual Plan', path: '/plan/annual' },
     ],
   },
   {
@@ -191,10 +191,11 @@ function buildDomainMockPayload(pathname) {
   if (pathname.includes('hubWorkbench:session')) {
     return { data: { authenticated: true } };
   }
-  if (pathname.includes('planningWorkbench:units')) {
+  const planAction = /\/(?:planWorkbench|planningWorkbench):([^/]+)$/.exec(pathname)?.[1];
+  if (planAction === 'units') {
     return { data: [{ id: 'BU-A', name: 'Core Line', aliases: [] }] };
   }
-  if (pathname.includes('planningWorkbench:overview')) {
+  if (planAction === 'overview') {
     return {
       data: {
         company: null,
@@ -205,7 +206,7 @@ function buildDomainMockPayload(pathname) {
       },
     };
   }
-  if (pathname.includes('planningWorkbench:')) {
+  if (planAction) {
     return { data: { items: [], units: [{ id: 'BU-A', name: 'Core Line', aliases: [] }], summary: {} } };
   }
   if (pathname.includes('insightsWorkbench:overview')) {

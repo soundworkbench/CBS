@@ -39,7 +39,7 @@ export function leaf(
   return {
     id, title, summary, viewForm, tabs, benchmarks, contract,
     entryCoverage: entries,
-    coveredPaths: sources.map(source => 'plugins/planning/src/' + source),
+    coveredPaths: sources.map(source => 'plugins/plan/src/' + source),
     status: unit ? 'in_progress' : 'done',
     evidenceTier: unit ? 'L1' : 'L2',
     evidences: [{

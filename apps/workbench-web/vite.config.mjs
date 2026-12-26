@@ -31,10 +31,10 @@ const VIRTUAL_STYLE_MODULES = {
     ],
   },
   '@planning/scoped-css': {
-    file: path.join(repoRoot, 'plugins/planning/src/client/styles.css'),
+    file: path.join(repoRoot, 'plugins/plan/src/client/styles.css'),
     scope: '.sw-planning',
     sourceDirs: [
-      path.join(repoRoot, 'plugins/planning/src/client'),
+      path.join(repoRoot, 'plugins/plan/src/client'),
       path.join(repoRoot, 'packages/workbench-kit/src'),
     ],
   },

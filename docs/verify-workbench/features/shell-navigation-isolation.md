@@ -27,7 +27,7 @@ Preconditions:
 - **Switch workbench and measure latency.** Run `real-browser-cli click --session "$SESSION" --selector '#sw-workbench-switcher a[href="/plm"]'`. Shell transitions to `data-sw-domain="rd"` without full-page reload or blocking loader.
 - **Toggle dark theme.** Run `real-browser-cli click --session "$SESSION" --selector "button.sw-settings-trigger"`, `real-browser-cli click --session "$SESSION" --role tab --name "Dark"`, and `real-browser-cli click --session "$SESSION" --role button --name "Close"`. Document switches to `data-theme="dark"` and `.dark` class.
 - **Capture dark visual proof and close.** Run `real-browser-cli shot --session "$SESSION" --out "/tmp/wb-proof/shell/rd-dark.png"` and `real-browser-cli close --session "$SESSION"`.
-- **Verify member domain isolation.** Run `MEM=$(real-browser-cli start --url "http://127.0.0.1:4179/planning?profile=member" --evidence-dir "/tmp/wb-proof/shell")`, `real-browser-cli assert-visible --session "$MEM" --selector '[data-testid="forbidden-screen"]'`, and `real-browser-cli close --session "$MEM"`. Forbidden screen is shown with zero planning content leaked.
+- **Verify member domain isolation.** Run `MEM=$(real-browser-cli start --url "http://127.0.0.1:4179/plan?profile=member" --evidence-dir "/tmp/wb-proof/shell")`, `real-browser-cli assert-visible --session "$MEM" --selector '[data-testid="forbidden-screen"]'`, and `real-browser-cli close --session "$MEM"`. Forbidden screen is shown with zero planning content leaked.
 
 ## Gotchas
 

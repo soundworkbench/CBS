@@ -4,7 +4,7 @@ const { probeWorkbenchLayout, assertStructuralSpacing } = require('./helpers/lay
 test.describe('Layer 1.1: Layout, Theme Tokens, and Visual Baselines', () => {
   const workbenches = [
     { path: '/hub', domain: 'hub', heading: 'Business Hub Overview' },
-    { path: '/planning', domain: 'planning', heading: 'Strategy Planning Workspace' },
+    { path: '/plan', domain: 'planning', heading: 'Strategy Planning Workspace' },
     { path: '/insights', domain: 'insights', heading: 'Market Insights Briefing' },
     { path: '/plm', domain: 'rd', heading: 'R&D Delivery Workspace' },
   ];

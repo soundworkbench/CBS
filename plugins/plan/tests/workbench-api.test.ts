@@ -3,7 +3,7 @@ import readXlsx, { readSheetNames } from 'read-excel-file/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { unavailableReferences, directPlanningReferences } from '../src/server/ontology';
 import { prepareWorkbenchRoles, type RoleState } from '../src/server/workbench/roles';
-import { createWorkbenchActions, resource, type WorkbenchAction } from '../src/server/workbench/routes';
+import { createWorkbenchActions, resource, resources, type WorkbenchAction } from '../src/server/workbench/routes';
 import type { AnnualExportFile, AnnualHistory, AnnualWorkspace, Chapter, Growth, Targets } from '../src/shared/panels';
 import { postgresFixture } from './postgres-fixture';
 
@@ -70,11 +70,12 @@ class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-const prepare = prepareWorkbenchRoles(resource, roles, (type) => 'nb_' + type + '_main');
+const prepare = prepareWorkbenchRoles(resources, roles, (type) => 'nb_' + type + '_main');
 const loginToken = 'login-token';
 const loginClaims = { temp: true, jti: 'login-jti', signInTime: 1_500_000, userId: 3 };
 
 interface LoginFixture {
+  resourceName?: string;
   role?: string | null;
   cookie?: string | null;
   claims?: Partial<typeof loginClaims> | null;
@@ -82,7 +83,7 @@ interface LoginFixture {
 }
 
 function loginRequest(state: RoleState, {
-  role = 'member', cookie = loginToken, claims = loginClaims, authenticator = 'basic',
+  resourceName = resource, role = 'member', cookie = loginToken, claims = loginClaims, authenticator = 'basic',
 }: LoginFixture = {}) {
   const headers: Record<string, string> = {};
   if (role) headers['x-role'] = role;
@@ -101,7 +102,7 @@ function loginRequest(state: RoleState, {
         } };
       } },
     },
-    state, headers, action: { resourceName: resource },
+    state, headers, action: { resourceName },
     get: (name: string) => headers[name.toLowerCase()] || '',
     getBearerToken: () => loginToken,
     cookies: { get: (name: string) => name === 'nb_authToken_main' ? cookie ?? undefined : undefined },
@@ -182,9 +183,9 @@ describe('planning workbench NocoBase actions', () => {
     await expect(invoke('units', {}, { id: 3, role: 'member', apiKey: true })).rejects.toMatchObject({ status: 403 });
   });
 
-  it('clears obsolete role headers before NocoBase applies ACL to the planning resource', async () => {
+  it.each(['planWorkbench', 'planningWorkbench'])('checks roles before ACL on %s', async (resourceName) => {
     const state: RoleState = { currentUser: activeUser(3), authTokenSource: 'authorization' };
-    const ctx = loginRequest(state);
+    const ctx = loginRequest(state, { resourceName });
     const { headers } = ctx;
     await prepare(ctx, async () => expect(headers['x-role']).toBeUndefined());
     headers['x-role'] = 'planning_reader';
@@ -323,6 +324,18 @@ describe('planning workbench NocoBase actions', () => {
     expect(data).toMatchObject({ unit: { id: 'P1' }, sections: expect.arrayContaining([expect.objectContaining({ number: '5.7' })]) });
     expect(JSON.stringify(data)).not.toContain('private-identity');
   });
+  it.each(['planWorkbench', 'planningWorkbench'])('enforces read and write permissions on %s', async (resourceName) => {
+    const login = { resourceName };
+    const input = { line: 'P1', phase: 'budget' };
+    await expect(invoke('units', {}, { login, id: 0 })).rejects.toMatchObject({ status: 401 });
+    await expect(invoke('units', {}, { login, id: 5, role: 'member' })).rejects.toMatchObject({ status: 403 });
+    await expect(invoke('units', {}, { login })).resolves.toMatchObject([{ id: 'P1' }]);
+    await expect(invoke('saveBudgetVersion', input, { login, method: 'POST' })).rejects.toMatchObject({ status: 403 });
+    const saved = await invoke('saveBudgetVersion', input, { login, method: 'POST', id: 2 }) as { id: string };
+    await expect(invoke('budgetVersion', { line: input.line, id: saved.id }, { login }))
+      .resolves.toMatchObject({ phase: input.phase });
+  });
+
   it('uses the same confirmation status for displayed assistant forecasts and their reconciliation', async () => {
     const { pg } = fixture;
     await pg.exec(`
@@ -545,5 +558,4 @@ describe('planning workbench NocoBase actions', () => {
       '| C1 | 四要素复核 | 待核 | 已记录复核意见 | 产品 | &lt;待补充&gt; |',
     ]);
   });
-
 });

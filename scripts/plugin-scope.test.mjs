@@ -18,7 +18,7 @@ test('plugin changes select each matching workspace once, including new plugins'
   assert.deepEqual(selectPlugins(plugins.slice(0, 2).map(dir => dir + '/a')), plugins.slice(0, 2));
 });
 
-const plans = ['rd', 'planning', 'hub', 'insights'].map(name => 'plugins/' + name);
+const plans = ['rd', 'plan', 'hub', 'insights'].map(name => 'plugins/' + name);
 const platform = allPlugins.filter(dir => !plans.includes(dir));
 for (const [state, discovered] of [
   ['none exists yet', platform],

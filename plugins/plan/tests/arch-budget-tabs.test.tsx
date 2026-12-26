@@ -241,7 +241,7 @@ it('converges budget categories to <= 4 without 待确认 and switches chapters 
   fireEvent.click(within(chapterTable).getByRole('row', { name: /4\.1 人力编制口径/ }));
   expect(await screen.findByText('填写指引：人力编制口径')).toBeTruthy();
   expect(request).toHaveBeenCalledWith(expect.objectContaining({
-    url: 'planningWorkbench:chapter',
+    url: 'planWorkbench:chapter',
     params: { line: 'P1', section: '4.1' },
   }));
 

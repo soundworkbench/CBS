@@ -116,7 +116,7 @@ describe('TechTreePanel CollectionView migration (P09-P12)', () => {
     expect(screen.getByRole('heading', { name: '技术平台' })).toBeTruthy();
     expect(screen.getByText('统一采集平台')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'CBB' })).toBeNull();
-    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:cbb' }));
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:cbb' }));
 
     // Switch to list mode and back to tree mode
     fireEvent.click(screen.getByRole('radio', { name: '列表视图' }));

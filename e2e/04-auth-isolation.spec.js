@@ -13,12 +13,12 @@ test.describe('Layer 1.4: Role Permissions and Zero-Frame Account Switch Isolati
 
     const hrefs = await menu.locator('a.sw-domain-link').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
     expect(hrefs).toEqual(['/hub', '/plm']);
-    expect(hrefs).not.toContain('/planning');
+    expect(hrefs).not.toContain('/plan');
     expect(hrefs).not.toContain('/insights');
     expect(hrefs).not.toContain('/platform');
 
     // Direct navigation to unauthorized domain renders forbidden screen with zero business data leak
-    await page.goto('/planning?profile=member', { waitUntil: 'networkidle' });
+    await page.goto('/plan?profile=member', { waitUntil: 'networkidle' });
     await expect(page.getByTestId('forbidden-screen')).toBeVisible();
     await expect(page.locator('.sw-shell-root')).toHaveCount(0);
     await expect(page.getByText('Strategy Planning Workspace')).toHaveCount(0);

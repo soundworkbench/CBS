@@ -183,7 +183,7 @@ describe('EditableTable destructive delete & unsaved row-switch guards', () => {
 
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'planningWorkbench:saveTable',
+      url: 'planWorkbench:saveTable',
       method: 'post',
       data: {
         line: 'P1',
@@ -277,7 +277,7 @@ describe('EditableTable destructive delete & unsaved row-switch guards', () => {
       expect(request).toHaveBeenCalledTimes(1);
     });
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'planningWorkbench:saveTable',
+      url: 'planWorkbench:saveTable',
       data: expect.objectContaining({
         revision: 7,
         edit: { operation: 'delete_row', row: 'r1' },
@@ -377,7 +377,7 @@ describe('EditableTable shared InlineEditableTable & fallback gating', () => {
       expect(request).toHaveBeenCalledTimes(1);
     });
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'planningWorkbench:saveTable',
+      url: 'planWorkbench:saveTable',
       method: 'post',
       data: {
         line: 'P1',
@@ -463,7 +463,7 @@ describe('EditableTable shared InlineEditableTable & fallback gating', () => {
       expect(request).toHaveBeenCalledTimes(1);
     });
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'planningWorkbench:saveTable',
+      url: 'planWorkbench:saveTable',
       method: 'post',
       data: {
         line: 'P1',
@@ -513,7 +513,7 @@ describe('EditableTable shared InlineEditableTable & fallback gating', () => {
       expect(request).toHaveBeenCalledTimes(1);
     });
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'planningWorkbench:saveTable',
+      url: 'planWorkbench:saveTable',
       method: 'post',
       data: {
         line: 'P1',
@@ -583,7 +583,7 @@ describe('EditableTable shared InlineEditableTable & fallback gating', () => {
 
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'planningWorkbench:saveTable',
+      url: 'planWorkbench:saveTable',
       method: 'post',
       data: {
         line: 'P1',

@@ -12,7 +12,7 @@ test('only existing gaps may be baselined and resolved gaps must be removed', ()
 
 test('a new plugin without a server fails independently of existing gaps and platform exemptions', () => {
   const errors = checkMcpCoverage(undefined, mcpCoverageBaseline, [
-    'plugins/workbench-shell', 'plugins/auth-oidc', 'plugins/new-business', 'plugins/planning',
+    'plugins/workbench-shell', 'plugins/auth-oidc', 'plugins/new-business', 'plugins/plan',
   ]);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /^plugins\/new-business: mcp-coverage/);

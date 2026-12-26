@@ -73,10 +73,10 @@ async function verifyBrowserSession(ctx: RoleContext, id: string | number, cooki
   return typeof issued?.authenticator === 'string' && Boolean(issued.authenticator.trim());
 }
 
-export function prepareWorkbenchRoles(resource: string, readRoles: RoleReader, cookieName: AuthCookieName) {
+export function prepareWorkbenchRoles(resources: readonly string[], readRoles: RoleReader, cookieName: AuthCookieName) {
   return async (ctx: RoleContext, next: () => Promise<unknown>) => {
     const id = ctx.state.currentUser?.id;
-    if (ctx.action?.resourceName !== resource || !validUserId(id)) return next();
+    if (!resources.includes(ctx.action?.resourceName ?? '') || !validUserId(id)) return next();
 
     const scoped = isRoleScoped(ctx.state);
     const tokenRole = typeof ctx.state.authTokenRole === 'string' ? ctx.state.authTokenRole : undefined;

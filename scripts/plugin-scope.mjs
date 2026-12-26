@@ -34,13 +34,13 @@ export function selectPlugins(files, plugins = allPlugins) {
 
 // These workspaces import shell sources directly, outside their manifest dependencies.
 const shellConsumers = new Set([
-  'plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/qms', 'plugins/plm',
+  'plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/plan', 'plugins/qms', 'plugins/plm',
 ]);
 
 // Follow bridges only from changed server files. PLM and QMS consume each other.
 const serverConsumers = new Map([
-  ['plugins/ontology-core', ['plugins/plm', 'plugins/crm', 'plugins/qms', 'plugins/planning', 'plugins/insights', 'plugins/hub']],
-  ['plugins/plm', ['plugins/qms', 'plugins/ontology-core', 'plugins/planning']],
+  ['plugins/ontology-core', ['plugins/plm', 'plugins/crm', 'plugins/qms', 'plugins/plan', 'plugins/insights', 'plugins/hub']],
+  ['plugins/plm', ['plugins/qms', 'plugins/ontology-core', 'plugins/plan']],
   ['plugins/crm', ['plugins/ontology-core']],
   ['plugins/qms', ['plugins/plm']],
 ]);
