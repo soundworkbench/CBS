@@ -373,8 +373,8 @@ describe('研发工作台搜索与导航', () => {
     }));
     try {
       await act(async () => root.render(<RdWorkbenchApp />));
-      expect(replace).toHaveBeenCalledExactlyOnceWith('/planning');
-      expect(host.querySelector('[role="status"] a')?.getAttribute('href')).toBe('/planning');
+      expect(replace).toHaveBeenCalledExactlyOnceWith('/plan');
+      expect(host.querySelector('[role="status"] a')?.getAttribute('href')).toBe('/plan');
       expect(host.querySelector('.cs-app')).toBeNull();
     } finally {
       act(() => root.unmount());

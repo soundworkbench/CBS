@@ -75,7 +75,7 @@ export function RdWorkbenchApp({ initialNav, embedded = false }: RdWorkbenchAppP
     setSession({ apiClient, hostId, viewer, revision: session.revision + 1 });
   }
   const target = useSignoffTarget();
-  if (redirect === '/planning') return <p role="status">正在前往<a href={redirect}>产品规划</a>…</p>;
+  if (redirect === '/plan') return <p role="status">正在前往<a href={redirect}>产品规划</a>…</p>;
   if (!initialNav && !embedded && target !== undefined) {
     if (viewer !== undefined && (!viewer?.isCurrent() || viewer.signal.aborted ||
         viewer.bootstrap.viewerKey !== viewer.viewerKey || (hostId && hostId !== viewer.viewerKey))) return null;
