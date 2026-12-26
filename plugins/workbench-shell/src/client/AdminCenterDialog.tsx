@@ -102,7 +102,7 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
   const domainLabels = useMemo(() => {
     const m = new Map<string, string>([
       ['platform', t('底座平台', 'Platform')], ['rd', t('产品研发', 'R&D')], ['qms', t('质量管理', 'QMS')],
-      ['planning', t('规划管理', 'Planning')], ['insights', t('经营洞察', 'Insights')],
+      ['planning', t('规划管理', 'Plan')], ['insights', t('经营洞察', 'Insights')],
       ['hub', t('经营总览', 'Hub')], ['crm', t('销售管理', 'CRM')], ['system', t('系统基础', 'System')],
     ]);
     for (const d of domains) m.set(d.id, d.shortName || d.displayTitle || d.id);

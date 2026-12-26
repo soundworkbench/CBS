@@ -42,6 +42,7 @@ export const KNOWN_DOMAIN_ROUTE_ALIASES: Readonly<Record<string, string>> = Obje
   design: 'design',
   platform: 'platform',
   'ontology-workbench': 'platform',
+  plan: 'planning',
   planning: 'planning',
   annual: 'planning',
   'planning-workbench': 'planning',

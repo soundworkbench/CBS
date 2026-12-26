@@ -398,7 +398,7 @@ function parseBaseDomain(value: unknown, allowRegistration: boolean): WorkbenchD
     if (/[\r\n\u2028\u2029]/.test(title)) fail('Use a single-line title');
     out.displayTitle = title;
   }
-  if (obj.legacyPaths !== undefined) out.legacyPaths = parseArray(obj.legacyPaths, parseNonRootRoute, 12);
+  if (obj.legacyPaths !== undefined) out.legacyPaths = parseArray(obj.legacyPaths, parseNonRootRoute, 20);
   if (obj.settings !== undefined) out.settings = parseArray(obj.settings, parseSetting, 20);
   if (obj.requiredRoles !== undefined) out.requiredRoles = parseArray(obj.requiredRoles, v => parseRegexString(v, rolePattern), 50);
   if (allowRegistration) {
