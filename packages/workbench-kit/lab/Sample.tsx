@@ -6,6 +6,8 @@ export interface Showcase {
   page?: PageKey
   /** The standalone lab has no page header of its own. */
   standalone: boolean
+  /** Compact embedded mode for host shells that already provide navigation. */
+  embedded?: boolean
   scene: SceneKey
   setScene(scene: SceneKey): void
   /** Loads for a moment, then shows the regular data. */
@@ -17,7 +19,7 @@ export interface Showcase {
 
 // Examples also render on their own, without navigation or scenes.
 export const ShowcaseContext = React.createContext<Showcase>({
-  standalone: false, scene: 'normal', setScene() {}, retry() {}, open() {}, getParam: () => null, setParam() {},
+  standalone: false, embedded: false, scene: 'normal', setScene() {}, retry() {}, open() {}, getParam: () => null, setParam() {},
 })
 export const useShowcase = () => React.useContext(ShowcaseContext)
 
@@ -61,7 +63,7 @@ const hints: Partial<Record<PageKey, string>> = {
 
 /** Switches the example below between its states. Part of the lab, not of the components. */
 export function SceneBar() {
-  const { page, scene, setScene, getParam } = useShowcase()
+  const { page, embedded, scene, setScene, getParam } = useShowcase()
   const keys = page && pageDef(page).scenes
   if (!keys) return null
   const isCatalog = page === 'collection'
@@ -69,7 +71,10 @@ export function SceneBar() {
   const hint = scene === 'draft'
     ? (isCatalog ? '带左侧目录形态以只读目录检索为主，切回「常规台账」可体验未保存草稿拦截。' : hints[page])
     : undefined
-  return <div className="lab-scenes">
+  return <div
+    className={embedded ? 'lab-scenes lab-scenes-embedded' : 'lab-scenes'}
+    data-embedded={embedded ? 'true' : undefined}
+  >
     <span aria-hidden>场景</span>
     <Choice label="场景" items={keys.map(key => ({ key, label: scenes[key] }))} value={scene} onChange={setScene} />
     {hint && <span className="lab-note">{hint}</span>}

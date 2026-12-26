@@ -194,10 +194,56 @@ function Navigation({ page }: { page: PageKey }) {
   </nav>
 }
 
+const TEMPLATE_PAGES: readonly { key: PageKey; label: string }[] = [
+  { key: 'record', label: '记录详情' },
+  { key: 'triage', label: '分栏分诊' },
+  { key: 'lines', label: '明细录入' },
+  { key: 'relations', label: '关系与蓝图' },
+]
+const TEMPLATE_PAGE_SET = new Set<PageKey>(TEMPLATE_PAGES.map(item => item.key))
+
+function TemplateTabs({ page }: { page: PageKey }) {
+  const { open } = useShowcase()
+  const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([])
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return
+    event.preventDefault()
+    const nextIndex = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? TEMPLATE_PAGES.length - 1
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + TEMPLATE_PAGES.length) % TEMPLATE_PAGES.length
+    tabRefs.current[nextIndex]?.focus()
+    const nextItem = TEMPLATE_PAGES[nextIndex]
+    if (nextItem) open(nextItem.key)
+  }
+
+  return <div className="sw-showcase-template-tabs" role="tablist" aria-label="页面样板">
+    {TEMPLATE_PAGES.map((item, index) => {
+      const active = item.key === page
+      return <button
+        key={item.key}
+        ref={node => { tabRefs.current[index] = node }}
+        type="button"
+        role="tab"
+        className="sw-showcase-template-tab"
+        aria-selected={active}
+        tabIndex={active ? 0 : -1}
+        onClick={() => open(item.key)}
+        onKeyDown={event => handleKeyDown(event, index)}
+      >
+        {item.label}
+      </button>
+    })}
+  </div>
+}
+
 /** Navigation and examples, shared by the standalone lab and the in-app showcase. */
-export function Gallery({ initialPage = 'foundation', standalone = false }: {
+export function Gallery({ initialPage = 'foundation', standalone = false, embedded = false }: {
   initialPage?: PageKey
   standalone?: boolean
+  embedded?: boolean
 }) {
   const { page, scene: chosen, open, setScene, getParam, setParam } = useNavigation(initialPage)
   const annotations = useAnnotations()
@@ -244,7 +290,7 @@ export function Gallery({ initialPage = 'foundation', standalone = false }: {
   }, [annotations, page, openPage])
 
   const showcase: Showcase = {
-    page, standalone, scene, setScene, getParam, setParam,
+    page, standalone, embedded, scene, setScene, getParam, setParam,
     retry: () => setRetrying(true),
     open: openPage,
   }
@@ -252,7 +298,7 @@ export function Gallery({ initialPage = 'foundation', standalone = false }: {
 
   return <ShowcaseContext.Provider value={showcase}>
     <div className="lab-frame" ref={frame}>
-      <Navigation page={page} />
+      {embedded ? (TEMPLATE_PAGE_SET.has(page) ? <TemplateTabs page={page} /> : null) : <Navigation page={page} />}
       <div className="sw-ann-stage">
         <Main className="lab-content" id="lab-content" tabIndex={-1} ref={main as React.Ref<never>}>
           {/* Each scene starts afresh, so an example can take its data from the scene it mounts with. */}
