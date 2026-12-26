@@ -6,6 +6,7 @@ export interface Showcase {
   page?: PageKey
   /** The standalone lab has no page header of its own. */
   standalone: boolean
+  embedded?: boolean
   scene: SceneKey
   setScene(scene: SceneKey): void
   /** Loads for a moment, then shows the regular data. */
@@ -60,24 +61,26 @@ const hints: Partial<Record<PageKey, string>> = {
 }
 
 /** Switches the example below between its states. Part of the lab, not of the components. */
-export function SceneBar() {
-  const { page, scene, setScene, getParam } = useShowcase()
+export function SceneBar({ actions }: { actions?: React.ReactNode }) {
+  const { page, scene, setScene, getParam, embedded } = useShowcase()
   const keys = page && pageDef(page).scenes
-  if (!keys) return null
+  if (!keys) return <>{actions}</>
   const isCatalog = page === 'collection'
     && (getParam('view') === 'catalog' || getParam('page') === 'catalog' || getParam('section') === 'catalog')
   const hint = scene === 'draft'
     ? (isCatalog ? '带左侧目录形态以只读目录检索为主，切回「常规台账」可体验未保存草稿拦截。' : hints[page])
     : undefined
-  return <div className="lab-scenes">
+  return <div className="lab-scenes" data-embedded={embedded || undefined}>
     <span aria-hidden>场景</span>
     <Choice label="场景" items={keys.map(key => ({ key, label: scenes[key] }))} value={scene} onChange={setScene} />
     {hint && <span className="lab-note">{hint}</span>}
+    {actions}
   </div>
 }
 
 export function SampleHeader(props: PageHeaderProps) {
-  const { standalone } = useShowcase()
+  const { standalone, embedded } = useShowcase()
+  if (embedded) return <SceneBar actions={props.actions ?? props.primaryAction} />
   return <>
     {standalone ? <PageHeader {...props} /> : <div className="sw-showcase-heading">
       <div>

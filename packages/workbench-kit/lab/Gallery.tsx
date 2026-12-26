@@ -25,6 +25,42 @@ const content: Record<PageKey, React.ComponentType> = {
   relations: RelationSample,
 }
 
+export const templatePages: readonly PageKey[] = ['record', 'triage', 'lines', 'relations']
+
+function nextTabIndex(key: string, index: number, count: number) {
+  switch (key) {
+    case 'ArrowRight': return (index + 1) % count
+    case 'ArrowLeft': return (index + count - 1) % count
+    case 'Home': return 0
+    case 'End': return count - 1
+  }
+}
+
+function TemplateTabs({ page }: { page: PageKey }) {
+  const { open } = useShowcase()
+  const list = React.useRef<HTMLDivElement>(null)
+  if (!templatePages.includes(page)) return null
+
+  return <div ref={list} className="sw-tabs sw-showcase-tabs" role="tablist" aria-label="页面样板">
+    {templatePages.map((key, index) => <PageLink
+      key={key}
+      page={key}
+      className="lab-tab"
+      role="tab"
+      aria-selected={key === page}
+      aria-controls="lab-content"
+      tabIndex={key === page ? 0 : -1}
+      onKeyDown={event => {
+        const next = nextTabIndex(event.key, index, templatePages.length)
+        if (next === undefined) return
+        event.preventDefault()
+        list.current?.querySelectorAll<HTMLAnchorElement>('[role="tab"]')[next]?.focus()
+        open(templatePages[next]!)
+      }}
+    >{pageDef(key).label}</PageLink>)}
+  </div>
+}
+
 function Navigation({ page }: { page: PageKey }) {
   const { open } = useShowcase()
   const group = groupOfPage(page)
@@ -63,13 +99,9 @@ function Navigation({ page }: { page: PageKey }) {
   }
 
   function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return
+    const nextIndex = nextTabIndex(event.key, index, groups.length)
+    if (nextIndex === undefined) return
     event.preventDefault()
-    const nextIndex = event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? groups.length - 1
-        : (index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length
     tabRefs.current[nextIndex]?.focus()
     const nextGroup = groups[nextIndex]
     if (nextGroup) selectGroup(nextGroup)
@@ -195,9 +227,10 @@ function Navigation({ page }: { page: PageKey }) {
 }
 
 /** Navigation and examples, shared by the standalone lab and the in-app showcase. */
-export function Gallery({ initialPage = 'foundation', standalone = false }: {
+export function Gallery({ initialPage = 'foundation', standalone = false, embedded = false }: {
   initialPage?: PageKey
   standalone?: boolean
+  embedded?: boolean
 }) {
   const { page, scene: chosen, open, setScene, getParam, setParam } = useNavigation(initialPage)
   const annotations = useAnnotations()
@@ -239,20 +272,20 @@ export function Gallery({ initialPage = 'foundation', standalone = false }: {
     open(next, link)
   }, [open, page])
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     annotations?.syncNavigation(page, openPage)
   }, [annotations, page, openPage])
 
   const showcase: Showcase = {
-    page, standalone, scene, setScene, getParam, setParam,
+    page, standalone, embedded, scene, setScene, getParam, setParam,
     retry: () => setRetrying(true),
     open: openPage,
   }
   const Main = standalone ? 'main' : 'div'
 
   return <ShowcaseContext.Provider value={showcase}>
-    <div className="lab-frame" ref={frame}>
-      <Navigation page={page} />
+    <div className="lab-frame" ref={frame} data-embedded={embedded || undefined}>
+      {embedded ? <TemplateTabs page={page} /> : <Navigation page={page} />}
       <div className="sw-ann-stage">
         <Main className="lab-content" id="lab-content" tabIndex={-1} ref={main as React.Ref<never>}>
           {/* Each scene starts afresh, so an example can take its data from the scene it mounts with. */}

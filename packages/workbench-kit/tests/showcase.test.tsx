@@ -32,10 +32,76 @@ const go = (name: string) => {
   if (link.getAttribute('aria-current') !== 'page') fireEvent.click(link)
 }
 
-it('renders the lazy entry and all nine consolidated components without errors', async () => {
+it.each([
+  ['foundation', '基础控件'],
+  ['collection', '数据视图'],
+  ['feed', '信息流'],
+  ['metrics', '指标与对比'],
+  ['standards', '规范与能力'],
+])('opens embedded %s with only the section header above the content', (page, title) => {
+  history.replaceState(null, '', '/design?page=' + page)
+  const { container } = render(<DesignShowcaseView />)
+  expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy()
+  expect(screen.getAllByRole('heading', { name: title })).toHaveLength(1)
+  expect(screen.queryByRole('heading', { name: '设计系统' })).toBeNull()
+  expect(screen.queryByText(/CBS 全司统一设计系统/)).toBeNull()
+  expect(screen.queryByRole('tab', { name: /基础与规范|浏览与分析|操作与详情/ })).toBeNull()
+  expect(screen.queryByRole('combobox', { name: '筛选组件' })).toBeNull()
+  expect(container.querySelector('.lab-topnav, .lab-subnav, .lab-frame > [role="tablist"]')).toBeNull()
+  expect(container.querySelector('.lab-frame')?.firstElementChild?.classList.contains('sw-ann-stage')).toBe(true)
+})
+
+const templates = ['record', 'triage', 'lines', 'relations']
+const labels = ['记录详情', '分栏分诊', '明细录入', '关系与蓝图']
+
+it.each(templates)('opens embedded %s with one row of template links and working annotations', page => {
+  history.replaceState(null, '', '/design?page=' + page)
+  const { container } = render(<DesignShowcaseView />)
+  expect(screen.getByRole('heading', { level: 1, name: '页面样板' })).toBeTruthy()
+  expect(container.querySelector('.lab-topnav, .lab-subnav')).toBeNull()
+  expect(container.querySelectorAll('.lab-frame > [role="tablist"]')).toHaveLength(1)
+  const list = screen.getByRole('tablist', { name: '页面样板' })
+  expect(list.classList.contains('sw-tabs')).toBe(true)
+  const tabs = within(list).getAllByRole('tab')
+  expect(tabs.map(tab => tab.textContent)).toEqual(labels)
+  expect(tabs.map(tab => tab.getAttribute('href'))).toEqual(templates.map(key => '?page=' + key))
+  expect(within(list).getByRole('tab', { selected: true }).textContent).toBe(labels[templates.indexOf(page)])
+  expect(container.querySelector('.lab-scenes[data-embedded]')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '开启批注 (C)' }))
+  expect(screen.getByTestId('annotation-overlay').dataset.annotating).toBe('true')
+  expect(screen.getByText(/批注模式已开启/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '退出批注 (Esc)' }))
+  fireEvent.click(screen.getByRole('button', { name: '批注清单' }))
+  expect(screen.getByRole('dialog', { name: '批注清单' })).toBeTruthy()
+})
+
+it('keeps template tab focus, content and host history in sync', async () => {
+  history.replaceState({ idx: 3 }, '', '/design?page=record&scene=empty&tab=1')
+  render(<DesignShowcaseView />)
+  const tabs = within(screen.getByRole('tablist', { name: '页面样板' }))
+  const selected = () => tabs.getByRole('tab', { selected: true })
+  expect(selected().textContent).toBe('记录详情')
+  fireEvent.keyDown(selected(), { key: 'ArrowLeft' })
+  expect(selected().textContent).toBe('关系与蓝图')
+  expect(document.activeElement).toBe(selected())
+  expect(location.search).toBe('?page=relations&tab=1')
+  fireEvent.keyDown(selected(), { key: 'ArrowRight' })
+  expect(document.activeElement).toBe(selected())
+  expect(screen.getByRole('article', { name: '互易校准仪' })).toBeTruthy()
+  fireEvent.click(tabs.getByRole('tab', { name: '分栏分诊' }))
+  expect(screen.getByRole('region', { name: '待处理事项' })).toBeTruthy()
+  fireEvent.keyDown(selected(), { key: 'ArrowRight' })
+  expect(location.pathname + location.search).toBe('/design?page=lines&tab=1')
+  expect(history.state).toEqual({ idx: 3 })
+  expect(screen.getByRole('table', { name: '报价明细' })).toBeTruthy()
+  history.back()
+  await waitFor(() => expect(selected().textContent).toBe('分栏分诊'))
+})
+
+it('renders the non-embedded lazy entry and all nine consolidated components without errors', async () => {
   const errors = vi.spyOn(console, 'error')
   const Showcase = React.lazy(() => import('../src/showcase'))
-  render(<React.Suspense fallback={null}><Showcase /></React.Suspense>)
+  render(<React.Suspense fallback={null}><Showcase embedded={false} /></React.Suspense>)
   expect(await screen.findByRole('heading', { name: '设计系统' })).toBeTruthy()
   expect(screen.queryByText('共享组件实验室')).toBeNull()
   // The host page already has a main landmark.
@@ -96,7 +162,7 @@ it('leaves the address of the host alone until a component is chosen', () => {
   history.replaceState({ key: 'host', idx: 3 }, '', '/workspace?page=host&drawer=open&modal=open&view=card&tab=1#current')
   const url = location.href
   const { container } = render(<div data-theme="dark">
-    <DesignShowcaseView initialTab="samples" locale="zh-CN" />
+    <DesignShowcaseView initialTab="samples" locale="zh-CN" embedded={false} />
   </div>)
   const page = container.querySelector('[data-slot="workbench-page"]')!
   expect(current()).toEqual(['数据视图'])
@@ -119,7 +185,7 @@ it('leaves the address of the host alone until a component is chosen', () => {
 
 it('opens shared links, follows the back button and reacts to navigation by the host', async () => {
   history.replaceState(null, '', '/workspace?section=samples&view=quote')
-  const { container, rerender } = render(<DesignShowcaseView />)
+  const { container, rerender } = render(<DesignShowcaseView embedded={false} />)
   expect(current()).toEqual(['明细录入'])
   expect(location.search).toBe('?page=lines')
   expect(container.querySelector('.sw-showcase')?.hasAttribute('data-density')).toBe(false)
@@ -132,7 +198,7 @@ it('opens shared links, follows the back button and reacts to navigation by the 
   history.back()
   await waitFor(() => expect(current()).toEqual(['明细录入']))
   history.pushState(null, '', '/workspace')
-  rerender(<DesignShowcaseView />)
+  rerender(<DesignShowcaseView embedded={false} />)
   expect(current()).toEqual(['基础控件'])
 })
 

@@ -59,8 +59,8 @@ describe('DesignShowcaseView annotations', () => {
     expect(screen.getByTestId('annotation-overlay').dataset.annotating).toBeUndefined()
 
     // Pressing C inside input must NOT activate annotation mode
-    const searchInput = screen.getByRole('combobox', { name: '筛选组件' })
-    fireEvent.keyDown(searchInput, { key: 'c' })
+    const projectInput = screen.getByRole('textbox', { name: '项目名称' })
+    fireEvent.keyDown(projectInput, { key: 'c' })
     expect(screen.getByTestId('annotation-overlay').dataset.annotating).toBeUndefined()
 
     // Pressing C inside contentEditable must NOT activate annotation mode
@@ -194,8 +194,8 @@ describe('DesignShowcaseView annotations', () => {
     fireEvent.click(within(drawer).getByText('图例与表格标题间距需统一'))
 
     await waitFor(() => {
-      const nav = within(screen.getByRole('navigation', { name: '设计系统' }))
-      expect(nav.getByRole('link', { current: 'page' }).textContent).toBe('指标与对比')
+      expect(screen.getByRole('heading', { level: 1, name: '指标与对比' })).toBeTruthy()
+      expect(location.search).toBe('?page=metrics')
     })
     const pin2 = screen.getByRole('button', { name: /^批注 #2/ })
     expect(pin2.dataset.highlighted).toBe('true')

@@ -109,6 +109,9 @@ it('renders three top category tabs with nine total items and remembers last vis
   expect(document.querySelector('.lab-nav-toggle')).toBeNull()
 
   expect(groups.flatMap(g => g.pages)).toHaveLength(9)
+  expect(nav().getByRole('combobox', { name: '筛选组件' })).toBeTruthy()
+  expect(nav().getByRole('list', { name: '浏览与分析' })).toBeTruthy()
+  expect(screen.queryByRole('tablist', { name: '页面样板' })).toBeNull()
 
   const tabs = nav().getAllByRole('tab')
   expect(tabs.map(tab => tab.textContent)).toEqual([
