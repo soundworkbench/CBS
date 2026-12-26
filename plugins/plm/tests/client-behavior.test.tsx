@@ -455,7 +455,7 @@ describe('1. 4-group sidebar routing, CBB Shelf, Insights, 6 PLM sub-menus & ove
       '商业论证',
       '研发看板',
       '项目清单',
-      '项目周会',
+      '项目例会',
       '研发任务',
       '项目风险',
       '问题缺陷',
