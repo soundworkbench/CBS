@@ -98,9 +98,14 @@ export function buildPilotBatchColumns(
       width: 144,
       minWidth: 124,
       render: (row) => (
-        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <div style={{ fontVariantNumeric: 'tabular-nums', lineHeight: 1.35 }}>
           {row.planned_qty} / {row.built_qty} / <strong>{row.passed_qty}</strong>
-        </span>
+          {row.run_count > 0 && (
+            <div style={{ fontSize: 12, color: row.remaining_qty ? TEXT_MUTED : PILOT_STATUS_DOT_COLOR.passed }}>
+              分 {row.run_count} 次 · {row.remaining_qty ? `差 ${row.remaining_qty} 台` : '已齐套'}
+            </div>
+          )}
+        </div>
       ),
     },
     {

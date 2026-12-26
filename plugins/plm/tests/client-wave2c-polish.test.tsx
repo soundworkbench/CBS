@@ -140,9 +140,12 @@ const filters = { loading: false, busy: false, searchQ: '', onSearchChange: vi.f
 it('hides empty pilot baselines, opens notes on row click and restores populated columns', async () => {
   const props: PilotBatchTabProps = {
     ...filters, trend: null, phaseFilter: 'ALL', onPhaseChange: vi.fn(), onCreateBatch: vi.fn(),
+    runApi: { listPilotRuns: vi.fn().mockResolvedValue({ rows: [] }), upsertPilotRun: vi.fn(), deletePilotRun: vi.fn() },
+    onRefreshRuns: vi.fn(),
     summary: { totalPlanned: 5, totalBuilt: 5, totalPassed: 4, avgFirstPassYield: 80, passedBatchCount: 0, holdBatchCount: 0 },
     rows: [{ ...audit, batch_code: 'EVT-1', product_sap_code: 'LAB-1', project_id: 2, project_name: null, phase: 'EVT',
       planned_qty: 5, built_qty: 5, passed_qty: 4, first_pass_yield: 80, status: 'testing',
+      run_count: 0, remaining_qty: 0,
       hw_rev: '', fw_version: '', image_version: '', mech_rev: '', production_order_code: '',
       owner_name: '试制', summary_notes: '复测温漂' }],
   };

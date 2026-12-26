@@ -188,6 +188,7 @@ function makeFixtures(): {
       {
         id: 21,
         batch_code: 'EVT-1500-01',
+        run_count: 0, remaining_qty: 0,
         project_id: 101,
         project_name: 'LAB1500 声学项目',
         product_sap_code: '7019991500',
@@ -212,6 +213,7 @@ function makeFixtures(): {
       {
         id: 22,
         batch_code: 'DVT-1500-01',
+        run_count: 0, remaining_qty: 0,
         project_id: 101,
         project_name: 'LAB1500 声学项目',
         product_sap_code: '7019991500',
@@ -291,6 +293,9 @@ function makeMockApi(): { api: DocRmaPilotApiClient; fixtures: ReturnType<typeof
     convertRmaToIssue: vi.fn().mockResolvedValue(fixtures.convertedRma),
     linkRmaToEcr: vi.fn().mockResolvedValue({ ...fixtures.rmaList.rows[0], linked_ecr_id: 88, lock_version: 2 }),
     listPilotBatches: vi.fn().mockResolvedValue(fixtures.pilotList),
+    listPilotRuns: vi.fn().mockResolvedValue({ rows: [] }),
+    upsertPilotRun: vi.fn(),
+    deletePilotRun: vi.fn(),
     upsertPilotBatch: vi.fn().mockResolvedValue(fixtures.pilotList.rows[0]),
     getPilotYieldTrend: vi.fn().mockResolvedValue(fixtures.pilotTrend),
   };
@@ -446,9 +451,90 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     });
   }
 
-  it('hides the pilot edit entry from rd_viewer while keeping the drawer readable', async () => {
-    await renderPilot('rd_viewer');
+  const run = {
+    id: 31, pilot_batch_id: 21, run_date: '2026-12-02', run_seq: 1, built_qty: 12, passed_qty: 10,
+    run_fpy: 83.33, notes: '复测两台', created_by_name: '试产负责人', created_at: '', updated_at: '',
+  };
+  const runField = (label: string) => document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+
+  it('registers, edits and removes a run and refreshes the drawer, list and phase yield', async () => {
+    const api = await renderPilot('rd_member');
+    const { pilotList, pilotTrend } = makeFixtures();
     await click(buttonByText('EVT-1500-01'));
+    expect(api.listPilotRuns).toHaveBeenCalledWith(21);
+    await click(buttonByText('登记本次投产'));
+    expect(runField('投产日期').value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    setNativeValue(runField('投产日期'), run.run_date);
+    setNativeValue(runField('本次实制数'), '12');
+    setNativeValue(runField('本次一次通过数'), '13');
+    await click(buttonByText('保存投产记录'));
+    expect(api.upsertPilotRun).not.toHaveBeenCalled();
+    expect(drawer()?.textContent).toContain('不能大于本次实制数');
+    setNativeValue(runField('本次一次通过数'), '10');
+    setNativeValue(runField('投产备注'), run.notes);
+    expect(drawer()?.textContent).toContain('本次直通率 83.33%');
+    const totals = { run_id: 31, built_qty: 12, passed_qty: 10, first_pass_yield: 83.3, lock_version: 2,
+      run_count: 1, remaining_qty: 8 };
+    vi.mocked(api.upsertPilotRun).mockResolvedValueOnce(totals);
+    vi.mocked(api.listPilotRuns).mockResolvedValueOnce({ rows: [run] });
+    vi.mocked(api.listPilotBatches).mockResolvedValueOnce({ ...pilotList, rows: [{ ...pilotList.rows[0], ...totals }] });
+    vi.mocked(api.getPilotYieldTrend).mockResolvedValueOnce({
+      ...pilotTrend, byPhase: pilotTrend.byPhase.map(p => ({ ...p, totalBuilt: 12, totalPassed: 10, weightedYield: 83.33 })),
+    });
+    await click(buttonByText('保存投产记录'));
+    expect(api.upsertPilotRun).toHaveBeenCalledWith(expect.objectContaining({
+      pilot_batch_id: 21, expected_lock_version: 1, built_qty: 12, passed_qty: 10, notes: run.notes, run_date: run.run_date,
+    }));
+    expect(drawer()?.textContent).toContain('剩余 8 台');
+    expect(drawer()?.textContent).toContain('复测两台');
+    expect(container.textContent).toContain('分 1 次 · 差 8 台');
+    expect(container.querySelector('[data-testid="pilot-yield-trend-card"]')?.textContent).toContain('10/12');
+    await click(document.querySelector('[aria-label="编辑第 1 次投产"]'));
+    expect(runField('本次实制数').value).toBe('12');
+    setNativeValue(runField('本次一次通过数'), '11');
+    vi.mocked(api.upsertPilotRun).mockResolvedValueOnce({ ...totals, lock_version: 3, passed_qty: 11, first_pass_yield: 91.7 });
+    vi.mocked(api.listPilotRuns).mockResolvedValueOnce({ rows: [{ ...run, passed_qty: 11, run_fpy: 91.67 }] });
+    await click(buttonByText('保存投产记录'));
+    expect(api.upsertPilotRun).toHaveBeenLastCalledWith(expect.objectContaining({ id: 31, expected_lock_version: 2, passed_qty: 11 }));
+    expect(drawer()?.textContent).toContain('91.67%');
+    await click(document.querySelector('[aria-label="移除第 1 次投产"]'));
+    vi.mocked(api.deletePilotRun).mockResolvedValueOnce({
+      run_id: 31, run_count: 0, built_qty: 0, passed_qty: 0, first_pass_yield: 0, remaining_qty: 20, lock_version: 4,
+    });
+    await click(buttonByText('确认移除'));
+    expect(api.deletePilotRun).toHaveBeenCalledWith({ id: 31, pilot_batch_id: 21, expected_lock_version: 3 });
+    expect(drawer()?.textContent).toContain('剩余 20 台');
+    await click(buttonByText('编辑'));
+    expect(field('实际试制数').readOnly).toBe(false);
+  });
+
+  it('locks the aggregate quantities and omits them from the parent request', async () => {
+    const api = await renderPilot('rd_member');
+    const { pilotList } = makeFixtures();
+    const batch = { ...pilotList.rows[0], run_count: 1, lock_version: 2 };
+    vi.mocked(api.listPilotBatches).mockResolvedValue({ ...pilotList, rows: [batch] });
+    vi.mocked(api.upsertPilotBatch).mockResolvedValue({ ...batch, lock_version: 3 });
+    await click(buttonByText('刷新'));
+    expect(container.textContent).toContain('分 1 次 · 已齐套');
+    await click(buttonByText('EVT-1500-01'));
+    await click(buttonByText('编辑'));
+    expect(field('实际试制数').readOnly).toBe(true);
+    expect(field('一次通过数').readOnly).toBe(true);
+    expect(drawer()?.textContent).toContain('由各次投产自动汇总');
+    await submitEdit();
+    const request = vi.mocked(api.upsertPilotBatch).mock.calls[0][0];
+    expect(request).not.toHaveProperty('built_qty');
+    expect(request).not.toHaveProperty('passed_qty');
+    expect(request.expected_lock_version).toBe(2);
+  });
+
+  it('hides the pilot edit entry from rd_viewer while keeping the drawer readable', async () => {
+    const api = await renderPilot('rd_viewer');
+    vi.mocked(api.listPilotRuns).mockResolvedValueOnce({ rows: [run] });
+    await click(buttonByText('EVT-1500-01'));
+    expect(drawer()?.textContent).toContain(run.notes);
+    expect(buttonByText('登记本次投产')).toBeUndefined();
+    expect(buttonByText('移除')).toBeUndefined();
     expect(drawer()?.textContent).toContain('EVT 首轮摸底通过');
     expect(buttonByText('编辑')).toBeUndefined();
   });

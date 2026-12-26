@@ -436,6 +436,7 @@ export const DOC_RMA_PILOT_INDEX_NAMES = [
   'idx_rd_pilot_proj_phase',
   'idx_rd_pilot_prod_sap',
   'idx_rd_pilot_status',
+  'idx_rd_pilot_batch_runs_batch_id',
 ] as const;
 
 export const DOC_RMA_PILOT_DDL_STATEMENTS: readonly string[] = [
@@ -528,6 +529,21 @@ export const DOC_RMA_PILOT_DDL_STATEMENTS: readonly string[] = [
   CONSTRAINT "chk_rd_pilot_qty_bounds" CHECK ("planned_qty" >= 1 AND "built_qty" >= 0 AND "passed_qty" >= 0 AND "passed_qty" <= "built_qty" AND "built_qty" <= "planned_qty" * 2),
   CONSTRAINT "chk_rd_pilot_yield_pct" CHECK ("first_pass_yield" >= 0 AND "first_pass_yield" <= 100)
 )`,
+  // Private detail table: only accessible through the scoped parent batch actions.
+  `CREATE TABLE IF NOT EXISTS "rd_pilot_batch_runs" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "pilot_batch_id" BIGINT NOT NULL REFERENCES "rd_pilot_batches" ("id") ON DELETE CASCADE,
+  "run_seq" INTEGER NOT NULL CHECK ("run_seq" > 0),
+  "run_date" VARCHAR(32) NOT NULL,
+  "built_qty" INTEGER NOT NULL DEFAULT 0 CHECK ("built_qty" >= 0),
+  "passed_qty" INTEGER NOT NULL DEFAULT 0 CHECK ("passed_qty" BETWEEN 0 AND "built_qty"),
+  "run_fpy" NUMERIC(6,2) NOT NULL DEFAULT 0 CHECK ("run_fpy" BETWEEN 0 AND 100),
+  "notes" TEXT NOT NULL DEFAULT '',
+  "created_by_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "idx_rd_pilot_batch_runs_batch_id" ON "rd_pilot_batch_runs" ("pilot_batch_id", "run_seq")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_pilot_batch_code" ON "rd_pilot_batches" ("batch_code")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_pilot_proj_phase" ON "rd_pilot_batches" ("project_id", "phase")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_pilot_prod_sap" ON "rd_pilot_batches" ("product_sap_code")`,

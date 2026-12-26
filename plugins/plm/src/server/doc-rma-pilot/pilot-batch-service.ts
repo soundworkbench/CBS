@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
+import { countPilotRuns } from './pilot-run-service';
 import {
   calculateFirstPassYield,
   PILOT_BATCH_STATUSES,
@@ -44,8 +45,8 @@ const PilotBatchUpsertSchema = z.object({
   product_sap_code: z.string().trim().min(2, '请填写产品 SAP 料号').max(80),
   phase: z.enum(PILOT_PHASES),
   planned_qty: quantity,
-  built_qty: quantity,
-  passed_qty: quantity,
+  built_qty: quantity.optional(),
+  passed_qty: quantity.optional(),
   hw_rev: z.string().trim().max(64).optional(),
   fw_version: z.string().trim().max(64).optional(),
   image_version: z.string().trim().max(64).optional(),
@@ -87,6 +88,8 @@ export function mapPilotBatchRow(
     product_sap_code: String(raw.product_sap_code ?? ''),
     phase: (raw.phase || 'EVT') as PilotPhase,
     planned_qty: Number(raw.planned_qty ?? 0),
+    run_count: Number(raw.run_count ?? 0),
+    remaining_qty: Math.max(0, Number(raw.planned_qty ?? 0) - built),
     built_qty: built,
     passed_qty: passed,
     first_pass_yield:
@@ -175,6 +178,7 @@ export async function listPilotBatches(
     return true;
   });
 
+  const counts = await countPilotRuns(db, rows.map((row) => row.id));
   let totalPlanned = 0;
   let totalBuilt = 0;
   let totalPassed = 0;
@@ -182,6 +186,7 @@ export async function listPilotBatches(
   let holdBatchCount = 0;
 
   for (const r of rows) {
+    r.run_count = counts.get(r.id) ?? 0;
     totalPlanned += r.planned_qty;
     totalBuilt += r.built_qty;
     totalPassed += r.passed_qty;
@@ -277,14 +282,14 @@ export async function upsertPilotBatch(
     });
   }
   const data = parsed.data;
-  const qtyError = validatePilotQuantities(data.planned_qty, data.built_qty, data.passed_qty);
-  if (qtyError) {
-    throw new DocRmaPilotError('INVALID_PILOT_QUANTITIES', 400, qtyError, {
-      planned_qty: data.planned_qty,
-      built_qty: data.built_qty,
-      passed_qty: data.passed_qty,
-    });
-  }
+  const quantities = (built = data.built_qty, passed = data.passed_qty) => {
+    if (built === undefined || passed === undefined) {
+      throw new DocRmaPilotError('INVALID_PILOT_QUANTITIES', 400, '请填写实际试制数和一次通过数');
+    }
+    const error = validatePilotQuantities(data.planned_qty, built, passed);
+    if (error) throw new DocRmaPilotError('INVALID_PILOT_QUANTITIES', 400, error);
+    return { built_qty: built, passed_qty: passed, first_pass_yield: calculateFirstPassYield(passed, built) };
+  };
 
   const cleanSapCode = sanitizePlainText(data.product_sap_code);
   const cleanBatchCode = sanitizePlainText(data.batch_code).toUpperCase();
@@ -302,9 +307,6 @@ export async function upsertPilotBatch(
     product_sap_code: cleanSapCode,
     phase: data.phase,
     planned_qty: data.planned_qty,
-    built_qty: data.built_qty,
-    passed_qty: data.passed_qty,
-    first_pass_yield: calculateFirstPassYield(data.passed_qty, data.built_qty),
     hw_rev: cleanHwRev,
     fw_version: cleanFwVersion,
     image_version: cleanImageVersion,
@@ -344,6 +346,7 @@ export async function upsertPilotBatch(
       rememberProject(projRow, data.project_id);
     }
     if (data.id === undefined) {
+      const totals = quantities();
       const dup = await model.findOne({
         where: { batch_code: cleanBatchCode },
         ...buildLockTxOpts(tx),
@@ -355,6 +358,7 @@ export async function upsertPilotBatch(
       const createPayload = {
         batch_code: cleanBatchCode,
         ...sharedWritePayload,
+        ...totals,
         lock_version: 1,
         created_by_name: cleanActorName,
         created_at: nowIso,
@@ -380,6 +384,15 @@ export async function upsertPilotBatch(
       );
     }
 
+    const runCount = (await countPilotRuns(db, [data.id], tx)).get(data.id) ?? 0;
+    if (runCount) {
+      if (data.built_qty !== undefined || data.passed_qty !== undefined) {
+        throw new DocRmaPilotError('PILOT_TOTALS_READ_ONLY', 409, '已启用分批投产记录，由各次投产自动汇总');
+      }
+      // A smaller plan must still accommodate the actual output. Preserve the stored one-decimal FPY.
+      quantities(Number(existing.built_qty), Number(existing.passed_qty));
+    }
+
     if (cleanBatchCode !== existing.batch_code) {
       const dup = await model.findOne({ where: { batch_code: cleanBatchCode }, ...buildLockTxOpts(tx) });
       if (dup && Number(toPlain(dup).id) !== data.id) {
@@ -390,6 +403,7 @@ export async function upsertPilotBatch(
     const updatePayload: Record<string, unknown> = {
       batch_code: cleanBatchCode,
       ...sharedWritePayload,
+      ...(runCount ? {} : quantities()),
       lock_version: currentLock + 1,
       updated_at: nowIso,
     };
@@ -417,7 +431,7 @@ export async function upsertPilotBatch(
         if (projRow) rememberProject(projRow, finalProjectId);
       }
     }
-    const updated = mapPilotBatchRow(refreshedPlain, projectNameById);
+    const updated = mapPilotBatchRow({ ...refreshedPlain, run_count: runCount }, projectNameById);
     await auditPilotBatchUpdate(db, tx, actor, mapPilotBatchRow(existing), updated, nowIso);
     return updated;
   });

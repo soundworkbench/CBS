@@ -15,6 +15,10 @@ import type {
   PilotBatchListResponse,
   PilotBatchRecord,
   PilotBatchUpsertInput,
+  PilotRunDeleteInput,
+  PilotRunRecord,
+  PilotRunResult,
+  PilotRunUpsertInput,
   PilotYieldTrendResponse,
   RmaConvertToIssueInput,
   RmaConvertToIssueResult,
@@ -52,6 +56,9 @@ export interface DocRmaPilotApiClient {
   linkRmaToEcr(input: RmaLinkEcrInput): Promise<RmaFeedbackRecord>;
   listPilotBatches(filter?: PilotBatchListFilter): Promise<PilotBatchListResponse>;
   upsertPilotBatch(input: PilotBatchUpsertInput): Promise<PilotBatchRecord>;
+  listPilotRuns(batchId: number): Promise<{ rows: PilotRunRecord[] }>;
+  upsertPilotRun(input: PilotRunUpsertInput): Promise<PilotRunResult>;
+  deletePilotRun(input: PilotRunDeleteInput): Promise<PilotRunResult>;
   getPilotYieldTrend(filter?: {
     project_id?: number;
     product_sap_code?: string;
@@ -263,6 +270,15 @@ export function createDocRmaPilotApi(client?: APIClientLike | null): DocRmaPilot
         params: input.id !== undefined ? { id: input.id } : undefined,
         data: input,
       }),
+
+    listPilotRuns: (batchId) =>
+      requestDocRmaPilot(client, { action: 'pilotBatchRunList', params: { pilot_batch_id: batchId } }),
+
+    upsertPilotRun: (data) =>
+      requestDocRmaPilot(client, { action: 'pilotBatchRunUpsert', method: 'POST', data }),
+
+    deletePilotRun: (data) =>
+      requestDocRmaPilot(client, { action: 'pilotBatchRunDelete', method: 'POST', data }),
 
     getPilotYieldTrend: (filter = {}) =>
       requestDocRmaPilot<PilotYieldTrendResponse>(client, {
