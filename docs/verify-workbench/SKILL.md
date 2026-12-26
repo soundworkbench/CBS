@@ -116,7 +116,7 @@ node "$WORKBENCH_QA_OPS_DIR/e2e-layout-gate.mjs" \
   --out-dir "/tmp/wb-proof/layer2-admin" \
   --account "qa_admin_nobase" \
   --password "<sanitized-qa-password>" \
-  --routes "/hub,/planning,/insights,/plm" \
+  --routes "/hub,/plan,/insights,/plm" \
   --cold-route "/plm" \
   --min-width-ratio "0.80" \
   --cold-samples "100,500,3000" \

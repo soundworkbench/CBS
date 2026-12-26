@@ -106,7 +106,7 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
       default: new () => HostPlugin & { load(): Promise<void> }; WorkbenchRegistration: unknown;
       PlanningWorkbenchView: typeof PlanningWorkbenchView;
     }) => {
-      expect(name).toBe('@soundworkbench/plugin-planning');
+      expect(name).toBe('@soundworkbench/plugin-plan');
       expect(dependencies[0]).toBe('require');
       expect([...dependencies].slice(1, 4)).toEqual(Object.keys(hostVersions));
       expect(dependencies).toContain('@soundworkbench/plugin-workbench-shell');
@@ -280,11 +280,13 @@ async function verifyServerLifecycle(code: string) {
     getRepository: () => ({ create: () => Promise.resolve() }),
     sync: () => { throw new Error('Unexpected global db.sync'); },
   };
+  const registeredActions = new Map<string, object>();
+  const grants: unknown[][] = [];
   const resourceManager = {
-    define: () => {},
+    define: ({ name, actions }: { name: string; actions: object }) => registeredActions.set(name, actions),
     use: (_middleware: unknown, order: object) => expect(order).toMatchObject({ after: 'auth', before: 'setCurrentRole' }),
   };
-  const app = { resourceManager, acl: { use: () => {}, allow: () => {} }, use: () => {} };
+  const app = { resourceManager, acl: { use: () => {}, allow: (...args: unknown[]) => grants.push(args) }, use: () => {} };
   class ServerHost {
     db = db;
     app = app;
@@ -308,6 +310,11 @@ async function verifyServerLifecycle(code: string) {
   expect(created).toHaveLength(24);
   await plugin.load();
   expect(collections).toEqual(names);
+  expect([...registeredActions.keys()]).toEqual(['planWorkbench', 'planningWorkbench']);
+  const actions = registeredActions.get('planWorkbench')!;
+  expect(registeredActions.get('planningWorkbench')).toBe(actions);
+  expect(Object.keys(actions)).toEqual(expect.arrayContaining(['units', 'saveBudgetVersion']));
+  expect(grants).toEqual(['planWorkbench', 'planningWorkbench'].map(name => [name, Object.keys(actions), 'loggedIn']));
   const configs = platformConfigRegistry(db);
   expect(configs.list('planning').map(({ module }) => module)).toEqual(['annual_rules']);
   const registry = serverWorkbenchRegistry({ resourceManager });

@@ -166,7 +166,7 @@ test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Bud
     await expect(page.locator('.sw-shell-root')).toHaveAttribute('data-sw-domain', 'hub');
 
     const sequence = [
-      { target: '/planning', domain: 'planning' },
+      { target: '/plan', domain: 'planning' },
       { target: '/insights', domain: 'insights' },
       { target: '/plm', domain: 'rd' },
       { target: '/hub', domain: 'hub' },

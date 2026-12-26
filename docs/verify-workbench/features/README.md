@@ -37,7 +37,7 @@ Each feature file begins with an H1 title and a one-paragraph summary of user-vi
 ## Features
 
 - [Business Hub workbench](./hub-workbench.md) covers `/hub` overview, scorecards, collapsible operations menu, full-width layout, and viewer-scoped drafts.
-- [Strategy Planning workbench](./planning-workbench.md) covers `/planning` roadmap, multi-open sibling collapsible menus, deep-link auto-expansion, and budget views.
+- [Strategy Planning workbench](./planning-workbench.md) covers `/plan` roadmap, multi-open sibling collapsible menus, deep-link auto-expansion, and budget views.
 - [Market Insights workbench](./insights-workbench.md) covers `/insights` daily briefings, intelligence submenu navigation, alert indicators, and full-width layout.
 - [R&D workbench](./rd-workbench.md) covers `/plm` IPD/PLM collapsible menus, cold-reload first-frame stability, zero legacy sidebar hijack, and warm-cache reload speed.
 - [Shared shell navigation and isolation](./shell-navigation-isolation.md) covers official TeamSwitcher, light/dark theme switching, role hiding, and 0-frame account-switch clearing.

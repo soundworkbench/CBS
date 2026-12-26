@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher', () => {
   test('renders no gray group labels, supports full-row multi-open collapsibles, and auto-expands active child routes', async ({ page }) => {
-    await page.goto('/planning', { waitUntil: 'networkidle' });
+    await page.goto('/plan', { waitUntil: 'networkidle' });
 
     const nav = page.locator('.sw-sidebar-nav');
     await expect(nav).toBeVisible();
@@ -12,7 +12,7 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
     await expect(nav.getByText('Execution', { exact: true })).toHaveCount(0);
     await expect(nav.getByText('Capacity', { exact: true })).toHaveCount(0);
 
-    // 2. Two sibling collapsible parents start open by default on /planning root
+    // 2. Two sibling collapsible parents start open by default on /plan root
     const programsTrigger = nav.getByRole('button', { name: 'Programs' });
     const resourcesTrigger = nav.getByRole('button', { name: 'Resources' });
     await expect(programsTrigger).toHaveAttribute('data-state', 'open');

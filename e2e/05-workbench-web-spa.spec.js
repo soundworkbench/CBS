@@ -121,7 +121,7 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('lazy-loads all 4 domain chunks (/hub, /planning, /insights, /plm) and resolves /my landing redirect', async ({ page }) => {
+  test('lazy-loads all 4 domain chunks (/hub, /plan, /insights, /plm) and resolves /my landing redirect', async ({ page }) => {
     const pageErrors = [];
     const consoleErrors = [];
     const loadedChunks = new Set();
@@ -143,10 +143,14 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     expect(new URL(page.url()).pathname).toBe('/hub');
     expect([...loadedChunks].some((f) => f.startsWith('HubView-'))).toBe(true);
 
-    // /planning
-    await page.goto(`${serverHandle.baseUrl}/planning`, { waitUntil: 'networkidle' });
+    // /plan
+    await page.goto(`${serverHandle.baseUrl}/plan`, { waitUntil: 'networkidle' });
     await page.waitForSelector('[data-sw-view="planning"]');
     expect([...loadedChunks].some((f) => f.startsWith('PlanningView-'))).toBe(true);
+
+    await page.goto(`${serverHandle.baseUrl}/planning/annual?line=P1#detail`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-sw-view="planning"]');
+    expect(page.url()).toBe(`${serverHandle.baseUrl}/plan/annual?line=P1#detail`);
 
     // /insights
     await page.goto(`${serverHandle.baseUrl}/insights`, { waitUntil: 'networkidle' });
@@ -316,7 +320,7 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
 
     const routes = [
       { path: '/hub', waitFor: '[data-sw-view="hub"] h1', requireTablist: false },
-      { path: '/planning', waitFor: '[data-sw-view="planning"] h1', requireTablist: false },
+      { path: '/plan', waitFor: '[data-sw-view="planning"] h1', requireTablist: false },
       { path: '/insights', waitFor: '[data-sw-view="insights"] h1', requireTablist: false },
       { path: '/insights/news', waitFor: '[data-sw-view="insights"] h1', requireTablist: false },
       { path: '/insights/companies', waitFor: '[data-sw-view="insights"] [role="tablist"]', requireTablist: true },

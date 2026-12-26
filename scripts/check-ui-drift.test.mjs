@@ -53,8 +53,8 @@ test('dashed borders fail in CSS, inline JSX styles, and Tailwind classes while 
 });
 
 test('thick left-border card accents (3px/4px+) and status-pill leading dots fail while clean cards and pure-text pills pass', () => {
-  const cssFile = 'plugins/planning/src/client/styles.css';
-  const tsxFile = 'plugins/planning/src/client/NewCard.tsx';
+  const cssFile = 'plugins/plan/src/client/styles.css';
+  const tsxFile = 'plugins/plan/src/client/NewCard.tsx';
 
   assert.equal(checkUiDriftFile(cssFile, '.card { border-left: 4px solid var(--primary); }')[0]?.rule, 'ui-drift/card-left-accent');
   assert.equal(checkUiDriftFile(tsxFile, 'const c = <div style={{ borderLeft: "3px solid var(--primary)" }} />;')[0]?.rule, 'ui-drift/card-left-accent');

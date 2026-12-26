@@ -197,7 +197,7 @@ test('legacy --cs-* token ratchet blocks zero-tolerance zones and any new or inc
     'plugins/workbench-shell/src/client/styles.css',
     'plugins/hub/src/client/HubPage.tsx',
     'plugins/insights/src/client/styles.css',
-    'plugins/planning/src/client/styles.css',
+    'plugins/plan/src/client/styles.css',
   ]) {
     assert.deepEqual(checkSource(zeroFile, 'color: var(--cs-text);'), ['legacy-cs-token']);
     assert.deepEqual(checkSource(zeroFile, 'color: var(--foreground);'), []);
@@ -210,7 +210,7 @@ test('legacy --cs-* token ratchet blocks zero-tolerance zones and any new or inc
     'plugins/plm/src/client/styles/base.theme.ts': 1,
   }), ['legacy-cs-token']);
   for (const baselined of Object.keys(csTokenBaseline)) {
-    assert.equal(/^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/planning)\//.test(baselined), false);
+    assert.equal(/^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/plan)\//.test(baselined), false);
   }
 });
 test('ui-standards policy doc and enterprise grid/chart prohibition are enforced', () => {

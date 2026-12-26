@@ -65,7 +65,7 @@ test('full shards cover every workspace once, including future plugins and packa
   const extra = packages.filter(dir => dir !== kit);
   const remaining = [...extra, ...allPlugins.filter(dir => !platform.includes(dir) && dir !== 'plugins/plm')];
   assert.deepEqual(groups[3], [workspace('build', remaining), packInsights, workspace('test', remaining), web, guard]);
-  for (const dir of ['plugins/planning', 'plugins/hub', 'plugins/insights', 'plugins/future', 'packages/new']) {
+  for (const dir of ['plugins/plan', 'plugins/hub', 'plugins/insights', 'plugins/future', 'packages/new']) {
     assert.equal(shardFor(dir), 4);
   }
 });
@@ -128,7 +128,7 @@ test('incremental insights tests pack the freshly built workspace before testing
 for (const path of ['src/shared/server-registry.ts', 'src/server/roles.ts', 'package.json', 'tsconfig.json', 'server.js']) {
   test('shell ' + path + ' builds and tests every direct consumer and runs web tests', () => {
     const files = [shell + '/' + path];
-    const business = ['plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/planning', 'plugins/qms'];
+    const business = ['plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/plan', 'plugins/qms'];
     assert.deepEqual(unit(1, files).commands, [bundle]);
     assert.deepEqual(unit(2, files).commands, [...buildTest(['plugins/ontology-core', shell]), ...runtime, guard]);
     assert.deepEqual(unit(3, files).commands, [...prepareShell, ...buildTest(['plugins/plm']), guard]);
@@ -151,7 +151,7 @@ test('shell changes exercise runtime and direct consumers, web-only changes run 
   assert.deepEqual(unit(2, files).commands, [...buildTest(['plugins/ontology-core', shell]), ...runtime, guard]);
   assert.deepEqual(unit(4, files).commands, [...buildTest(['plugins/hub']), web, guard]);
   assert.deepEqual(unit(4, ['apps/workbench-web/src/App.tsx']).commands, [web]);
-  assert.deepEqual(unit(4, ['plugins/planning/src/file']).commands, [...buildTest(['plugins/planning']), web, guard]);
+  assert.deepEqual(unit(4, ['plugins/plan/src/file']).commands, [...buildTest(['plugins/plan']), web, guard]);
 });
 
 test('legacy commands retain local selection, plugin-only execution and typecheck flags', () => {
@@ -201,7 +201,7 @@ test('seven shards retain platform coverage, split PLM in its workspace and part
       if (command === node) assert.equal(options.cwd, fileURLToPath(new URL('../plugins/plm', import.meta.url)));
     }, () => []);
   }
-  const first = ['plugins/insights', 'plugins/planning'];
+  const first = ['plugins/insights', 'plugins/plan'];
   const rest = unit(4, [], {}, false).commands[0].slice(3).map(arg => arg.slice('--workspace='.length))
     .filter(dir => !first.includes(dir));
   assert.deepEqual(seven(6), [workspace('build', first), packInsights, workspace('test', first), web, guard]);
@@ -241,13 +241,13 @@ function sevenShardTests(file) {
 
 const app = 'apps/workbench-web';
 const ontology = 'plugins/ontology-core';
-const business = ['plugins/plm', 'plugins/crm', 'plugins/qms', 'plugins/planning', 'plugins/insights', 'plugins/hub'];
+const business = ['plugins/plm', 'plugins/crm', 'plugins/qms', 'plugins/plan', 'plugins/insights', 'plugins/hub'];
 for (const [file, expected] of [
   [ontology + '/src/server/index.ts', [ontology, ...business, app]],
   [ontology + '/server.js', [ontology, ...business, app]],
   ['plugins/crm/src/server/index.ts', ['plugins/crm', ontology, app]],
   ['plugins/qms/src/server/index.ts', ['plugins/qms', 'plugins/plm', app]],
-  ['plugins/plm/src/server/index.ts', ['plugins/plm', 'plugins/qms', ontology, 'plugins/planning', app]],
+  ['plugins/plm/src/server/index.ts', ['plugins/plm', 'plugins/qms', ontology, 'plugins/plan', app]],
   [shell + '/src/server/index.ts', [shell, ontology, ...business, app]],
   [app + '/src/App.tsx', [app]],
   [kit + '/src/index.tsx', [...packages, ...allPlugins, app]],

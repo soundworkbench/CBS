@@ -1,8 +1,8 @@
 {
-  "name": "@soundworkbench/plugin-planning",
-  "displayName": "Planning Workbench",
+  "name": "@soundworkbench/plugin-plan",
+  "displayName": "Plan Workbench",
   "displayName.zh-CN": "规划工作台",
-  "description": "Planning Workbench for NocoBase 2.2.57",
+  "description": "Plan Workbench for NocoBase 2.2.57",
   "description.zh-CN": "三年目标、产品规划、增量路径与预算编制",
   "version": "2.3.0",
   "main": "./dist/server/index.js",

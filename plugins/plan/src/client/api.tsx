@@ -35,7 +35,7 @@ export function planningApi(client: HostApiClient, viewer?: ViewerScope) {
     const mutation = writes.has(action);
     const options = mutation ? { method: 'post' as const, data: args } : { method: 'get' as const, params: args };
     try {
-      const response = await client.request({ url: 'planningWorkbench:' + action, ...options,
+      const response = await client.request({ url: 'planWorkbench:' + action, ...options,
         signal: signal ?? viewer?.signal, skipNotify: () => true });
       check();
       if (mutation && viewer) cache.clear(viewer);

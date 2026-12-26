@@ -10,7 +10,7 @@ const shell = 'plugins/workbench-shell';
 const plm = 'plugins/plm';
 const insights = 'plugins/insights';
 const web = 'apps/workbench-web';
-const webInputs = [shell, 'plugins/hub', insights, 'plugins/ontology-core', 'plugins/planning', plm];
+const webInputs = [shell, 'plugins/hub', insights, 'plugins/ontology-core', 'plugins/plan', plm];
 const rootTests = [
   'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs', 'scripts/check-ui-drift.test.mjs',
   'scripts/check-mcp-coverage.test.mjs', 'scripts/check-shell-boundaries.test.mjs', 'scripts/plugin-archive.test.mjs',
@@ -33,7 +33,7 @@ function inShard(dir, shard, count) {
   const group = shardFor(dir);
   if (count === 4 || group <= 2) return group === shard;
   if (dir === plm) return shard >= 3 && shard <= 5;
-  return shard === (['plugins/planning', insights, web].includes(dir) ? 6 : 7);
+  return shard === (['plugins/plan', insights, web].includes(dir) ? 6 : 7);
 }
 
 function unitTargets(incremental, env, git) {

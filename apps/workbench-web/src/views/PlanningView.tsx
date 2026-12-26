@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { PlanningWorkbenchView } from '../../../../plugins/planning/src/client/Workbench';
-import { prefetchPlanning } from '../../../../plugins/planning/src/client/viewer';
+import { PlanningWorkbenchView } from '../../../../plugins/plan/src/client/Workbench';
+import { prefetchPlanning } from '../../../../plugins/plan/src/client/viewer';
 import { useAPIClient, type APIClient } from '../nocobase-compat';
 import { useViewAdapter } from './useViewAdapter';
 

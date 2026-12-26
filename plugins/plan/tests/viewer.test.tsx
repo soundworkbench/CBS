@@ -143,7 +143,7 @@ it('warms every permitted sidebar destination, including the budget chapter, for
   expect(api.cached('chapter', { line: 'U', section: '5' })).toBeDefined();
   expect(api.cached('marketCells', { level: 1 })).toBeDefined();
   expect(api.cached('marketCells', { level: 2 })).toBeDefined();
-  expect(request.mock.calls.some(([options]) => options.url === 'planningWorkbench:catalog')).toBe(true);
+  expect(request.mock.calls.some(([options]) => options.url === 'planWorkbench:catalog')).toBe(true);
   expect(request.mock.calls.every(([options]) => options.method === 'get' && options.signal === viewer.signal)).toBe(true);
   login.end();
   expect(api.cached('annualMy', undefined)).toBeUndefined();

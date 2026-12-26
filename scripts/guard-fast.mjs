@@ -17,7 +17,7 @@ import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha
 const root = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
 const scratch = /(^|\/)(?:\.autoloop-[^/]*|\.npm-cache|node_modules|dist)(\/|$)/;
-const CS_ZERO_TOLERANCE = /^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/planning)\//;
+const CS_ZERO_TOLERANCE = /^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/plan)\//;
 const CS_TOKEN_RE = /--cs-[a-zA-Z0-9_-]*/g;
 const SW_CHART_TOKEN_RE = /--sw-chart-[a-zA-Z0-9_-]*/g;
 const ATTACH_SHADOW_RE = /\battachShadow\s*\(/g;

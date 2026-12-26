@@ -81,7 +81,7 @@ it('loads the selected unit and changes the three-year chart scenario', async ()
   fireEvent.mouseDown(screen.getByRole('tab', { name: '挑战' }), { button: 0 });
   expect(within(screen.getByRole('region', { name: '三年收入目标图' })).getByText('挑战')).toBeTruthy();
   expect(screen.getByRole('tab', { name: '挑战' }).getAttribute('aria-selected')).toBe('true');
-  expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:targets', params: { line: 'P1' } }));
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:targets', params: { line: 'P1' } }));
 });
 
 it('resolves product deep links and renamed lines from the platform without fetching an unrelated default', async () => {
@@ -94,7 +94,7 @@ it('resolves product deep links and renamed lines from the platform without fetc
     navigate={navigate} />, { productLines, catalog: null });
   await screen.findByText('该产品线暂无产品。');
   expect(screen.getByRole('combobox', { name: '目录产品线' }).textContent).toContain('Z.6:A 新增线');
-  expect(tree.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'Z.6:A' } }));
+  expect(tree.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:catalog', params: { productLine: 'Z.6:A' } }));
   expect(tree.request).not.toHaveBeenCalledWith(expect.objectContaining({ params: { productLine: 'L1' } }));
   await chooseOption('目录产品线', 'L2 新乙线');
   expect(navigate).toHaveBeenCalledWith('/plan/products/catalog?line=L2');
@@ -104,8 +104,8 @@ it('resolves product deep links and renamed lines from the platform without fetc
     { productLines, architecture: null });
   await screen.findByText('该视图尚未导入细腰架构基线。');
   expect(screen.getByRole('combobox', { name: '架构范围' }).textContent).toContain('新增线');
-  expect(diagram.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:architecture', params: { view: 'z.6:a' } }));
-  expect(diagram.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:companyArchitecture' }));
+  expect(diagram.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:architecture', params: { view: 'z.6:a' } }));
+  expect(diagram.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:companyArchitecture' }));
   await chooseOption('架构范围', '新乙线');
   expect(navigate).toHaveBeenCalledWith('/plan/products/architecture/line2');
 });
@@ -155,7 +155,7 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   productBoundary.remove();
-  expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'L2' } }));
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:catalog', params: { productLine: 'L2' } }));
   expect(screen.getByRole('link', { name: 'CBB 货架' }).getAttribute('href')).toBe('/plan/products/catalog/cbb');
 });
 
@@ -194,7 +194,7 @@ it('edits an annual table in the scoped dialog and submits the displayed revisio
     fireEvent.change(within(dialog).getByLabelText('金额'), { target: { value: '350' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'planningWorkbench:saveTable', method: 'post', data: {
+      url: 'planWorkbench:saveTable', method: 'post', data: {
         line: 'P1', section: '5.7', table: 0, revision: 2,
         edit: { operation: 'set_cells', cells: [{ row: 't0', col: 1, value: '350' }] },
       },
@@ -400,7 +400,7 @@ it.each([
   }, search);
   expect(await screen.findByText('甲单元')).toBeTruthy();
   expect(screen.queryByText('MCP 凭证管理')).toBeNull();
-  expect(client.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:mcpCredentials' }));
+  expect(client.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:mcpCredentials' }));
 });
 
 it('opens the annual chapter directory and full row details for a reader', async () => {
@@ -439,7 +439,7 @@ it('opens the annual chapter directory and full row details for a reader', async
 
   fireEvent.click(screen.getByRole('button', { name: '草稿 2' }));
   expect(await screen.findByText('暂无已提交草稿。')).toBeTruthy();
-  expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:annualDrafts',
+  expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:annualDrafts',
     params: { line: 'IN', page: 1 } }));
 });
 
@@ -495,7 +495,7 @@ it('shows historical technology statuses and links to the CBB shelf from the pag
   fireEvent.click(screen.getByRole('button', { name: '重置' }));
   expect(screen.getByText('1 个领域 · 1 项技术')).toBeTruthy();
   expect(screen.getByRole('link', { name: '查看 CBB 货架' }).getAttribute('href')).toBe('/plan/products/catalog/cbb');
-  expect(client.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:cbb' }));
+  expect(client.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planWorkbench:cbb' }));
 });
 
 it('links personal todos and opens migrated support documents under the annual tabs', async () => {
@@ -559,7 +559,7 @@ it('keeps a single catalog tab row and one active sidebar link on line changes a
   await chooseOption('目录产品线', 'L2 乙线');
   expect(lines.textContent).toContain('L2');
   expect(client.request).toHaveBeenCalledWith(expect.objectContaining({
-    url: 'planningWorkbench:catalog', params: { productLine: 'L2' },
+    url: 'planWorkbench:catalog', params: { productLine: 'L2' },
   }));
   const tabs = checkActive('产品树', '产品树');
   expect(tabs.getAllByRole('link').map(link => link.textContent)).toEqual(['产品树', 'CBB 货架']);

@@ -74,29 +74,29 @@ export const ALL_DOMAINS = [
     displayTitle: 'Strategy Planning',
     shortName: 'Planning',
     group: 'strategy',
-    basePath: '/planning',
+    basePath: '/plan',
     menus: [
-      { key: 'plan-roadmap', label: 'Annual Roadmap', path: '/planning', icon: 'planning' },
+      { key: 'plan-roadmap', label: 'Annual Roadmap', path: '/plan', icon: 'planning' },
       {
         key: 'plan-programs',
         label: 'Programs',
-        path: '/planning/programs',
+        path: '/plan/programs',
         icon: 'kanban',
         group: 'Execution',
         children: [
-          { key: 'plan-portfolio', label: 'Portfolio Mix', path: '/planning/programs/portfolio' },
-          { key: 'plan-milestones', label: 'Milestones', path: '/planning/programs/milestones' },
+          { key: 'plan-portfolio', label: 'Portfolio Mix', path: '/plan/programs/portfolio' },
+          { key: 'plan-milestones', label: 'Milestones', path: '/plan/programs/milestones' },
         ],
       },
       {
         key: 'plan-resources',
         label: 'Resources',
-        path: '/planning/resources',
+        path: '/plan/resources',
         icon: 'budget',
         group: 'Capacity',
         children: [
-          { key: 'plan-capacity', label: 'Team Capacity', path: '/planning/resources/capacity' },
-          { key: 'plan-budget', label: 'Budget Plan', path: '/planning/resources/budget' },
+          { key: 'plan-capacity', label: 'Team Capacity', path: '/plan/resources/capacity' },
+          { key: 'plan-budget', label: 'Budget Plan', path: '/plan/resources/budget' },
         ],
       },
     ],
@@ -171,7 +171,7 @@ export function buildBootstrapForProfile(profileKey, preferences = { defaultHome
       items: [
         { id: 'rev-1', label: 'Release readiness review', path: '/plm/ipd/reviews', count: 1 },
         ...(profileKey === 'admin'
-          ? [{ id: 'plan-1', label: 'Quarterly capacity check', path: '/planning/resources/capacity', count: 1 }]
+          ? [{ id: 'plan-1', label: 'Quarterly capacity check', path: '/plan/resources/capacity', count: 1 }]
           : []),
       ],
     },

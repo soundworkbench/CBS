@@ -314,7 +314,7 @@ describe('planning shell boundaries', () => {
         const gate = evaluateLeafGateStatus(item.node, options);
         expect(Object.values(item.node.entryCoverage ?? {}).some(value => value.trim())).toBe(true);
         expect(item.node.coveredPaths?.length).toBeGreaterThan(0);
-        for (const path of item.node.coveredPaths!) expect(path).toMatch(/^plugins\/planning\/src\//);
+        for (const path of item.node.coveredPaths!) expect(path).toMatch(/^plugins\/plan\/src\//);
         expect(item.node.tabs?.length).toBeGreaterThan(0);
         expect(item.node.tabs!.length).toBeLessThanOrEqual(5);
         for (const tab of item.node.tabs!) expect((tab.match(/\p{Script=Han}/gu) ?? []).length).toBeLessThanOrEqual(4);

@@ -104,7 +104,7 @@ test('scan excludes shell and tests, rejects increases and requires removal of r
 });
 
 test('the repository baseline may only shrink as planning removes its old setting', () => {
-  const legacy = ['plugins/planning/src/shared/workbench.ts: duplicate MCP setting mcp-credentials /planning/settings/mcp-credentials'];
+  const legacy = ['plugins/plan/src/shared/workbench.ts: duplicate MCP setting mcp-credentials /plan/settings/mcp-credentials'];
   assert.deepEqual(shellBoundariesBaseline, legacy.filter(entry => shellBoundariesBaseline.includes(entry)));
   assert.deepEqual(checkShellBoundaries(undefined, []), shellBoundariesBaseline);
   assert.deepEqual(checkShellBoundaries(), []);

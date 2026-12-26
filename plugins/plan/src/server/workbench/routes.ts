@@ -21,7 +21,9 @@ import { marketCells, marketDetail, techTree } from './landscape';
 import { annualPreflight, annualQueue, listAnnualReleases, readAnnual, readAnnualChapter, readAnnualRelease, transitionAnnual,
   type NativeAuditWriter } from './review';
 
-export const resource = 'planningWorkbench';
+export const resource = 'planWorkbench';
+// Keep the previous resource for seven days after rollout for cached clients.
+export const resources = [resource, 'planningWorkbench'] as const;
 
 interface Context {
   state?: RoleState;

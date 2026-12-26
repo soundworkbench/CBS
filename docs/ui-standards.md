@@ -19,7 +19,7 @@ This document defines the canonical design-token system, shared component contra
 
 ### Legacy `--cs-*` Token Ratchet
 
-- **Zero-tolerance directories**: `packages/workbench-kit`, `plugins/workbench-shell`, `plugins/hub`, `plugins/insights`, and `plugins/planning` must contain **zero** `--cs-*` custom properties.
+- **Zero-tolerance directories**: `packages/workbench-kit`, `plugins/workbench-shell`, `plugins/hub`, `plugins/insights`, and `plugins/plan` must contain **zero** `--cs-*` custom properties.
 - **Ratchet for remaining plugins**: `scripts/cs-token-baseline.json` pins the per-file ceiling for existing legacy `--cs-*` hits. New files may not introduce `--cs-*`, and existing files may only decrease (never increase) their count until retired to zero.
 
 ## 2. Shared Layout & List Primitives
