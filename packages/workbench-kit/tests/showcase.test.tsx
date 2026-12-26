@@ -241,3 +241,93 @@ it('presents all four record detail forms (A/B/C/D) interactively in the record 
   fireEvent.click(within(dialog).getByRole('button', { name: '下一条' }))
   expect(screen.getByRole('dialog').textContent).toContain('BUG-2026-315')
 })
+
+it.each([
+  ['foundation', '基础控件'],
+  ['collection', '数据视图'],
+  ['feed', '信息流'],
+  ['metrics', '指标与对比'],
+  ['standards', '规范与能力'],
+] as const)('embedded mode renders minimal header with zero extra navigation on %s', (initialTab, title) => {
+  const { container } = render(<DesignShowcaseView initialTab={initialTab} embedded />)
+
+  // Zero duplicate primary navigation and no fixed "设计系统" banner/subtitle
+  expect(screen.queryByRole('navigation', { name: '设计系统' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: '设计系统' })).toBeNull()
+  expect(screen.queryByText(/CBS 全司统一设计系统/)).toBeNull()
+
+  // Single-row embedded header displays concise section title
+  const header = container.querySelector('[data-slot="showcase-embedded-header"]')!
+  expect(header).toBeTruthy()
+  expect(within(header as HTMLElement).getByRole('heading', { level: 1, name: title })).toBeTruthy()
+
+  // Zero secondary navigation tabs on non-template pages
+  expect(screen.queryByRole('tablist', { name: '页面样板' })).toBeNull()
+
+  // SceneBar uses compact embedded styling when present
+  if (initialTab === 'collection') {
+    const sceneBar = container.querySelector('.lab-scenes')
+    expect(sceneBar?.classList.contains('lab-scenes-embedded')).toBe(true)
+    expect(sceneBar?.getAttribute('data-embedded')).toBe('true')
+  }
+})
+
+it('embedded mode renders 4-tab underline switcher on template pages with click and keyboard navigation', () => {
+  const { container } = render(<DesignShowcaseView initialTab="record" embedded />)
+
+  expect(screen.queryByRole('navigation', { name: '设计系统' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: '设计系统' })).toBeNull()
+
+  const header = container.querySelector('[data-slot="showcase-embedded-header"]') as HTMLElement
+  expect(within(header).getByRole('heading', { level: 1, name: '页面样板' })).toBeTruthy()
+
+  const tablist = screen.getByRole('tablist', { name: '页面样板' })
+  const tabs = within(tablist).getAllByRole('tab')
+  expect(tabs.map(tab => tab.textContent)).toEqual(['记录详情', '分栏分诊', '明细录入', '关系与蓝图'])
+  expect(within(tablist).getByRole('tab', { name: '记录详情' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('article', { name: '互易校准仪' })).toBeTruthy()
+
+  // Click switches between template pages
+  fireEvent.click(within(tablist).getByRole('tab', { name: '明细录入' }))
+  expect(within(tablist).getByRole('tab', { name: '明细录入' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('table', { name: '报价明细' })).toBeTruthy()
+  expect(within(header).getByRole('heading', { level: 1, name: '页面样板' })).toBeTruthy()
+
+  // Keyboard ArrowRight / ArrowLeft / Home / End switches tabs
+  const linesTab = within(tablist).getByRole('tab', { name: '明细录入' })
+  fireEvent.keyDown(linesTab, { key: 'ArrowRight' })
+  expect(within(tablist).getByRole('tab', { name: '关系与蓝图' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('region', { name: '产品与模组关系' })).toBeTruthy()
+
+  fireEvent.keyDown(within(tablist).getByRole('tab', { name: '关系与蓝图' }), { key: 'ArrowLeft' })
+  expect(within(tablist).getByRole('tab', { name: '明细录入' }).getAttribute('aria-selected')).toBe('true')
+
+  fireEvent.keyDown(within(tablist).getByRole('tab', { name: '明细录入' }), { key: 'Home' })
+  expect(within(tablist).getByRole('tab', { name: '记录详情' }).getAttribute('aria-selected')).toBe('true')
+
+  fireEvent.keyDown(within(tablist).getByRole('tab', { name: '记录详情' }), { key: 'ArrowRight' })
+  expect(within(tablist).getByRole('tab', { name: '分栏分诊' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('region', { name: '待处理事项' })).toBeTruthy()
+})
+
+it('embedded mode keeps spatial annotation toggle and drawer actions working', () => {
+  render(<DesignShowcaseView initialTab="foundation" embedded />)
+
+  const toggleBtn = screen.getByRole('button', { name: '开启批注 (C)' })
+  expect(toggleBtn.getAttribute('aria-pressed')).toBe('false')
+
+  fireEvent.click(toggleBtn)
+  expect(screen.getByRole('button', { name: '退出批注 (Esc)' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByTestId('annotation-overlay').dataset.annotating).toBe('true')
+
+  fireEvent.click(screen.getByRole('button', { name: /批注清单/ }))
+  expect(screen.getByRole('dialog', { name: '批注清单' })).toBeTruthy()
+})
+
+it('keeps showcase.css free of hardcoded hex colors and uses --sw-* tokens for embedded styles', () => {
+  const showcaseCss = readFileSync(join(__dirname, '../src/showcase.css'), 'utf8')
+  expect(showcaseCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+  expect(showcaseCss).toContain('.sw-showcase-embedded-header')
+  expect(showcaseCss).toContain('.sw-showcase-template-tabs')
+  expect(showcaseCss).toContain('.lab-scenes-embedded')
+})
