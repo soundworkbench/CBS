@@ -41,11 +41,11 @@ const designDomain: WorkbenchDomain = {
   basePath: '/design',
   legacyPaths: ['/platform/design-system', '/platform/components'],
   menus: [
-    { key: 'record', label: '记录详情', path: '/design?page=record' },
+    { key: 'foundation', label: '基础控件', path: '/design?page=foundation' },
     { key: 'collection', label: '数据视图', path: '/design?page=collection' },
+    { key: 'record', label: '页面样板', path: '/design?page=record' },
     { key: 'feed', label: '信息流', path: '/design?page=feed' },
     { key: 'metrics', label: '指标与对比', path: '/design?page=metrics' },
-    { key: 'foundation', label: '基础控件', path: '/design?page=foundation' },
     { key: 'standards', label: '规范与能力', path: '/design?page=standards' },
   ],
 };
@@ -118,109 +118,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const LEGACY_GROUP_LABELS = [
-  '基础与规范',
-  '浏览视图',
-  '计划与分析',
-  '处理与录入',
-  '关系与详情',
-] as const;
-
-const LEGACY_COMPONENT_LABELS = [
-  '基础控件', '交互规范', '共享能力',
-  '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板',
-  '甘特时间轴', '指标与图表', '对比矩阵',
-  '分栏分诊', '明细录入',
-  '关系图谱', '系统蓝图', '记录详情',
-] as const;
-
-const CONSOLIDATED_GROUPS = [
-  { label: '基础与规范', items: ['基础控件', '规范与能力'] },
-  { label: '浏览与分析', items: ['数据视图', '信息流', '指标与对比'] },
-  { label: '操作与详情', items: ['分栏分诊', '明细录入', '记录详情', '关系与蓝图'] },
-] as const;
-
-const CONSOLIDATED_COMPONENT_LABELS = CONSOLIDATED_GROUPS.flatMap((group) => group.items);
-
-function findGroupTab(navigation: ReturnType<typeof within>, label: string): HTMLElement | null {
-  const matcher = new RegExp(`^${label}(?:\\s*\\(?\\d+\\)?)?$`);
-  return (
-    navigation.queryByRole('tab', { name: matcher }) ??
-    navigation.queryByRole('button', { name: matcher }) ??
-    navigation.queryByRole('link', { name: matcher })
-  );
-}
-
-function isConsolidatedNavigation(navigation: ReturnType<typeof within>): boolean {
-  return Boolean(findGroupTab(navigation, '浏览与分析') ?? navigation.queryByText('浏览与分析'));
-}
-
 const SHOWCASE_NAV_NAME = /^(?:设计系统|设计组件)$/;
+const DUPLICATE_PRIMARY_GROUP_LABELS = ['基础与规范', '浏览与分析', '操作与详情'] as const;
+const TEMPLATE_TAB_LABELS = ['记录详情', '分栏分诊', '明细录入', '关系与蓝图'] as const;
 
-function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
-  const navigation = within(getByRole('navigation', { name: SHOWCASE_NAV_NAME }));
-  expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
-  expect(navigation.getByRole('link', { name: '基础控件' })).toBeTruthy();
-
-  if (isConsolidatedNavigation(navigation)) {
-    const browseTab = findGroupTab(navigation, '浏览与分析');
-    if (browseTab) {
-      for (const group of CONSOLIDATED_GROUPS) {
-        expect(findGroupTab(navigation, group.label)).toBeTruthy();
-      }
-      for (const item of CONSOLIDATED_GROUPS[0].items) {
-        expect(navigation.getByRole('link', { name: item })).toBeTruthy();
-      }
-
-      fireEvent.click(browseTab);
-      for (const item of CONSOLIDATED_GROUPS[1].items) {
-        expect(navigation.getByRole('link', { name: item })).toBeTruthy();
-      }
-      fireEvent.click(navigation.getByRole('link', { name: '指标与对比' }));
-      expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('指标与对比');
-
-      const actionsTab = findGroupTab(navigation, '操作与详情');
-      expect(actionsTab).toBeTruthy();
-      fireEvent.click(actionsTab!);
-      for (const item of CONSOLIDATED_GROUPS[2].items) {
-        expect(navigation.getByRole('link', { name: item })).toBeTruthy();
-      }
-      return;
-    }
-
-    expect(navigation.getAllByRole('list')).toHaveLength(CONSOLIDATED_GROUPS.length);
-    expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
-      ...CONSOLIDATED_COMPONENT_LABELS,
-    ]);
-    return;
+function expectNoLegacyShowcaseChrome(container: HTMLElement) {
+  const scope = within(container);
+  expect(scope.queryByRole('navigation', { name: SHOWCASE_NAV_NAME })).toBeNull();
+  expect(scope.queryByRole('tablist', { name: '组件分类' })).toBeNull();
+  for (const label of DUPLICATE_PRIMARY_GROUP_LABELS) {
+    expect(scope.queryByRole('tab', { name: label })).toBeNull();
+    expect(scope.queryByText(label)).toBeNull();
   }
-
-  expect(navigation.getByRole('link', { name: '交互规范' })).toBeTruthy();
-  expect(navigation.getByRole('link', { name: '共享能力' })).toBeTruthy();
-
-  const planTab = findGroupTab(navigation, '计划与分析');
-  if (planTab) {
-    for (const label of LEGACY_GROUP_LABELS) {
-      expect(findGroupTab(navigation, label)).toBeTruthy();
-    }
-    fireEvent.click(planTab);
-    fireEvent.click(navigation.getByRole('link', { name: '指标与图表' }));
-    expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('指标与图表');
-    return;
-  }
-
-  expect(navigation.getAllByRole('list')).toHaveLength(5);
-  expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
-    ...LEGACY_COMPONENT_LABELS,
-  ]);
+  expect(scope.queryByText(/CBS 全司统一设计系统/)).toBeNull();
+  expect(scope.queryByRole('heading', { level: 1, name: '设计系统' })).toBeNull();
 }
 
 describe('DesignShowcaseRoute and /design routing', () => {
-  it('lists every component in the grouped navigation of DesignShowcaseRoute without a Router', () => {
-    const { getByRole, container } = render(<DesignShowcaseRoute />);
+  it('renders embedded minimalist header without duplicate top navigation when DesignShowcaseRoute mounts without a Router', () => {
+    const { getByRole, queryByRole, container } = render(<DesignShowcaseRoute />);
 
     expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
-    expectNavigation(getByRole);
+    expect(container.querySelector('[data-embedded="true"]')).toBeTruthy();
+    expectNoLegacyShowcaseChrome(container);
+    expect(getByRole('heading', { level: 1, name: '基础控件' })).toBeTruthy();
+    expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
   });
 
   it('preloads DesignShowcaseRoute via both preloadView("design") and preloadView("components")', async () => {
@@ -289,7 +211,7 @@ describe('DesignShowcaseRoute and /design routing', () => {
       const client = new APIClient({ onUnauthorized: vi.fn() });
       window.history.replaceState(null, '', entryPath);
 
-      const { findByRole, container } = render(
+      const { findByRole, queryByRole, container } = render(
         <APIClientProvider client={client}>
           <CurrentUserProvider>
             <BrowserRouter>
@@ -299,18 +221,113 @@ describe('DesignShowcaseRoute and /design routing', () => {
         </APIClientProvider>,
       );
 
-      const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
+      const expectedHeading = entryPath.includes('page=record') ? '页面样板' : '基础控件';
+      expect(await findByRole('heading', { level: 1, name: expectedHeading })).toBeTruthy();
       expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
+      expect(container.querySelector('[data-embedded="true"]')).toBeTruthy();
       expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
+      expectNoLegacyShowcaseChrome(container);
+
       if (entryPath.includes('page=record')) {
-        expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('记录详情');
+        const templateTabs = within(await findByRole('tablist', { name: '页面样板' }));
+        expect(templateTabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+          ...TEMPLATE_TAB_LABELS,
+        ]);
+        expect(templateTabs.getByRole('tab', { name: '记录详情', selected: true })).toBeTruthy();
       } else {
-        expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
+        expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
       }
     },
   );
 
-  it('syncs DesignShowcaseView active item to 指标与对比 when navigating from /design?page=record to /design?page=metrics via shell sidebar link', async () => {
+  it('syncs embedded section heading and sub-tabs when navigating across all design sidebar menus', async () => {
+    stubFetch({ session: makeSession([hubDomain, designDomain]) });
+    const client = new APIClient({ onUnauthorized: vi.fn() });
+    window.history.replaceState(null, '', '/design?page=record');
+
+    const { findByRole, queryByRole, container } = render(
+      <APIClientProvider client={client}>
+        <CurrentUserProvider>
+          <BrowserRouter>
+            <WorkbenchAppShell />
+          </BrowserRouter>
+        </CurrentUserProvider>
+      </APIClientProvider>,
+    );
+
+    expect(await findByRole('heading', { level: 1, name: '页面样板' })).toBeTruthy();
+    expectNoLegacyShowcaseChrome(container);
+
+    const sections = [
+      { path: '/design?page=foundation', heading: '基础控件', hasTemplateTabs: false },
+      { path: '/design?page=collection', heading: '数据视图', hasTemplateTabs: false },
+      { path: '/design?page=record', heading: '页面样板', hasTemplateTabs: true },
+      { path: '/design?page=feed', heading: '信息流', hasTemplateTabs: false },
+      { path: '/design?page=metrics', heading: '指标与对比', hasTemplateTabs: false },
+      { path: '/design?page=standards', heading: '规范与能力', hasTemplateTabs: false },
+    ] as const;
+
+    for (const section of sections) {
+      const sidebarLink = container.querySelector(`a[href="${section.path}"]`);
+      expect(sidebarLink).toBeTruthy();
+      fireEvent.click(sidebarLink!);
+
+      await waitFor(() => {
+        expect(window.location.pathname + window.location.search).toBe(section.path);
+      });
+      expect(await findByRole('heading', { level: 1, name: section.heading })).toBeTruthy();
+      expectNoLegacyShowcaseChrome(container);
+      if (section.hasTemplateTabs) {
+        const templateTabs = within(await findByRole('tablist', { name: '页面样板' }));
+        expect(templateTabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+          ...TEMPLATE_TAB_LABELS,
+        ]);
+        expect(templateTabs.getByRole('tab', { name: '记录详情', selected: true })).toBeTruthy();
+      } else {
+        expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
+      }
+      expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
+    }
+  });
+
+  it.each([
+    '/platform/design-system?page=gantt&ref=bookmark#top',
+    '/platform/components?page=gantt&ref=bookmark#top',
+  ])(
+    'redirects %s to /design while preserving query params and hash',
+    async (legacyPath) => {
+      stubFetch({ session: makeSession([hubDomain, designDomain]) });
+      const client = new APIClient({ onUnauthorized: vi.fn() });
+      window.history.replaceState(null, '', legacyPath);
+
+      const { findByRole, queryByRole, container } = render(
+        <APIClientProvider client={client}>
+          <CurrentUserProvider>
+            <BrowserRouter>
+              <WorkbenchAppShell />
+            </BrowserRouter>
+          </CurrentUserProvider>
+        </APIClientProvider>,
+      );
+
+      expect(await findByRole('heading', { level: 1, name: '数据视图' })).toBeTruthy();
+      await waitFor(() => {
+        expect(window.location.pathname).toBe('/design');
+      });
+      expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
+      expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
+      expectNoLegacyShowcaseChrome(container);
+      expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
+
+      const params = new URLSearchParams(window.location.search);
+      expect(params.get('page')).toBe('collection');
+      expect(params.get('view')).toBe('gantt');
+      expect(params.get('ref')).toBe('bookmark');
+      expect(window.location.hash).toBe('#top');
+    },
+  );
+
+  it('keeps the shell mounted while switching template tabs and using browser back button', async () => {
     stubFetch({ session: makeSession([hubDomain, designDomain]) });
     const client = new APIClient({ onUnauthorized: vi.fn() });
     window.history.replaceState(null, '', '/design?page=record');
@@ -325,121 +342,33 @@ describe('DesignShowcaseRoute and /design routing', () => {
       </APIClientProvider>,
     );
 
-    const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
-    expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('记录详情');
-
-    const metricsSidebarLink = container.querySelector('a[href="/design?page=metrics"]');
-    expect(metricsSidebarLink).toBeTruthy();
-    fireEvent.click(metricsSidebarLink!);
-
-    await waitFor(() => {
-      expect(window.location.pathname + window.location.search).toBe('/design?page=metrics');
-      expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('指标与对比');
-    });
-    expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
-  });
-
-  it.each([
-    '/platform/design-system?page=gantt&ref=bookmark#top',
-    '/platform/components?page=gantt&ref=bookmark#top',
-  ])(
-    'redirects %s to /design while preserving query params and hash',
-    async (legacyPath) => {
-      stubFetch({ session: makeSession([hubDomain, designDomain]) });
-      const client = new APIClient({ onUnauthorized: vi.fn() });
-      window.history.replaceState(null, '', legacyPath);
-
-      const { findByRole, container } = render(
-        <APIClientProvider client={client}>
-          <CurrentUserProvider>
-            <BrowserRouter>
-              <WorkbenchAppShell />
-            </BrowserRouter>
-          </CurrentUserProvider>
-        </APIClientProvider>,
-      );
-
-      const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
-      const consolidated = isConsolidatedNavigation(navigation);
-      const expectedLabel = consolidated ? '数据视图' : '甘特时间轴';
-
-      await waitFor(() => {
-        expect(window.location.pathname).toBe('/design');
-      });
-      expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
-      expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
-      expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe(expectedLabel);
-      const params = new URLSearchParams(window.location.search);
-      expect(params.get('page')).toBe(consolidated ? 'collection' : 'gantt');
-      if (consolidated) {
-        expect(params.get('view')).toBe('gantt');
-      }
-      expect(params.get('ref')).toBe('bookmark');
-      expect(window.location.hash).toBe('#top');
-    },
-  );
-
-  it('keeps the shell mounted while components are opened and the back button is used', async () => {
-    stubFetch({ session: makeSession([hubDomain, designDomain]) });
-    const client = new APIClient({ onUnauthorized: vi.fn() });
-    window.history.replaceState(null, '', '/design?page=gantt');
-
-    const { findByRole, container } = render(
-      <APIClientProvider client={client}>
-        <CurrentUserProvider>
-          <BrowserRouter>
-            <WorkbenchAppShell />
-          </BrowserRouter>
-        </CurrentUserProvider>
-      </APIClientProvider>,
-    );
-
-    const navigation = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
-    const current = () => navigation.getByRole('link', { current: 'page' }).textContent;
+    expect(await findByRole('heading', { level: 1, name: '页面样板' })).toBeTruthy();
     const view = container.querySelector('[data-sw-view="components"]');
-    const consolidated = isConsolidatedNavigation(navigation);
-    const initialLabel = consolidated ? '数据视图' : '甘特时间轴';
-    const targetGroupLabel = consolidated ? '操作与详情' : '关系与详情';
-    const targetLabel = consolidated ? '关系与蓝图' : '系统蓝图';
+    expectNoLegacyShowcaseChrome(container);
 
-    expect(current()).toBe(initialLabel);
-    let historySteps = 0;
-    if (!navigation.queryByRole('link', { name: targetLabel })) {
-      const targetTab = findGroupTab(navigation, targetGroupLabel);
-      expect(targetTab).toBeTruthy();
-      const searchBeforeTab = window.location.search;
-      fireEvent.click(targetTab!);
-      if (window.location.search !== searchBeforeTab) {
-        historySteps += 1;
-      }
+    const templateTabs = within(await findByRole('tablist', { name: '页面样板' }));
+    expect(templateTabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      ...TEMPLATE_TAB_LABELS,
+    ]);
+    expect(templateTabs.getByRole('tab', { name: '记录详情', selected: true })).toBeTruthy();
+
+    for (const [label, page] of [
+      ['分栏分诊', 'triage'],
+      ['明细录入', 'lines'],
+      ['关系与蓝图', 'relations'],
+    ] as const) {
+      fireEvent.click(templateTabs.getByRole('tab', { name: label }));
+      await waitFor(() => {
+        expect(window.location.pathname + window.location.search).toBe(`/design?page=${page}`);
+        expect(templateTabs.getByRole('tab', { name: label, selected: true })).toBeTruthy();
+      });
     }
-    const targetLink = navigation.getByRole('link', { name: targetLabel });
-    const targetHref = targetLink.getAttribute('href');
-    expect(targetHref).toBeTruthy();
-    const expectedUrl = new URL(targetHref!, window.location.href);
-    const searchBeforeTarget = window.location.search;
-    fireEvent.click(targetLink);
-    if (window.location.search !== searchBeforeTarget) {
-      historySteps += 1;
-    }
-    expect(historySteps).toBeGreaterThan(0);
-    expect(current()).toBe(targetLabel);
-    expect(window.location.pathname + window.location.search).toBe(
-      expectedUrl.pathname + expectedUrl.search,
-    );
-    expect(expectedUrl.pathname).toBe('/design');
-    expect(expectedUrl.searchParams.get('page')).toBeTruthy();
-    if (!consolidated) {
-      expect(window.location.pathname + window.location.search).toBe(
-        '/design?page=blueprint',
-      );
-    }
-    if (historySteps === 1) {
-      window.history.back();
-    } else {
-      window.history.go(-historySteps);
-    }
-    await waitFor(() => expect(current()).toBe(initialLabel));
+
+    window.history.back();
+    await waitFor(() => {
+      expect(window.location.pathname + window.location.search).toBe('/design?page=lines');
+      expect(templateTabs.getByRole('tab', { name: '明细录入', selected: true })).toBeTruthy();
+    });
     expect(container.querySelector('[data-sw-view="components"]')).toBe(view);
   });
 

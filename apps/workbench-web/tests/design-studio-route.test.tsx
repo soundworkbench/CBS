@@ -13,6 +13,7 @@ const STUDIO_ORIGIN = 'https://studio.example.com';
 const EVIL_ORIGIN = 'https://evil.example.com';
 const OTHER_ORIGIN = 'https://other.example.com';
 const SHOWCASE_NAV_NAME = /^(?:设计系统|设计组件)$/;
+const TEMPLATE_TAB_LABELS = ['记录详情', '分栏分诊', '明细录入', '关系与蓝图'] as const;
 
 const hubDomain: WorkbenchDomain = {
   id: 'hub',
@@ -143,8 +144,10 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
       const { ticketCalls } = stubFetch({ session: makeSession(designStudio) });
       const { findByRole, container, queryByRole } = renderShell('/design?page=studio');
 
-      const nav = await findByRole('navigation', { name: SHOWCASE_NAV_NAME });
-      expect(within(nav).getByRole('link', { name: '基础控件', current: 'page' })).toBeTruthy();
+      const heading = await findByRole('heading', { level: 1, name: '基础控件' });
+      expect(heading).toBeTruthy();
+      expect(queryByRole('navigation', { name: SHOWCASE_NAV_NAME })).toBeNull();
+      expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
       expectNoSwitcher(container);
       expect(queryByRole('link', { name: '设计工坊' })).toBeNull();
       expect(container.querySelector(`iframe[name="${DESIGN_STUDIO_FRAME_NAME}"]`)).toBeNull();
@@ -158,10 +161,12 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
       session: makeSession({ enabled: true, origin: STUDIO_ORIGIN }),
     });
 
-    const { findByRole, getByRole, container } = renderShell('/design');
+    const { findByRole, getByRole, queryByRole, container } = renderShell('/design');
 
-    const showcaseNav = await findByRole('navigation', { name: SHOWCASE_NAV_NAME });
-    expect(within(showcaseNav).getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
+    const showcaseHeading = await findByRole('heading', { level: 1, name: '基础控件' });
+    expect(showcaseHeading).toBeTruthy();
+    expect(queryByRole('navigation', { name: SHOWCASE_NAV_NAME })).toBeNull();
+    expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
 
     expectNoSwitcher(container);
     const sidebar = within(getByRole('navigation', { name: '设计工作台' }));
@@ -176,7 +181,7 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
       expect(submitSpy).toHaveBeenCalledTimes(1);
     });
     expectNoSwitcher(container);
-    expect(container.contains(showcaseNav)).toBe(false);
+    expect(container.contains(showcaseHeading)).toBe(false);
 
     expect(ticketCalls).toEqual([
       {
@@ -209,18 +214,27 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
     expect(JSON.stringify(window.localStorage)).not.toContain('test-ticket-1');
     expect(JSON.stringify(window.sessionStorage)).not.toContain('test-ticket-1');
 
-    for (const [page, sidebarLabel, showcaseLabel] of [
-      ['foundation', '基础控件', '基础控件'],
-      ['collection', '数据视图', '数据视图'],
-      ['record', '页面样板', '记录详情'],
-      ['feed', '信息流', '信息流'],
-      ['metrics', '指标与对比', '指标与对比'],
-      ['standards', '规范与能力', '规范与能力'],
-    ]) {
+    for (const [page, sidebarLabel, expectedHeading, hasTemplateTabs] of [
+      ['foundation', '基础控件', '基础控件', false],
+      ['collection', '数据视图', '数据视图', false],
+      ['record', '页面样板', '页面样板', true],
+      ['feed', '信息流', '信息流', false],
+      ['metrics', '指标与对比', '指标与对比', false],
+      ['standards', '规范与能力', '规范与能力', false],
+    ] as const) {
       fireEvent.click(sidebar.getByRole('link', { name: sidebarLabel }));
-      const nav = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
+      expect(await findByRole('heading', { level: 1, name: expectedHeading })).toBeTruthy();
       expect(window.location.pathname + window.location.search).toBe('/design?page=' + page);
-      expect(nav.getByRole('link', { current: 'page' }).textContent).toBe(showcaseLabel);
+      expect(queryByRole('navigation', { name: SHOWCASE_NAV_NAME })).toBeNull();
+      if (hasTemplateTabs) {
+        const templateTabs = within(await findByRole('tablist', { name: '页面样板' }));
+        expect(templateTabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+          ...TEMPLATE_TAB_LABELS,
+        ]);
+        expect(templateTabs.getByRole('tab', { name: '记录详情', selected: true })).toBeTruthy();
+      } else {
+        expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
+      }
       expect(container.querySelector(`iframe[name="${DESIGN_STUDIO_FRAME_NAME}"]`)).toBeNull();
       expectNoSwitcher(container);
     }
@@ -278,16 +292,17 @@ describe('Design studio integration in DesignShowcaseRoute', () => {
         ticketHandler: () => Response.json(payload),
       });
 
-      const { findByRole, container } = renderShell('/design?page=studio');
+      const { findByRole, queryByRole, container } = renderShell('/design?page=studio');
 
       const alert = await findByRole('alert');
       expect(alert.textContent).toContain('校验失败');
       expect(within(alert).getByRole('button', { name: '重新连接' })).toBeTruthy();
       expect(submitSpy).not.toHaveBeenCalled();
       fireEvent.click(within(alert).getByRole('button', { name: '返回线上组件与样板' }));
-      const nav = within(await findByRole('navigation', { name: SHOWCASE_NAV_NAME }));
+      expect(await findByRole('heading', { level: 1, name: '基础控件' })).toBeTruthy();
       expect(window.location.pathname + window.location.search).toBe('/design?page=foundation');
-      expect(nav.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
+      expect(queryByRole('navigation', { name: SHOWCASE_NAV_NAME })).toBeNull();
+      expect(queryByRole('tablist', { name: '页面样板' })).toBeNull();
       expect(container.querySelector('[data-sw-design-studio]')).toBeNull();
       expectNoSwitcher(container);
     },
