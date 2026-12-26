@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertTriangle, ArrowUpRight, Maximize2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Maximize2, Minimize2, X } from 'lucide-react'
 import { Button } from './controls'
 import {
   AlertDialog,
@@ -110,10 +110,22 @@ export interface DetailDrawerProps {
   onOpenFullDetail?: React.MouseEventHandler<HTMLElement>
   fullDetailLabel?: string
   closeLabel?: string
-  /** Drawer width tier mapped to CSS width tokens (default: 'sm' 520px for single, 'xl' 760px for split). */
+  /** Drawer width tier (default: 'sm' 480px via --wb-drawer-width; sm/md/lg unify at 480px, split uses 760px). */
   size?: DetailDrawerSize
-  /** Column layout: single column (520px default) or split two-column (760px default with 288px aside). */
+  /** @deprecated Kept for caller compatibility; standard desktop width is unified via --wb-drawer-width (480px). */
+  width?: number | string
+  /** Column layout: single column (480px default) or split two-column (760px default with 288px aside). */
   layout?: DetailDrawerLayout
+  /** Show the top-right fullscreen expand / collapse toggle button (default: true). */
+  allowFullscreen?: boolean
+  /** Controlled fullscreen state. */
+  fullscreen?: boolean
+  /** Initial uncontrolled fullscreen state (default: false). */
+  defaultFullscreen?: boolean
+  /** Called when the user toggles fullscreen expansion. */
+  onFullscreenChange?: (fullscreen: boolean) => void
+  fullscreenExpandLabel?: string
+  fullscreenCollapseLabel?: string
   /** Secondary side column content for split two-column layout. */
   aside?: React.ReactNode
   /** Whether the drawer renders a modal backdrop (default: true). Set false for non-modal side review. */
@@ -158,6 +170,9 @@ export function DetailDrawer({
   dirtyConfirmActionLabel = departures.close.action,
   dirtyConfirmCancelLabel = '继续编辑',
   returnFocus,
+  fullscreen,
+  defaultFullscreen = false,
+  onFullscreenChange,
   ...content
 }: DetailDrawerProps) {
   const isNested = React.useContext(DetailDrawerContext) !== null
@@ -168,17 +183,32 @@ export function DetailDrawer({
   const warnedNestedRef = React.useRef(false)
   const [leaving, setLeaving] = React.useState<{ kind: Departure; key?: React.Key; run(): void } | null>(null)
   const [scrolled, setScrolled] = React.useState(false)
+  const [uncontrolledFullscreen, setUncontrolledFullscreen] = React.useState(defaultFullscreen)
+  const isFullscreen = fullscreen !== undefined ? fullscreen : uncontrolledFullscreen
+  const setFullscreen = (next: boolean) => {
+    if (Object.is(next, isFullscreen)) return
+    if (fullscreen === undefined) setUncontrolledFullscreen(next)
+    onFullscreenChange?.(next)
+  }
 
   // Callers usually clear the record as they close. Keep showing it until the closing animation ends.
   const latest = React.useRef(content)
   if (open) latest.current = content
   const {
     title, description, code, status, fullDetailHref, onOpenFullDetail, fullDetailLabel = '完整详情',
-    closeLabel = '关闭', size, layout, aside, modal = true, nonModal = false, recordKey, headerExtra, footer, className, children,
+    closeLabel = '关闭', size, width: _width, layout, aside, allowFullscreen = true,
+    fullscreenExpandLabel = '全屏展开', fullscreenCollapseLabel = '收起全屏',
+    modal = true, nonModal = false, recordKey, headerExtra, footer, className, children,
   } = latest.current
   const resolvedLayout: DetailDrawerLayout = layout ?? (aside != null ? 'split' : 'single')
   const resolvedSize: DetailDrawerSize = size ?? (resolvedLayout === 'split' ? 'xl' : 'sm')
   const isModal = nonModal ? false : modal
+
+  React.useEffect(() => {
+    if (!open && fullscreen === undefined) {
+      setUncontrolledFullscreen(defaultFullscreen)
+    }
+  }, [open, fullscreen, defaultFullscreen])
 
   React.useEffect(() => {
     setScrolled(false)
@@ -303,6 +333,7 @@ export function DetailDrawer({
           data-size={resolvedSize}
           data-layout={resolvedLayout}
           data-modal={isModal ? 'true' : 'false'}
+          data-fullscreen={isFullscreen ? 'true' : undefined}
           {...(description == null ? { 'aria-describedby': undefined } : {})}
           className={cn('sw-detail-drawer', className)}
           returnFocus={returnFocus}
@@ -356,6 +387,20 @@ export function DetailDrawer({
                     </FullDetail>
                     {divider}
                   </>
+                )}
+                {allowFullscreen && (
+                  <button
+                    type="button"
+                    aria-label={isFullscreen ? fullscreenCollapseLabel : fullscreenExpandLabel}
+                    aria-pressed={isFullscreen}
+                    title={isFullscreen ? fullscreenCollapseLabel : fullscreenExpandLabel}
+                    className="sw-detail-drawer-fullscreen"
+                    data-slot="detail-drawer-fullscreen"
+                    data-fullscreen={isFullscreen ? 'true' : 'false'}
+                    onClick={() => setFullscreen(!isFullscreen)}
+                  >
+                    {isFullscreen ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+                  </button>
                 )}
                 <button
                   type="button"

@@ -448,11 +448,14 @@ it('omits header step controls by default while arrow keys step and stop at eith
   const interactionCss = readFileSync(path.resolve(__dirname, '../src/interaction.css'), 'utf8')
   const samplesCss = readFileSync(path.resolve(__dirname, '../lab/samples.css'), 'utf8')
 
-  // Width tokens (520px default single / 760px split), floating desktop card, mobile flush fallback and 12% light / 28% dark veil
-  expect(css).toContain('--sw-drawer-width-sm: 520px;')
-  expect(css).toContain('--sw-drawer-width-md: 600px;')
-  expect(css).toContain('--sw-drawer-width-lg: 720px;')
+  // Unified 480px standard width token (--wb-drawer-width), split 760px, fullscreen expansion, floating desktop card, mobile flush fallback and 12% light / 28% dark veil
+  expect(css).toContain('--wb-drawer-width: 480px;')
+  expect(css).toContain('--sw-drawer-width-sm: var(--wb-drawer-width, 480px);')
+  expect(css).toContain('--sw-drawer-width-md: var(--wb-drawer-width, 480px);')
+  expect(css).toContain('--sw-drawer-width-lg: var(--wb-drawer-width, 480px);')
   expect(css).toContain('--sw-drawer-width-split: 760px;')
+  expect(css).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer\[data-fullscreen="true"\]\s*\{[^}]*width:\s*calc\(100vw - 20px\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-fullscreen,\s*&\s*\.sw-detail-drawer-close\s*\{[^}]*width:\s*28px;[^}]*height:\s*28px;/s)
   expect(css).toContain('--sw-drawer-pad-x: 24px;')
   expect(css).toContain('--sw-drawer-indent: 14px;')
   expect(css).toContain('--sw-detail-drawer-backdrop: color-mix(in srgb, var(--sw-text) 12%, transparent);')
@@ -502,6 +505,72 @@ it('omits header step controls by default while arrow keys step and stop at eith
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     expect(title()).toBe(`记录 ${id}`)
   }
+})
+
+it('toggles DetailDrawer fullscreen expansion from the top-right chrome button, supports allowFullscreen and resets on reopen', async () => {
+  const user = userEvent.setup()
+  const onFullscreenChange = vi.fn()
+
+  const { rerender } = render(
+    <DetailDrawer
+      open
+      onOpenChange={() => {}}
+      width={600}
+      title="标准 480px 抽屉"
+      onFullscreenChange={onFullscreenChange}
+    >
+      <p>正文内容</p>
+    </DetailDrawer>,
+  )
+
+  const drawer = document.querySelector('[data-slot="detail-drawer"]') as HTMLElement
+  const controls = drawer.querySelector('[data-slot="detail-drawer-controls"]') as HTMLElement
+  const fullscreenBtn = controls.querySelector('[data-slot="detail-drawer-fullscreen"]') as HTMLButtonElement
+  const closeBtn = controls.querySelector('[data-slot="detail-drawer-close"]') as HTMLButtonElement
+
+  expect(drawer.dataset.size).toBe('sm')
+  expect(drawer.dataset.fullscreen).toBeUndefined()
+  expect(fullscreenBtn).toBeTruthy()
+  expect(fullscreenBtn.getAttribute('aria-label')).toBe('全屏展开')
+  expect(fullscreenBtn.getAttribute('aria-pressed')).toBe('false')
+  // Fullscreen toggle sits directly to the left of the close button
+  expect(fullscreenBtn.nextElementSibling).toBe(closeBtn)
+
+  await user.click(fullscreenBtn)
+  expect(drawer.dataset.fullscreen).toBe('true')
+  expect(fullscreenBtn.getAttribute('aria-label')).toBe('收起全屏')
+  expect(fullscreenBtn.getAttribute('aria-pressed')).toBe('true')
+  expect(onFullscreenChange).toHaveBeenCalledWith(true)
+
+  await user.click(fullscreenBtn)
+  expect(drawer.dataset.fullscreen).toBeUndefined()
+  expect(fullscreenBtn.getAttribute('aria-label')).toBe('全屏展开')
+  expect(fullscreenBtn.getAttribute('aria-pressed')).toBe('false')
+  expect(onFullscreenChange).toHaveBeenCalledWith(false)
+
+  // Expand again, close, then reopen: uncontrolled fullscreen resets to false (480px)
+  await user.click(fullscreenBtn)
+  expect(drawer.dataset.fullscreen).toBe('true')
+  rerender(
+    <DetailDrawer open={false} onOpenChange={() => {}} title="标准 480px 抽屉">
+      <p>正文内容</p>
+    </DetailDrawer>,
+  )
+  rerender(
+    <DetailDrawer open onOpenChange={() => {}} title="标准 480px 抽屉">
+      <p>正文内容</p>
+    </DetailDrawer>,
+  )
+  const reopenedDrawer = document.querySelector('[data-slot="detail-drawer"]') as HTMLElement
+  expect(reopenedDrawer.dataset.fullscreen).toBeUndefined()
+
+  // allowFullscreen={false} hides the toggle button
+  rerender(
+    <DetailDrawer open onOpenChange={() => {}} allowFullscreen={false} title="禁用全屏抽屉">
+      <p>正文内容</p>
+    </DetailDrawer>,
+  )
+  expect(document.querySelector('[data-slot="detail-drawer-fullscreen"]')).toBeNull()
 })
 
 it('supports 760px split two-column layout, nonModal backdrop-free review, and sticky header scroll fusion', () => {

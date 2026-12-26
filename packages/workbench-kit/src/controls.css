@@ -68,7 +68,9 @@
     font-size: 12px; line-height: 16px; padding: 2px 8px; font-weight: 500; white-space: nowrap;
   }
   & [data-slot="badge"][data-variant="secondary"] {
-    background: var(--sw-hover); border-color: transparent; color: var(--sw-muted-text);
+    background: var(--sw-status-l1-bg, var(--sw-hover));
+    border-color: var(--sw-status-l1-border, var(--sw-border));
+    color: var(--sw-status-l1-text, var(--sw-text));
   }
   & [data-slot="badge"][data-variant="outline"] { border-color: var(--sw-border); }
 }

@@ -176,10 +176,10 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(patternsCss).toMatch(/\.sw-view-mode-btn\[data-active="true"\]\s*\{[^}]*box-shadow:\s*none;/s)
   expect(patternsCss).not.toContain('inset 0 1px 2px')
 
-  // 3. controls.css: flat controls, preserved input borders, borderless secondary badge
+  // 3. controls.css: flat controls, preserved input borders, L1 restrained secondary badge
   expect(controlsCss).toMatch(/:is\(\[data-slot="input"\], \[data-slot="textarea"\], \[data-slot="button"\], \[data-slot="select-trigger"\]\)\s*\{[^}]*border:\s*1px solid var\(--sw-input\);[^}]*box-shadow:\s*none;/s)
   expect(controlsCss).toMatch(/&\[data-variant="default"\]\s*\{\s*box-shadow:\s*none;\s*\}/)
-  expect(controlsCss).toMatch(/\[data-slot="badge"\]\[data-variant="secondary"\]\s*\{[^}]*border-color:\s*transparent;/s)
+  expect(controlsCss).toMatch(/\[data-slot="badge"\]\[data-variant="secondary"\]\s*\{[^}]*background:\s*var\(--sw-status-l1-bg,[^;]+;[^}]*border-color:\s*var\(--sw-status-l1-border,[^;]+;[^}]*color:\s*var\(--sw-status-l1-text,[^;]+;/s)
 
   // 4. content.css & primitives.css: flat card, frameless table, frameless stat strip, L3 tooltip shadow, borderless chart empty
   expect(contentCss).toMatch(/\.sw-card\s*\{[^}]*box-shadow:\s*var\(--shadow-card,\s*none\);/s)
@@ -202,13 +202,15 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(interactionCss).toMatch(/\[data-slot="popover-content"\]\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md,\s*var\(--sw-shadow-sm\)\);/s)
   expect(interactionCss).toMatch(/\.sw-modal\s*\{[^}]*border:\s*1px solid var\(--sw-border\);/s)
 
-  // 6. composites.css & collection-view.css: frameless data-card with >=12px toolbar padding, borderless status pills, flat cards/chips/facets
+  // 6. composites.css & collection-view.css: frameless data-card with >=12px toolbar padding, 3-tier restrained status pills, flat cards/chips/facets
   const compositesCss = styles.find(style => style.file === 'composites.css')!.css
   const collectionCss = styles.find(style => style.file === 'collection-view.css')!.css
   expect(compositesCss).toMatch(/&\s*\.sw-data-card\s*\{[^}]*border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;[^}]*box-shadow:\s*none;/s)
   expect(compositesCss).toMatch(/&\s*:is\(\.sw-data-card-header,\s*\.sw-data-card-toolbar\)\s*\{[^}]*padding:\s*var\(--sw-card-toolbar-pad-y,\s*12px\)\s+12px;[^}]*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
-  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\s*\{[^}]*border:\s*1px solid transparent;/s)
-  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\[data-tone="warn"\]\s*\{[^}]*color:\s*color-mix\(in srgb,\s*var\(--sw-pill-color\)\s+54%,\s*var\(--sw-text\)\);/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\s*\{[^}]*white-space:\s*nowrap;[^}]*border:\s*1px solid var\(--sw-pill-border\);/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill:is\(\[data-tone="ok"\],\s*\[data-tone="success"\],\s*\[data-tone="active"\],\s*\[data-tone="brand"\],\s*\[data-tone="info"\]\)::before\s*\{[^}]*width:\s*6px;[^}]*height:\s*6px;[^}]*border-radius:\s*9999px;/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill:is\(\[data-tone="warn"\],\s*\[data-tone="warning"\]\)\s*\{[^}]*--sw-pill-bg:\s*var\(--sw-status-warn-bg,[^;]+;[^}]*--sw-pill-border:\s*var\(--sw-status-warn-border,[^;]+;[^}]*--sw-pill-text:\s*var\(--sw-status-warn-text,[^;]+;/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\[data-tone="danger"\]\s*\{[^}]*--sw-pill-bg:\s*var\(--sw-status-danger-bg,[^;]+;[^}]*--sw-pill-border:\s*var\(--sw-status-danger-border,[^;]+;[^}]*--sw-pill-text:\s*var\(--sw-status-danger-text,[^;]+;/s)
   expect(compositesCss).toMatch(/\.sw-visual-diff-mode-btn\[data-active="true"\]\s*\{[^}]*color:\s*var\(--sw-accent\);[^}]*box-shadow:\s*none;/s)
   expect(compositesCss).toMatch(/\.sw-fallback-card\s*\{[^}]*box-shadow:\s*none;/s)
   expect(collectionCss).toMatch(/\.sw-rc-card\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*none;/s)
@@ -243,4 +245,57 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(recordsCss).toMatch(/\.sw-rc-composer\s*\{[^}]*border:\s*1px solid var\(--sw-border\);/s)
   expect(recordsCss).toMatch(/\.sw-rc-status-menu\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md\);/s)
   expect(recordsCss).toMatch(/\.sw-rc-copy > span:not\(:empty\)\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-sm\);/s)
+})
+
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '')
+  const [r, g, b] = [0, 2, 4].map(i => {
+    const v = parseInt(clean.slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+
+function contrastRatio(a: string, b: string): number {
+  const l1 = hexLuminance(a)
+  const l2 = hexLuminance(b)
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+}
+
+it('defines 3-tier restrained status palette tokens in light and dark modes with >=4.5:1 text contrast and unified 480px drawer token', () => {
+  const light = theme.match(/^:is\(\.sw-shell-root, \.sw-workbench-root, \.sw-bootstrap\)\s*\{([^{}]*)\}/m)?.[1] ?? ''
+  const dark = theme.match(/^:is\(\.sw-shell-root, \.sw-workbench-root, \.sw-bootstrap\):is\(\[data-theme="dark"\], \.dark\)[^{}]*\{([^{}]*)\}/m)?.[1] ?? ''
+
+  expect(light).toContain('--wb-drawer-width: 480px;')
+  for (const decl of [
+    '--sw-status-l1-bg: #f4f5f8;',
+    '--sw-status-l1-border: #e3e6ee;',
+    '--sw-status-l1-text: #3f4756;',
+    '--sw-status-l2-bg: #ffffff;',
+    '--sw-status-l2-border: #dfe3ec;',
+    '--sw-status-l2-text: #2b313f;',
+    '--sw-status-dot-ok: #357a5b;',
+    '--sw-status-dot-info: #555196;',
+    '--sw-status-warn-bg: #fbf7f1;',
+    '--sw-status-warn-border: #eadcc9;',
+    '--sw-status-warn-text: #82521b;',
+    '--sw-status-danger-bg: #fcf4f5;',
+    '--sw-status-danger-border: #eed5d8;',
+    '--sw-status-danger-text: #982b33;',
+  ]) {
+    expect(light, decl).toContain(decl)
+  }
+
+  const readHex = (block: string, token: string) => {
+    const match = block.match(new RegExp(`${token}:\\s*(#[0-9a-fA-F]{6})`))
+    expect(match?.[1], token).toBeTruthy()
+    return match![1]!
+  }
+
+  for (const [label, block] of [['light', light], ['dark', dark]] as const) {
+    expect(contrastRatio(readHex(block, '--sw-status-l1-bg'), readHex(block, '--sw-status-l1-text')), `${label} L1`).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(readHex(block, '--sw-status-l2-bg'), readHex(block, '--sw-status-l2-text')), `${label} L2`).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(readHex(block, '--sw-status-warn-bg'), readHex(block, '--sw-status-warn-text')), `${label} L3 warn`).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(readHex(block, '--sw-status-danger-bg'), readHex(block, '--sw-status-danger-text')), `${label} L3 danger`).toBeGreaterThanOrEqual(4.5)
+  }
 })

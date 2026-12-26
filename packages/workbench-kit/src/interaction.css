@@ -51,7 +51,7 @@
   & .sw-sheet-top { bottom: auto; }
   & .sw-sheet-bottom { top: auto; }
   & .sw-mobile-sheet { width: min(440px, 100vw); }
-  & .sw-drawer { width: min(var(--sw-drawer-width-sm, 520px), 100vw); margin-inline-start: auto; }
+  & .sw-drawer { width: min(var(--sw-drawer-width-sm, var(--wb-drawer-width, 480px)), 100vw); margin-inline-start: auto; }
   & .sw-modal-close {
     display: grid; place-items: center; position: absolute; top: 12px; right: 12px;
     width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px;
