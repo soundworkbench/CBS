@@ -11,7 +11,7 @@ import {
 import { StandupCollapsedProjectsBar } from './StandupCollapsedBar';
 import { StandupHeaderBar } from './StandupHeaderBar';
 import { StandupItemDrawer } from './StandupItemDrawer';
-import { StandupProjectCard } from './StandupProjectCard';
+import { StandupProjectCard, ensureStandupStyles } from './StandupProjectCard';
 import { StandupQuickTaskDrawer } from './StandupQuickTaskDrawer';
 import { StandupScopeDrawer } from './StandupScopeDrawer';
 import {
@@ -75,6 +75,7 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
   }, []);
 
   useEffect(() => {
+    ensureStandupStyles();
     void loadBoard(lineCode);
   }, []);
 
@@ -298,11 +299,9 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
       }
     : { display: 'flex', flexDirection: 'column', gap: 14 };
 
-  const gridStyle: React.CSSProperties = {
-    display: 'grid',
-    gridTemplateColumns: layout === 'double' ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)',
-    gap: 12,
-  };
+  const gridClassName = layout === 'double'
+    ? 'swb-standup-grid swb-standup-grid--double'
+    : 'swb-standup-grid';
 
   function renderProjectGroup(title: string, entries: Array<{ project: StandupProjectCardData; visibleItems: StandupItem[] }>) {
     if (!entries.length) return null;
@@ -311,7 +310,7 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
         <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--muted-foreground)' }}>
           {title}（{entries.length}）
         </h3>
-        <div style={gridStyle}>
+        <div className={gridClassName} data-standup-grid={layout}>
           {entries.map(({ project, visibleItems }) => (
             <StandupProjectCard
               key={project.projectId}
@@ -338,7 +337,12 @@ export function StandupBoard({ projects: snapshotProjects = [], onOpenProject }:
   }
 
   return (
-    <div style={containerStyle} data-standup-board="true" data-standup-projection={projection ? 'true' : 'false'}>
+    <div
+      className="swb-standup-board"
+      style={containerStyle}
+      data-standup-board="true"
+      data-standup-projection={projection ? 'true' : 'false'}
+    >
       <StandupHeaderBar
         board={board}
         currentLineLabel={currentLineLabel}

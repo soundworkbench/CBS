@@ -146,11 +146,15 @@ export function StandupCollapsedProjectsBar({
                               textAlign: 'left',
                               color: 'var(--foreground)',
                               cursor: 'pointer',
+                              minWidth: 0,
+                              overflowWrap: 'anywhere',
                             }}
                           >
                             {item.title}
                           </button>
-                          <span style={{ color: 'var(--muted-foreground)' }}>{item.ownerName}</span>
+                          <span style={{ color: 'var(--muted-foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.ownerName}
+                          </span>
                         </div>
                       );
                     })}

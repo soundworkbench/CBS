@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { Check, Star } from 'lucide-react';
+import { injectScopedStyle } from '../../styles/injectStyles';
 import {
   STANDUP_HEALTH_META,
   STANDUP_KIND_LABELS,
@@ -12,6 +13,116 @@ import {
   type StandupMode,
   type StandupProjectCardData,
 } from './standupTypes';
+
+const STANDUP_STYLE_ID = 'swb-rd-standup-styles';
+const STANDUP_RESPONSIVE_CSS = `
+.swb-standup-board {
+  container-type: inline-size;
+  container-name: standup-board;
+  min-width: 0;
+}
+.swb-standup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.swb-standup-grid--double {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container standup-board (max-width: 760px) {
+  .swb-standup-grid--double {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.swb-standup-card {
+  container-type: inline-size;
+  container-name: standup-card;
+  min-width: 0;
+}
+.swb-standup-list-head,
+.swb-standup-row {
+  display: grid;
+  grid-template-columns: 32px 32px 58px minmax(0, 1fr) 92px 76px 86px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.swb-standup-list-head {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  background: var(--background);
+}
+.swb-standup-row {
+  font-size: 13px;
+}
+.swb-standup-row:last-child {
+  border-bottom: none;
+}
+.swb-standup-cell-kind,
+.swb-standup-cell-title,
+.swb-standup-cell-status,
+.swb-standup-cell-owner,
+.swb-standup-cell-due {
+  min-width: 0;
+}
+@container standup-card (max-width: 660px) {
+  .swb-standup-list-head {
+    display: none;
+  }
+  .swb-standup-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 6px;
+    padding: 10px 12px;
+  }
+  .swb-standup-cell-passed {
+    order: 1;
+    flex: 0 0 auto;
+  }
+  .swb-standup-cell-star {
+    order: 2;
+    flex: 0 0 auto;
+  }
+  .swb-standup-cell-title {
+    order: 3;
+    flex: 1 1 calc(100% - 72px);
+    min-width: 0;
+  }
+  .swb-standup-cell-kind {
+    order: 4;
+    flex: 0 0 auto;
+    margin-left: 64px;
+  }
+  .swb-standup-cell-status {
+    order: 5;
+    flex: 0 0 auto;
+  }
+  .swb-standup-cell-owner {
+    order: 6;
+    flex: 0 1 auto;
+    max-width: 120px;
+  }
+  .swb-standup-cell-due {
+    order: 7;
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+}
+@container standup-card (max-width: 420px) {
+  .swb-standup-cell-kind {
+    margin-left: 0;
+  }
+}
+`;
+
+export function ensureStandupStyles(): void {
+  injectScopedStyle(STANDUP_STYLE_ID, STANDUP_RESPONSIVE_CSS);
+}
 
 export interface StandupProjectCardProps {
   project: StandupProjectCardData;
@@ -57,28 +168,6 @@ const STAGE_BAR_STYLE: React.CSSProperties = {
   fontSize: 12,
 };
 
-const LIST_HEADER_STYLE: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: '32px 32px 64px minmax(0, 1fr) 92px 86px 96px',
-  alignItems: 'center',
-  gap: 8,
-  padding: '6px 14px',
-  fontSize: 12,
-  color: 'var(--muted-foreground)',
-  borderBottom: '1px solid var(--border)',
-  background: 'var(--background)',
-};
-
-const ROW_STYLE: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: '32px 32px 64px minmax(0, 1fr) 92px 86px 96px',
-  alignItems: 'center',
-  gap: 8,
-  padding: '8px 14px',
-  borderBottom: '1px solid var(--border)',
-  fontSize: 13,
-};
-
 function stageTone(status: string): 'ok' | 'info' | 'danger' | 'neutral' {
   if (status === 'finished' || status === 'done') return 'ok';
   if (status === 'blocked') return 'danger';
@@ -99,6 +188,9 @@ export function StandupProjectCard({
   onOpenItem,
   onOpenProject,
 }: StandupProjectCardProps) {
+  useEffect(() => {
+    ensureStandupStyles();
+  }, []);
   const [showAllInCard, setShowAllInCard] = useState(false);
   const healthMeta = STANDUP_HEALTH_META[project.health];
   const passedCount = project.items.filter(i => i.passedToday).length;
@@ -119,6 +211,7 @@ export function StandupProjectCard({
 
   return (
     <section
+      className="swb-standup-card"
       style={CARD_STYLE}
       data-standup-project={project.projectId}
       aria-label={project.projectName}
@@ -213,7 +306,7 @@ export function StandupProjectCard({
 
       {sortedItems.length > 0 ? (
         <div role="list" aria-label={`${project.projectName} 事项列表`}>
-          <div style={LIST_HEADER_STYLE} aria-hidden="true">
+          <div className="swb-standup-list-head" aria-hidden="true">
             <span>已过</span>
             <span>必聊</span>
             <span>类型</span>
@@ -229,17 +322,18 @@ export function StandupProjectCard({
               <div
                 key={key}
                 role="listitem"
+                className="swb-standup-row"
                 data-standup-item={key}
                 data-passed={item.passedToday ? 'true' : 'false'}
                 data-must-talk={item.isMustTalk ? 'true' : 'false'}
                 style={{
-                  ...ROW_STYLE,
                   opacity: item.passedToday ? 0.58 : 1,
                   background: item.isMustTalk && !item.passedToday ? 'var(--muted)' : 'transparent',
                 }}
               >
                 <button
                   type="button"
+                  className="swb-standup-cell-passed"
                   aria-label={item.passedToday ? `取消已过：${item.title}` : `标记已过：${item.title}`}
                   aria-pressed={item.passedToday}
                   disabled={!canWrite || busy}
@@ -262,6 +356,7 @@ export function StandupProjectCard({
 
                 <button
                   type="button"
+                  className="swb-standup-cell-star"
                   aria-label={item.isMustTalk ? `取消必聊：${item.title}` : `标为必聊：${item.title}`}
                   aria-pressed={item.isMustTalk}
                   disabled={!canWrite || busy}
@@ -282,10 +377,13 @@ export function StandupProjectCard({
                   <Star size={14} fill={item.isMustTalk ? 'currentColor' : 'none'} aria-hidden="true" />
                 </button>
 
-                <StatusPill tone="neutral">{STANDUP_KIND_LABELS[item.entityType]}</StatusPill>
+                <div className="swb-standup-cell-kind">
+                  <StatusPill tone="neutral">{STANDUP_KIND_LABELS[item.entityType]}</StatusPill>
+                </div>
 
                 <button
                   type="button"
+                  className="swb-standup-cell-title"
                   onClick={() => onOpenItem(item)}
                   style={{
                     background: 'none',
@@ -310,17 +408,21 @@ export function StandupProjectCard({
                   ))}
                 </button>
 
-                <div>
+                <div className="swb-standup-cell-status">
                   <StatusPill tone={statusToneForItem(item)}>
                     {statusLabelForItem(item.entityType, item.status)}
                   </StatusPill>
                 </div>
 
-                <span style={{ color: 'var(--foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span
+                  className="swb-standup-cell-owner"
+                  style={{ color: 'var(--foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
                   {item.ownerName}
                 </span>
 
                 <span
+                  className="swb-standup-cell-due"
                   style={{
                     fontVariantNumeric: 'tabular-nums',
                     fontSize: 12,

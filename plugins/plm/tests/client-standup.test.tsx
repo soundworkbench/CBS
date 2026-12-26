@@ -354,4 +354,31 @@ describe('项目例会（产线早会 + 项目周会）', () => {
     expect(screen.queryByRole('button', { name: '清理已关闭必聊' })).toBeNull();
     expect(screen.queryByRole('button', { name: '重置今日已过' })).toBeNull();
   });
+
+  it('窄屏与双栏模式下通过容器查询切换紧凑行布局，避免事项名称列被压扁裁切', async () => {
+    const request = vi.fn().mockResolvedValue({ data: createBoard() });
+    setIpdApiClient({ request } as any);
+
+    renderMeetings();
+    await screen.findByText('主控板电源纹波排查');
+
+    const styleEl = document.getElementById('swb-rd-standup-styles');
+    expect(styleEl?.textContent).toContain('@container standup-card (max-width: 660px)');
+    expect(styleEl?.textContent).toContain('@container standup-board (max-width: 760px)');
+
+    const grid = document.querySelector('[data-standup-grid]') as HTMLElement;
+    expect(grid.getAttribute('data-standup-grid')).toBe('single');
+    expect(grid.className).toContain('swb-standup-grid');
+    expect(grid.className).not.toContain('swb-standup-grid--double');
+
+    fireEvent.click(screen.getByRole('button', { name: '双栏紧凑' }));
+    expect(grid.getAttribute('data-standup-grid')).toBe('double');
+    expect(grid.className).toContain('swb-standup-grid--double');
+
+    const card = document.querySelector('[data-standup-project="P1"]') as HTMLElement;
+    expect(card.className).toContain('swb-standup-card');
+    expect(card.querySelector('.swb-standup-list-head')).not.toBeNull();
+    expect(card.querySelector('.swb-standup-row')).not.toBeNull();
+    expect(card.querySelector('.swb-standup-cell-title')).not.toBeNull();
+  });
 });
