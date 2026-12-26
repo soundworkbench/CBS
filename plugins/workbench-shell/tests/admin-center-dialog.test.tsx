@@ -48,6 +48,7 @@ function setup(options: {
   members?: AdminMemberItem[];
   allowlist?: AdminAllowlistEntry[];
   useFallbackFetch?: boolean;
+  locale?: string;
 } = {}) {
   let members: AdminMemberItem[] = (options.members ?? [
     { id: '2', username: 'alice', nickname: 'Alice', active: true, roles: ['admin', 'rd_viewer'], domains: ['platform', 'rd'] },
@@ -171,7 +172,7 @@ function setup(options: {
   };
 
   render(
-    <WorkbenchShell session={session} api={api} location="/rd" locale="zh-CN">
+    <WorkbenchShell session={session} api={api} location="/rd" locale={options.locale ?? 'zh-CN'}>
       <article>Content</article>
     </WorkbenchShell>,
   );
@@ -384,5 +385,17 @@ describe('AdminCenterDialog', () => {
         }),
       }),
     ));
+  });
+
+  it('displays Plan for planning domain in English locale while keeping Chinese label in zh-CN', async () => {
+    const { user } = setup({ roles: ['admin'], locale: 'en-US' });
+    await user.click(el('.sw-nav-user'));
+    await user.click(screen.getByRole('button', { name: 'System admin' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'System admin' });
+    await user.click(within(dialog).getByRole('button', { name: 'Workbench' }));
+    const listbox = within(dialog).getByRole('listbox', { name: 'Workbench' });
+    expect(within(listbox).getByRole('option', { name: 'Plan' })).toBeTruthy();
+    expect(within(listbox).queryByRole('option', { name: 'Planning' })).toBeNull();
   });
 });

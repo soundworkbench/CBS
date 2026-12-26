@@ -5,7 +5,10 @@ import { personalWorkbench } from './legacy';
 import { KNOWN_DOMAIN_ROUTE_ALIASES, canonicalLocation, shellDestination, workbenchScope } from '../src/shared/catalog';
 import { createDesignSystemDomain, DESIGN_SYSTEM_PATH, isDesignSystemPath } from '../src/shared/design-system';
 import { shellSearchResultSchema, workbenchDomainSchema, workbenchRegistrationSchema, type ShellBootstrap, type WorkbenchRegistration } from '../src/shared/registration';
-import { workbenchDomainSchema as liteWorkbenchDomainSchema } from '../src/shared/validation-lite';
+import {
+  workbenchDomainSchema as liteWorkbenchDomainSchema,
+  workbenchRegistrationSchema as liteWorkbenchRegistrationSchema,
+} from '../src/shared/validation-lite';
 import { serverBlueprintRegistry } from '../src/shared/server-registry';
 import { createWorkbenchRegistry } from '../src/shared/registry';
 import { hasSensitivePriceData } from '../src/shared/search-privacy';
@@ -176,6 +179,7 @@ describe('default landing', () => {
       design: 'design',
       platform: 'platform',
       'ontology-workbench': 'platform',
+      plan: 'planning',
       planning: 'planning',
       annual: 'planning',
       'planning-workbench': 'planning',
@@ -199,6 +203,9 @@ describe('default landing', () => {
     expect(workbenchScope('/platform', [])).toBe('platform');
     expect(workbenchScope('/ontology-workbench', [])).toBe('platform');
     expect(workbenchScope('/ontology-workbench/entities', [])).toBe('platform');
+    expect(workbenchScope('/plan', [])).toBe('planning');
+    expect(workbenchScope('/plan/okrs', [])).toBe('planning');
+    expect(workbenchScope('/plan-other', [])).toBeUndefined();
     expect(workbenchScope('/planning', [])).toBe('planning');
     expect(workbenchScope('/annual/2026', [])).toBe('planning');
     expect(workbenchScope('/planning-workbench', [])).toBe('planning');
@@ -283,6 +290,20 @@ describe('workbench registrations', () => {
     expect(serverWorkbenchRegistry({ resourceManager: {} }).getSnapshot()).toEqual([]);
     unregister();
     expect(serverWorkbenchRegistry(shellApp).getSnapshot()).toEqual([]);
+  });
+
+  it('allows up to 20 legacyPaths and rejects 21 in both zod and validation-lite schemas', () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => `/legacy-${i + 1}`);
+    const twentyOne = [...twenty, '/legacy-21'];
+    for (const schema of [
+      workbenchDomainSchema,
+      workbenchRegistrationSchema,
+      liteWorkbenchDomainSchema,
+      liteWorkbenchRegistrationSchema,
+    ]) {
+      expect(schema.safeParse({ ...platform, legacyPaths: twenty }).success).toBe(true);
+      expect(schema.safeParse({ ...platform, legacyPaths: twentyOne }).success).toBe(false);
+    }
   });
 
   it('validates owner routes, flat menus and concise labels', () => {

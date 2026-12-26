@@ -148,7 +148,7 @@ const baseRegistration = z.object({
   // Older bootstraps can still include the retired personal group.
   group: z.enum([...WORKBENCH_GROUPS, 'personal']),
   basePath: route.refine((path) => path !== '/'),
-  legacyPaths: z.array(route.refine((path) => path !== '/')).max(12).optional(),
+  legacyPaths: z.array(route.refine((path) => path !== '/')).max(20).optional(),
   menus: z.array(menu).max(7),
   settings: z.array(setting).max(20).optional(),
   requiredRoles: z.array(role).max(50).optional(),
